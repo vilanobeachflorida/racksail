@@ -156,7 +156,10 @@ type Bridges struct {
 	next int
 }
 
-var _ capabilities.BridgeAllocation = (*Bridges)(nil)
+var (
+	_ capabilities.BridgeAllocation = (*Bridges)(nil)
+	_ capabilities.BridgeLeaver     = (*Bridges)(nil)
+)
 
 // NewBridges returns a fake without bridges.
 func NewBridges() *Bridges { return &Bridges{} }
@@ -172,7 +175,8 @@ func (b *Bridges) Bridges(ctx context.Context, rd store.Reader) ([]capabilities.
 }
 
 // Ensure implements capabilities.BridgeAllocation: owners asking for the
-// same mode and uplink share a bridge.
+// same mode and uplink share a bridge, and a separate one is shared only
+// by the owners of one account or reseller.
 func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.BridgeRequest) (capabilities.BridgePlan, error) {
 	if b.Err != nil {
 		return capabilities.BridgePlan{}, b.Err
@@ -186,8 +190,15 @@ func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	if req.Mode == capabilities.BridgeLAN && uplink == "" {
 		uplink = "eth0"
 	}
+	var scope store.Scope
+	if req.Separate && req.Owner.Scope.Level != store.ScopeServer {
+		if req.Mode == capabilities.BridgeLAN {
+			return capabilities.BridgePlan{}, errors.New("a bridge on the local network can't be kept apart for one account")
+		}
+		scope = req.Owner.Scope
+	}
 	for i, br := range b.bridges {
-		if br.Mode == req.Mode && br.Uplink == uplink {
+		if br.Mode == req.Mode && br.Uplink == uplink && br.Scope == scope {
 			if !slices.Contains(br.Users, req.Owner.ID) {
 				br.Users = append(br.Users, req.Owner.ID)
 				b.bridges[i] = br
@@ -207,7 +218,7 @@ func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	n := b.next
 	b.next++
 	br := capabilities.NetworkBridge{
-		ID: store.NewID("br"), Name: fmt.Sprintf("rsbr%d", n), Mode: req.Mode, Uplink: uplink, Users: []store.ID{req.Owner.ID},
+		ID: store.NewID("br"), Name: fmt.Sprintf("rsbr%d", n), Mode: req.Mode, Uplink: uplink, Users: []store.ID{req.Owner.ID}, Scope: scope,
 	}
 	switch req.Mode {
 	case capabilities.BridgeNAT, capabilities.BridgeIsolated:
@@ -230,6 +241,26 @@ func (b *Bridges) Release(ctx context.Context, rd store.Reader, owner store.ID) 
 	kept := b.bridges[:0]
 	for _, br := range b.bridges {
 		br.Users = slices.DeleteFunc(br.Users, func(id store.ID) bool { return id == owner })
+		if len(br.Users) > 0 {
+			kept = append(kept, br)
+		}
+	}
+	b.bridges = kept
+	return nil, nil
+}
+
+// Leave implements capabilities.BridgeLeaver.
+func (b *Bridges) Leave(ctx context.Context, rd store.Reader, owner, bridge store.ID) ([]changeset.Change, error) {
+	if b.Err != nil {
+		return nil, b.Err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	kept := b.bridges[:0]
+	for _, br := range b.bridges {
+		if br.ID == bridge {
+			br.Users = slices.DeleteFunc(br.Users, func(id store.ID) bool { return id == owner })
+		}
 		if len(br.Users) > 0 {
 			kept = append(kept, br)
 		}

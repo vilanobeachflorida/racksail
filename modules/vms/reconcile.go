@@ -97,8 +97,11 @@ func (r machineReconciler) render(ctx context.Context, obj *store.Object[Machine
 			return p, ErrNoBridges.New("reason", reasonOf(err))
 		}
 		for _, n := range s.Networks {
-			plan, err := alloc.Ensure(ctx, rd, capabilities.BridgeRequest{Owner: owner(obj), Mode: capabilities.BridgeMode(n.Mode), Uplink: n.Uplink})
+			plan, err := alloc.Ensure(ctx, rd, bridgeRequest(owner(obj), n))
 			if err != nil {
+				return p, err
+			}
+			if err := keptApart(owner(obj), plan.Bridge); err != nil {
 				return p, err
 			}
 			bridges[n.Name] = plan.Bridge.Name

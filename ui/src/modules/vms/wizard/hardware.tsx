@@ -119,8 +119,6 @@ export function hardwareProblems(
   list(s.networks).forEach((n, i) => {
     if (n.address && !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(n.address)) {
       out[`networks.${i}`] = intl.formatMessage(m("vms.wizard.addressBad"));
-    } else if (draft.owner.level === "account" && !n.address) {
-      out[`networks.${i}`] = intl.formatMessage(m("vms.wizard.addressNeeded"));
     }
     if (n.vlan !== undefined && (n.vlan < 0 || n.vlan > 4094)) {
       out[`networks.${i}`] = intl.formatMessage(m("vms.wizard.vlanBad"));
@@ -489,7 +487,7 @@ function NicRows({
             </Button>
           </div>
           <p className="text-muted-foreground text-xs">
-            {intl.formatMessage(m(`vms.network.${n.mode}Help`))}
+            {intl.formatMessage(m(account ? "vms.network.accountHelp" : `vms.network.${n.mode}Help`))}
           </p>
         </div>
       ))}

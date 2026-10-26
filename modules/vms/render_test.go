@@ -101,6 +101,24 @@ func TestRenderContainer(t *testing.T) {
 	})
 }
 
+// An account's machine on its own network: each card sends only from its
+// MAC and fixed address and no IPv6, reaches no other card, and one whose
+// address the plan hasn't given yet sends nothing at all.
+func TestRenderAccountMachine(t *testing.T) {
+	renderGolden(t, "account.golden.json", renderInput{
+		ID: "vm_01k3account", Pool: "racksail", Account: true, Bridges: map[string]string{"eth0": "rsbr4", "eth1": "rsbr4"},
+		Spec: MachineSpec{
+			Name: "shop", Type: TypeVM, OS: "linux", Source: Source{Type: "image", Image: "debian/13/cloud"},
+			CPUs: 2, MemoryMB: 2048, Disks: []Disk{{Name: "root", SizeGB: 20}}, Firmware: Firmware{Type: "uefi", SecureBoot: true},
+			Networks: []NIC{
+				{Name: "eth0", Mode: "nat", Address: "10.64.4.2/24", Forwards: []Forward{{Protocol: "tcp", Port: 2222, ToPort: 22}}},
+				{Name: "eth1", Mode: "nat"},
+			},
+			State: StateRunning,
+		},
+	})
+}
+
 func TestRenderRefuses(t *testing.T) {
 	base := renderInput{ID: "vm_01k3bad", Pool: "racksail", Spec: debian("bad")}
 	noBridge := base

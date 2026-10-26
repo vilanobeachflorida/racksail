@@ -224,17 +224,22 @@ func renderInstance(in renderInput) (system.InstanceSpec, error) {
 			dev["vlan"] = strconv.Itoa(n.VLAN)
 		}
 		if in.Account {
-			// Bridges are shared by everyone's machines, so an account's
-			// card sends only from its own MAC and fixed address and
-			// reaches no other isolated card, which keeps it from
-			// answering for another machine's address and taking its
-			// traffic, forwards included.
+			// An account's card is on a network of the account's own, and
+			// still sends only from its own MAC and fixed address, sends no
+			// IPv6 at all, router advertisements included, and reaches no
+			// other card of the account's but through the server, so a
+			// guest can't answer for another machine's address and take
+			// its traffic, forwards included. A card the plan hasn't given
+			// its address yet sends nothing.
 			dev["security.mac_filtering"] = "true"
 			dev["security.port_isolation"] = "true"
-			if pfx, err := netip.ParsePrefix(n.Address); err == nil {
+			dev["ipv4.address"] = "none"
+			if pfx, err := netip.ParsePrefix(n.Address); err == nil && pfx.Addr().Is4() {
 				dev["ipv4.address"] = pfx.Addr().String()
-				dev["security.ipv4_filtering"] = "true"
 			}
+			dev["security.ipv4_filtering"] = "true"
+			dev["ipv6.address"] = "none"
+			dev["security.ipv6_filtering"] = "true"
 		}
 		out.Devices["nic-"+n.Name] = dev
 	}

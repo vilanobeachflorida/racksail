@@ -61,6 +61,9 @@ func TestInstanceSpecValidate(t *testing.T) {
 		"another image server": func(s *InstanceSpec) { s.Source.Server = "https://images.example.com" },
 		"bad name":             func(s *InstanceSpec) { s.Name = "Web_1" },
 		"no owner":             func(s *InstanceSpec) { s.Owner = "" },
+		"ipv4 that isn't":      func(s *InstanceSpec) { s.Devices["nic-eth0"]["ipv4.address"] = "fd00::5" },
+		"ipv6 that isn't":      func(s *InstanceSpec) { s.Devices["nic-eth0"]["ipv6.address"] = "10.64.0.5" },
+		"filtering of neither": func(s *InstanceSpec) { s.Devices["nic-eth0"]["security.ipv6_filtering"] = "yes" },
 	} {
 		s := vmSpec()
 		change(&s)
@@ -80,6 +83,14 @@ func TestInstanceSpecValidate(t *testing.T) {
 	s.Devices["usb0"] = Device{"type": "usb", "vendorid": "10c4", "productid": "ea60", "required": "false"}
 	s.Volumes = []VolumeSpec{{Name: "web1-data", Size: "10GiB", Block: true}}
 	s.Devices["disk-data"] = Device{"type": "disk", "pool": "racksail", "source": "web1-data", "io.bus": "nvme"}
+	// An account's card, which sends from its fixed address and no IPv6.
+	for k, v := range map[string]string{
+		"ipv4.address": "10.64.4.2", "ipv6.address": "none", "security.mac_filtering": "true", "security.ipv4_filtering": "true",
+		"security.ipv6_filtering": "true", "security.port_isolation": "true",
+	} {
+		s.Devices["nic-eth0"][k] = v
+	}
+	s.Devices["nic-eth1"] = Device{"type": "nic", "nictype": "bridged", "parent": "rsbr4", "ipv4.address": "none", "security.ipv4_filtering": "true"}
 	if err := s.Validate(); err != nil {
 		t.Errorf("everything Racksail uses: %v", err)
 	}

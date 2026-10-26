@@ -1,6 +1,7 @@
 package vms
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -11,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -508,51 +510,130 @@ func TestForwards(t *testing.T) {
 		}
 	}
 	acct := te.Account(t)
-	if err := submit(acct, forward("shop", 2223)); !ErrPortTaken.Is(err) || !strings.Contains(err.Error(), "dedicated") {
+	// An account's card gets an address of the account's own network.
+	tenant := func(name string, port int) MachineSpec {
+		s := forward(name, port)
+		s.Networks[0].Address = ""
+		return s
+	}
+	if err := submit(acct, tenant("shop", 2223)); !ErrPortTaken.Is(err) || !strings.Contains(err.Error(), "dedicated") {
 		t.Errorf("an account without an address of its own: %v", err)
 	}
 	if _, err := te.addresses.Assign(ctx, nil, capabilities.AddressRequest{Owner: capabilities.Owner{ID: acct.ID, Kind: "core.account", Scope: acct}, Address: dedicatedAddress}); err != nil {
 		t.Fatal(err)
 	}
 	// web1 forwards 2222 on every address, the account's too.
-	if err := submit(acct, forward("shop", 2222)); !ErrPortTaken.Is(err) {
+	if err := submit(acct, tenant("shop", 2222)); !ErrPortTaken.Is(err) {
 		t.Errorf("a port web1 forwards on the account's address: %v", err)
 	}
-	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, forward("shop", 2223))}}})
-	all, err := listMachines(ctx, te.Store, nil)
-	if err != nil {
-		t.Fatal(err)
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, tenant("shop", 2223))}}})
+	te.bridge(t, "rsbr1")
+	shop := accountMachine(t, te, acct, "shop")
+	if got := shop.Spec.Networks[0].Address; got != "10.64.1.2/24" {
+		t.Errorf("the account's card has %q, not the first address of its own network", got)
 	}
-	i := slices.IndexFunc(all, func(o *store.Object[MachineSpec, MachineStatus]) bool {
-		return o.Scope == acct && o.Spec.Name == "shop"
-	})
-	if i < 0 {
-		t.Fatal("the account's machine wasn't made")
-	}
-	openings, _ := te.firewall.Openings(ctx, nil, all[i].ID)
-	if len(openings) != 1 || !slices.Equal(openings[0].To, []netip.Addr{dedicatedAddress}) {
+	openings, _ := te.firewall.Openings(ctx, nil, shop.ID)
+	if len(openings) != 1 || !slices.Equal(openings[0].To, []netip.Addr{dedicatedAddress}) || openings[0].Forward.Address != netip.MustParseAddr("10.64.1.2") {
 		t.Errorf("the account's openings = %+v", openings)
 	}
-	// Its card sends only from its own MAC and address, and reaches no
-	// other account's machine.
+	// Its card is on the account's own bridge, sends only from its own
+	// MAC and address, sends no IPv6 and reaches no other machine.
 	nic := instance(t, te.Machine, instanceName(acct, "shop")).Devices["nic-eth0"]
-	if nic["security.mac_filtering"] != "true" || nic["security.ipv4_filtering"] != "true" || nic["security.port_isolation"] != "true" || nic["ipv4.address"] != "10.64.0.29" {
+	if nic["parent"] != "rsbr1" || nic["security.mac_filtering"] != "true" || nic["security.ipv4_filtering"] != "true" ||
+		nic["security.port_isolation"] != "true" || nic["ipv4.address"] != "10.64.1.2" || nic["security.ipv6_filtering"] != "true" || nic["ipv6.address"] != "none" {
 		t.Errorf("the account's card = %v", nic)
 	}
-	if nic := instance(t, te.Machine, "web1").Devices["nic-eth0"]; nic["security.port_isolation"] != "" {
+	if nic := instance(t, te.Machine, "web1").Devices["nic-eth0"]; nic["parent"] != "rsbr0" || nic["security.port_isolation"] != "" || nic["ipv6.address"] != "" {
 		t.Errorf("the server's machine's card = %v", nic)
+	}
+	// Another of its machines gets the next address, and keeps it.
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, tenant("db", 2224))}}})
+	db := accountMachine(t, te, acct, "db")
+	if got := db.Spec.Networks[0].Address; got != "10.64.1.3/24" {
+		t.Errorf("the account's second card has %q", got)
+	}
+	edited := db.Spec
+	edited.Networks = slices.Clone(edited.Networks)
+	edited.Networks[0].Address = ""
+	edited.MemoryMB = 1024
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: db.ID, Spec: spec(t, edited)}}})
+	if got := accountMachine(t, te, acct, "db").Spec.Networks[0].Address; got != "10.64.1.3/24" {
+		t.Errorf("after an edit, the card has %q", got)
+	}
+	// An address it gives is one of its own network's, and no other card's.
+	outside := tenant("cache", 2225)
+	outside.Networks[0].Address = "10.64.0.40/24"
+	if err := submit(acct, outside); !ErrAddressTaken.Is(err) || !strings.Contains(err.Error(), "10.64.1.0/24") {
+		t.Errorf("an address outside the account's network: %v", err)
+	}
+	outside.Networks[0].Address = "10.64.1.2/24"
+	if err := submit(acct, outside); !ErrAddressTaken.Is(err) {
+		t.Errorf("the address of another of the account's cards: %v", err)
 	}
 	lan := debian("lan")
 	lan.Networks = []NIC{{Name: "eth0", Mode: "lan"}}
 	if err := submit(acct, lan); !hasField(err, "spec.networks[0].mode") {
 		t.Errorf("an account's lan card: %v", err)
 	}
-	lan.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
-	if err := submit(acct, lan); !hasField(err, "spec.networks[0].address") {
-		t.Errorf("an account's card without a fixed address: %v", err)
-	}
 	if openings, _ := te.firewall.Openings(ctx, nil, web.ID); len(openings) != 1 || len(openings[0].To) != 0 {
 		t.Errorf("the server's machine's openings = %+v", openings)
+	}
+}
+
+// accountMachine is an account's machine of that name, as it is stored.
+func accountMachine(t *testing.T, te *testEnv, acct store.Scope, name string) *store.Object[MachineSpec, MachineStatus] {
+	t.Helper()
+	all, err := listMachines(ctx, te.Store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(all, func(o *store.Object[MachineSpec, MachineStatus]) bool {
+		return o.Scope == acct && o.Spec.Name == name
+	})
+	if i < 0 {
+		t.Fatalf("the account's machine %s wasn't made", name)
+	}
+	return all[i]
+}
+
+// sharedBridges is a network module that doesn't keep bridges apart for
+// accounts.
+type sharedBridges struct{ fake *capabilitiestest.Bridges }
+
+func (b sharedBridges) Bridges(ctx context.Context, rd store.Reader) ([]capabilities.NetworkBridge, error) {
+	return b.fake.Bridges(ctx, rd)
+}
+
+func (b sharedBridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.BridgeRequest) (capabilities.BridgePlan, error) {
+	req.Separate = false
+	return b.fake.Ensure(ctx, rd, req)
+}
+
+func (b sharedBridges) Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error) {
+	return b.fake.Release(ctx, rd, owner)
+}
+
+// An account's machine gets no network card from a network module that
+// would put it on the bridges everyone's machines share.
+func TestAccountCardsNeedBridgesApart(t *testing.T) {
+	bridges := capabilitiestest.NewBridges()
+	te := modulestest.New(t, modulestest.Options{},
+		modulestest.StandIn("network", capabilities.Bridges.Provide(sharedBridges{bridges}), capabilities.Firewall.Provide(capabilitiestest.NewFirewall())),
+		modulestest.StandIn("storage", capabilities.Storage.Provide(capabilitiestest.NewStorage())),
+		modulestest.StandIn("cluster"), New())
+	te.TurnOn(t, "vms")
+	acct := te.Account(t)
+	s := debian("shop")
+	s.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
+	_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, s)}}})
+	if !ErrNoBridges.Is(err) {
+		t.Errorf("an account's card on a shared bridge: %v", err)
+	}
+	// The server's own machines share it as before.
+	server := debian("web1")
+	server.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, server)}}}); err != nil {
+		t.Errorf("the server's machine: %v", err)
 	}
 }
 

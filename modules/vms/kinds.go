@@ -357,6 +357,7 @@ var (
 	ErrPortTaken        = i18n.Define("vms.port_taken", http.StatusConflict, "Port {port} of the server can't be forwarded to {machine}: {reason}.")
 	ErrAddressTaken     = i18n.Define("vms.address_taken", http.StatusConflict, "{address} can't be the address of the card {card}: {reason}.")
 	ErrAccountLimit     = i18n.Define("vms.account_limit", http.StatusConflict, "The account's machines would have {total} of {what}, and its limit is {limit}.")
+	ErrNetworkFull      = i18n.Define("vms.network_full", http.StatusConflict, "The network {network} has no free address left for the card {card}.")
 )
 
 var (
@@ -501,16 +502,13 @@ func validateMachine(ctx context.Context, obj, old *store.Object[MachineSpec, Ma
 		if s.StoragePool != "" {
 			bad("spec.storagePool", "only the server's own machines keep their disks on its storage pools")
 		}
-		// Bridges are shared by every owner's machines: a lan card would
-		// put the account's machine on the server's own network, and the
-		// isolated network is everyone's. A NAT card needs a fixed
-		// address, the only one it may send from.
+		// A lan card would put the account's machine on the server's own
+		// network. Its NAT cards are on a network of the account's own,
+		// each with a fixed address, the only one it may send from, which
+		// is chosen when left out.
 		for i, n := range s.Networks {
-			switch {
-			case n.Mode != "nat":
+			if n.Mode != "nat" {
 				bad(fmt.Sprintf("spec.networks[%d].mode", i), "an account's machine reaches the network through NAT")
-			case n.Address == "":
-				bad(fmt.Sprintf("spec.networks[%d].address", i), "give an account's network card a fixed address, the only one it may use")
 			}
 		}
 	}
@@ -561,7 +559,7 @@ func validateMachine(ctx context.Context, obj, old *store.Object[MachineSpec, Ma
 			bad(p+".path", "the root disk is mounted at /")
 		}
 	}
-	fields = append(fields, validateNetworks(s)...)
+	fields = append(fields, validateNetworks(s, obj.Scope.Level != store.ScopeServer)...)
 	if !vm {
 		if s.Firmware.Type == "bios" || s.Firmware.SecureBoot || s.Firmware.TPM {
 			bad("spec.firmware", "system containers boot with the server's kernel and have no firmware")
@@ -707,7 +705,9 @@ func validMountPath(p string) bool {
 	return strings.HasPrefix(p, "/") && p != "/" && !strings.Contains(p, "..") && !strings.ContainsAny(p, " \n\x00") && len(p) < 256
 }
 
-func validateNetworks(s MachineSpec) []i18n.FieldError {
+// validateNetworks checks a machine's network cards; an account's are
+// given their fixed addresses when they leave them out.
+func validateNetworks(s MachineSpec, account bool) []i18n.FieldError {
 	var fields []i18n.FieldError
 	bad := func(path, reason string) {
 		fields = append(fields, i18n.Field(path, i18n.ErrBadValue, "reason", reason))
@@ -738,7 +738,7 @@ func validateNetworks(s MachineSpec) []i18n.FieldError {
 				bad(p+".address", "give a nat or isolated card an IPv4 address with its prefix, such as 10.64.0.20/24")
 			}
 		}
-		if len(n.Forwards) > 0 && (n.Mode != "nat" || n.Address == "") {
+		if len(n.Forwards) > 0 && (n.Mode != "nat" || n.Address == "" && !account) {
 			bad(p+".forwards", "ports are forwarded to a nat card with a fixed address")
 		}
 		for j, f := range n.Forwards {

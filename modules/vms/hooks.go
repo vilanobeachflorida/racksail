@@ -1,6 +1,7 @@
 package vms
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -144,39 +145,47 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 			return err
 		}
 		var changes []changeset.Change
-		// A machine that no longer has a network card is taken off its
-		// bridges. Taking it off some while it stays on others needs the
-		// network module to release one bridge at a time, which its
-		// capability doesn't offer: releasing every bridge and ensuring
-		// the kept ones again in one change set would remove a bridge
-		// the machine still uses.
-		if op == "update" && len(s.Networks) == 0 && droppedBridges(ch.Before, s) {
-			if bridges, err := capabilities.Bridges.Get(caps); err == nil {
-				more, err := bridges.Release(ctx, rd, ch.ID)
-				if err != nil {
-					return err
-				}
-				changes = append(changes, more...)
-			}
-		}
+		planned := map[string]capabilities.NetworkBridge{}
 		if len(s.Networks) > 0 {
 			bridges, err := capabilities.Bridges.Get(caps)
 			if err != nil {
 				return ErrNoBridges.New("reason", reasonOf(err))
 			}
-			seen := map[string]bool{}
 			for _, n := range s.Networks {
-				key := n.Mode + "/" + n.Uplink
-				if seen[key] {
+				key := bridgeKey(n)
+				if _, ok := planned[key]; ok {
 					continue
 				}
-				seen[key] = true
-				plan, err := bridges.Ensure(ctx, rd, capabilities.BridgeRequest{Owner: o, Mode: capabilities.BridgeMode(n.Mode), Uplink: n.Uplink})
+				plan, err := bridges.Ensure(ctx, rd, bridgeRequest(o, n))
 				if err != nil {
 					return err
 				}
+				if err := keptApart(o, plan.Bridge); err != nil {
+					return err
+				}
 				changes = append(changes, plan.Changes...)
+				planned[key] = plan.Bridge
 			}
+			if o.Scope.Level != store.ScopeServer {
+				after, err := assignAddresses(ctx, rd, ch, s, planned)
+				if err != nil {
+					return err
+				}
+				if after != nil {
+					c.ChangeSet.Changes[i].After = after
+					s = MachineSpec{}
+					if err := json.Unmarshal(after, &s); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if op == "update" && droppedBridges(ch.Before, s) {
+			more, err := leaveBridges(ctx, caps, rd, o, s, planned)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, more...)
 		}
 		to, err := forwardAddresses(ctx, caps, rd, o, s)
 		if err != nil {
@@ -478,8 +487,10 @@ func checkAccountLimits(ctx context.Context, rd store.Reader, ch *changeset.Reso
 }
 
 // checkAddresses refuses a card's fixed address outside its bridge's
-// networks, and one another machine's card on the same kind of bridge
-// has, which would take that machine's traffic.
+// networks, and one another machine's card on the same bridge has, which
+// would take that machine's traffic. The bridge of an account's machine is
+// the account's own; until the change set makes it, the plan checks its
+// cards' addresses against the network it gets.
 func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
 	if !slices.ContainsFunc(s.Networks, func(n NIC) bool { return n.Address != "" }) {
 		return nil
@@ -506,7 +517,7 @@ func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.R
 			return refuse(why)
 		}
 		for _, b := range bridges {
-			if string(b.Mode) != n.Mode || len(b.Subnets) == 0 {
+			if string(b.Mode) != n.Mode || len(b.Subnets) == 0 || b.Scope != bridgeScope(ch.Scope) {
 				continue
 			}
 			i := slices.IndexFunc(b.Subnets, func(sub netip.Prefix) bool { return sub.Contains(pfx.Addr()) })
@@ -518,7 +529,7 @@ func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.R
 			}
 		}
 		for _, o := range others {
-			if o.ID == ch.ID || o.Deleted() || o.Server != ch.Server {
+			if o.ID == ch.ID || o.Deleted() || o.Server != ch.Server || bridgeScope(o.Scope) != bridgeScope(ch.Scope) {
 				continue
 			}
 			for _, on := range o.Spec.Networks {
@@ -529,6 +540,16 @@ func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.R
 		}
 	}
 	return nil
+}
+
+// bridgeScope is the scope whose bridges a machine of scope is on: its
+// own account's or reseller's, or for the server's machines the shared
+// ones, which have none.
+func bridgeScope(scope store.Scope) store.Scope {
+	if scope.Level == store.ScopeServer {
+		return store.Scope{}
+	}
+	return scope
 }
 
 // reservedOn says why addr can't be a machine's own on sub, or "" when it
@@ -644,9 +665,183 @@ func droppedBridges(before json.RawMessage, s MachineSpec) bool {
 	}
 	keep := map[string]bool{}
 	for _, n := range s.Networks {
-		keep[n.Mode+"/"+n.Uplink] = true
+		keep[bridgeKey(n)] = true
 	}
-	return slices.ContainsFunc(old.Networks, func(n NIC) bool { return !keep[n.Mode+"/"+n.Uplink] })
+	return slices.ContainsFunc(old.Networks, func(n NIC) bool { return !keep[bridgeKey(n)] })
+}
+
+// bridgeKey tells apart the bridges a machine's cards need: one for each
+// mode, and for lan one for each interface it bridges.
+func bridgeKey(n NIC) string { return n.Mode + "/" + n.Uplink }
+
+// bridgeRequest asks for the bridge of a card. An account's or reseller's
+// machine gets one of its own scope's, apart from the bridges the
+// server's machines and other tenants' are on, so it can neither take
+// another machine's address, such as one their DHCP server handed out,
+// nor reach another tenant's machines.
+func bridgeRequest(o capabilities.Owner, n NIC) capabilities.BridgeRequest {
+	return capabilities.BridgeRequest{Owner: o, Mode: capabilities.BridgeMode(n.Mode), Uplink: n.Uplink, Separate: o.Scope.Level != store.ScopeServer}
+}
+
+// keptApart refuses the bridge of an account's machine that the network
+// module didn't keep apart for the account.
+func keptApart(o capabilities.Owner, b capabilities.NetworkBridge) error {
+	if o.Scope.Level == store.ScopeServer || b.Scope == o.Scope {
+		return nil
+	}
+	return ErrNoBridges.New("reason", "it doesn't keep a network apart for each account's machines, and an account's machine shares one with nothing else")
+}
+
+// leaveBridges takes a machine off the bridges of the cards it no longer
+// has. A provider that can't take it off one bridge at a time has it
+// released from every bridge only once it has no card left: releasing
+// them all and ensuring the kept ones again in one change set would remove
+// a bridge the machine still uses.
+func leaveBridges(ctx context.Context, caps *capabilities.Registry, rd store.Reader, o capabilities.Owner, s MachineSpec, kept map[string]capabilities.NetworkBridge) ([]changeset.Change, error) {
+	alloc, err := capabilities.Bridges.Get(caps)
+	if err != nil {
+		return nil, nil
+	}
+	if len(s.Networks) == 0 {
+		return alloc.Release(ctx, rd, o.ID)
+	}
+	leaver, ok := alloc.(capabilities.BridgeLeaver)
+	if !ok {
+		return nil, nil
+	}
+	list, err := alloc.Bridges(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
+	stay := map[store.ID]bool{}
+	for _, b := range kept {
+		stay[b.ID] = true
+	}
+	var out []changeset.Change
+	for _, b := range list {
+		if stay[b.ID] || !slices.Contains(b.Users, o.ID) {
+			continue
+		}
+		more, err := leaver.Leave(ctx, rd, o.ID, b.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
+}
+
+// assignAddresses gives each NAT card of an account's machine without an
+// address one of the account's own network: the one it had before, or
+// else the first one no other machine's card has. It refuses an address
+// outside that network. It returns the machine's spec as the change set
+// then has it, which the preview shows, or nil when it stays as it was.
+func assignAddresses(ctx context.Context, rd store.Reader, ch changeset.ResourceChange, s MachineSpec, bridges map[string]capabilities.NetworkBridge) (json.RawMessage, error) {
+	var before MachineSpec
+	if len(ch.Before) > 0 {
+		_ = json.Unmarshal(ch.Before, &before)
+	}
+	others, err := listMachines(ctx, rd, nil)
+	if err != nil {
+		return nil, err
+	}
+	taken := map[netip.Addr]bool{}
+	for _, o := range others {
+		if o.ID == ch.ID || o.Deleted() || o.Server != ch.Server || o.Scope != ch.Scope {
+			continue
+		}
+		for _, n := range o.Spec.Networks {
+			if p, err := netip.ParsePrefix(n.Address); err == nil {
+				taken[p.Addr()] = true
+			}
+		}
+	}
+	for _, n := range s.Networks {
+		if p, err := netip.ParsePrefix(n.Address); err == nil {
+			taken[p.Addr()] = true
+		}
+	}
+	assigned := map[int]string{}
+	for i, n := range s.Networks {
+		if n.Mode != "nat" {
+			continue
+		}
+		b := bridges[bridgeKey(n)]
+		i4 := slices.IndexFunc(b.Subnets, func(p netip.Prefix) bool { return p.Addr().Is4() })
+		if i4 < 0 {
+			return nil, ErrNoBridges.New("reason", "the account's network has no IPv4 addresses")
+		}
+		sub := b.Subnets[i4].Masked()
+		if n.Address != "" {
+			p, err := netip.ParsePrefix(n.Address)
+			if err != nil || p.Bits() != sub.Bits() || !sub.Contains(p.Addr()) {
+				return nil, ErrAddressTaken.New("address", n.Address, "card", n.Name, "reason", "the account's network is "+sub.String())
+			}
+			continue
+		}
+		addr, ok := previousAddress(before, n.Name, sub, taken)
+		if !ok {
+			addr, ok = freeAddress(sub, taken)
+		}
+		if !ok {
+			return nil, ErrNetworkFull.New("network", sub.String(), "card", n.Name)
+		}
+		taken[addr] = true
+		assigned[i] = netip.PrefixFrom(addr, sub.Bits()).String()
+	}
+	if len(assigned) == 0 {
+		return nil, nil
+	}
+	return setAddresses(ch.After, assigned)
+}
+
+// previousAddress is the address a card of the same name had before, when
+// it is still one of the network's own and nothing else took it since.
+func previousAddress(before MachineSpec, card string, sub netip.Prefix, taken map[netip.Addr]bool) (netip.Addr, bool) {
+	for _, n := range before.Networks {
+		if n.Name != card {
+			continue
+		}
+		p, err := netip.ParsePrefix(n.Address)
+		if err == nil && p.Bits() == sub.Bits() && sub.Contains(p.Addr()) && !taken[p.Addr()] && reservedOn(sub, p.Addr()) == "" {
+			return p.Addr(), true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+// freeAddress is the first address of an IPv4 network that is no host's
+// but the guests', after the gateway, and that nothing has taken.
+func freeAddress(sub netip.Prefix, taken map[netip.Addr]bool) (netip.Addr, bool) {
+	for a := sub.Addr(); sub.Contains(a); a = a.Next() {
+		if reservedOn(sub, a) == "" && !taken[a] {
+			return a, true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+// setAddresses writes the addresses chosen for some cards, by their index,
+// into a machine's spec, leaving the rest of it as it was written.
+func setAddresses(raw json.RawMessage, assigned map[int]string) (json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	cards, _ := doc["networks"].([]any)
+	for i, addr := range assigned {
+		if i >= len(cards) {
+			return nil, fmt.Errorf("the machine has no network card %d", i)
+		}
+		card, ok := cards[i].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("network card %d isn't an object", i)
+		}
+		card["address"] = addr
+	}
+	return json.Marshal(doc)
 }
 
 // waitRetry is how long a machine that waited for its bridge waits before

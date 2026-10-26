@@ -674,7 +674,7 @@ var userValuePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 // deviceKeys are the settings each device type may have, beyond its type.
 var deviceKeys = map[string][]string{
 	"disk": {"path", "pool", "size", "source", "boot.priority", "io.bus", "readonly"},
-	"nic":  {"nictype", "parent", "hwaddr", "name", "vlan", "boot.priority", "ipv4.address", "security.mac_filtering", "security.ipv4_filtering", "security.ipv6_filtering", "security.port_isolation"},
+	"nic":  {"nictype", "parent", "hwaddr", "name", "vlan", "boot.priority", "ipv4.address", "ipv6.address", "security.mac_filtering", "security.ipv4_filtering", "security.ipv6_filtering", "security.port_isolation"},
 	"tpm":  {"path"},
 	"pci":  {"address"},
 	"gpu":  {"gputype", "pci"},
@@ -725,9 +725,16 @@ func (s InstanceSpec) checkDevice(name string, d Device, volumes map[string]Volu
 				return fmt.Errorf("vlan: %w", err)
 			}
 		}
-		if v, ok := d["ipv4.address"]; ok {
+		// none, with security.ipv4_filtering or ipv6_filtering, lets the
+		// card send nothing of that family.
+		if v, ok := d["ipv4.address"]; ok && v != "none" {
 			if a, err := netip.ParseAddr(v); err != nil || !a.Is4() {
-				return fmt.Errorf("ipv4.address: %q isn't an IPv4 address", v)
+				return fmt.Errorf("ipv4.address: %q is neither none nor an IPv4 address", v)
+			}
+		}
+		if v, ok := d["ipv6.address"]; ok && v != "none" {
+			if a, err := netip.ParseAddr(v); err != nil || !a.Is6() || a.Is4In6() {
+				return fmt.Errorf("ipv6.address: %q is neither none nor an IPv6 address", v)
 			}
 		}
 		for _, k := range []string{"security.mac_filtering", "security.ipv4_filtering", "security.ipv6_filtering", "security.port_isolation"} {
