@@ -2,7 +2,7 @@
   "error.shares.name_taken": "There is already a share called {value}.",
   "error.shares.user_taken": "There is already a share user called {value}.",
   "error.shares.group_taken": "There is already a share group called {value}.",
-  "error.shares.no_snapshots": "{share}'s pool can't take snapshots, so the share has none. Snapshots need a Btrfs pool.",
+  "error.shares.no_snapshots": "{share}'s pool can't take snapshots, so the share has none. Snapshots need a pool that keeps its files on Btrfs.",
   "error.shares.no_quotas": "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.",
   "error.shares.no_pool": "There is no storage pool to keep shares in yet. Make one on the storage screen first.",
   "error.shares.pool_read_only": "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.",

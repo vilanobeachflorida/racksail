@@ -307,7 +307,10 @@ func TestPoolChecks(t *testing.T) {
 		SizeBytes: 1 << 40, FreeBytes: 1 << 40, Healthy: true}
 	adopted := capabilities.StoragePool{ID: store.NewID("pool"), Name: "old", Type: "btrfs", Mount: "/mnt/racksail/old",
 		SizeBytes: 1 << 40, FreeBytes: 1 << 40, Snapshots: true, Quotas: true, Healthy: true, ReadOnly: true}
-	te := newEnv(t, zfs, parity, adopted)
+	// An mdadm array formatted with Btrfs keeps volumes as subvolumes.
+	md := capabilities.StoragePool{ID: store.NewID("pool"), Name: "mirror", Type: "mdadm", Mount: "/mnt/racksail/mirror",
+		SizeBytes: 1 << 40, FreeBytes: 1 << 40, Snapshots: true, Quotas: true, Healthy: true}
+	te := newEnv(t, zfs, parity, adopted, md)
 	server := store.ServerScope()
 	for _, c := range []struct {
 		name string
@@ -323,6 +326,8 @@ func TestPoolChecks(t *testing.T) {
 		}
 	}
 	te.apply(t, "Share on ZFS", create(t, Share.Name(), "", server, ShareSpec{Name: "D", QuotaBytes: 1 << 30}, nil))
+	te.apply(t, "Snapshots on the array", create(t, Share.Name(), "", server, ShareSpec{Name: "E", Pool: md.ID,
+		Snapshots: Snapshots{Enabled: true}}, nil))
 }
 
 func hasField(err error, def *i18n.Def) bool {

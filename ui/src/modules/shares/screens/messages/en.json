@@ -87,7 +87,7 @@
   "shares.form.keepDaysHelp": "0 keeps them until someone empties the bin.",
   "shares.form.snapshots": "Snapshots",
   "shares.form.snapshotsHelp": "Read-only copies of the share on a schedule, which Windows shows as previous versions.",
-  "shares.form.snapshotsUnavailable": "Snapshots need a Btrfs pool.",
+  "shares.form.snapshotsUnavailable": "Snapshots need a pool that keeps its files on Btrfs.",
   "shares.form.schedule": "How often",
   "shares.form.keep": "How many to keep",
   "shares.form.nfs": "NFS clients",

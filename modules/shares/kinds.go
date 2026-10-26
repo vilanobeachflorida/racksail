@@ -15,7 +15,7 @@ var (
 	ErrShareNameTaken = i18n.Define("shares.name_taken", http.StatusConflict, "There is already a share called {value}.")
 	ErrUserNameTaken  = i18n.Define("shares.user_taken", http.StatusConflict, "There is already a share user called {value}.")
 	ErrGroupNameTaken = i18n.Define("shares.group_taken", http.StatusConflict, "There is already a share group called {value}.")
-	ErrNoSnapshots    = i18n.Define("shares.no_snapshots", http.StatusConflict, "{share}'s pool can't take snapshots, so the share has none. Snapshots need a Btrfs pool.")
+	ErrNoSnapshots    = i18n.Define("shares.no_snapshots", http.StatusConflict, "{share}'s pool can't take snapshots, so the share has none. Snapshots need a pool that keeps its files on Btrfs.")
 	ErrNoQuotas       = i18n.Define("shares.no_quotas", http.StatusConflict, "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.")
 	ErrNoPool         = i18n.Define("shares.no_pool", http.StatusConflict, "There is no storage pool to keep shares in yet. Make one on the storage screen first.")
 	ErrPoolReadOnly   = i18n.Define("shares.pool_read_only", http.StatusConflict, "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.")

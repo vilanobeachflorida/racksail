@@ -160,8 +160,9 @@ func poolOf(ctx context.Context, rd store.Reader, storage capabilities.StorageAl
 }
 
 // snapshotsIn reports whether a pool's volumes take the snapshots shares
-// keep, which are Btrfs's.
-func snapshotsIn(p capabilities.StoragePool) bool { return p.Snapshots && p.Type == "btrfs" }
+// keep, which are Btrfs's: those of a Btrfs pool, or of an mdadm array
+// formatted with Btrfs. A ZFS pool's datasets snapshot another way.
+func snapshotsIn(p capabilities.StoragePool) bool { return p.Snapshots && p.Type != "zfs" }
 
 // snapshotsPossible refuses snapshots of a share whose pool can't take
 // them.

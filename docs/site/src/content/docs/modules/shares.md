@@ -66,7 +66,7 @@ Turn on **snapshots** and the share is snapshotted every hour, day or week, keep
 
 On Windows, right-click a file or folder in the share and choose **Restore previous versions** to open, copy or restore it as it was in any snapshot. **Take a snapshot** on the share's page takes one now, such as before reorganizing a folder, and the page lists the snapshots there are. When a scheduled snapshot can't be taken, the share's page says why, and it's tried again an hour later.
 
-Snapshots need a Btrfs pool.
+Snapshots need a pool that keeps its files on Btrfs: a Btrfs pool, or an mdadm array formatted with Btrfs.
 
 ## NFS
 
