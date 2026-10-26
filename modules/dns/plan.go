@@ -332,6 +332,12 @@ func (r zoneReconciler) ApplyAction(ctx context.Context, req reconcile.ActionReq
 // record's set to the outside DNS service of an external zone.
 type recordReconciler struct{ m *Module }
 
+// plannedReader is how a change set being planned is read: it knows which
+// resources the change set changed so far.
+type plannedReader interface {
+	Planned(id store.ID) bool
+}
+
 func (recordReconciler) Kind() string { return Record.Name() }
 
 // Concurrency is one: records of one zone share its file.
@@ -358,6 +364,13 @@ func (r recordReconciler) Plan(ctx context.Context, req reconcile.Request) (reco
 		return reconcile.Plan{}, nil
 	case z.Spec.mode() == ModeExternal:
 		return reconcile.Plan{Effects: []system.Effect{syncEffect(z, absoluteName(rec.Spec.Name, z.Spec.Name)+" "+string(rec.Spec.Type))}}, nil
+	}
+	// A change set that changes the zone before its records, as an import
+	// that creates it does, lists publishing the zone's file with the
+	// zone's own plan; its records don't list it again, once each, which
+	// for thousands of them would be most of what the change set holds.
+	if p, ok := req.Read.(plannedReader); ok && p.Planned(z.ID) {
+		return reconcile.Plan{}, nil
 	}
 	// The zone's file is built when the record is applied: a change set of
 	// many records, as an import makes, plans each of them on top of the

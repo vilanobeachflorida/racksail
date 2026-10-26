@@ -20,6 +20,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
@@ -478,6 +479,17 @@ func TestImportAnnouncedOnceApplied(t *testing.T) {
 		"scope": scope, "name": "example.net", "source": "transfer",
 		"records": []ImportedRecord{{Name: "@", Type: TypeA, Value: "203.0.113.10"}, {Name: "www", Type: TypeCNAME, Value: "example.net"}},
 	})
+	// The zone's plan lists publishing its file, and its records don't
+	// list it again.
+	writes := 0
+	for _, eff := range first.Effects {
+		if eff.Type == system.EffectFile && eff.Target == zoneFilePath("example.net") {
+			writes++
+		}
+	}
+	if writes != 1 {
+		t.Errorf("the preview writes the zone's file %d times: %+v", writes, first.Effects)
+	}
 	importEvents(t, e, 0)
 	cs := apply(first.ID)
 	if cs.Title != "Import example.net from a zone transfer" {
