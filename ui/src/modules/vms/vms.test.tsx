@@ -1,7 +1,7 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { pseudoMessage } from "@/lib/pseudo";
@@ -9,12 +9,27 @@ import { untranslatedText } from "@/test/pseudo";
 import { fakeApi, json, renderApp, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import type { HostReport, PCIReport } from "./api";
+import { loadVmsMessages } from "./i18n";
 import vms from "./index";
 import english from "./messages/en.json";
 import errors from "./messages/errors/en.json";
 import screens from "./screens/messages/en.json";
 
 const messages = { ...shellMessages, ...english };
+
+// The screens and their words load the first time one shows, as in the
+// panel; loading them up front keeps the first test from timing out on a
+// busy machine while they are compiled.
+beforeAll(async () => {
+  await Promise.all([
+    import("./screens/machines"),
+    import("./screens/machine"),
+    import("./screens/new"),
+    import("./screens/isos"),
+    import("./screens/host"),
+    loadVmsMessages("en"),
+  ]);
+}, 60_000);
 
 function pci(address: string, fields: Partial<PCIReport> = {}): PCIReport {
   return {
