@@ -148,7 +148,7 @@ func TestPlanFields(t *testing.T) {
 		"feature":         {func(p *PlanSpec) { p.Features = []string{"Always On"} }, "spec.features[0]"},
 		"twice":           {func(p *PlanSpec) { p.Features = []string{"ssh", "ssh"} }, "spec.features[1]"},
 		"isolation":       {func(p *PlanSpec) { p.Isolation = "jail" }, "spec.isolation"},
-		"backups":         {func(p *PlanSpec) { p.Backups.Frequency = "hourly" }, "spec.backups.frequency"},
+		"backups":         {func(p *PlanSpec) { p.Backups.Frequency = "monthly" }, "spec.backups.frequency"},
 		"action":          {func(p *PlanSpec) { p.OverLimit.Action = "delete" }, "spec.overLimit.action"},
 		"action of meter": {func(p *PlanSpec) { p.OverLimit.Meters = map[string]OverLimitAction{MeterDisk: "warn"} }, "spec.overLimit.meters.hosting.disk"},
 		"throttle cpu": {func(p *PlanSpec) {

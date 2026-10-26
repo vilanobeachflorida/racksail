@@ -24,6 +24,7 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 		capabilities.Archive.Provide(archive{m: m}),
 		capabilities.Monitoring.Provide(monitor{m: m}),
 		capabilities.Suspensions.Provide(suspensions{m: m}),
+		capabilities.Plans.Provide(plans{m: m}),
 	}
 }
 

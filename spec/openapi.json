@@ -11462,9 +11462,10 @@
         "additionalProperties": false,
         "properties": {
           "frequency": {
-            "description": "How often the accounts are backed up: never, every day or every week; daily when left out",
+            "description": "How often the accounts are backed up: never, every hour, every day or every week; daily when left out",
             "enum": [
               "none",
+              "hourly",
               "daily",
               "weekly"
             ],
@@ -11474,6 +11475,13 @@
             "description": "How many daily backups are kept",
             "format": "int64",
             "maximum": 366,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "keepHourly": {
+            "description": "How many hourly backups are kept",
+            "format": "int64",
+            "maximum": 168,
             "minimum": 0,
             "type": "integer"
           },

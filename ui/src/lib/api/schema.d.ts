@@ -12161,15 +12161,20 @@ export interface components {
         };
         HostingPlanBackups: {
             /**
-             * @description How often the accounts are backed up: never, every day or every week; daily when left out
+             * @description How often the accounts are backed up: never, every hour, every day or every week; daily when left out
              * @enum {string}
              */
-            frequency?: "none" | "daily" | "weekly";
+            frequency?: "none" | "hourly" | "daily" | "weekly";
             /**
              * Format: int64
              * @description How many daily backups are kept
              */
             keepDaily?: number;
+            /**
+             * Format: int64
+             * @description How many hourly backups are kept
+             */
+            keepHourly?: number;
             /**
              * Format: int64
              * @description How many monthly backups are kept

@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -63,7 +64,8 @@ const (
 // PlanBackups is a plan's backup policy, which the backups module follows
 // for the accounts on the plan.
 type PlanBackups struct {
-	Frequency   string `json:"frequency,omitempty" enum:"none,daily,weekly" doc:"How often the accounts are backed up: never, every day or every week; daily when left out"`
+	Frequency   string `json:"frequency,omitempty" enum:"none,hourly,daily,weekly" doc:"How often the accounts are backed up: never, every hour, every day or every week; daily when left out"`
+	KeepHourly  int    `json:"keepHourly,omitempty" minimum:"0" maximum:"168" doc:"How many hourly backups are kept"`
 	KeepDaily   int    `json:"keepDaily,omitempty" minimum:"0" maximum:"366" doc:"How many daily backups are kept"`
 	KeepWeekly  int    `json:"keepWeekly,omitempty" minimum:"0" maximum:"260" doc:"How many weekly backups are kept"`
 	KeepMonthly int    `json:"keepMonthly,omitempty" minimum:"0" maximum:"120" doc:"How many monthly backups are kept"`
@@ -116,7 +118,7 @@ const (
 	defaultThrottleIO      = 10
 	minAccountMemory       = 32 << 20
 	minAccountProcesses    = 16
-	defaultBackupFrequency = "daily"
+	defaultBackupFrequency = capabilities.BackupDaily
 )
 
 // warnPercent is the plan's warning threshold.
@@ -262,9 +264,9 @@ func planFields(spec PlanSpec, prefix string) []i18n.FieldError {
 		bad("isolation", "use sandbox, container or vm")
 	}
 	switch spec.Backups.Frequency {
-	case "", "none", "daily", "weekly":
+	case "", capabilities.BackupNone, capabilities.BackupHourly, capabilities.BackupDaily, capabilities.BackupWeekly:
 	default:
-		bad("backups.frequency", "use none, daily or weekly")
+		bad("backups.frequency", "use none, hourly, daily or weekly")
 	}
 	o := spec.OverLimit
 	if o.Action != "" && !slices.Contains(overLimitActions, o.Action) {
@@ -409,4 +411,48 @@ func sortedLimits(limits map[string]int64) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// plans answers what the plan an account is on gives it, for the modules
+// that offer what a plan decides beyond its limits.
+type plans struct{ m *Module }
+
+var _ capabilities.AccountPlans = plans{}
+
+// Plan implements capabilities.AccountPlans: the plan the account's
+// customer names, with the account's own limits in place of the plan's.
+// An account whose plan is gone is held to none.
+func (plans) Plan(ctx context.Context, rd store.Reader, acct store.ID) (capabilities.AccountPlan, bool, error) {
+	sub, err := customerOf(ctx, rd, acct)
+	if err != nil || sub == nil {
+		return capabilities.AccountPlan{}, false, err
+	}
+	plan, err := Plan.Get(ctx, rd, sub.Spec.Plan)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return capabilities.AccountPlan{}, false, nil
+		}
+		return capabilities.AccountPlan{}, false, err
+	}
+	return accountPlan(plan, sub.Spec), true, nil
+}
+
+// accountPlan is what a plan gives an account on it.
+func accountPlan(plan *store.Object[PlanSpec, PlanStatus], sub CustomerSpec) capabilities.AccountPlan {
+	p := plan.Spec
+	isolation := capabilities.PlanIsolation(p.Isolation)
+	if isolation == "" {
+		isolation = capabilities.IsolationSandbox
+	}
+	backups := capabilities.PlanBackups{
+		Frequency: p.Backups.Frequency, KeepHourly: p.Backups.KeepHourly, KeepDaily: p.Backups.KeepDaily,
+		KeepWeekly: p.Backups.KeepWeekly, KeepMonthly: p.Backups.KeepMonthly,
+	}
+	if backups.Frequency == "" {
+		backups.Frequency = defaultBackupFrequency
+	}
+	return capabilities.AccountPlan{
+		ID: plan.ID, Name: p.Name, Code: p.Code, Limits: sub.Limits(p), Shell: p.Shell, Isolation: isolation,
+		DedicatedIP: p.DedicatedIP, Features: slices.Clone(p.Features), Backups: backups,
+	}
 }

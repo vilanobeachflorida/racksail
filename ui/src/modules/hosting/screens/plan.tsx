@@ -44,7 +44,10 @@ import {
 } from "../components";
 import { m } from "../ids";
 
-/** Features plans turn on, which the other modules read from an account's plan. */
+/**
+ * Features plans turn on, by the names the modules that offer them read
+ * through hosting.plans, in the server's order (capabilities.PlanFeatures).
+ */
 export const knownFeatures = [
   "always-on",
   "git-deploy",
@@ -59,6 +62,11 @@ export const knownFeatures = [
   "assistant",
   "analytics",
 ] as const;
+
+type BackupFrequency = NonNullable<NonNullable<PlanSpec["backups"]>["frequency"]>;
+
+/** How often a plan's accounts can be backed up, as the plan screen offers it. */
+const backupFrequencies: readonly BackupFrequency[] = ["hourly", "daily", "weekly", "none"];
 
 const gib = 1024 ** 3;
 
@@ -437,7 +445,10 @@ export default function PlanEditor() {
               >
                 {t(m("hosting.plan.dedicatedIp"))}
               </LabelledSwitch>
-              <Field label={t(m("hosting.plan.isolation"))}>
+              <Field
+                label={t(m("hosting.plan.isolation"))}
+                description={t(m("hosting.plan.isolationHelp"))}
+              >
                 {(control) => (
                   <Select
                     value={draft.isolation ?? "sandbox"}
@@ -458,7 +469,10 @@ export default function PlanEditor() {
               </Field>
             </div>
             <fieldset className="flex flex-col gap-2">
-              <legend className="mb-2 font-medium text-sm">{t(m("hosting.plan.turnsOn"))}</legend>
+              <legend className="mb-1 font-medium text-sm">{t(m("hosting.plan.turnsOn"))}</legend>
+              <p className="mb-2 text-muted-foreground text-xs">
+                {t(m("hosting.plan.turnsOnHelp"))}
+              </p>
               <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
                 {knownFeatures.map((feature) => {
                   const on = (draft.features ?? []).includes(feature);
@@ -486,20 +500,18 @@ export default function PlanEditor() {
             title={t(m("hosting.plan.backups"))}
             description={t(m("hosting.plan.backupsHelp"))}
           >
-            <div className="grid gap-4 md:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
               <Field label={t(m("hosting.plan.frequency"))}>
                 {(control) => (
                   <Select
                     value={backups.frequency ?? "daily"}
-                    onValueChange={(v) =>
-                      setBackups({ frequency: v as "none" | "daily" | "weekly" })
-                    }
+                    onValueChange={(v) => setBackups({ frequency: v as BackupFrequency })}
                   >
                     <SelectTrigger {...control}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {(["daily", "weekly", "none"] as const).map((v) => (
+                      {backupFrequencies.map((v) => (
                         <SelectItem key={v} value={v}>
                           {t(m("hosting.plan.frequencyValue"), { frequency: v })}
                         </SelectItem>
@@ -508,6 +520,11 @@ export default function PlanEditor() {
                   </Select>
                 )}
               </Field>
+              <NumberField
+                label={t(m("hosting.plan.keepHourly"))}
+                value={backups.keepHourly === undefined ? "" : String(backups.keepHourly)}
+                onChange={(v) => setBackups({ keepHourly: num(v) })}
+              />
               <NumberField
                 label={t(m("hosting.plan.keepDaily"))}
                 value={backups.keepDaily === undefined ? "" : String(backups.keepDaily)}

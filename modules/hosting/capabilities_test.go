@@ -347,3 +347,74 @@ func TestMonitoring(t *testing.T) {
 		t.Error("the last round's time is missing")
 	}
 }
+
+// Other modules read what an account's plan gives it through
+// hosting.plans, by its customer, with the account's own limits in place
+// of the plan's, and against the change set that moves it to another plan.
+func TestPlansCapability(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	gold := starter
+	gold.Name, gold.Code = "Gold", "gold"
+	gold.Shell, gold.Isolation, gold.DedicatedIP = true, IsolationContainer, true
+	gold.Features = []string{capabilities.FeatureCron, capabilities.FeatureGitDeploy}
+	gold.Backups = PlanBackups{Frequency: capabilities.BackupHourly, KeepHourly: 24, KeepDaily: 7}
+	plan := e.plan(t, store.ServerScope(), starter)
+	better := e.plan(t, store.ServerScope(), gold)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+
+	plans, err := capabilities.Plans.Get(e.Services.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, has, err := plans.Plan(ctx, e.Store, acct)
+	if err != nil || !has {
+		t.Fatalf("plan = %+v, %v, %v", got, has, err)
+	}
+	if got.ID != plan || got.Name != "Starter" || got.Code != "starter" || got.Shell || got.Isolation != capabilities.IsolationSandbox ||
+		len(got.Features) != 0 || got.Backups.Frequency != capabilities.BackupDaily || got.Limits[MeterSites] != 2 {
+		t.Errorf("starter = %+v", got)
+	}
+	// An account's own limits take the place of its plan's.
+	sub, err := Customer.Get(ctx, e.Store, cust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := sub.Spec
+	spec.Overrides = map[string]int64{MeterSites: 5}
+	e.MustApply(t, changeset.Request{Title: "More sites", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Customer.Name(), ID: cust, Revision: sub.Revision, Spec: modulestest.JSON(t, spec),
+	}}})
+	if got, _, _ := plans.Plan(ctx, e.Store, acct); got.Limits[MeterSites] != 5 || got.Limits[MeterDisk] != 5*gib {
+		t.Errorf("limits = %v", got.Limits)
+	}
+
+	// A change set that moves the account answers with the plan it moves
+	// it to, as the hooks of what it also changes see it.
+	sub, _ = Customer.Get(ctx, e.Store, cust)
+	spec = sub.Spec
+	spec.Plan = better
+	planned := store.NewOverlay(e.Store, e.Kinds)
+	r, err := e.Store.Get(ctx, cust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Spec = modulestest.JSON(t, spec)
+	planned.Put(r)
+	moved, has, err := plans.Plan(ctx, planned, acct)
+	if err != nil || !has || moved.ID != better || !moved.Shell || moved.Isolation != capabilities.IsolationContainer || !moved.DedicatedIP ||
+		!moved.Has(capabilities.FeatureCron) || moved.Has(capabilities.FeatureStaging) ||
+		moved.Backups != (capabilities.PlanBackups{Frequency: capabilities.BackupHourly, KeepHourly: 24, KeepDaily: 7}) {
+		t.Errorf("moved = %+v, %v, %v", moved, has, err)
+	}
+	if got, _, _ := plans.Plan(ctx, e.Store, acct); got.ID != plan {
+		t.Errorf("the store's plan = %s", got.ID)
+	}
+
+	// An account without hosting is on no plan.
+	other := e.account(t, "other", "")
+	if _, has, err := plans.Plan(ctx, e.Store, other); has || err != nil {
+		t.Errorf("an account without hosting has a plan: %v", err)
+	}
+}
