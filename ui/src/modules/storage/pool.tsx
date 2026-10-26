@@ -475,8 +475,13 @@ function PoolDetail() {
   // server plans it: a parity pool's data disks and a ZFS pool's disks are
   // only replaced, and a parity pool only gives up its highest parity level.
   const lastParity = (spec.disks ?? []).filter((d) => d.role === "parity").at(-1)?.serial;
+  // A Btrfs or ZFS pool taken in encrypted keeps the disks it came with.
+  const keepsDisks = spec.type !== "parity" && (spec.disks ?? []).some((d) => d.encrypted);
   const dataDisks = (spec.disks ?? []).filter((d) => (d.role ?? "data") === "data").length;
   const takeOut = (d: PoolDevice): string | undefined => {
+    if (keepsDisks) {
+      return undefined;
+    }
     switch (spec.type) {
       case "btrfs":
         return "btrfs";
@@ -752,10 +757,12 @@ function PoolDetail() {
                   {intl.formatMessage(m("storage.pool.balance"))}
                 </Button>
               ) : null}
-              <Button variant="outline" onClick={addDisk} disabled={free.length === 0}>
-                <Plus aria-hidden="true" />
-                {intl.formatMessage(m("storage.pool.addDisk"))}
-              </Button>
+              {keepsDisks ? null : (
+                <Button variant="outline" onClick={addDisk} disabled={free.length === 0}>
+                  <Plus aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.addDisk"))}
+                </Button>
+              )}
             </>
           ) : null
         }
@@ -820,7 +827,7 @@ function PoolDetail() {
                     ) : null}
                   </TableCell>
                   <TableCell className="text-end">
-                    {canAct && !spec.readOnly ? (
+                    {canAct && !spec.readOnly && !keepsDisks ? (
                       <span className="inline-flex gap-2">
                         <Button
                           size="sm"

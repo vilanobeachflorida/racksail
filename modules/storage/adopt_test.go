@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -331,5 +333,34 @@ func TestAdoptEncryptedUnraidPool(t *testing.T) {
 	resync(t, e, pool)
 	if _, ok := mounted(t, e.Machine, "/mnt/racksail/cache"); !ok {
 		t.Fatal("the pool isn't mounted after the restart")
+	}
+}
+
+func TestTakenInDisksKeepWhatTheyHold(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	unraidDisks(t, e)
+	plan, err := adopt(t, e, unraidPool(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Take the array in", Changes: plan.Changes})
+	p := getPool(t, e, plan.Pool.ID)
+	// A disk said to hold no filesystem of its own would be formatted.
+	for _, change := range []func(d *PoolDisk){
+		func(d *PoolDisk) { d.FileSystem = "" },
+		func(d *PoolDisk) { d.Encrypted = true },
+		func(d *PoolDisk) { d.Partition = 0 },
+	} {
+		spec := p.Spec
+		spec.Disks = slices.Clone(spec.Disks)
+		i := slices.IndexFunc(spec.Disks, func(d PoolDisk) bool { return d.Role == RoleData })
+		change(&spec.Disks[i])
+		_, err := e.Submit(t, changeset.Request{Title: "Change", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Pool.Name(), ID: p.ID, Spec: jsonOf(t, spec)}}})
+		var invalid *i18n.Error
+		if !errors.As(err, &invalid) || !slices.ContainsFunc(invalid.Fields, func(f i18n.FieldError) bool {
+			return f.Path == fmt.Sprintf("spec.disks[%d]", i) && strings.Contains(f.Message, "can't change")
+		}) {
+			t.Fatalf("changed what a disk taken in holds: %v", err)
+		}
 	}
 }

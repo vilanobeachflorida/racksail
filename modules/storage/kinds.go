@@ -673,6 +673,18 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 				bad("spec.disks", reason)
 			}
 		}
+		// What a disk holds is what it held: a disk said to hold nothing of
+		// its own would be formatted.
+		for i, d := range s.Disks {
+			j := slices.IndexFunc(old.Spec.Disks, func(o PoolDisk) bool { return o.Serial == d.Serial })
+			if j < 0 {
+				continue
+			}
+			o := old.Spec.Disks[j]
+			if d.FileSystem != o.FileSystem || d.Partition != o.Partition || d.Encrypted != o.Encrypted || d.ZPool != o.ZPool {
+				bad(fmt.Sprintf("spec.disks[%d]", i), "a disk's filesystem, partition and encryption can't change")
+			}
+		}
 	} else if s.ReadOnly && s.Import == nil {
 		bad("spec.readOnly", "only a pool that takes disks in starts read-only")
 	}
