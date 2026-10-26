@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -318,14 +320,25 @@ func forwardAddresses(ctx context.Context, caps *capabilities.Registry, rd store
 }
 
 // serverPorts are the ports the server serves itself, by protocol and
-// port, with what for: SSH, websites, the panel, the hub servers reach
-// the panel through, Incus's moves between servers and every module's.
-func serverPorts() map[string]string {
+// port, with what for: SSH, the edge's websites and the panel where the
+// configuration has them listen, the hub servers reach the panel through,
+// Incus's moves between servers and every module's.
+func serverPorts(cfg config.Config) map[string]string {
 	out := map[string]string{
-		"tcp/22": "SSH", "tcp/80": "websites", "tcp/443": "websites", "udp/443": "websites", "tcp/8443": "the panel",
+		"tcp/22": "SSH",
 		"tcp/" + strconv.Itoa(agent.DefaultHubPort): "the panel's hub",
 		"tcp/" + strconv.Itoa(system.MigrationPort): "moving machines between servers",
 	}
+	listens := func(addr, fallback string) string {
+		if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
+			return port
+		}
+		return fallback
+	}
+	https := listens(cfg.Edge.HTTPS, "443")
+	out["tcp/"+listens(cfg.Edge.HTTP, "80")] = "websites"
+	out["tcp/"+https], out["udp/"+https] = "websites", "websites"
+	out["tcp/"+listens(cfg.Panel.Listen, "8443")] = "the panel"
 	for _, mod := range modules.Default().All() {
 		man := mod.Manifest()
 		for _, p := range man.Ports {
@@ -340,7 +353,7 @@ func serverPorts() map[string]string {
 // checkForwards refuses forwards of ports that aren't the machine's to
 // take: one the server serves itself, and one another machine on the
 // same server forwards already on the same addresses.
-func checkForwards(ctx context.Context, caps *capabilities.Registry, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
+func checkForwards(ctx context.Context, caps *capabilities.Registry, cfg config.Config, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
 	if !slices.ContainsFunc(s.Networks, func(n NIC) bool { return len(n.Forwards) > 0 }) {
 		return nil
 	}
@@ -379,7 +392,7 @@ func checkForwards(ctx context.Context, caps *capabilities.Registry, rd store.Re
 	overlap := func(a, b []netip.Addr) bool {
 		return len(a) == 0 || len(b) == 0 || slices.ContainsFunc(a, func(x netip.Addr) bool { return slices.Contains(b, x) })
 	}
-	reserved := serverPorts()
+	reserved := serverPorts(cfg)
 	for _, n := range s.Networks {
 		for _, f := range n.Forwards {
 			key := f.Protocol + "/" + strconv.Itoa(f.Port)
@@ -448,7 +461,11 @@ func (m *Module) validateMachine(ctx context.Context, c *hooks.Context) error {
 	if err := checkAccountLimits(ctx, rd, ch, s); err != nil {
 		return err
 	}
-	return checkForwards(ctx, caps, rd, ch, s)
+	var cfg config.Config
+	if svc := m.services(); svc != nil {
+		cfg = svc.Config
+	}
+	return checkForwards(ctx, caps, cfg, rd, ch, s)
 }
 
 // checkAccountLimits keeps an account's machines, which Incus runs outside
