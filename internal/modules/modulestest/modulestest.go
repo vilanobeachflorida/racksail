@@ -562,7 +562,14 @@ type Use struct {
 // needs are registered with deps, or stand-ins of them (StandIn).
 func Lifecycle(t *testing.T, mod modules.Module, use Use, deps ...modules.Module) *Env {
 	t.Helper()
-	e := New(t, Options{}, append(deps, mod)...)
+	return LifecycleWith(t, Options{}, mod, use, deps...)
+}
+
+// LifecycleWith is Lifecycle on a panel set up by opts, such as one with
+// fakes of what the panel provides itself, as the edge's publishing.
+func LifecycleWith(t *testing.T, opts Options, mod modules.Module, use Use, deps ...modules.Module) *Env {
+	t.Helper()
+	e := New(t, opts, append(deps, mod)...)
 	id := mod.Manifest().ID
 	var packages []string
 	for _, u := range mod.Manifest().Upstream {

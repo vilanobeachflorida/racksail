@@ -100,7 +100,7 @@ The binary refuses to start if any registry recorded a problem while packages in
 | `internal/system/sim` | A simulated Debian 13 server implementing every adapter in memory |
 | `internal/modules` | Manifests, the `Module` interface and its optional capabilities, the registry, and the module manager: `core.module` and its reconciler, transitions as change sets with their previews, profiles, install on first use, exports and the gate that holds back the reconcilers of modules that are off |
 | `internal/modules/modulesapi` | The module manager's operations: the modules, what they install, turning them on with what they need, off and removing them, exporting their resources, and profiles |
-| `internal/modules/modulestest` | A whole panel in memory for modules' tests, with the on, use, off and remove lifecycle every module passes, accounts for what they make to belong to (`Env.Account`), and fakes of other modules' capabilities (`Options.Capabilities`, `Env.SetAvailable`) |
+| `internal/modules/modulestest` | A whole panel in memory for modules' tests, with the on, use, off and remove lifecycle every module passes (`Lifecycle`, or `LifecycleWith` for a module that needs the core's capabilities faked), accounts for what they make to belong to (`Env.Account`), and fakes of other modules' capabilities (`Options.Capabilities`, `Env.SetAvailable`) |
 | `internal/capabilities` | What modules provide each other: the contracts (DNS records, database provisioning, storage pools, addresses, bridges and firewall openings, publishing through the edge, certificates for services, the platform's mail, the data of every kind, monitoring targets, usage for plans, snapshot requests, account files and the portable account archive), the registry that answers consumers while providers are on, owner labels and `Contribute` |
 | `internal/capabilities/capabilitiestest` | Fakes of every capability, and of the `provide.dns` and `provide.importer` interfaces, for consumers' tests |
 | `internal/api` | The HTTP API: middleware (request IDs, access logs, rate limits), health, version and metrics, the operations generated for every kind, change sets, jobs, the timeline, the audit log, live streams, the operations catalog, module operations, read authorization, the change parameters, the OpenAPI export |
@@ -582,6 +582,9 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `files.access` | `AccountFiles` | files | files, security, migration |
 | `accounts.archive` | `AccountArchive` | every module that keeps an account's things: hosting, dns, web, databases, mail, files, shares, containers, vms | backups, migration |
 | `builder.runtimes` | `RuntimeBuilds` | builder | web |
+| `home.vpn` | `VPNNetworks` | home | modules whose services let in only the devices on the VPN or the mesh network |
+| `home.ups` | `PowerStatus` | home | modules that act on a power cut, such as stopping work before the server shuts down |
+| `home.sso` | `SignOnClients` | home | modules whose apps sign people in with OpenID Connect |
 
 ### DNS records
 

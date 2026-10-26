@@ -31,7 +31,8 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.Edge.Provide(NewEdge()), capabilities.Certificates.Provide(NewCertificates()), capabilities.Mail.Provide(NewMail("127.0.0.1", 25)),
 		capabilities.Data.Provide(NewData()), capabilities.Monitoring.Provide(NewMonitoring()), capabilities.Usage.Provide(NewUsage()),
 		capabilities.Snapshots.Provide(NewSnapshots()), capabilities.Files.Provide(NewFiles()), capabilities.Archive.Provide(NewArchive(nil)),
-		capabilities.Runtimes.Provide(NewRuntimes()),
+		capabilities.Runtimes.Provide(NewRuntimes()), capabilities.VPN.Provide(NewVPN()), capabilities.Power.Provide(NewPower()),
+		capabilities.SingleSignOn.Provide(NewSignOn("https://panel.example.com/api/v1/home/oidc")),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -633,5 +634,38 @@ func TestArchiveAndImporter(t *testing.T) {
 	}
 	if _, err := p.Records(ctx, "example.org"); !store.ErrNotFound.Is(err) {
 		t.Errorf("a zone it doesn't hold: %v", err)
+	}
+}
+
+func TestHomeFakes(t *testing.T) {
+	vpn := NewVPN(capabilities.VPNNetwork{Name: "wg0", Kind: "wireguard", Prefixes: []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24")}})
+	if nets, err := vpn.Networks(ctx, nil); err != nil || len(nets) != 1 || nets[0].Name != "wg0" {
+		t.Errorf("networks = %+v, %v", nets, err)
+	}
+	power := NewPower()
+	if st, err := power.Power(ctx, nil); err != nil || st.OnBattery {
+		t.Errorf("a new fake is on battery: %+v %v", st, err)
+	}
+	power.Set(capabilities.PowerState{OnBattery: true, UPS: []string{"rack"}})
+	if st, _ := power.Power(ctx, nil); !st.OnBattery {
+		t.Error("Set didn't take")
+	}
+	sso := NewSignOn("https://panel.example.com/api/v1/home/oidc")
+	app := owner("containers.app")
+	plan, err := sso.Ensure(ctx, nil, capabilities.SignOnRequest{Owner: app, Name: "Wiki", RedirectURIs: []string{"https://wiki.example.com/callback"}})
+	if err != nil || plan.ClientID == "" || plan.Issuer == "" {
+		t.Fatalf("plan = %+v, %v", plan, err)
+	}
+	if _, ok := sso.Client(app.ID); !ok {
+		t.Error("the client isn't kept")
+	}
+	if _, err := sso.Ensure(ctx, nil, capabilities.SignOnRequest{Owner: app}); err == nil {
+		t.Error("a client without redirects was made")
+	}
+	if _, err := sso.Release(ctx, nil, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sso.Client(app.ID); ok {
+		t.Error("the client stayed")
 	}
 }
