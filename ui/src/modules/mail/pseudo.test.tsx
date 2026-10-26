@@ -574,30 +574,31 @@ async function openTab(
   expect(untranslatedText(document.body, formatted), tab).toEqual([]);
 }
 
+// Each page goes through every one of its tabs in a single test, which on
+// a busy machine takes longer than Vitest's usual five seconds.
+const throughTabs = { timeout: 15_000 };
+
 describe("the mail screens in a pseudo-locale", () => {
-  it("take every word of the lists and tools from the catalogs", async () => {
-    const screens: [string, string | RegExp][] = [
-      ["/mail", domainName],
-      ["/mail/mailboxes", address],
-      ["/mail/aliases", `πωλήσεις@${domainName}`],
-      ["/mail/autoresponders", "Εκτός γραφείου"],
-      [`/mail/filters?mailbox=${encodeURIComponent(mailbox.id)}`, "Ενημερωτικά"],
-      [`/mail/spam?mailbox=${encodeURIComponent(mailbox.id)}`, address],
-      ["/mail/deliverability", hostname],
-      ["/mail/trace", "πέτρος@μακριά.ελ"],
-      ["/mail/queue", "πέτρος@μακριά.ελ"],
-      ["/mail/reports", "παραλήπτης.ελ"],
-    ];
-    for (const [path, text] of screens) {
-      const { unmount } = await visit(path, () => screen.findAllByText(text));
-      expect(untranslatedText(document.body, formatted), path).toEqual([]);
-      unmount();
-    }
+  it.each<[string, string | RegExp]>([
+    ["/mail", domainName],
+    ["/mail/mailboxes", address],
+    ["/mail/aliases", `πωλήσεις@${domainName}`],
+    ["/mail/autoresponders", "Εκτός γραφείου"],
+    [`/mail/filters?mailbox=${encodeURIComponent(mailbox.id)}`, "Ενημερωτικά"],
+    [`/mail/spam?mailbox=${encodeURIComponent(mailbox.id)}`, address],
+    ["/mail/deliverability", hostname],
+    ["/mail/trace", "πέτρος@μακριά.ελ"],
+    ["/mail/queue", "πέτρος@μακριά.ελ"],
+    ["/mail/reports", "παραλήπτης.ελ"],
+  ])("take every word of the list or tool at %s from the catalogs", async (path, text) => {
+    const { unmount } = await visit(path, () => screen.findAllByText(text));
+    expect(untranslatedText(document.body, formatted)).toEqual([]);
+    unmount();
   });
 
-  it("take every word of a domain's and a mailbox's pages from the catalogs", async () => {
+  it("take every word of a domain's page from the catalogs", throughTabs, async () => {
     const user = userEvent.setup();
-    let page = await visit(`/mail/domains/${domain.id}`, () => screen.findAllByText(address));
+    const page = await visit(`/mail/domains/${domain.id}`, () => screen.findAllByText(address));
     expect(untranslatedText(document.body, formatted), "domain").toEqual([]);
     const domainTabs: [string, string][] = [
       ["DNS records", `_μτσ.${domainName}`],
@@ -609,8 +610,11 @@ describe("the mail screens in a pseudo-locale", () => {
       await openTab(user, tab, text);
     }
     page.unmount();
+  });
 
-    page = await visit(`/mail/mailboxes/${mailbox.id}`, () => screen.findAllByText(address));
+  it("take every word of a mailbox's page from the catalogs", throughTabs, async () => {
+    const user = userEvent.setup();
+    const page = await visit(`/mail/mailboxes/${mailbox.id}`, () => screen.findAllByText(address));
     expect(untranslatedText(document.body, formatted), "mailbox").toEqual([]);
     const mailboxTabs: [string, string | RegExp][] = [
       ["Quarantine", x("A bounce")],
@@ -639,32 +643,35 @@ describe("the mail screens in a pseudo-locale", () => {
     unmount();
   });
 
-  it("take every word of the mail settings from the catalogs", async () => {
-    const pages: [string, string][] = [
-      // The form's words: a group's and a field's names from the kinds' words.
-      ["/settings/mail/server", x("Outgoing relay")],
-      ["/settings/mail/webmail", x("Colors")],
-      ["/settings/notifications", x("Mail server settings")],
-    ];
-    for (const [path, text] of pages) {
-      const { unmount } = await visit(path, () =>
-        screen.findAllByText(text, {}, { timeout: 3000 }),
-      );
-      expect(untranslatedText(document.body, formatted), path).toEqual([]);
-      unmount();
-    }
+  // The form's words: a group's and a field's names from the kinds' words.
+  it.each([
+    ["/settings/mail/server", "Outgoing relay"],
+    ["/settings/mail/webmail", "Colors"],
+    ["/settings/notifications", "Mail server settings"],
+  ])("take every word of the mail settings at %s from the catalogs", async (path, text) => {
+    const { unmount } = await visit(path, () =>
+      screen.findAllByText(x(text), {}, { timeout: 3000 }),
+    );
+    expect(untranslatedText(document.body, formatted)).toEqual([]);
+    unmount();
   });
 
-  it("take every word of the home screen's card and an account's tab from the catalogs", async () => {
-    const user = userEvent.setup();
-    let page = await visit("/", () => screen.findByText(x("Open mail"), {}, { timeout: 3000 }));
+  it("take every word of the home screen's card from the catalogs", async () => {
+    const { unmount } = await visit("/", () =>
+      screen.findByText(x("Open mail"), {}, { timeout: 3000 }),
+    );
     await screen.findByText(x("1 mail domain with 2 mailboxes"));
-    expect(untranslatedText(document.body, formatted), "home").toEqual([]);
-    page.unmount();
+    expect(untranslatedText(document.body, formatted)).toEqual([]);
+    unmount();
+  });
 
-    page = await visit(`/core/accounts/${account.id}`, () => screen.findAllByText("Άννα"));
+  it("take every word of an account's mail tab from the catalogs", async () => {
+    const user = userEvent.setup();
+    const { unmount } = await visit(`/core/accounts/${account.id}`, () =>
+      screen.findAllByText("Άννα"),
+    );
     await openTab(user, "Mail", address);
-    page.unmount();
+    unmount();
   });
 
   it("take every word of a held message from the catalogs", async () => {
