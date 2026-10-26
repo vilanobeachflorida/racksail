@@ -91,8 +91,17 @@ const maxContainerLogs = 2000
 
 // The images every simulated registry has, by repository and tag, are
 // all of them: any name pulls. PublishImage moves a tag to a new digest.
+// Each is a multi-arch image: the registry answers the digest of its list
+// for the tag, and the image for the server's platform has a digest of its
+// own, platformDigest.
 func (m *Machine) registryDigest(repoTag string) string {
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s#%d", repoTag, m.registry[repoTag]))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// platformDigest is the digest of the platform's image of a list.
+func platformDigest(list string) string {
+	sum := sha256.Sum256([]byte(list + " linux"))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
@@ -428,8 +437,10 @@ func (s simContainers) DisableRootless(ctx context.Context, user string, purge b
 	return changed, nil
 }
 
-// pull fetches an image from the simulated registry. The caller holds m.mu.
-func (m *Machine) pull(eng *simEngine, ref string) (*simImage, error) {
+// pull fetches an image from the simulated registry. Docker Engine keeps
+// the image by the digest it pulled it by; Podman also by its platform's,
+// listing them sorted. The caller holds m.mu.
+func (m *Machine) pull(eng *simEngine, ref string, podman bool) (*simImage, error) {
 	r, err := system.ParseImageRef(ref)
 	if err != nil {
 		return nil, err
@@ -447,6 +458,10 @@ func (m *Machine) pull(eng *simEngine, ref string) (*simImage, error) {
 	}
 	if rd := r.WithDigest(digest); !slices.Contains(img.RepoDigests, rd) {
 		img.RepoDigests = append(img.RepoDigests, rd)
+	}
+	if rd := r.WithDigest(platformDigest(digest)); podman && r.Digest == "" && !slices.Contains(img.RepoDigests, rd) {
+		img.RepoDigests = append(img.RepoDigests, rd)
+		slices.Sort(img.RepoDigests)
 	}
 	if r.Digest == "" {
 		m.tag(eng, img, r.Tagged())
@@ -500,7 +515,7 @@ func (s simContainers) PullImage(ctx context.Context, e system.EngineRef, ref st
 	if err != nil {
 		return system.ImageInfo{}, err
 	}
-	img, err := m.pull(eng, ref)
+	img, err := m.pull(eng, ref, e.Runtime == system.RuntimePodman)
 	if err != nil {
 		return system.ImageInfo{}, err
 	}

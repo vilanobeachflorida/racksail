@@ -215,16 +215,28 @@ type ImageInfo struct {
 // Digest returns the registry digest of the image for a repository, such
 // as docker.io/library/nginx, or "" when it wasn't pulled from there.
 func (i ImageInfo) Digest(repository string) string {
+	if d := i.Digests(repository); len(d) > 0 {
+		return d[0]
+	}
+	return ""
+}
+
+// Digests returns every registry digest of the image for a repository.
+// Docker Engine keeps the one it pulled the image by; Podman keeps a
+// multi-arch image by its list's digest, which a registry answers for the
+// tag, and by its platform's, so a check of the tag compares with them all.
+func (i ImageInfo) Digests(repository string) []string {
+	var out []string
 	for _, rd := range i.RepoDigests {
 		repo, digest, ok := strings.Cut(rd, "@")
 		if !ok {
 			continue
 		}
-		if r, err := ParseImageRef(repo); err == nil && r.Repository() == repository {
-			return digest
+		if r, err := ParseImageRef(repo); err == nil && r.Repository() == repository && !slices.Contains(out, digest) {
+			out = append(out, digest)
 		}
 	}
-	return ""
+	return out
 }
 
 // ContainerSpec is a container as Racksail creates it.
