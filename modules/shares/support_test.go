@@ -232,6 +232,68 @@ func TestArchive(t *testing.T) {
 	}
 }
 
+// A share a migration takes in place keeps its files where they are on
+// disks that came from another server: the directory becomes its volume,
+// in that pool, and the share stays read-only while the pool does.
+func TestArchiveInPlace(t *testing.T) {
+	tank := capabilities.StoragePool{ID: store.NewID("pool"), Name: "tank", Type: "btrfs", Mount: "/mnt/racksail/tank",
+		SizeBytes: 4 << 40, FreeBytes: 3 << 40, Default: true, Snapshots: true, Quotas: true, Healthy: true}
+	array := capabilities.StoragePool{ID: store.NewID("pool"), Name: "array", Type: "parity", Mount: "/mnt/racksail/array",
+		SizeBytes: 8 << 40, FreeBytes: 2 << 40, Healthy: true, ReadOnly: true}
+	te := newEnv(t, tank, array)
+	ctx := context.Background()
+	dir := "/mnt/racksail/array/Media"
+	makeShareDir(t, te.local(), dir)
+	item := func(name string) capabilities.ArchiveItem {
+		return capabilities.ArchiveItem{Type: capabilities.ItemShare, Key: shareKey(name), Title: name,
+			Share: &capabilities.ShareItem{Name: name, Protocols: []string{"smb"}, TimeMachine: true},
+			Data:  []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+		}
+	}
+	inPlace := func(name, at string) capabilities.ImportData {
+		return capabilities.ImportData{Item: shareKey(name), Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar,
+			Path: at, Unpacked: true, InPlace: true}
+	}
+	req := capabilities.ArchiveImport{
+		Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: "unraid"},
+		Items: []capabilities.ArchiveItem{item("Media"), item("Lost")},
+		Data:  []capabilities.ImportData{inPlace("Media", dir), inPlace("Lost", "/srv/elsewhere/Lost")},
+	}
+	plan, err := (&archive{m: te.m}).Import(ctx, te.Store, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Files on a read-only pool are read as they are, so nothing waits to
+	// be done to them, and files on no pool of this server's can't be taken.
+	if len(plan.Steps) != 0 || len(plan.Skipped) != 1 || plan.Skipped[0].Key != shareKey("Lost") {
+		t.Fatalf("the import = %+v", plan)
+	}
+	if reqs := te.storage.Requests(); len(reqs) != 1 || reqs[0].Existing != dir || reqs[0].Pool != array.ID {
+		t.Fatalf("the storage module was asked for %+v", reqs)
+	}
+	te.apply(t, "Import Media", plan.Changes...)
+	id := plan.IDs[shareKey("Media")]
+	if reqs := te.storage.Requests(); len(reqs) != 1 {
+		t.Errorf("the share asked for another volume: %+v", reqs[1:])
+	}
+	te.makeVolumes(t, id)
+	s := te.share(t, id)
+	if s.Spec.Pool != array.ID || !s.Spec.ReadOnly || s.Spec.TimeMachine.Enabled {
+		t.Errorf("the share is %+v", s.Spec)
+	}
+	if s.Status.Path != dir || s.Status.Phase != store.PhaseReady {
+		t.Errorf("the share's status is %+v", s.Status)
+	}
+	if conf := te.read(t, sambaConfFile); !strings.Contains(conf, "path = "+dir+"\n") || !strings.Contains(conf, "read only = yes") {
+		t.Errorf("smb.conf doesn't serve %s read-only:\n%s", dir, conf)
+	}
+
+	// A new share still needs the pool writable.
+	if err := te.refused(t, create(t, Share.Name(), "", store.ServerScope(), ShareSpec{Name: "New", Pool: array.ID, Protocols: Protocols{SMB: true}}, nil)); !ErrPoolReadOnly.Is(err) {
+		t.Errorf("a new share in a read-only pool: %v", err)
+	}
+}
+
 // A share whose files came from elsewhere is given to the shares' group.
 func TestAdoptShareFiles(t *testing.T) {
 	ctx := context.Background()

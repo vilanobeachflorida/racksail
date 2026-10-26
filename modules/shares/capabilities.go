@@ -338,6 +338,47 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			if si.Guest {
 				spec.Guest = GuestRead
 			}
+			id := store.NewID(Share.Info().Prefix)
+			data, hasData := req.DataOf(it.Key, "files")
+			var vol capabilities.VolumePlan
+			if hasData {
+				if storage == nil {
+					s, err := a.m.storage()
+					if err != nil {
+						return plan, err
+					}
+					if s == nil {
+						return plan, capabilities.ErrNotProvided.New("capability", capabilities.Storage.Info().Title)
+					}
+					storage = s
+				}
+				vreq := volumeRequest(capabilities.Owner{ID: id, Kind: Share.Name(), Scope: req.Scope}, spec)
+				if data.InPlace {
+					pool, ok, err := poolHolding(ctx, rd, storage, data.Path)
+					if err != nil {
+						return plan, err
+					}
+					if !ok {
+						plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: si.Name + "'s files aren't on one of this server's pools"})
+						continue
+					}
+					// The directory becomes the share's volume as it is, in
+					// its pool, and while the pool stays read-only, as an
+					// adopted one does until someone makes it writable, so
+					// does the share.
+					spec.Pool, vreq.Pool, vreq.Existing = pool.ID, pool.ID, data.Path
+					spec.ReadOnly = spec.ReadOnly || pool.ReadOnly
+				}
+				var err error
+				if vol, err = storage.Allocate(ctx, rd, vreq); err != nil {
+					return plan, err
+				}
+				if data.InPlace {
+					// The volume comes before the share, whose own change then
+					// finds it rather than asking for a new one.
+					plan.Changes = append(plan.Changes, vol.Changes...)
+				}
+			}
 			spec.TimeMachine.Enabled = si.TimeMachine && !spec.ReadOnly && spec.Guest == GuestOff
 			for _, key := range slices.Sorted(maps.Keys(si.Users)) {
 				uid, ok := plan.IDs[key]
@@ -353,45 +394,58 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 				}
 				spec.Access = append(spec.Access, Grant{User: uid, Access: access})
 			}
-			id := store.NewID(Share.Info().Prefix)
 			raw, err := json.Marshal(spec)
 			if err != nil {
 				return plan, err
 			}
 			plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Share.Name(), ID: id, Scope: req.Scope, Spec: raw})
 			plan.IDs[it.Key] = id
-			data, ok := req.DataOf(it.Key, "files")
-			if !ok {
-				continue
-			}
-			if storage == nil {
-				s, err := a.m.storage()
-				if err != nil {
-					return plan, err
-				}
-				if s == nil {
-					return plan, capabilities.ErrNotProvided.New("capability", capabilities.Storage.Info().Title)
-				}
-				storage = s
-			}
-			// The volume the share's own change asks the storage module for;
-			// asking here only says where it will be.
-			vol, err := storage.Allocate(ctx, rd, volumeRequest(capabilities.Owner{ID: id, Kind: Share.Name(), Scope: req.Scope}, spec))
-			if err != nil {
-				return plan, err
-			}
-			if data.InPlace {
+			switch {
+			case !hasData:
+			case data.InPlace && spec.ReadOnly:
+				// Files on a read-only pool can't be given to the shares'
+				// group; people with access read them as they are.
+			case data.InPlace:
 				// The data stays where it is; the share reaches it there once
 				// its files belong to the shares' group.
 				plan.Steps = append(plan.Steps, AdoptShareFiles.Titled("Give "+name+"'s files to the shares' group", SharePathInput{Path: vol.Volume.Path}))
-				continue
+			default:
+				// The share's own change asks the storage module for the
+				// volume; asking here only said where it will be.
+				plan.Steps = append(plan.Steps, ImportShareFiles.Titled("Put the files of "+name+" in place", ImportShareInput{
+					Path: vol.Volume.Path, From: data.Path, Unpacked: data.Unpacked,
+				}))
 			}
-			plan.Steps = append(plan.Steps, ImportShareFiles.Titled("Put the files of "+name+" in place", ImportShareInput{
-				Path: vol.Volume.Path, From: data.Path, Unpacked: data.Unpacked,
-			}))
 		}
 	}
 	return plan, nil
+}
+
+// poolHolding finds the pool a directory is in.
+func poolHolding(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, dir string) (capabilities.StoragePool, bool, error) {
+	pools, err := storage.Pools(ctx, rd)
+	if err != nil {
+		return capabilities.StoragePool{}, false, err
+	}
+	var found capabilities.StoragePool
+	for _, p := range pools {
+		// The deepest mount wins, for a pool mounted inside another's
+		// directory.
+		if p.Mount != "" && strings.HasPrefix(dir, strings.TrimSuffix(p.Mount, "/")+"/") && len(p.Mount) > len(found.Mount) {
+			found = p
+		}
+	}
+	return found, found.ID != "", nil
+}
+
+// hasVolume reports whether a share has its volume already, as one a
+// migration takes in place does from the change that makes it.
+func hasVolume(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, id store.ID) (bool, error) {
+	vols, err := storage.Volumes(ctx, rd, id)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(vols, func(v capabilities.StorageVolume) bool { return v.Name == volumeName }), nil
 }
 
 // archiveRoots are where archives are made and unpacked: the panel's state

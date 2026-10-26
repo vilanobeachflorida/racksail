@@ -122,9 +122,19 @@ func (m *Module) checkPool(ctx context.Context, c *hooks.Context) error {
 	if err != nil {
 		return err
 	}
+	if c.Change.Op == changeset.OpCreate && pool.ReadOnly {
+		// Only a new volume needs the pool writable: a share made from a
+		// directory already on it, as a migration takes one in place,
+		// comes with its volume.
+		has, err := hasVolume(ctx, rd, storage, c.Change.ID)
+		if err != nil {
+			return err
+		}
+		if !has {
+			return ErrPoolReadOnly.New("pool", pool.Name)
+		}
+	}
 	switch {
-	case c.Change.Op == changeset.OpCreate && pool.ReadOnly:
-		return ErrPoolReadOnly.New("pool", pool.Name)
 	case spec.QuotaBytes > 0 && !pool.Quotas:
 		return ErrNoQuotas.New("pool", pool.Name)
 	case spec.Snapshots.Enabled && !snapshotsIn(pool):
@@ -203,6 +213,11 @@ func (m *Module) shareChanged(ctx context.Context, c *hooks.Context) error {
 				if before.QuotaBytes == spec.QuotaBytes {
 					continue
 				}
+			} else if has, err := hasVolume(ctx, rd, storage, ch.ID); err != nil {
+				return err
+			} else if has {
+				// A share a migration takes in place comes with its volume.
+				continue
 			}
 			plan, err := storage.Allocate(ctx, rd, volumeRequest(capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}, spec))
 			if err != nil {

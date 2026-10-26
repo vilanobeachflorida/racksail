@@ -96,6 +96,8 @@ Shares, share users and share groups are part of the server's backups, and so is
 
 An account's portable archive carries its share users, with their passwords, and its shares with their data, so importing it, or migrating the account from another server, brings them back. A share user that comes without a password is turned off with a new one until someone sets theirs.
 
+A migration from a home server, such as an Unraid server whose disks move into this one, can take its shares in place: each share's folder stays where it is on those disks and becomes the share's volume, without copying. While the pool they make stays read-only, so do the shares, and their files are read as they are; once you make the pool writable, turn **Read-only** off in each share's settings.
+
 ## Settings
 
 Under **Settings → Shares**:
