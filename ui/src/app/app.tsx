@@ -19,8 +19,8 @@ import {
   useState,
 } from "react";
 import { type IntlConfig, useIntl } from "react-intl";
-import { TooltipProvider } from "@/design/components/ui/overlay";
 import { toast } from "@/design/components/ui/toaster";
+import { TooltipProvider } from "@/design/components/ui/tooltip";
 import type { ThemeFileURL } from "@/design/theme/files";
 import type { ThemeLayers } from "@/design/theme/layers";
 import type { Preferences } from "@/design/theme/prefs";

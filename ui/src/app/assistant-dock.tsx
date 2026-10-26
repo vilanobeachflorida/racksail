@@ -1,60 +1,12 @@
-import { type KeyboardEvent, lazy, type PointerEvent, Suspense, useMemo, useRef } from "react";
+import { type KeyboardEvent, lazy, type PointerEvent, Suspense, useRef, useState } from "react";
 import { useIntl } from "react-intl";
-import { Sheet, SheetContent, SheetTitle } from "@/design/components/ui/dialog";
-import { Skeleton } from "@/design/components/ui/skeleton";
-import type { AssistantContribution } from "@/modules/types";
-import { useAssistantHints } from "./contributions";
+import { PanelBody } from "./assistant-panel";
 import { messages } from "./messages";
 import { dockLimits, useShell } from "./shell-state";
 
-// One lazy component per panel loader, so re-rendering never reloads it.
-const panels = new WeakMap<AssistantContribution["panel"], ReturnType<typeof lazy>>();
-
-function usePanel(assistant: AssistantContribution) {
-  return useMemo(() => {
-    let panel = panels.get(assistant.panel);
-    if (!panel) {
-      panel = lazy(assistant.panel);
-      panels.set(assistant.panel, panel);
-    }
-    return panel;
-  }, [assistant]);
-}
-
-function PanelBody({
-  assistant,
-  onClose,
-}: {
-  assistant: AssistantContribution;
-  onClose: () => void;
-}) {
-  const intl = useIntl();
-  const shell = useShell();
-  const Panel = usePanel(assistant);
-  const hints = useAssistantHints();
-  return (
-    <Suspense
-      fallback={
-        <div
-          role="status"
-          aria-label={intl.formatMessage(messages.assistantLoading)}
-          className="flex flex-col gap-3 p-4"
-        >
-          <Skeleton className="h-6 w-1/2" />
-          <Skeleton className="h-24 w-full" />
-        </div>
-      }
-    >
-      <Panel
-        onClose={onClose}
-        hints={hints}
-        {...(shell.question
-          ? { question: shell.question.text, questionId: shell.question.id }
-          : {})}
-      />
-    </Suspense>
-  );
-}
+// The bottom sheet phones show the assistant in loads the first time it
+// opens.
+const AssistantSheet = lazy(() => import("./assistant-sheet"));
 
 /**
  * The assistant dock: the right third of the screen, resizable and
@@ -65,6 +17,11 @@ export function AssistantDock() {
   const intl = useIntl();
   const shell = useShell();
   const dragging = useRef<{ startX: number; startShare: number } | null>(null);
+  // Once the sheet has opened it stays, so it closes smoothly.
+  const [sheetShown, setSheetShown] = useState(false);
+  if (!shell.docked && shell.assistantOpen && !sheetShown) {
+    setSheetShown(true);
+  }
   const assistant = shell.assistant;
   if (!assistant) {
     return null;
@@ -72,16 +29,11 @@ export function AssistantDock() {
   const close = () => shell.setAssistantOpen(false);
 
   if (!shell.docked) {
-    return (
-      <Sheet open={shell.assistantOpen} onOpenChange={shell.setAssistantOpen}>
-        <SheetContent side="bottom" className="h-[85dvh] p-0" aria-describedby={undefined}>
-          <SheetTitle className="sr-only">{intl.formatMessage(messages.assistantLabel)}</SheetTitle>
-          <div id="assistant" className="min-h-0 flex-1 overflow-hidden">
-            {shell.assistantOpen ? <PanelBody assistant={assistant} onClose={close} /> : null}
-          </div>
-        </SheetContent>
-      </Sheet>
-    );
+    return sheetShown ? (
+      <Suspense fallback={null}>
+        <AssistantSheet assistant={assistant} onClose={close} />
+      </Suspense>
+    ) : null;
   }
   if (!shell.assistantOpen) {
     return null;
