@@ -3186,9 +3186,9 @@
         "additionalProperties": false,
         "properties": {
           "address": {
-            "description": "The server's address the port listens on; every address when left out",
+            "description": "The server's address the port listens on while it is open in the firewall; every address when left out",
             "examples": [
-              "127.0.0.1"
+              "192.168.1.10"
             ],
             "type": "string"
           },
@@ -3230,7 +3230,7 @@
             "type": "string"
           },
           "open": {
-            "description": "Whether the firewall lets others reach the port",
+            "description": "Whether the firewall lets others reach the port; one that isn't open is published on the loopback address, for the server alone",
             "type": "boolean"
           },
           "protocol": {
@@ -5221,7 +5221,7 @@
             "type": "string"
           },
           "openings": {
-            "description": "Published ports the firewall lets others reach",
+            "description": "Published ports the firewall lets others reach; the others are published on the loopback address, for the server alone",
             "items": {
               "$ref": "#/components/schemas/ContainersStackOpening"
             },

@@ -66,11 +66,12 @@ type AppPort struct {
 	Container uint16 `json:"container" minimum:"1" doc:"The port inside the container" example:"8096"`
 	Host      uint16 `json:"host" minimum:"1" doc:"The port on the server" example:"8096"`
 	Protocol  string `json:"protocol,omitempty" enum:"tcp,udp" doc:"tcp or udp; tcp when left out"`
-	// Address limits the port to one of the server's addresses.
-	Address string `json:"address,omitempty" doc:"The server's address the port listens on; every address when left out" example:"127.0.0.1"`
+	// Address limits an open port to one of the server's addresses.
+	Address string `json:"address,omitempty" doc:"The server's address the port listens on while it is open in the firewall; every address when left out" example:"192.168.1.10"`
 	// Open lets others reach the port through the firewall: everyone, or
-	// the networks in From.
-	Open bool     `json:"open,omitempty" doc:"Whether the firewall lets others reach the port"`
+	// the networks in From. A port that isn't open is published on the
+	// loopback address, for the server alone.
+	Open bool     `json:"open,omitempty" doc:"Whether the firewall lets others reach the port; one that isn't open is published on the loopback address, for the server alone"`
 	From []string `json:"from,omitempty" maxItems:"16" doc:"The networks the firewall lets in, such as 192.168.1.0/24; everyone when left out"`
 }
 
@@ -294,7 +295,7 @@ type StackSpec struct {
 	SecretEnvNames []string          `json:"secretEnvNames,omitempty" maxItems:"128" doc:"The names of the secret variables, which the screens show without their values"`
 	DataDir        string            `json:"dataDir,omitempty" doc:"Where the stack's named volumes and relative paths are on the server. It is chosen when the stack is created and can't be changed."`
 	Web            []StackWeb        `json:"web,omitempty" maxItems:"16" doc:"The web interfaces of the stack's services and how they are published"`
-	Openings       []StackOpening    `json:"openings,omitempty" maxItems:"32" doc:"Published ports the firewall lets others reach"`
+	Openings       []StackOpening    `json:"openings,omitempty" maxItems:"32" doc:"Published ports the firewall lets others reach; the others are published on the loopback address, for the server alone"`
 	Updates        AppUpdates        `json:"updates,omitzero" doc:"How the stack is kept up to date"`
 	AcceptRisks    []string          `json:"acceptRisks,omitempty" maxItems:"3" doc:"The warnings accepted for the compose file's settings: privileged, docker-socket and host-network"`
 	// Digests pin services to images, as rolling back does.

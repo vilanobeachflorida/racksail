@@ -11674,8 +11674,8 @@ export interface components {
         };
         ContainersAppPort: {
             /**
-             * @description The server's address the port listens on; every address when left out
-             * @example 127.0.0.1
+             * @description The server's address the port listens on while it is open in the firewall; every address when left out
+             * @example 192.168.1.10
              */
             address?: string;
             /**
@@ -11697,7 +11697,7 @@ export interface components {
              * @example web
              */
             name?: string;
-            /** @description Whether the firewall lets others reach the port */
+            /** @description Whether the firewall lets others reach the port; one that isn't open is published on the loopback address, for the server alone */
             open?: boolean;
             /**
              * @description tcp or udp; tcp when left out
@@ -12624,7 +12624,7 @@ export interface components {
              * @example nextcloud
              */
             name: string;
-            /** @description Published ports the firewall lets others reach */
+            /** @description Published ports the firewall lets others reach; the others are published on the loopback address, for the server alone */
             openings?: components["schemas"]["ContainersStackOpening"][] | null;
             /**
              * Format: int64

@@ -179,7 +179,7 @@ func checkPodmanRegistries(raw []byte) error {
 	}
 	var doc map[string]any
 	if _, err := toml.Decode(string(raw), &doc); err != nil {
-		return fmt.Errorf("Podman's registries must be TOML: %w", err)
+		return fmt.Errorf("the registries of Podman must be TOML: %w", err)
 	}
 	for _, key := range sortedKeys(doc) {
 		if key != "registry" {
