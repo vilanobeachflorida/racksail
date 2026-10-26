@@ -3,6 +3,7 @@ package linux
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"path/filepath"
 
@@ -27,6 +28,9 @@ type Options struct {
 	Systemd Systemd
 	// HTTP downloads vendor archives.
 	HTTP *http.Client
+	// Resolver looks names up for probes; Go's own resolver, reading the
+	// machine's resolv.conf, when nil.
+	Resolver *net.Resolver
 }
 
 // Program paths. They are fixed: the agent never looks programs up in PATH.
@@ -94,6 +98,7 @@ func NewWith(opts Options) *system.Backend {
 		Journal:   &journal{h},
 		Metrics:   &metrics{h: h, systemd: opts.Systemd},
 		Exec:      opts.Runner,
+		Probe:     newProbe(opts.Resolver),
 		// The engines are reached over their own sockets.
 		Containers: newContainers(h, unitsAdapter),
 	}

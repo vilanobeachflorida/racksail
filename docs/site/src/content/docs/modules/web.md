@@ -87,7 +87,7 @@ A site serves a domain once it is verified, so nobody can take another person's 
 
 A domain that only points to the server isn't verified when another account's site has a domain above it, such as `example.com` above `shop.example.com`: that account's DNS may send every name below its domain here. The TXT record or the file verify such a domain. Under a domain that isn't verified, **How to verify it** shows the record to make and the address of the file, and **Check again** looks at once rather than at the next check.
 
-When the DNS module hosts the zone, the site's records are made there. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The first domain is the main one; a domain's menu makes it the main one, or sends its visitors to the main one rather than serving the site there. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
+When the DNS module hosts the zone, the site's records are made there, pointing at the address the site is reached at: its own dedicated address, its account's or its reseller's, or the server's shared one. When an address is dedicated to the site, its account or its reseller, or freed, the records follow by themselves. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The first domain is the main one; a domain's menu makes it the main one, or sends its visitors to the main one rather than serving the site there. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
 
 ## How a site is doing
 
@@ -138,6 +138,10 @@ The **Logs** tab shows the application's log, PHP's errors, the edge's log of vi
 ## Suspending a site
 
 **Suspend** takes a site offline: nothing of it runs, and visitors get a page saying so. **Bring back online** reverses it. That page and the maintenance page wear the theme of whoever hosts the site, its account's reseller or else the server, and follow when it changes.
+
+## On a hosting plan
+
+When the hosting business module is on, a site is held to the [plan](../hosting/#plans) its account is on. Turning on what the plan doesn't include, such as **Always on**, deploys from Git, a staging copy, scheduled jobs, a custom build of a runtime, a container image, the firewall or the page cache, is refused with the field that asks for it. On a plan that keeps accounts in containers, or in a system container or VM, sites run container images or Incus instances, or serve static files, and nothing that would build or run on the server itself is allowed. What a site had before its account moved to a smaller plan keeps working until someone turns it off.
 
 ## For administrators
 

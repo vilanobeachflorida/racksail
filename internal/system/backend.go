@@ -27,6 +27,7 @@ type Backend struct {
 	Journal   Journal
 	Metrics   Metrics
 	Exec      Exec
+	Probe     Probe
 	// Containers reaches the container engines.
 	Containers Containers
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 
 	_ "github.com/vilanobeachflorida/racksail/modules/all"
+	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
 
 // Command groups in the help output.
@@ -47,7 +48,7 @@ func newRootCommandFor(args []string) *cobra.Command {
 // roles are the commands that run Racksail rather than call it. Safe mode
 // and finishing an update are for when the panel can't help, so they must
 // not depend on building the commands from the API either.
-var roles = []string{"panel", "agent", "edge", "wake-proxy", "dev", "install", "safe-mode", "update"}
+var roles = append([]string{"panel", "agent", "edge", "wake-proxy", "dev", "install", "safe-mode", "update"}, mailauth.Roles...)
 
 func buildRootCommand(withAPICommands bool) *cobra.Command {
 	root := &cobra.Command{
@@ -64,6 +65,11 @@ func buildRootCommand(withAPICommands bool) *cobra.Command {
 		&cobra.Group{ID: groupTools, Title: "Tools:"},
 	)
 	for _, cmd := range []*cobra.Command{newPanelCommand(), newAgentCommand(), newEdgeCommand(), newWakeProxyCommand(), newDevCommand(), newInstallCommand(), newSafeModeCommand(), newUpdateCommand()} {
+		cmd.GroupID = groupServer
+		root.AddCommand(cmd)
+	}
+	// The mail service and the tool its operations run.
+	for _, cmd := range mailauth.Commands() {
 		cmd.GroupID = groupServer
 		root.AddCommand(cmd)
 	}

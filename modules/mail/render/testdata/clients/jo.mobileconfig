@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+   <dict>
+    <key>EmailAccountDescription</key>
+    <string>example.com</string>
+    <key>EmailAccountName</key>
+    <string>Jo Doe</string>
+    <key>EmailAccountType</key>
+    <string>EmailTypeIMAP</string>
+    <key>EmailAddress</key>
+    <string>jo@example.com</string>
+    <key>IncomingMailServerAuthentication</key>
+    <string>EmailAuthPassword</string>
+    <key>IncomingMailServerHostName</key>
+    <string>mail.example.net</string>
+    <key>IncomingMailServerUsername</key>
+    <string>jo@example.com</string>
+    <key>OutgoingMailServerAuthentication</key>
+    <string>EmailAuthPassword</string>
+    <key>OutgoingMailServerHostName</key>
+    <string>mail.example.net</string>
+    <key>OutgoingMailServerUsername</key>
+    <string>jo@example.com</string>
+    <key>OutgoingPasswordSameAsIncomingPassword</key>
+    <true/>
+    <key>PayloadDescription</key>
+    <string>Mail for example.com</string>
+    <key>PayloadDisplayName</key>
+    <string>Mail</string>
+    <key>PayloadIdentifier</key>
+    <string>net.example.mail.jo.mail</string>
+    <key>PayloadType</key>
+    <string>com.apple.mail.managed</string>
+    <key>PayloadUUID</key>
+    <string>F10BEDF5-6947-5763-9113-8838EFB40C9D</string>
+    <key>IncomingMailServerPortNumber</key>
+    <integer>993</integer>
+    <key>OutgoingMailServerPortNumber</key>
+    <integer>465</integer>
+    <key>IncomingMailServerUseSSL</key>
+    <true/>
+    <key>OutgoingMailServerUseSSL</key>
+    <true/>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+   </dict>
+  </array>
+  <key>PayloadDescription</key>
+  <string>Sets up mail for example.com</string>
+  <key>PayloadDisplayName</key>
+  <string>Example mail</string>
+  <key>PayloadIdentifier</key>
+  <string>net.example.mail.jo</string>
+  <key>PayloadRemovalDisallowed</key>
+  <false/>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>EF233D0B-C763-56F4-88B6-1BE2AFAC23D9</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>

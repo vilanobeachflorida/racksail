@@ -3,4 +3,174 @@ title: "Network"
 description: "IP addresses and their roles, NAT mapping, gateways and routing, IPv6, bonds, VLANs, bridges, the firewall, brute-force bans, outbound IP per account, reverse DNS and blocklist checks."
 ---
 
-IP addresses and their roles, NAT mapping, gateways and routing, IPv6, bonds, VLANs, bridges, the firewall, brute-force bans, outbound IP per account, reverse DNS and blocklist checks.
+The network module looks after how the server is reached and what reaches it: its interfaces and addresses, its routes, the bridges VMs and containers attach to, and the firewall in front of all of it. It is required, so it is always on, in every profile.
+
+Find it under **Network** in the navigation. Its screens are **Interfaces**, **IP addresses**, **Routing**, **Firewall** and **Bans**, and **Settings → Network** holds the server's name, the blocklists its addresses are checked against and the failover providers.
+
+## What it does on its first start
+
+The first time the panel starts, the module sets up the firewall and records what the server already has, changing none of it:
+
+- the **firewall**, which drops incoming traffic except SSH, on the port sshd listens on, and the panel, on the port `racksail.toml` names, along with whatever the modules that are active need;
+- the **network settings**, with the host name the server has, made into a plain host name and a domain when `/etc/hostname` holds a fully qualified name or capital letters;
+- each **address** the server has, marked as configured elsewhere, since the installer's own systemd-networkd file configures it.
+
+The interfaces and routes stay as the installer left them until you configure them here.
+
+## Changes on probation
+
+A change to interfaces, addresses, routes or bridges can cut the server off, so it applies on probation. A NAT or isolated bridge, which nothing is bridged into, can't, so the bridges VMs and containers get come and go at once, without a countdown, even while another change waits or is held after going back; a change that goes back keeps them. Once the new configuration is in place, a countdown opens in front of whatever screen you are on, wherever the change was made: on a network screen, on a resource's own screen, from the command bar, by the assistant or from the command line. Keep the change within 60 seconds, from the browser, or the server goes back to the configuration before it by itself. Keeping it from the browser is how the panel knows the server can still be reached the new way. Everyone who may change the network settings sees the countdown.
+
+- **Keep the change** keeps it.
+- **Go back now** puts the configuration from before back at once.
+- If the panel stops answering, wait. When the time runs out, the server goes back by itself, and the panel answers again.
+
+A change that wasn't kept in time, or that you went back from, shows on the attention inbox and in **Settings → Network**, with **Apply again** to try it once more. Until you undo the change or apply it again, the panel leaves the network as it is rather than apply the same configuration again, so it can't cut the server off twice; the interfaces, addresses, routes and bridges it touched wait rather than fail, and those it didn't touch carry on. Once the change is undone, the inbox item goes. Network changes made while one waits to be kept wait for it, saying so on their resources: once it is kept or goes back, they are applied with a countdown of their own. A NAT or isolated bridge that comes with such a change doesn't wait: it is applied at once, so the VM or container that needs it starts. Keeping a change keeps only what it applied, never what was made after it.
+
+The countdown is also in the API, for scripts and other clients. Keeping and undoing take an `Idempotency-Key` header, so a retry answers as the first request did, and `?dryRun=true` checks that the change waits without keeping or undoing it:
+
+```sh
+api=https://panel.example.com:8443/api/v1
+auth="Authorization: Bearer $RACKSAIL_TOKEN"
+curl -H "$auth" "$api/network/changes/pending"    # the change waiting, with its token and deadline
+token=$(curl -s -H "$auth" "$api/network/changes/pending" | jq -r .pending.token)
+curl -H "$auth" -X POST "$api/network/changes/pending/confirm" -d "{\"token\": \"$token\"}"   # keep it
+curl -H "$auth" -X POST "$api/network/changes/pending/undo" -d "{\"token\": \"$token\"}"      # or go back now
+```
+
+## Interfaces
+
+**Interfaces** lists every interface the server has, as it reports them: whether it is up and has a link, its addresses, its MAC address and speed, and what configures it, Racksail or another systemd-networkd file. **Configure** takes an interface over, starting from what it has: its static addresses become IP addresses Racksail configures, its gateways and routes are recorded as Racksail's, the DNS servers and domains its file named come with it, and it goes on asking DHCP for what DHCP gives it now, all in the change the preview shows. Adding a VLAN or a bridge on an interface the installer configured takes that interface over the same way. Racksail then writes its own systemd-networkd files, named `50-racksail-*`. A file of someone else's with a lower number would win over Racksail's, and the interface is then marked **Overridden by** that file.
+
+An interface Racksail configures is a network card, a **bond** of several cards, in any mode Linux has, such as active-backup or 802.3ad (LACP), or a **VLAN** on a card or a bond. Each takes its addresses from the IP addresses that name it, from DHCP, or both, and router advertisements for IPv6 unless you turn them off.
+
+### Bridges
+
+VMs and containers attach to bridges, which are made for them when they need one, or by you:
+
+| Kind | What it does |
+|---|---|
+| On the local network | Bridges one of the server's interfaces, which hands its addresses to the bridge. Guests are on the same network as the server. |
+| Behind NAT | A private network of its own, with DHCP and router advertisements. Guests reach out through the server's address, and port forwards let traffic in. |
+| Isolated | A private network like NAT's, with no way out. |
+
+Bridges are named `rsbr0`, `rsbr1` and so on. One made for a VM or a container gets the first free network from `10.64.0.0/24` on that none of the server's own networks overlaps and, when it asks for IPv6, a `/64` of the server's own unique local prefix; one you add names an IPv4 network, an IPv6 `/64` or both, from the private ranges, and may not overlap a network the server is on. A NAT bridge turns on IP forwarding, which stays on; with IPv6, interfaces that take router advertisements are told to go on taking them, so the server keeps the routes they give.
+
+Guests on a bridge reach each other, so a NAT or isolated bridge made for an account's VMs and containers is that account's alone: another account's get a bridge of their own, and the server's own VMs never share one with an account's. A bridge on the local network is shared by whatever attaches to it, as the network it bridges is. Guests on an isolated bridge reach nothing of the server's but its DHCP. The bridges that container engines and hypervisors running beside Racksail make, such as `docker0`, `br-*`, `podman*`, `incusbr*` and `virbr*`, may send traffic out, which those engines filter further themselves.
+
+## IP addresses
+
+**IP addresses** lists the server's addresses and what each is for:
+
+| Role | What it means |
+|---|---|
+| Shared | Used by every site and account that has no address of its own. |
+| Dedicated | Belongs to an account or a site, its owner. Web, mail and DNS use it for that owner. |
+| Name server | A name server's address, with its name. |
+| Mail | The address mail leaves from. |
+| Reserved | Kept free, for something outside Racksail. |
+
+- **Outbound** sends everything the account that owns the address sends from it: whatever runs in the account's part of the server, as its own user or another, such as a service with a user of its own or the helpers of rootless containers, is marked as its traffic leaves, and the firewall rewrites its source address when it leaves through the address's interface. Traffic that stays on the server, such as to a database on `127.0.0.1`, or goes out another way, keeps its source. Only an address that belongs to an account can be its outbound address.
+- **Public address** is the address NAT maps a private one to, as on a cloud server behind a provider's NAT. DNS records name the public address.
+- **Reverse DNS** is the name the address should have. With the DNS module on, the module keeps the address's PTR record, and a name server address's A and AAAA records, in the zones the DNS module hosts. The screen shows the names the address has and says when they aren't the one it should have.
+- **Blocklists**: each address is checked against the DNS blocklists in **Settings → Network** every day, through the server's own resolver, and **Check now** checks it at once. A listed address shows on the attention inbox. A private address is checked by its public address, and one without a public address isn't checked.
+- **Move here** asks a failover address's provider to route it to this server.
+- **Dedicating** an address to an account, a reseller or a site, or freeing it, is recorded as `network.address.assigned`, with whom it went to and whom it left, and what both of them run is applied again, so what they make of where they are reached follows it: web hosting points the names of the sites concerned, those of the site itself or of the account or reseller it belongs to, at the address, and back at the shared one once it is freed, and their temporary names follow too.
+- The addresses dedicated to an account, or to one of its sites, apps or VMs, count as the account's **dedicated IP addresses** in its plan's usage.
+
+An address marked as configured elsewhere is only recorded: something else, such as the installer's file, puts it on the server. Unmark it to have Racksail configure it on its interface.
+
+### Outgoing mail
+
+Many providers block port 25 until asked. Every day, and with **Check now**, the server opens a connection to a mail server on port 25, `gmail-smtp-in.l.google.com` unless the settings name another, and the attention inbox says when mail can't leave.
+
+## Routing
+
+**Routing** lists the gateways and routes Racksail configures, and every route the server uses, in every routing table. A route with a **source** network is policy routing: traffic from those addresses leaves through the route's gateway, in a routing table of its own, as with a second uplink or an additional subnet routed to the server. A gateway outside the interface's network, as some providers give, is reached **on the link**.
+
+## Firewall
+
+The firewall is nftables, in a table of its own, `inet racksail`. It drops incoming traffic unless something lets it in, and **What's open** says what does and why:
+
+- the panel itself: SSH and the panel's port;
+- the modules that are active, by the ports their manifests name, such as 80 and 443 while the web module is active; they close when the module is no longer active;
+- what resources asked for, such as an app's or a VM's ports, which close when the resource goes. What an account's resource opens to every address is open on the addresses the account is reached at: its own dedicated addresses when it has some, and the shared ones otherwise, never another account's;
+- your own rules and port forwards.
+
+**Change the firewall** edits the rest:
+
+| Setting | What it does |
+|---|---|
+| SSH | The port the firewall keeps open for SSH, 22 unless you name another, and the addresses it is reached from. |
+| Allow | Addresses and networks always let in, and never banned. |
+| Deny | Addresses and networks always kept out, from port forwards too. |
+| Countries | Countries whose traffic is dropped. |
+| Rate limits | New connections to a port beyond a rate, per address, are dropped. |
+| Rules | Rules of your own: accept, drop or reject, by protocol, port, source and destination. They come after the deny and allow lists, bans, countries and rate limits, and before what is open. |
+| Forwards | Ports of the server's addresses sent on to a VM or container behind NAT. What VMs and containers send to the same port elsewhere goes where it was going. |
+| Log drops | Logs what is dropped, a few lines a minute at most. |
+
+Forwarded traffic passes the same deny list, bans, countries, rate limits and rules as traffic for the server itself, which see the port and address it arrived for.
+
+A change that would shut out the address you are connected from is refused: denying it or a network it is in, a rule that drops it, blocking the country it is in, and banning it by hand. Make it from somewhere else, or leave that address out. Blocking a country before the country lists are downloaded is refused too, since the panel can't yet tell where you are.
+
+The firewall applies as soon as it changes, and a copy of it loads at boot, from `racksail-firewall.service`, before any interface comes up, so the server is never reachable without it.
+
+### Countries
+
+Blocking a country uses the lists the five regional internet registries publish of which addresses are whose: AFRINIC, APNIC, ARIN, LACNIC and RIPE NCC. They are downloaded while a country is blocked, checked against their MD5 sums, kept on the server and downloaded again every day, and **Refresh country lists** downloads them at once. The screen says how many networks each country has, and when a registry couldn't be reached, the last lists stay in force.
+
+## Bans
+
+Addresses that keep failing to sign in are banned for a while. Watchers read what the server's services log:
+
+| Watcher | Reads | Bans after | For |
+|---|---|---|---|
+| SSH | sshd's failed sign-ins, but for account users | 5 failures in 10 minutes | 1 hour |
+| SFTP | sshd's failed sign-ins of account users | 5 failures in 10 minutes | 1 hour |
+| Panel | The panel's failed sign-ins, from the audit log | 10 failures in 15 minutes | 30 minutes |
+| Mail | The failed authentications of Postfix, Dovecot and Cyrus | 8 failures in 15 minutes | 1 hour |
+| WordPress | Sign-ins to `wp-login.php` and through `xmlrpc.php` that fail, which the edge, the web server in front of every site, logs; one XML-RPC call can count many | 10 failures in 10 minutes | 1 hour |
+
+Each watcher can be turned off or given other numbers in the firewall's settings. With escalation, which is on unless turned off, an address banned again is banned for twice as long each time, up to a week. Addresses on the allow list and on the ban settings' ignore list are never banned. An IPv6 address counts, and is banned, with the `/64` it is in, since one customer is given a whole network to pick addresses from; the ban settings can name another size, from `/48` to `/128`.
+
+**Bans** lists who is banned, why and until when, by address, IPv4 first. **Ban an address** bans an address or network by hand, for a day unless you say, and **Lift the ban** lets one in again. Bans live in nftables sets with timeouts, so they end by themselves, even while the panel isn't running.
+
+## Settings
+
+**Settings → Network** holds:
+
+- the **host name** and **domain**, which make the server's fully qualified name. Changing them sets the host name and the server's own lines in `/etc/hosts`;
+- the **blocklists** addresses are checked against;
+- the mail server the **port 25 check** connects to;
+- the **failover providers**.
+
+### Failover providers
+
+A failover provider is a cloud account whose floating or failover addresses can be moved between its servers. Add the account, with this server's ID there, and give the address it owns that provider; **Move here** then routes it to this server, as when the server it was on failed:
+
+| Provider | Addresses | Needs |
+|---|---|---|
+| Hetzner Cloud | Floating IPs of a project | A project API token with read and write access |
+| Hetzner Robot | Failover IPs of dedicated servers | A Robot web service user and its password |
+| DigitalOcean | Reserved IPs of a team | A personal access token with write access |
+| Vultr | Reserved IPs of an account | An API key |
+| Linode | IP addresses of an account, in one region | A personal access token with IPs read and write |
+
+Tokens and passwords are kept as secrets, never in the provider's settings or its history. Other modules and add-ons can add providers through the `provide.failover-ip` hook point; an add-on declares the `failover-ip` capability.
+
+## What other modules use
+
+Other modules ask the network module for what they need, through the panel's capabilities rather than by changing its resources themselves:
+
+- `network.addresses`, which picks a free address for a site or an account and dedicates it;
+- `network.bridges`, which gives a VM or a container a bridge of the kind it asks for;
+- `network.firewall`, which opens ports for a resource, and closes them when the resource goes.
+
+What these make for something an account or a reseller owns, such as an app's openings, a VM's bridge or a site's dedicated address, is made with the request of whoever changes that resource, account owners and resellers included, though only a server admin changes the server's network otherwise. It is made only for what the same request changes, so nobody can have anything made for another account's resources or the server's own. What an owner's request makes stays the owner's: an opening only on the addresses the account is reached at, its own or the shared ones, and on the shared ones only on a port that SSH, the panel, an active module or another account's opening doesn't use, though what the edge publishes for different accounts shares its HTTP and HTTPS ports, which it answers on for all of them; a port forward only on addresses dedicated to the account, and only to a bridge its resource is attached to; a seat only on a NAT or isolated bridge of the account's own; and an address only if it is free. Anything more takes a server admin. When the resource goes, what was made for it goes too: its openings close, its addresses are free again and it leaves its bridges, a bridge made for it going with the last that used it. The module that asked takes them back with the resource, and the network module releases whatever is left once the removal is applied, and every day what went another way. The network module also tells the monitoring module what it runs: the firewall and the brute-force watchers.
+
+## Health, metrics and events
+
+The module's health checks say whether the firewall's rules are loaded, whether the brute-force watchers run, and whether a change that wasn't kept was rolled back in time. Its events say when a change waits to be kept, when an address was banned or its ban lifted, when an address was listed on a blocklist or no longer is, when mail can't leave, when the country lists were downloaded again, when a failover address was moved here and when an address was dedicated or freed.
+
+The hook points `system.nftables.ruleset` and `system.networkd.config` let hooks make the firewall stricter and change the network files before they apply. Opening the firewall from a hook needs the `core.override` permission: opening or forwarding a port, letting an address in or taking one off the deny list, letting an interface reach the server's services, taking away a ban set, a blocked network, a rule that drops or a rate limit, raising a limit, and adding a rule that accepts or reordering the rules.

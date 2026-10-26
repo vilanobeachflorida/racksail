@@ -27,6 +27,8 @@ func (idleSystemd) Enable(context.Context, []string) error           { return ni
 func (idleSystemd) Disable(context.Context, []string) error          { return nil }
 func (idleSystemd) Kill(context.Context, string, int32) error        { return nil }
 func (idleSystemd) ResetFailed(context.Context, string) error        { return nil }
+func (idleSystemd) Freeze(context.Context, string) error             { return nil }
+func (idleSystemd) Thaw(context.Context, string) error               { return nil }
 func (idleSystemd) List(context.Context, []string) ([]string, error) { return nil, nil }
 func (idleSystemd) Properties(context.Context, string) (map[string]any, error) {
 	return map[string]any{"LoadState": "not-found", "ActiveState": "inactive", "SubState": "dead"}, nil

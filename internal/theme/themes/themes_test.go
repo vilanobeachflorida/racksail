@@ -283,3 +283,75 @@ func TestSQLFiles(t *testing.T) {
 		}
 	}
 }
+
+// An owner's people see its own theme, the server's for a reseller without
+// one, or Racksail's, with the templates and logo its templates use, ready
+// to render emails and visitor pages.
+func TestPackage(t *testing.T) {
+	ctx := context.Background()
+	kinds := store.NewKindRegistry()
+	if err := kinds.Register(Kind); err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewMemory(kinds)
+	files := NewMemoryFiles()
+	s := New(Options{Files: files, Store: st})
+	reseller, other := store.ResellerScope(store.NewID("rsl")), store.ResellerScope(store.NewID("rsl"))
+
+	pkg, brand, err := s.Package(ctx, st, reseller)
+	if err != nil || pkg.Theme.ID != theme.Default().ID || brand != "" {
+		t.Errorf("without themes = %s, %q, %v", pkg.Theme.ID, brand, err)
+	}
+
+	page := `<!doctype html><html lang="{{lang}}"><head><title>{{title}}</title><style>{{style}}</style></head><body><h1>{{brandName}}: {{title}}</h1><p>{{message}}</p><p>{{contact}}</p></body></html>`
+	th := acme(t)
+	th.Templates = theme.Templates{Suspended: "pages/suspended.html"}
+	up, err := s.Upload(ctx, archive(t, th, map[string][]byte{"logo.svg": []byte(logoSVG), "brand/icon.png": pngFile, "pages/suspended.html": []byte(page)}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(owner store.Scope, spec ThemeSpec) {
+		t.Helper()
+		raw, _ := json.Marshal(spec)
+		if err := st.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+			return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: store.NewID("theme"), Kind: Kind.Name(), Scope: owner}, Spec: raw})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(store.ServerScope(), ThemeSpec{Theme: up.Theme, Files: up.Files, BrandName: "Acme Hosting"})
+
+	pkg, brand, err = s.Package(ctx, st, reseller)
+	if err != nil || pkg.Theme.ID != "acme" || brand != "Acme Hosting" {
+		t.Fatalf("a reseller without a theme = %s, %q, %v", pkg.Theme.ID, brand, err)
+	}
+	// The favicon is for the panel, not for templates.
+	if len(pkg.Files) != 2 || pkg.Logo() == nil || pkg.Files["brand/icon.png"] != nil {
+		t.Errorf("the package's files = %v", len(pkg.Files))
+	}
+	html, err := pkg.Render(theme.TemplateSuspended, map[string]string{"lang": "en", "title": "Suspended", "brandName": "Acme Hosting", "message": "Pay", "contact": "help"})
+	if err != nil || !strings.Contains(html, "<h1>Acme Hosting: Suspended</h1>") {
+		t.Errorf("the suspension page = %s, %v", html, err)
+	}
+
+	own := acme(t)
+	own.ID, own.Name = "bright", "Bright"
+	own.Assets = theme.Assets{}
+	ownSpec := spec(t, own, nil)
+	ownSpec.BrandName = "Brightweb"
+	put(reseller, ownSpec)
+	pkg, brand, err = s.Package(ctx, st, reseller)
+	if err != nil || pkg.Theme.ID != "bright" || brand != "Brightweb" || pkg.Logo() != nil {
+		t.Errorf("a reseller's own theme = %s, %q, %v", pkg.Theme.ID, brand, err)
+	}
+	if pkg, _, _ := s.Package(ctx, st, other); pkg.Theme.ID != "acme" {
+		t.Errorf("another reseller = %s", pkg.Theme.ID)
+	}
+	byName := s.ThemeOf(st)
+	if pkg, err := byName(ctx, reseller.String()); err != nil || pkg.Theme.ID != "bright" {
+		t.Errorf("by name = %v, %v", pkg, err)
+	}
+	if _, err := byName(ctx, "nonsense:x"); err == nil {
+		t.Error("an owner that isn't one")
+	}
+}

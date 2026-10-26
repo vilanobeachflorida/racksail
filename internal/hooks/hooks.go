@@ -821,7 +821,11 @@ func (r *Runner) validate(ctx context.Context, point Point, newContext func() *C
 			return err
 		}
 		if isDenial {
-			return ErrDenied.Wrap(err, "hook", reg.Name(), "reason", denial.Message)
+			// The fields a hook found wrong stay on the refusal, so forms
+			// mark them with their own codes.
+			refused := ErrDenied.Wrap(err, "hook", reg.Name(), "reason", denial.Message)
+			refused.Fields = denial.Fields
+			return refused
 		}
 	}
 	return nil

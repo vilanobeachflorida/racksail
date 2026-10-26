@@ -75,6 +75,7 @@ type Machine struct {
 	stats     *statsState
 	downloads map[string][]byte
 	programs  map[string]Program
+	probe     *probeState
 	calls     []Call
 	failures  map[string][]error
 	// engines are the container engines' state, by engine; registry the
@@ -169,6 +170,7 @@ func (m *Machine) Backend() *system.Backend {
 		Journal:   simJournal{m},
 		Metrics:   simMetrics{m},
 		Exec:      simExec{m},
+		Probe:     simProbe{m},
 		// Containers simulates Docker Engine and Podman.
 		Containers: simContainers{m},
 	}

@@ -367,6 +367,13 @@ type Event struct {
 	Time    time.Time `json:"time"`
 	Drift   *Drift    `json:"drift,omitempty"`
 	Message string    `json:"message,omitempty"`
+	// Token and Fingerprint name the network change a network event is
+	// about, as ApplyNetworkConfig returned and was given them.
+	Token       string `json:"token,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// Undone says a network change went back because someone undid it,
+	// rather than its time running out.
+	Undone bool `json:"undone,omitempty"`
 }
 
 type eventHub struct {

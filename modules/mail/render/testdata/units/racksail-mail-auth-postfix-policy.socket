@@ -1,0 +1,15 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail mail service (postfix-policy socket)
+PartOf=racksail-mail-auth.service
+
+[Socket]
+ListenStream=/run/racksail-mail/postfix-policy.sock
+SocketUser=postfix
+SocketMode=0600
+FileDescriptorName=postfix-policy
+Service=racksail-mail-auth.service
+
+[Install]
+WantedBy=sockets.target
