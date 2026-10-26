@@ -461,6 +461,9 @@ func (m *Module) validateMachine(ctx context.Context, c *hooks.Context) error {
 	if err := checkAccountLimits(ctx, rd, ch, s); err != nil {
 		return err
 	}
+	if err := m.checkDiskRoom(ctx, rd, ch, s); err != nil {
+		return err
+	}
 	var cfg config.Config
 	if svc := m.services(); svc != nil {
 		cfg = svc.Config
@@ -608,6 +611,11 @@ func (m *Module) validateISOCreate(ctx context.Context, c *hooks.Context) error 
 	var s ISOSpec
 	if err := json.Unmarshal(ch.After, &s); err != nil {
 		return err
+	}
+	if rd, ok := store.ReaderFrom(ctx); ok {
+		if err := checkDownloads(ctx, rd, ch, s); err != nil {
+			return err
+		}
 	}
 	svc := m.services()
 	if s.Source.Type != "upload" || svc == nil || svc.Agent == nil {

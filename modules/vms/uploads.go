@@ -229,6 +229,9 @@ func (m *Module) registerUploads(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
+		if err := checkUploadRoom(ctx, svc, scope, in.Body.SizeBytes); err != nil {
+			return nil, err
+		}
 		return api.Keyed(ctx, "startVmsUpload", in.KeyedParams, func() (*UploadOutput, error) {
 			id := newUploadID()
 			u := uploadManifest{ID: id, Name: in.Body.Name, SizeBytes: in.Body.SizeBytes, SHA256: in.Body.SHA256, Scope: scope, For: in.Body.For, Actor: actor.String(), CreatedAt: time.Now().UTC()}

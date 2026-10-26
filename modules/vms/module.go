@@ -141,6 +141,7 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	return []capabilities.Provision{
 		capabilities.Monitoring.Provide(monitoringTargets{m: m}),
 		capabilities.Archive.Provide(accountArchive{m: m}),
+		capabilities.Usage.Provide(usage{}),
 	}
 }
 

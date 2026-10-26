@@ -577,7 +577,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
 | `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
 | `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security, builder | monitoring |
-| `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, ai | hosting |
+| `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, ai, vms | hosting |
 | `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
 | `files.access` | `AccountFiles` | files | files, security, migration |
 | `accounts.archive` | `AccountArchive` | every module that keeps an account's things: hosting, dns, web, databases, mail, files, shares, containers, vms | backups, migration |

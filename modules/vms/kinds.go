@@ -358,6 +358,8 @@ var (
 	ErrAddressTaken     = i18n.Define("vms.address_taken", http.StatusConflict, "{address} can't be the address of the card {card}: {reason}.")
 	ErrAccountLimit     = i18n.Define("vms.account_limit", http.StatusConflict, "The account's machines would have {total} of {what}, and its limit is {limit}.")
 	ErrNetworkFull      = i18n.Define("vms.network_full", http.StatusConflict, "The network {network} has no free address left for the card {card}.")
+	ErrNoSpace          = i18n.Define("vms.no_space", http.StatusInsufficientStorage, "{what} need {need}, and the server has only {room} to spare beyond what it keeps free for itself.")
+	ErrTooMany          = i18n.Define("vms.too_many", http.StatusConflict, "The account has {count} {what} under way already. Wait until one is done, or give one up.")
 )
 
 var (

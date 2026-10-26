@@ -200,6 +200,59 @@ func TestFetchMedia(t *testing.T) {
 	}
 }
 
+// tightMetrics says the server's filesystems have only free bytes left of
+// 100 GiB.
+type tightMetrics struct {
+	system.Metrics
+	free int64
+}
+
+func (t tightMetrics) System(ctx context.Context) (system.SystemMetrics, error) {
+	m, err := t.Metrics.System(ctx)
+	for i := range m.Filesystems {
+		m.Filesystems[i].SizeBytes, m.Filesystems[i].FreeBytes = 100<<30, t.free
+	}
+	return m, err
+}
+
+// A download leaves the server what it keeps free of its filesystem: one
+// larger than what is left is refused before anything is downloaded, in
+// the preview too.
+func TestFetchMediaKeepsRoom(t *testing.T) {
+	ctx := context.Background()
+	m, _ := withIncus(t)
+	if got := KeptFree(100 << 30); got != 5<<30 {
+		t.Errorf("KeptFree(100 GiB) = %d", got)
+	}
+	if got := KeptFree(4 << 30); got != 1<<30 {
+		t.Errorf("KeptFree(4 GiB) = %d", got)
+	}
+	iso := append([]byte("CD001"), bytes.Repeat([]byte{0}, 4096)...)
+	m.SetDownload("https://cdimage.example.org/a.iso", iso)
+	sum := sha256.Sum256(iso)
+	backend := *m.Backend()
+	tight := tightMetrics{Metrics: backend.Metrics, free: 5<<30 + 1000}
+	backend.Metrics = tight
+	c := NewLocal(&backend, nil)
+	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: system.VirtDir + "/isos", Mode: 0o755, Parents: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	in := FetchMediaInput{URL: "https://cdimage.example.org/a.iso", Path: system.VirtDir + "/isos/iso_1.iso", Checksum: Checksum{Algorithm: "sha256", Value: hex.EncodeToString(sum[:])}}
+	for _, check := range []bool{true, false} {
+		if _, err := FetchMedia.Call(ctx, c, in, CallOptions{Check: check}); !errors.Is(err, system.ErrTooLarge) {
+			t.Errorf("check %v: a download larger than the room left = %v", check, err)
+		}
+	}
+	if _, err := m.Backend().Files.Stat(ctx, in.Path); err == nil {
+		t.Error("the image was kept")
+	}
+	tight.free = 6 << 30
+	backend.Metrics = tight
+	if out, err := FetchMedia.Call(ctx, NewLocal(&backend, nil), in, CallOptions{}); err != nil || out.SizeBytes != int64(len(iso)) {
+		t.Errorf("with room for it = %+v, %v", out, err)
+	}
+}
+
 // An upload's pieces become one file, checked, and the pieces go.
 func TestAssembleUpload(t *testing.T) {
 	ctx := context.Background()

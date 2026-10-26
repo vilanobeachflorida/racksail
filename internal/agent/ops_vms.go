@@ -1258,6 +1258,31 @@ func (h *MediaFile) unchanged(ctx context.Context, files system.Files, p string)
 // MaxMediaBytes bounds a download.
 const MaxMediaBytes = 64 << 30
 
+// KeptFree is how much of a filesystem of size bytes downloads and
+// uploads leave free for the server, whatever they are: a twentieth of it,
+// and at least 1 GiB.
+func KeptFree(size int64) int64 { return max(size/20, 1<<30) }
+
+// roomUnder is how much may still be written under dir before its
+// filesystem cuts into what KeptFree keeps, and false when the server
+// can't tell.
+func roomUnder(ctx context.Context, env *Env, dir string) (int64, bool) {
+	m, err := env.System.Metrics.System(ctx)
+	if err != nil {
+		return 0, false
+	}
+	var fs *system.FSUsage
+	for i, f := range m.Filesystems {
+		if (f.Mount == "/" || dir == f.Mount || strings.HasPrefix(dir, f.Mount+"/")) && (fs == nil || len(f.Mount) > len(fs.Mount)) {
+			fs = &m.Filesystems[i]
+		}
+	}
+	if fs == nil {
+		return 0, false
+	}
+	return fs.FreeBytes - KeptFree(fs.SizeBytes), true
+}
+
 // Validate implements Input.
 func (in FetchMediaInput) Validate() error {
 	check := system.CheckFetchURL
@@ -1328,10 +1353,21 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 				return MediaOutput{SHA256: sums[1], SizeBytes: size, ModTime: info.ModTime}, nil
 			}
 		}
+		// What is downloaded leaves the server what KeptFree keeps of its
+		// filesystem, so an image can't fill it.
+		limit := int64(MaxMediaBytes)
+		room, known := roomUnder(ctx, env, path.Dir(in.Path))
+		if known {
+			limit = min(limit, max(room, 0))
+		}
+		size, sizeErr := fetch.size(ctx, in.URL)
+		if sizeErr == nil && known && size > room {
+			return MediaOutput{}, fmt.Errorf("%s is %d bytes, and the server has %d to spare beyond what it keeps free: %w", in.URL, size, max(room, 0), system.ErrTooLarge)
+		}
 		if env.Check {
 			// The preview says how much is downloaded when the server says.
-			if n, err := fetch.size(ctx, in.URL); err == nil {
-				effect.DownloadBytes, effect.DiskBytes = n, n
+			if sizeErr == nil {
+				effect.DownloadBytes, effect.DiskBytes = size, size
 			}
 			return MediaOutput{Result: Changed(effect)}, nil
 		}
@@ -1341,7 +1377,7 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 		}
 		defer body.Close()
 		h, s256 := newHash(in.Checksum.Algorithm), sha256.New()
-		limited := &limitedReader{r: io.TeeReader(io.TeeReader(body, h), s256), left: MaxMediaBytes}
+		limited := &limitedReader{r: io.TeeReader(io.TeeReader(body, h), s256), left: limit}
 		tmp := in.Path + ".part"
 		if err := files.WriteFrom(ctx, tmp, limited, 0o644, system.Owner{}); err != nil {
 			files.Remove(ctx, tmp)
@@ -1349,6 +1385,9 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 		}
 		if limited.over {
 			files.Remove(ctx, tmp)
+			if limit < MaxMediaBytes {
+				return MediaOutput{}, fmt.Errorf("%s is larger than the %d bytes the server has to spare beyond what it keeps free: %w", in.URL, limit, system.ErrTooLarge)
+			}
 			return MediaOutput{}, fmt.Errorf("%s is larger than %d bytes: %w", in.URL, int64(MaxMediaBytes), system.ErrTooLarge)
 		}
 		if got := hex.EncodeToString(h.Sum(nil)); got != want {
