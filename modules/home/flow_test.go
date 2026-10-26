@@ -170,6 +170,12 @@ func TestVPNFlow(t *testing.T) {
 	if !te.firewall.Opened("udp", 51820) {
 		t.Error("WireGuard's port isn't open")
 	}
+	// Its peers reach the network beyond the server through the firewall,
+	// which forwards and hides them behind the server's address.
+	if routes := te.firewall.Routes(vpn); len(routes) != 1 || routes[0].Interface != "wg0" ||
+		!slices.Equal(routes[0].Networks, []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24")}) {
+		t.Errorf("the VPN's routes: %+v", routes)
+	}
 
 	// A dry run makes no keys and shows nothing.
 	code, body := te.post(t, "/api/v1/home/vpns/"+string(vpn)+"/peers?dryRun=true", PeerBody{Name: "Ann's phone"})
@@ -269,9 +275,21 @@ func TestVPNFlow(t *testing.T) {
 		t.Errorf("home.vpn says %+v, %v", nets, err)
 	}
 
-	// A second VPN can't overlap the first.
+	// A second VPN can't overlap the first, nor take addresses that
+	// aren't private.
 	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, VPN.Name(), "", VPNSpec{Interface: "wg1", Port: 51821, Network: "10.8.0.128/25"}, nil)}}); err == nil {
 		t.Error("an overlapping VPN was accepted")
+	}
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, VPN.Name(), "", VPNSpec{Interface: "wg1", Port: 51821, Network: "100.70.0.0/24"}, nil)}}); err == nil {
+		t.Error("a VPN on addresses that aren't private was accepted")
+	}
+
+	// Peers that reach the server alone aren't routed past it.
+	toServer := get(t, te, VPN, vpn).Spec
+	toServer.Reach = "server"
+	te.apply(t, "Keep peers to the server", changeset.Change{Op: changeset.OpUpdate, Kind: VPN.Name(), ID: vpn, Spec: mustJSON(toServer)})
+	if routes := te.firewall.Routes(vpn); len(routes) != 0 || !te.firewall.Opened("udp", 51820) {
+		t.Errorf("a VPN to the server alone routes %+v", routes)
 	}
 
 	// Deleting the VPN takes its peers, its key and its port.

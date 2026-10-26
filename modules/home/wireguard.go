@@ -297,13 +297,13 @@ func PresharedKeyPath(iface string, peer string) string {
 
 // WireGuardServer is a WireGuard interface as systemd-networkd sets it up:
 // rendered by the agent from typed settings, never from files a request
-// carries.
+// carries. Whether peers reach past the server is the firewall's business,
+// which the VPN asks to route them through network.firewall.
 type WireGuardServer struct {
 	Interface string          `json:"interface" doc:"The interface's name, such as wg0"`
 	Port      int             `json:"port" doc:"The UDP port it listens on"`
 	Addresses []string        `json:"addresses" doc:"The server's addresses inside the tunnel, with their prefix lengths"`
 	MTU       int             `json:"mtu,omitempty" doc:"The interface's MTU; WireGuard's own choice when left out"`
-	Forward   bool            `json:"forward,omitempty" doc:"Whether peers reach what the server reaches, through forwarding and masquerading"`
 	Peers     []WireGuardPeer `json:"peers,omitempty" doc:"The peers, in order"`
 }
 
@@ -407,20 +407,8 @@ func (s WireGuardServer) Render() (map[string][]byte, error) {
 	nw.Section("Match").Add("Name", s.Interface)
 	nw.Section("Link").Add("RequiredForOnline", "no")
 	section := nw.Section("Network")
-	six := false
 	for _, a := range s.Addresses {
-		p := netip.MustParsePrefix(a)
-		six = six || p.Addr().Is6()
-		section.Add("Address", p.String())
-	}
-	if s.Forward {
-		section.Add("IPv4Forwarding", "yes")
-		masquerade := "ipv4"
-		if six {
-			section.Add("IPv6Forwarding", "yes")
-			masquerade = "both"
-		}
-		section.Add("IPMasquerade", masquerade)
+		section.Add("Address", netip.MustParsePrefix(a).String())
 	}
 	network, err := nw.Render()
 	if err != nil {

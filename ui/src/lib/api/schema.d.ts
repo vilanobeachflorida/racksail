@@ -15725,6 +15725,25 @@ export interface components {
              */
             toPort?: number;
         };
+        FirewallRoute: {
+            /**
+             * @description What the route is for
+             * @example WireGuard VPN wg0
+             */
+            description: string;
+            /**
+             * @description The interface traffic arrives on, such as a VPN's own
+             * @example wg0
+             */
+            interface: string;
+            /**
+             * @description The private networks it comes from, which leave behind the server's own address
+             * @example [
+             *       "10.8.0.0/24"
+             *     ]
+             */
+            networks: string[] | null;
+        };
         Firmware: {
             /** @description Whether UEFI Secure Boot is on */
             secureBoot: boolean;
@@ -23725,6 +23744,8 @@ export interface components {
             owner: string;
             /** @description Its kind, such as containers.app */
             ownerKind: string;
+            /** @description What arrives on its own interfaces, such as a VPN's, that it asked to let through the server */
+            routes?: components["schemas"]["FirewallRoute"][] | null;
         };
         NetworkOpeningStatus: {
             /** @description The error code that translates the message, when it has one */

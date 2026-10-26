@@ -97,10 +97,11 @@ func specOf[S any](ch changeset.ResourceChange) (S, bool, error) {
 	return s, deleted, json.Unmarshal(raw, &s)
 }
 
-// keepOpenings makes an owner's firewall openings the ones given. Without
-// the firewall, the ports the manifest lists are opened while the module
-// is active, which covers the usual ones; others wait for it.
-func (m *Module) keepOpenings(ctx context.Context, c *hooks.Context, ch changeset.ResourceChange, want []capabilities.FirewallOpening) error {
+// keepOpenings makes an owner's firewall openings and routes the ones
+// given; the firewall answers with no changes when they are already. The
+// network module is always on, so the firewall is there; a panel without
+// it, as in tests, opens nothing.
+func (m *Module) keepOpenings(ctx context.Context, c *hooks.Context, ch changeset.ResourceChange, want []capabilities.FirewallOpening, routes []capabilities.FirewallRoute) error {
 	svc := m.services()
 	rd, ok := store.ReaderFrom(ctx)
 	if svc == nil || !ok {
@@ -110,29 +111,18 @@ func (m *Module) keepOpenings(ctx context.Context, c *hooks.Context, ch changese
 	if err != nil {
 		return nil
 	}
-	have, err := fw.Openings(ctx, rd, ch.ID)
-	if err != nil {
-		return err
-	}
-	if sameJSON(have, want) {
-		return nil
-	}
 	var changes []changeset.Change
-	if len(want) == 0 {
+	if len(want) == 0 && len(routes) == 0 {
 		changes, err = fw.Close(ctx, rd, ch.ID)
 	} else {
-		changes, err = fw.Open(ctx, rd, capabilities.OpeningsRequest{Owner: capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}, Openings: want})
+		changes, err = fw.Open(ctx, rd, capabilities.OpeningsRequest{
+			Owner: capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}, Openings: want, Routes: routes,
+		})
 	}
 	if err != nil {
 		return err
 	}
 	return capabilities.Contribute(c.ChangeSet, changes)
-}
-
-func sameJSON(a, b any) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return string(x) == string(y) || string(x) == "null" && string(y) == "[]" || string(x) == "[]" && string(y) == "null"
 }
 
 // fromNetworks reads networks that were checked when the spec was.
@@ -146,7 +136,9 @@ func fromNetworks(list []string) []netip.Prefix {
 	return out
 }
 
-// vpnOpenings opens a VPN's port to where peers may connect from.
+// vpnOpenings opens a VPN's port to where peers may connect from, and has
+// the firewall route its peers through the server when they reach the
+// network beyond it.
 func (m *Module) vpnOpenings(ctx context.Context, c *hooks.Context) error {
 	for _, i := range c.Changes {
 		ch := c.ChangeSet.Changes[i]
@@ -155,17 +147,37 @@ func (m *Module) vpnOpenings(ctx context.Context, c *hooks.Context) error {
 			return err
 		}
 		var want []capabilities.FirewallOpening
+		var routes []capabilities.FirewallRoute
 		if !deleted {
 			want = []capabilities.FirewallOpening{{
 				Name: vpnFirewallName(spec.Port), Protocol: "udp", Port: uint16(spec.Port), From: fromNetworks(spec.From),
 				Description: "WireGuard VPN " + spec.Interface,
 			}}
+			routes = vpnRoutes(spec)
 		}
-		if err := m.keepOpenings(ctx, c, ch, want); err != nil {
+		if err := m.keepOpenings(ctx, c, ch, want, routes); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// vpnRoutes are what a VPN's peers send past the server, which the
+// firewall forwards and hides behind the server's address: everything that
+// comes from their tunnel networks, unless they reach the server alone.
+func vpnRoutes(spec VPNSpec) []capabilities.FirewallRoute {
+	if spec.Reach == "server" {
+		return nil
+	}
+	n4, n6, err := vpnNetworks(spec)
+	if err != nil {
+		return nil
+	}
+	networks := []netip.Prefix{n4}
+	if n6.IsValid() {
+		networks = append(networks, n6)
+	}
+	return []capabilities.FirewallRoute{{Interface: spec.Interface, Networks: networks, Description: "WireGuard VPN " + spec.Interface}}
 }
 
 // privateNetworks are who watches a shared UPS when nobody said.
@@ -193,7 +205,7 @@ func (m *Module) upsOpenings(ctx context.Context, c *hooks.Context) error {
 				Description: "Other machines watching the UPS " + spec.Name,
 			}}
 		}
-		if err := m.keepOpenings(ctx, c, ch, want); err != nil {
+		if err := m.keepOpenings(ctx, c, ch, want, nil); err != nil {
 			return err
 		}
 	}
@@ -256,7 +268,7 @@ func (m *Module) meshEdge(ctx context.Context, c *hooks.Context) error {
 		if !deleted && spec.Relay == "embedded" {
 			want = []capabilities.FirewallOpening{{Name: "stun", Protocol: "udp", Port: stunPort, Description: "The mesh network's relay"}}
 		}
-		if err := m.keepOpenings(ctx, c, ch, want); err != nil {
+		if err := m.keepOpenings(ctx, c, ch, want, nil); err != nil {
 			return err
 		}
 	}

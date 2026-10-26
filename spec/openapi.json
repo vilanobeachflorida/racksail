@@ -9483,6 +9483,46 @@
         ],
         "type": "object"
       },
+      "FirewallRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What the route is for",
+            "examples": [
+              "WireGuard VPN wg0"
+            ],
+            "type": "string"
+          },
+          "interface": {
+            "description": "The interface traffic arrives on, such as a VPN's own",
+            "examples": [
+              "wg0"
+            ],
+            "type": "string"
+          },
+          "networks": {
+            "description": "The private networks it comes from, which leave behind the server's own address",
+            "examples": [
+              [
+                "10.8.0.0/24"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "interface",
+          "networks",
+          "description"
+        ],
+        "type": "object"
+      },
       "Firmware": {
         "additionalProperties": false,
         "properties": {
@@ -26708,6 +26748,16 @@
           "ownerKind": {
             "description": "Its kind, such as containers.app",
             "type": "string"
+          },
+          "routes": {
+            "description": "What arrives on its own interfaces, such as a VPN's, that it asked to let through the server",
+            "items": {
+              "$ref": "#/components/schemas/FirewallRoute"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [

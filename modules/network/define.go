@@ -806,7 +806,56 @@ func validateOpening(ctx context.Context, obj, old *store.Object[OpeningSpec, Op
 	for i, err := range checkOpenings(s.Openings) {
 		fields = append(fields, i18n.Field(fmt.Sprintf("spec.openings[%d]", i), i18n.ErrBadValue, "reason", err))
 	}
+	for i, err := range checkRoutes(s.Routes) {
+		fields = append(fields, i18n.Field(fmt.Sprintf("spec.routes[%d]", i), i18n.ErrBadValue, "reason", err))
+	}
 	return invalid(fields)
+}
+
+// checkRoutes says what is wrong with each route, by index. A route takes
+// what arrives on one interface from private networks alone, since what
+// leaves behind the server's address must be the server's own business.
+func checkRoutes(routes []capabilities.FirewallRoute) map[int]string {
+	out := map[int]string{}
+	ifaces := map[string]bool{}
+	for i, r := range routes {
+		switch {
+		case !ifaceNamePattern.MatchString(r.Interface) || r.Interface == "lo" || ifaces[r.Interface]:
+			out[i] = "name an interface of the owner's own, once"
+		case len(r.Networks) == 0:
+			out[i] = "name the networks the traffic comes from"
+		case r.Description == "" || !nftComment(r.Description):
+			out[i] = "say what the route is for in a few plain words"
+		}
+		for _, p := range r.Networks {
+			if !privateNetwork(p) {
+				out[i] = "route private networks only, such as 10.8.0.0/24"
+			}
+		}
+		ifaces[r.Interface] = true
+	}
+	return out
+}
+
+// privateRanges are the networks RFC 1918 and RFC 4193 set aside for
+// private use.
+var privateRanges = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("fc00::/7"),
+}
+
+// privateNetwork reports whether a network lies wholly inside one of the
+// private ranges.
+func privateNetwork(p netip.Prefix) bool {
+	if !p.IsValid() || p.Addr().Zone() != "" || p.Addr().Is4In6() {
+		return false
+	}
+	for _, r := range privateRanges {
+		if p.Bits() >= r.Bits() && r.Contains(p.Addr()) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkOpenings says what is wrong with each opening, by index.

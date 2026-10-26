@@ -85,7 +85,7 @@ func serverConfig(ctx context.Context, rd store.Reader, sec secrets.Reader, vpn 
 		return WireGuardServer{}, err
 	}
 	srv := WireGuardServer{
-		Interface: s.Interface, Port: s.Port, MTU: s.MTU, Forward: s.Reach != "server",
+		Interface: s.Interface, Port: s.Port, MTU: s.MTU,
 		Addresses: []string{netip.PrefixFrom(serverAddress(n4), n4.Bits()).String()},
 	}
 	if n6.IsValid() {

@@ -605,9 +605,9 @@ type fwPlan struct {
 // planFirewall renders the firewall as the request sees it and plans
 // applying it: nftables when it isn't there yet, the drop-ins that put
 // accounts' slices in the sets their outbound addresses are marked by, the
-// ruleset, filling the sets applying it empties, blocked countries' and
-// accounts' slices', and the copy that loads at boot, which therefore has
-// the countries in it.
+// ruleset, forwarding for what owners route, filling the sets applying it
+// empties, blocked countries' and accounts' slices', and the copy that
+// loads at boot, which therefore has the countries in it.
 func (m *Module) planFirewall(ctx context.Context, rd store.Reader) (fwPlan, error) {
 	cfg, err := loadConfig(ctx, rd)
 	if err != nil {
@@ -641,6 +641,11 @@ func (m *Module) planFirewall(ctx context.Context, rd store.Reader) (fwPlan, err
 	dropIns, outbound := outboundSteps(policy.Outbound, slugs)
 	p.steps = append(p.steps, dropIns...)
 	p.steps = append(p.steps, agent.ApplyFirewall.Titled("Apply the firewall", agent.ApplyFirewallInput{Ruleset: string(ruleset)}))
+	// What the firewall routes is forwarded once the rules that hold it
+	// to its interfaces are in place.
+	if fwd := routeForwarding(cfg); fwd.IPv4 || fwd.IPv6 {
+		p.steps = append(p.steps, EnableForwarding.Titled("Let the server forward what it routes", fwd))
+	}
 	if cfg.firewall != nil && len(cfg.firewall.Spec.Countries) > 0 {
 		p.steps = append(p.steps, SyncCountrySets.Titled("Block the blocked countries", SyncCountrySetsInput{Countries: cfg.firewall.Spec.Countries}))
 	}

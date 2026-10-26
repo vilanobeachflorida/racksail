@@ -181,6 +181,22 @@ func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
 	if err := check(e.Admin, forward(nil, "10.64.0.50")); err != nil {
 		t.Errorf("an admin's forward: %v", err)
 	}
+	// What is routed reaches every network the server does, so only a
+	// server admin routes anything.
+	route := func(actor *auth.Actor) error {
+		return m.checkOwnersOpening(ctx, &hooks.Context{Actor: actor, Change: &changeset.ResourceChange{
+			Op: changeset.OpCreate, Kind: Opening.Name(), ID: "netopen_x", Scope: store.ServerScope(),
+			After: spec(t, OpeningSpec{Owner: app, OwnerKind: "accounts.account", Openings: []capabilities.FirewallOpening{}, Routes: []capabilities.FirewallRoute{{
+				Interface: "wg9", Networks: []netip.Prefix{netip.MustParsePrefix("10.9.0.0/24")}, Description: "VPN",
+			}}}),
+		}})
+	}
+	if err := route(owner); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(i18n.ErrForbidden.Code)) {
+		t.Errorf("an account's owner routed through the server: %v", err)
+	}
+	if err := route(e.Admin); err != nil {
+		t.Errorf("an admin's route: %v", err)
+	}
 }
 
 // An address dedicated to an account's reseller is the account's own too,

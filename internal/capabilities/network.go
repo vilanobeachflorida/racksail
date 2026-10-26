@@ -234,11 +234,12 @@ type BridgePlan struct {
 // tcp/80 and tcp/443, and publications udp/443 too, so those stay open on
 // a server without web hosting while any of them is kept.
 type FirewallOpenings interface {
-	// Open returns the changes that make an owner's openings the ones
-	// asked for, replacing those it asked for before. Asking for none
-	// closes them all.
+	// Open returns the changes that make an owner's openings and routes the
+	// ones asked for, replacing those it asked for before. Asking for none
+	// of either closes them all.
 	Open(ctx context.Context, rd store.Reader, req OpeningsRequest) ([]changeset.Change, error)
-	// Close returns the changes that close every opening of an owner.
+	// Close returns the changes that close every opening and route of an
+	// owner.
 	Close(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error)
 	// Openings lists an owner's openings.
 	Openings(ctx context.Context, rd store.Reader, owner store.ID) ([]FirewallOpening, error)
@@ -277,4 +278,22 @@ type PortForward struct {
 type OpeningsRequest struct {
 	Owner    Owner
 	Openings []FirewallOpening
+	// Routes let what arrives on the owner's own interfaces through the
+	// server, as a VPN's peers reach the home network and the internet.
+	Routes []FirewallRoute
+}
+
+// FirewallRoute lets what arrives on an interface of the owner's, such as a
+// VPN's own, pass through the server to its other networks and the
+// internet, leaving behind the server's own address as what is on a NAT
+// bridge does. The server forwards the route's address families from then
+// on. Only an owner the server keeps for itself may route, since anything
+// routed reaches every network the server does.
+type FirewallRoute struct {
+	// Interface is where the traffic arrives, such as wg0.
+	Interface string `json:"interface" doc:"The interface traffic arrives on, such as a VPN's own" example:"wg0"`
+	// Networks are the private networks it comes from.
+	Networks []netip.Prefix `json:"networks" doc:"The private networks it comes from, which leave behind the server's own address" example:"[\"10.8.0.0/24\"]"`
+	// Description says what the route is for, in the firewall's screens.
+	Description string `json:"description" doc:"What the route is for" example:"WireGuard VPN wg0"`
 }

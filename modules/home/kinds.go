@@ -581,6 +581,13 @@ var (
 	pathPattern       = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,200}$`)
 )
 
+// privateNetwork reports whether a network lies wholly inside the ranges
+// RFC 1918 and RFC 4193 set aside for private use, which a VPN's tunnel
+// takes its addresses from and the firewall routes behind the server's own.
+func privateNetwork(p netip.Prefix) bool {
+	return slices.ContainsFunc(privateNetworks, func(r netip.Prefix) bool { return p.Bits() >= r.Bits() && r.Contains(p.Addr()) })
+}
+
 // validHost reports whether s is a host name or an IP address, as hosts
 // people give for other machines are.
 func validHost(s string) bool {
@@ -745,14 +752,14 @@ func validateVPN(ctx context.Context, obj, _ *store.Object[VPNSpec, VPNStatus]) 
 	var f fields
 	s := obj.Spec
 	n4, err := netip.ParsePrefix(s.Network)
-	if err != nil || !n4.Addr().Is4() || n4.Bits() < 16 || n4.Bits() > 29 {
-		f.bad("spec.network", "use an IPv4 network from /16 to /29, such as 10.8.0.0/24")
+	if err != nil || !n4.Addr().Is4() || n4.Bits() < 16 || n4.Bits() > 29 || !privateNetwork(n4) {
+		f.bad("spec.network", "use a private IPv4 network from /16 to /29, such as 10.8.0.0/24")
 	}
 	var n6 netip.Prefix
 	if s.Network6 != "" {
 		n6, err = netip.ParsePrefix(s.Network6)
-		if err != nil || !n6.Addr().Is6() || n6.Addr().Is4In6() || n6.Addr().Zone() != "" || n6.Bits() < 48 || n6.Bits() > 120 {
-			f.bad("spec.network6", "use an IPv6 network from /48 to /120, such as fd42:8::/64")
+		if err != nil || !n6.Addr().Is6() || n6.Addr().Is4In6() || n6.Addr().Zone() != "" || n6.Bits() < 48 || n6.Bits() > 120 || !privateNetwork(n6) {
+			f.bad("spec.network6", "use a unique local IPv6 network from /48 to /120, such as fd42:8::/64")
 		}
 	}
 	if s.Endpoint != "" && !validHost(s.Endpoint) {

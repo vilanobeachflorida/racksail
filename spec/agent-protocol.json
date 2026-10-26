@@ -5236,10 +5236,6 @@
               "null"
             ]
           },
-          "forward": {
-            "description": "Whether peers reach what the server reaches, through forwarding and masquerading",
-            "type": "boolean"
-          },
           "interface": {
             "description": "The interface's name, such as wg0",
             "type": "string"

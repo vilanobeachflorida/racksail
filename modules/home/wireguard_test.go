@@ -161,7 +161,7 @@ func TestClientConfigWithoutPrivateKey(t *testing.T) {
 
 func homeServer(t *testing.T) WireGuardServer {
 	return WireGuardServer{
-		Interface: "wg0", Port: 51820, MTU: 1420, Forward: true,
+		Interface: "wg0", Port: 51820, MTU: 1420,
 		Addresses: []string{"10.8.0.1/24", "fd42:8::1/64"},
 		Peers: []WireGuardPeer{
 			{ID: "vpnpeer_phone", PublicKey: fixedKey(t, 10).String(), PresharedKey: fixedKey(t, 20).String(), AllowedIPs: []string{"10.8.0.2/32", "fd42:8::2/128"}},
@@ -176,15 +176,13 @@ func TestWireGuardServerGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "wireguard-server.golden", joinedFiles(files))
-	// Peers that reach the server alone need no forwarding.
+	// The firewall decides what peers reach past the server, so networkd
+	// neither forwards nor masquerades for the interface: it would turn
+	// IPv6 forwarding on for the whole server without keeping the router
+	// advertisements its other interfaces take.
 	s := homeServer(t)
-	s.Forward, s.Addresses = false, s.Addresses[:1]
-	files, err = s.Render()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if network := string(files[s.NetworkName()]); strings.Contains(network, "Forwarding") || strings.Contains(network, "IPMasquerade") {
-		t.Errorf("a VPN to the server alone forwards:\n%s", network)
+		t.Errorf("networkd forwards for the VPN:\n%s", network)
 	}
 	// The network module's configuration only replaces files starting
 	// with 50-racksail.
