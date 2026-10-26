@@ -26,6 +26,9 @@ const (
 	HandleFastCGI  HandlerType = "fastcgi"
 	HandleRedirect HandlerType = "redirect"
 	HandleRespond  HandlerType = "respond"
+	// HandlePreview serves another route's site at names of its own; see
+	// Preview.
+	HandlePreview HandlerType = "preview"
 )
 
 // Upstream is a backend a route sends requests to.
@@ -50,7 +53,7 @@ func loopbackHost(host string) bool {
 
 // Handler says how a route answers.
 type Handler struct {
-	Type HandlerType `json:"type" enum:"static,proxy,fastcgi,redirect,respond"`
+	Type HandlerType `json:"type" enum:"static,proxy,fastcgi,redirect,respond,preview"`
 	// Root is the document root for static files and FastCGI scripts.
 	Root      string     `json:"root,omitempty"`
 	Upstreams []Upstream `json:"upstreams,omitempty"`
@@ -74,6 +77,8 @@ type Handler struct {
 	// WakeTimeout allows a sleeping, socket-activated upstream time to start
 	// on the first request.
 	WakeTimeout time.Duration `json:"wakeTimeout,omitempty"`
+	// Preview is what a preview route shows.
+	Preview *Preview `json:"preview,omitempty" doc:"The site a preview route shows, by the names that stand for its own"`
 }
 
 // TLSMode says how a route gets its certificate.
@@ -347,8 +352,15 @@ func (r Route) Validate() error {
 		if len(h.Body) > 64<<10 {
 			return fmt.Errorf("route %s: the body is larger than 64 KiB", r.ID)
 		}
+	case HandlePreview:
+		if err := r.validatePreview(); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("route %s: handler type %q", r.ID, h.Type)
+	}
+	if h.Preview != nil && h.Type != HandlePreview {
+		return fmt.Errorf("route %s: only a preview route shows another site", r.ID)
 	}
 	if h.HealthPath != "" && !cleanURLPath(h.HealthPath) {
 		return fmt.Errorf("route %s: health path %q must start with /", r.ID, h.HealthPath)
