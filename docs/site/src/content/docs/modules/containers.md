@@ -21,7 +21,7 @@ An account's apps always run in the account's own **rootless Podman**, as the ac
 
 Name the image and its tag, such as `jellyfin/jellyfin:10.10` or `ghcr.io/home-assistant/home-assistant:stable`; the app's name is suggested from it. The name names the container and the app's data directory, so it can't change later. Then add what the app needs:
 
-- **Ports** it publishes on the server. **Open in the firewall** lets other devices reach a port; the API also takes the networks to let in, such as `192.168.1.0/24`. An account's apps and stacks publish ports from 20000 to 27999, a range nothing else on the server hands out, so one account can't take a port that sites, the server's services or another account's apps are reached at.
+- **Ports** it publishes on the server. **Open in the firewall** lets other devices reach a port; the API also takes the networks to let in, such as `192.168.1.0/24`. A port that isn't open is published on the server's loopback address only, for the server itself, as [Ports and the firewall](#ports-and-the-firewall) explains. An account's apps and stacks publish ports from 57000 to 61999, a range nothing else on the server hands out, so one account can't take a port that sites, the server's services, accounts' database servers or another account's apps are reached at.
 - **Volumes**. **App data** is a directory kept in the app's data directory and backed up with it, unless it is left out of backups, as for caches. A **server directory** mounts a path below `/srv/racksail` or on a data disk under `/mnt/racksail`, such as a media library, read-only if you like. **Memory** is a tmpfs that is gone when the app stops. A **file share** mounts one of the Shares module's shares while that module is on, wherever the share's data is; an account's apps mount the account's own shares.
 - **Environment variables**, one `NAME=value` per line, and **secret variables** for passwords and API keys, which are kept as secrets, never shown again and left out of change previews.
 - Its **web interface**: the port it listens on inside the container, and whether to publish it, as below.
@@ -36,7 +36,7 @@ Paste a template from `/boot/config/plugins/dockerMan/templates-user` on an Unra
 
 ### From a compose file
 
-**From a compose file** makes a compose stack: paste the file, add the values for the `${NAME}` variables it refers to, and **Check the file**. The panel reads it as the stack would run it and lists its services, their images, ports and mounts, and what the stack does without, such as `build:`, which needs images that already exist. Named volumes and relative paths become directories in the stack's data directory, so backups cover them. Choose which services' web interfaces to publish and which published ports to open in the firewall.
+**From a compose file** makes a compose stack: paste the file, add the values for the `${NAME}` variables it refers to, and **Check the file**. The panel reads it as the stack would run it and lists its services, their images, ports and mounts, and what the stack does without, such as `build:`, which needs images that already exist. Named volumes and relative paths become directories in the stack's data directory, so backups cover them. Choose which services' web interfaces to publish and which published ports to open in the firewall. A port the file publishes on one address, such as `127.0.0.1:9000:9000`, stays there, and one on the loopback address is the server's alone, so there's nothing to open.
 
 The stack's data directory is the compose file's directory, so what a file keeps next to it lives there:
 
@@ -61,6 +61,8 @@ Accepting a warning records it with the app, in `acceptRisks`, so the panel, the
 
 The server's apps and stacks keep their data in `/srv/racksail/apps/<name>`, on the system disk, until you choose a storage pool in the engine's settings: app data then gets a volume of its own on that pool, with a quota if you set one. The location can't move while apps keep data in it. An account's apps keep theirs in the account's directory, under `/srv/racksail/accounts/<account>/apps/<name>`.
 
+What apps keep is theirs alone. The server's app data location is for root only, which the engines, running as root, mount from all the same, and each app's or stack's data directory is for its owner only: root for the server's, the account's user for an account's. Other users of the server, such as accounts' SSH users and the processes of sites, can't read what an app writes, nor the secrets a stack is given as files. The directories volumes mount are made the first time an app needs them and then left to its containers, which give them the owners and modes they run with, as a database does its data directory.
+
 Backups cover the app data volumes and a stack's directories, and the settings of every app and stack. While a backup snapshots an app's data, its container is paused for a moment so the files are consistent. Moving an account to another server carries its apps and their data with it.
 
 An app that keeps its data in MariaDB, MySQL or PostgreSQL can have its database on the server's database servers rather than in a container of its own, with the **Databases** module on. Under **More settings → Database**, choose what the app speaks and name the database, or set the app's `database` through the API, such as `{"name": "paperless", "family": "postgresql"}`. The Databases module makes it with a user and a password it keeps, in the same change, installing the engine the first time. The app reaches it through `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` and `DATABASE_URL`, or the variables its image reads, one `NAME=what` per line, such as `PAPERLESS_DBHOST=host` and `PAPERLESS_DBPASS=password`; the app's own variables go over them. Apps reach their database server over the network, never through its socket, which would let a container running as root in as the database's administrator. Removing the app removes its database with it; catalog apps that need one ask for it this way.
@@ -74,11 +76,20 @@ Apps join the default network the server's apps share unless you choose otherwis
 
 Networks can have IPv6 ranges too, and the default network gets IPv6 when the engine's settings turn it on. An account's networks are bridges in its own Podman.
 
+### Ports and the firewall
+
+The server's engine forwards what reaches a published port into the container itself, so a published port is reachable wherever its address is, and the firewall is what decides who reaches it:
+
+- A port that is **open in the firewall** is published on the address you choose, every one of the server's when you choose none, and the firewall lets everyone in, or only the networks you name.
+- A port that isn't open is published on the server's loopback address, `127.0.0.1`, so only the server itself reaches it, such as a site's code, a backup job or an SSH tunnel, whatever the firewall says.
+
+Containers on a bridge reach other networks through the server, which hides them behind its own address, and the firewall lets their traffic out and the answers back in. An account's apps run in its rootless Podman, which publishes their ports as the account's user, and those ports are let in like any of the server's own.
+
 ## Web interfaces
 
-A published web interface is served by the server's web edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`, or at a temporary name under the server's while you have none. **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request that comes through it first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, so the app's own port needn't be published at all. Programs running on the server itself can reach that port without going through the edge, so on a server shared with other accounts, keep the interface's own sign-in on as well.
+A published web interface is served by the server's edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`, or at a temporary name under the server's while you have none. **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request that comes through it first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, from 56000 to 56999, so the app's own port needn't be published at all. Programs running on the server itself can reach that port without going through the edge, so on a server shared with other accounts, keep the interface's own sign-in on as well.
 
-The edge belongs to the Web hosting module. While it is off, the app still runs and its interface is reached at its port on the server; the form says so and links to turning it on, and the interface is published once it is. Where the edge can't ask the panel about requests yet, the panel's sign-in can't be chosen, so an interface is never published without the check you asked for.
+The edge is the panel's own, so web interfaces are published whichever modules are on. Should an interface the app asks to publish not be served, as after the panel's state was restored from a backup, which keeps no publications, the app's screen says so and Racksail publishes it again within a few minutes.
 
 Apps with an address of their own on the LAN are reached at that address, and their interfaces aren't published through the edge.
 
@@ -123,6 +134,33 @@ Crashes and failing health checks are events, so notification rules and automati
 - The storage pool app data goes in, and its quota.
 - How often images are checked, or only when someone asks, and the update window.
 
+Racksail writes Docker Engine's `daemon.json` and Podman's `containers.conf` from these settings, and hooks at `system.docker.daemon` and `system.podman.containers` may add to them, such as a log driver or DNS servers. Whoever asks, the engine never answers anywhere but its own socket, which only root reaches, runs no programs but its own, such as another runtime or hooks, keeps its state in its own directories, and gives no container more than the engine's defaults: settings that would, such as `hosts`, `runtimes` or `authorization-plugins` in `daemon.json`, are refused before anything is written.
+
+## Apps from the catalog
+
+Apps in the catalog that ship as container images install as container apps, with their settings, their database and their web interface in one change, previewed like any other. What the install asks for, such as a domain or an admin password, goes where the app reads it.
+
+For recipe authors: a recipe makes a `containers.app` resource, and a password or secret input goes into the app's secret variables, `secretEnv`, whose names `secretEnvNames` lists. The recipe engine takes `secretEnv` out of the app's settings and keeps it as a secret, so the value is never shown again:
+
+```yaml
+inputs:
+  - {name: domain, type: domain, label: Domain, required: true}
+  - {name: adminToken, type: password, label: Admin token, required: true}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: vaultwarden
+      image: vaultwarden/server:1.32.0
+      env: {DOMAIN: "https://${inputs.domain}"}
+      secretEnv: "ADMIN_TOKEN=${inputs.adminToken}"
+      secretEnvNames: [ADMIN_TOKEN]
+      volumes: [{name: data, path: /data}]
+      web: {port: 80, publish: true, host: "${inputs.domain}", access: public}
+```
+
+A password input anywhere else, such as in `env`, is refused, since it would be kept in plain text.
+
 ## From the API
 
 ```sh
@@ -142,4 +180,6 @@ curl -H "$auth" -X POST "$api/containers/compose/parse" -d '{"scope": {"level": 
 curl -H "$auth" -X POST "$api/containers/templates/unraid" -d "{\"scope\": {\"level\": \"server\"}, \"template\": $(jq -Rs . < plex.xml)}"
 ```
 
-Secret variables go in the change's `secrets`, as `{"secretEnv": "NAME=value\n..."}`, beside the app's settings, which name them in `secretEnvNames`. An app or a stack whose images are private signs in with `registry`, the registry's host and a username, and the password or token in the change's `secrets` as `registry.password`; only that registry is ever given it, so a stack's public images are pulled as they are. `GET .../logs/stream` follows an app's output and `GET .../stats/stream` what its containers use, both as Server-Sent Events, and `GET .../exec` opens a shell over a WebSocket, as the console does. Stacks have the same operations under `/containers/stacks`. `GET /containers/publishing` says whether web interfaces can be published now, and with the panel's sign-in in front.
+Secret variables go in the change's `secrets`, as `{"secretEnv": "NAME=value\n..."}`, beside the app's settings, which name them in `secretEnvNames`. An app or a stack whose images are private signs in with `registry`, the registry's host and a username, and the password or token in the change's `secrets` as `registry.password`; only that registry is ever given it, so a stack's public images are pulled as they are. `GET .../logs/stream` follows an app's output and `GET .../stats/stream` what its containers use, both as Server-Sent Events, and `GET .../exec` opens a shell over a WebSocket, as the console does. Stacks have the same operations under `/containers/stacks`.
+
+What a compose file or a template asks for that the app or stack does differently comes back as `warnings`, each with a `code`, such as `compose.build`, its `params` and its English `message`, so a client can say it in its own words.
