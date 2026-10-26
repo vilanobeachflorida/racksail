@@ -467,6 +467,8 @@ func (v *VMItem) validate(it ArchiveItem) error {
 		return fmt.Errorf("the virtual machine %s has %d virtual CPUs", v.Name, v.CPUs)
 	case v.MemoryMB < 1 || v.MemoryMB > maxVMMemoryMB:
 		return fmt.Errorf("the virtual machine %s has %d MB of memory", v.Name, v.MemoryMB)
+	case v.Container:
+		return v.validateContainer(it)
 	case !slices.Contains(VMFirmwares, v.Firmware):
 		return fmt.Errorf("the virtual machine %s boots with %q; it boots with bios or uefi", v.Name, v.Firmware)
 	case len(v.Disks) > maxVMDisks || len(v.Networks) > maxVMNetworks:
@@ -489,6 +491,24 @@ func (v *VMItem) validate(it ArchiveItem) error {
 		}
 		seen[d.Data] = true
 	}
+	return v.validateNetworks()
+}
+
+// validateContainer holds a system container to its shape: no firmware and
+// no disk images, but its backup.
+func (v *VMItem) validateContainer(it ArchiveItem) error {
+	switch data, ok := it.DataNamed(VMContainerBackup); {
+	case v.Firmware != "" || v.SecureBoot || v.TPM || len(v.Disks) > 0:
+		return fmt.Errorf("the system container %s has firmware or disk images, which only virtual machines have", v.Name)
+	case !ok || data.Type != ContentAppData || data.Format != FormatTar:
+		return fmt.Errorf("the system container %s has no backup among its data", v.Name)
+	case len(v.Networks) > maxVMNetworks || !proseOf(v.Definition, maxDefinition):
+		return fmt.Errorf("the system container %s has more than %d network cards, or a definition of more than 1 MiB", v.Name, maxVMNetworks)
+	}
+	return v.validateNetworks()
+}
+
+func (v *VMItem) validateNetworks() error {
 	for _, n := range v.Networks {
 		if !slices.Contains(VMNetworks, n) {
 			return fmt.Errorf("the virtual machine %s has a network card on %q; cards are on lan, nat or isolated", v.Name, n)

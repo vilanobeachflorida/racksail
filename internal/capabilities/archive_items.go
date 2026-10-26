@@ -524,7 +524,7 @@ type VMItem struct {
 	CPUs     int    `json:"cpus" doc:"Its virtual CPUs"`
 	MemoryMB int    `json:"memoryMB" doc:"Its memory, in MB"`
 	// Firmware is bios or uefi.
-	Firmware   string   `json:"firmware" enum:"bios,uefi" doc:"How it boots"`
+	Firmware   string   `json:"firmware,omitempty" enum:"bios,uefi" doc:"How it boots; a system container has none"`
 	SecureBoot bool     `json:"secureBoot,omitempty" doc:"Whether Secure Boot is on"`
 	TPM        bool     `json:"tpm,omitempty" doc:"Whether it has a virtual TPM"`
 	Disks      []VMDisk `json:"disks,omitempty" doc:"Its disks, in boot order"`
@@ -534,7 +534,15 @@ type VMItem struct {
 	// Definition is the source's own description of the VM, such as
 	// libvirt's XML, kept for what the other fields don't carry.
 	Definition string `json:"definition,omitempty" doc:"The source's own description of the VM, such as libvirt's XML"`
+	// Container says it is a system container, which shares the server's
+	// kernel: it has no firmware and no disk images, and its data is its
+	// backup as Incus writes it, a tar archive called VMContainerBackup.
+	Container bool `json:"container,omitempty" doc:"Whether it is a system container, whose data is its backup as Incus writes it rather than disk images"`
 }
+
+// VMContainerBackup is the name of a system container's backup among its
+// item's data.
+const VMContainerBackup = "backup"
 
 // VMDisk is a virtual machine's disk.
 type VMDisk struct {

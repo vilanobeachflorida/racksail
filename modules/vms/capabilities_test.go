@@ -104,15 +104,27 @@ func TestArchiveContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	te.run(t, exp.Steps)
-	if len(exp.Items) != 0 || len(exp.Contents) != 1 || exp.Contents[0].Resource != obj.ID {
+	// It is an item of its own, with its backup as its data.
+	if len(exp.Items) != 1 || exp.Items[0].Key != machineKey("box") || exp.Items[0].VM == nil || !exp.Items[0].VM.Container ||
+		len(exp.Contents) != 1 || exp.Contents[0].Item != machineKey("box") || exp.Contents[0].Name != capabilities.VMContainerBackup {
 		t.Fatalf("export = %+v", exp)
+	}
+	if err := exp.Items[0].Validate(); err != nil {
+		t.Errorf("the item: %v", err)
 	}
 	c := exp.Contents[0]
 	acct := te.Account(t)
+	data := []capabilities.ImportData{{Item: c.Item, Name: c.Name, Resource: c.Resource, Type: c.Type, Format: c.Format, Path: path.Join(dir, c.Path)}}
+	// From another source, which doesn't say what its disks are, it is
+	// skipped.
+	foreign, err := arch.Import(ctx, te.Store, capabilities.ArchiveImport{Scope: acct, Items: exp.Items, Data: data})
+	if err != nil || len(foreign.Changes) != 0 || len(foreign.Skipped) != 1 || foreign.Skipped[0].Key != machineKey("box") {
+		t.Fatalf("from elsewhere = %+v, %v", foreign, err)
+	}
 	plan, err := arch.Import(ctx, te.Store, capabilities.ArchiveImport{
-		Scope: acct, Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail},
+		Scope: acct, Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail}, Items: exp.Items,
 		Resources: map[store.ID]capabilities.ArchivedResource{obj.ID: {Kind: Machine.Name(), ID: obj.ID, Spec: r.Spec}},
-		Data:      []capabilities.ImportData{{Resource: c.Resource, Type: c.Type, Format: c.Format, Path: path.Join(dir, c.Path)}},
+		Data:      data,
 	})
 	if err != nil || len(plan.Changes) != 1 || len(plan.Skipped) != 0 {
 		t.Fatalf("plan = %+v, %v", plan, err)

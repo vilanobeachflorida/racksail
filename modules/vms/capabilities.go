@@ -170,8 +170,8 @@ const archiveSnapshot = "racksail-archive"
 
 // Export implements capabilities.AccountArchive: a virtual machine becomes
 // a vm item, its disks raw images read from a snapshot taken for it, so it
-// keeps running; a system container's backup as Incus writes it goes with
-// the machine's resource.
+// keeps running; a system container becomes a vm item too, with its backup
+// as Incus writes it.
 func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
 	obj, err := Machine.Decode(r)
 	if err != nil {
@@ -182,16 +182,28 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 	id := agent.InstanceName{Name: inst, Owner: string(obj.ID)}
 	base := path.Join("data", "vms", s.Name)
 	mkdir := agent.EnsureDir.Titled("Make the archive's directory for "+s.Name, agent.EnsureDirInput{Path: path.Join(dir, base), Mode: 0o700, Parents: true})
+	key := machineKey(s.Name)
+	var modes []string
+	for _, n := range s.Networks {
+		modes = append(modes, n.Mode)
+	}
 	if s.Type == TypeContainer {
 		file := path.Join(base, s.Name+".tar.gz")
+		item := capabilities.ArchiveItem{
+			Type: capabilities.ItemVM, Key: key, Title: s.Name, Resource: obj.ID,
+			VM:   &capabilities.VMItem{Name: s.Name, CPUs: s.CPUs, MemoryMB: s.MemoryMB, Networks: modes, Container: true},
+			Data: []capabilities.ItemData{{Name: capabilities.VMContainerBackup, Type: capabilities.ContentAppData, Format: capabilities.FormatTar}},
+		}
 		return capabilities.ArchiveExport{
-			Contents: []capabilities.ArchiveContent{{Type: capabilities.ContentAppData, Resource: obj.ID, Path: file, Format: capabilities.FormatTar}},
+			Items: []capabilities.ArchiveItem{item},
+			Contents: []capabilities.ArchiveContent{{
+				Type: capabilities.ContentAppData, Resource: obj.ID, Item: key, Name: capabilities.VMContainerBackup, Path: file, Format: capabilities.FormatTar,
+			}},
 			Steps: []agent.Step{mkdir, agent.ExportInstance.Titled("Write "+s.Name+"'s backup into the archive", agent.ExportInput{
 				InstanceName: id, Path: path.Join(dir, file),
 			})},
 		}, nil
 	}
-	key := machineKey(s.Name)
 	names, disks, sizes := archiveDisks(s, inst)
 	vm := &capabilities.VMItem{
 		Name: s.Name, CPUs: s.CPUs, MemoryMB: s.MemoryMB, Firmware: s.Firmware.Type, SecureBoot: s.Firmware.SecureBoot, TPM: s.Firmware.TPM,
@@ -217,9 +229,7 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 			InstanceName: id, Disk: system.DiskRead{Instance: inst, Disk: disks[i], Snapshot: archiveSnapshot, Path: path.Join(dir, file), Format: "raw"},
 		}))
 	}
-	for _, n := range s.Networks {
-		vm.Networks = append(vm.Networks, n.Mode)
-	}
+	vm.Networks = modes
 	steps = append(steps, agent.DeleteInstanceSnapshot.Titled("Remove the snapshot of "+s.Name+" its disks were copied from", snap))
 	return capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{item}, Contents: contents, Steps: steps}, nil
 }
@@ -247,6 +257,10 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	}
 	for _, it := range req.Items {
 		if it.Type != capabilities.ItemVM || it.VM == nil {
+			continue
+		}
+		if it.VM.Container {
+			a.container(req, it, taken, &plan)
 			continue
 		}
 		s, formats := a.specOf(req, it)
@@ -283,52 +297,52 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		plan.Steps = append(plan.Steps, steps...)
 		plan.IDs[it.Key] = id
 	}
-	a.containers(req, taken, &plan)
 	return plan, nil
 }
 
-// containers imports the system containers whose backups an archive holds
-// beside their resources, which no item type carries: each becomes a
-// stopped container made from its backup, which the import keeps in the
-// imports directory and makes the container from.
-func (a accountArchive) containers(req capabilities.ArchiveImport, taken map[string]bool, plan *capabilities.ArchivePlan) {
-	for _, d := range req.Data {
-		r, ok := req.Resources[d.Resource]
-		if !ok || d.Item != "" || d.Type != capabilities.ContentAppData || r.Kind != Machine.Name() {
-			continue
-		}
-		var s MachineSpec
-		if json.Unmarshal(r.Spec, &s) != nil || s.Type != TypeContainer {
-			continue
-		}
-		if d.Unpacked {
-			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: machineKey(s.Name), Reason: "the archive doesn't hold its backup as a file"})
-			continue
-		}
-		name := freeName(s.Name, req.Scope, s.Disks, taken)
-		taken[name] = true
-		id := store.NewID(Machine.Info().Prefix)
-		dest := path.Join(importsDirOf(req.Scope), string(id)+".tar.gz")
-		s.Name, s.State, s.Source = name, StateStopped, Source{Type: "backup", Backup: dest}
-		s.PCI, s.USB, s.Media, s.StoragePool, s.CPUSet = nil, nil, nil, "", nil
-		if req.Scope.Level != store.ScopeServer {
-			s.Hugepages = false
-		}
-		spec, err := json.Marshal(s)
-		if err != nil {
-			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: machineKey(s.Name), Reason: err.Error()})
-			continue
-		}
-		plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Machine.Name(), ID: id, Scope: req.Scope, Spec: spec})
-		plan.Steps = append(plan.Steps,
-			agent.EnsureDir.Titled("Make the imports directory", agent.EnsureDirInput{Path: importsDirOf(req.Scope), Mode: 0o700, Parents: true}),
-			agent.KeepBackup.Titled("Keep the backup of "+name, agent.KeepBackupInput{From: d.Path, To: dest}),
-			agent.ImportInstance.Titled("Make "+name+" from its backup", agent.ImportInput{
-				InstanceName: agent.InstanceName{Name: instanceName(req.Scope, name), Owner: string(id)}, Pool: poolFor(s, name), Path: dest,
-			}),
-		)
-		plan.IDs[machineKey(name)] = id
+// container imports a system container item: a stopped container made from
+// its backup, which the import keeps in the imports directory and makes
+// the container from, with the settings its resource had. Only Racksail's
+// archives say what those are, its disks among them, so a container item
+// from elsewhere is skipped.
+func (a accountArchive) container(req capabilities.ArchiveImport, it capabilities.ArchiveItem, taken map[string]bool, plan *capabilities.ArchivePlan) {
+	skip := func(reason string) {
+		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: reason})
 	}
+	var s MachineSpec
+	r, ok := req.Resources[it.Resource]
+	if !ok || r.Kind != Machine.Name() || json.Unmarshal(r.Spec, &s) != nil || s.Type != TypeContainer {
+		skip("only an archive Racksail made says what a system container's settings and disks are")
+		return
+	}
+	d, ok := req.DataOf(it.Key, capabilities.VMContainerBackup)
+	if !ok || d.Unpacked {
+		skip("the archive doesn't hold its backup as a file")
+		return
+	}
+	name := freeName(s.Name, req.Scope, s.Disks, taken)
+	taken[name] = true
+	id := store.NewID(Machine.Info().Prefix)
+	dest := path.Join(importsDirOf(req.Scope), string(id)+".tar.gz")
+	s.Name, s.State, s.Source = name, StateStopped, Source{Type: "backup", Backup: dest}
+	s.PCI, s.USB, s.Media, s.StoragePool, s.CPUSet = nil, nil, nil, "", nil
+	if req.Scope.Level != store.ScopeServer {
+		s.Hugepages = false
+	}
+	spec, err := json.Marshal(s)
+	if err != nil {
+		skip(err.Error())
+		return
+	}
+	plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Machine.Name(), ID: id, Scope: req.Scope, Spec: spec})
+	plan.Steps = append(plan.Steps,
+		agent.EnsureDir.Titled("Make the imports directory", agent.EnsureDirInput{Path: importsDirOf(req.Scope), Mode: 0o700, Parents: true}),
+		agent.KeepBackup.Titled("Keep the backup of "+name, agent.KeepBackupInput{From: d.Path, To: dest}),
+		agent.ImportInstance.Titled("Make "+name+" from its backup", agent.ImportInput{
+			InstanceName: agent.InstanceName{Name: instanceName(req.Scope, name), Owner: string(id)}, Pool: poolFor(s, name), Path: dest,
+		}),
+	)
+	plan.IDs[it.Key] = id
 }
 
 // specOf is the machine an item becomes: its settings as they were
