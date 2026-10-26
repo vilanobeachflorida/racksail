@@ -54,10 +54,26 @@ func (o Owner) Labels(labels map[string]string) map[string]string {
 }
 
 // OwnedBy lists the resources of a kind made for an owner, as their
-// OwnerLabel says, leaving out those being deleted.
+// OwnerLabel says, leaving out those being deleted. What a capability makes
+// for an owner belongs in the owner's scope, or to the server, as a
+// dedicated address does, so only resources there count: one elsewhere
+// that names the owner wasn't made for it, and releasing the owner never
+// reaches into a scope its own people can't touch. OwnerLabel is reserved
+// for the panel (store.ReservedLabelPrefix), so nothing outside it can name
+// an owner either. An owner that isn't in rd, as one already purged, is
+// looked for in every scope.
 func OwnedBy(ctx context.Context, rd store.Reader, kind string, owner store.ID) ([]*store.Resource, error) {
 	var out []*store.Resource
 	q := store.Query{Kind: kind, Labels: map[string]string{OwnerLabel: string(owner)}, Limit: store.MaxLimit}
+	switch o, err := rd.Get(ctx, owner); {
+	case err == nil:
+		q.Scopes = []store.Scope{o.Scope}
+		if o.Scope.Level != store.ScopeServer {
+			q.Scopes = append(q.Scopes, store.ServerScope())
+		}
+	case !store.ErrNotFound.Is(err):
+		return nil, err
+	}
 	for {
 		page, err := rd.List(ctx, q)
 		if err != nil {

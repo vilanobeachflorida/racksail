@@ -60,6 +60,7 @@ import {
   loadGeneral,
   useGeneralPreferences,
 } from "./general";
+import { takeContinue, visitStorage } from "./identity/continue";
 import { SessionProvider, useSignOutWatch } from "./identity/session";
 import { StepUpProvider } from "./identity/step-up";
 import { messages } from "./messages";
@@ -191,6 +192,16 @@ function SessionPanel({
     }
   }, [queryClient, given]);
   const onSignedOut = useCallback(() => void refresh(), [refresh]);
+  // Someone sent here to sign in on their way to a web interface the panel
+  // guards goes on to it once signed in.
+  useEffect(() => {
+    if (session && !session.pending) {
+      const next = takeContinue(visitStorage(), window.location.origin);
+      if (next) {
+        window.location.replace(next);
+      }
+    }
+  }, [session]);
   useSignOutWatch(queryClient, onSignedOut);
   const sessionValue = useMemo(() => ({ session, refresh }), [session, refresh]);
   const states = useMemo(() => (session ? sessionModuleStates(session) : null), [session]);

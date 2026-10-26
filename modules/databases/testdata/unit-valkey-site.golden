@@ -1,0 +1,45 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Valkey 8.1 database server cache-0a1b2c3d4e
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/valkey-server /etc/racksail/databases/cache-0a1b2c3d4e/valkey.conf
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=300s
+TimeoutStopSec=600s
+LimitNOFILE=65536
+RuntimeDirectory=racksail-db/cache-0a1b2c3d4e
+SyslogIdentifier=racksail-db-cache-0a1b2c3d4e
+Slice=racksail-accounts-acme.slice
+RuntimeDirectoryMode=0750
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/var/lib/racksail-db/cache-0a1b2c3d4e
+SocketBindDeny=any
+
+[Install]
+WantedBy=multi-user.target

@@ -19,7 +19,8 @@ import (
 // in a fixed order: bots, addresses, the firewall, maintenance, fixed
 // answers such as robots.txt, redirects, protected paths, hotlinking,
 // CORS, the page cache and rewrites, then the route's handler with its
-// error pages.
+// error pages. A route with Auth asks the panel before any of them, so
+// nothing they answer, cached pages among it, reaches anyone it refuses.
 type Rules struct {
 	// Bots decides what happens to each class of automated client.
 	Bots *BotPolicy `json:"bots,omitempty"`

@@ -334,6 +334,22 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"createWebSiteStaging":     {path: ids, body: map[string]any{}},
 		"listWebRuntimeLines":      {open: true},
 		"listWebPresets":           {open: true},
+
+		// The builder: what can be built, and the build of a recipe hash.
+		"listBuilderOffers": {},
+		"getBuilderBundle":  {path: map[string]string{"hash": strings.Repeat("a", 64)}},
+
+		// The databases module: the engines are for who may see servers,
+		// and the servers new databases can go on for who may make them;
+		// the rest act on a server, database or user, whose own
+		// permissions decide.
+		"getDatabasesEngines":     {},
+		"listDatabasesPlacements": {},
+		"checkDatabasesServerCompatibility": {path: map[string]string{"id": string(store.NewID("dbserver"))},
+			query: url.Values{"engine": {"mysql"}, "version": {"8.4"}}},
+		"rotateDatabasesUserPassword":    {path: map[string]string{"id": string(store.NewID("dbuser"))}, body: map[string]any{}},
+		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
+		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

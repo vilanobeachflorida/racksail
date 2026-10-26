@@ -25,8 +25,8 @@ const errorCatalogs = import.meta.glob<Messages>("../app/messages/errors/*.json"
 const moduleCatalogs = import.meta.glob<Messages>("../modules/*/messages/*.json", {
   import: "default",
 });
-// A module may keep its errors' messages apart, as the panel's are, so
-// they load with every other language and English comes from the answers.
+// A module may keep its error codes' messages apart in the same way, in
+// messages/errors, which only other languages load.
 const moduleErrorCatalogs = import.meta.glob<Messages>("../modules/*/messages/errors/*.json", {
   import: "default",
 });

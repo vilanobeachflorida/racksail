@@ -1,0 +1,48 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Percona Server 8.0 database server percona
+After=network.target
+PartOf=racksail-databases.slice
+
+[Service]
+Type=exec
+ExecStart=/opt/racksail/runtimes/percona-server/8.0/bin/mysqld --defaults-file=/etc/racksail/databases/percona/my.cnf
+Environment="LD_LIBRARY_PATH=/opt/racksail/runtimes/percona-server/lib"
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=300s
+TimeoutStopSec=600s
+LimitNOFILE=65536
+RuntimeDirectory=racksail-db/percona
+SyslogIdentifier=racksail-db-percona
+Slice=racksail-databases.slice
+RuntimeDirectoryMode=0755
+User=racksail-db-percona
+Group=racksail-db-percona
+MemoryMax=1073741824
+ProtectSystem=strict
+ReadWritePaths=/var/lib/racksail-db/percona/data /var/lib/racksail-db/percona/log
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+InaccessiblePaths=-/run/racksail
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

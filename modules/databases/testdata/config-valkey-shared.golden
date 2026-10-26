@@ -1,0 +1,16 @@
+==> /etc/racksail/databases/cache/valkey.conf
+# Managed by Racksail. Changes made here are overwritten.
+port 6379
+bind 127.0.0.1 -::1
+unixsocket /run/racksail-db/cache/valkey.sock
+unixsocketperm 777
+dir /var/lib/racksail-db/cache/data
+daemonize no
+supervised no
+protected-mode yes
+logfile ""
+maxmemory 128mb
+maxmemory-policy allkeys-lru
+save 3600 1 300 100 60 10000
+appendonly no
+requirepass shared-secret

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"syscall"
@@ -60,6 +61,14 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 	stdout := &capped{limit: limit}
 	stderr := &capped{limit: limit}
 	cmd.Stdin = bytes.NewReader(c.Stdin)
+	if c.StdinFile != "" {
+		f, err := os.OpenFile(c.StdinFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			return system.Output{}, fmt.Errorf("opening %s for %s: %w", c.StdinFile, c.Path, err)
+		}
+		defer f.Close()
+		cmd.Stdin = f
+	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err = cmd.Run()
 	out := system.Output{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}
@@ -80,6 +89,9 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 // Stream runs a program with its standard input and output connected to in
 // and out.
 func (r *OSRunner) Stream(ctx context.Context, c system.Command, in io.Reader, out io.Writer) error {
+	if c.StdinFile != "" {
+		return fmt.Errorf("streaming into %s takes its input from the stream: %w", c.Path, system.ErrInvalid)
+	}
 	cmd, err := r.command(ctx, c)
 	if err != nil {
 		return err
