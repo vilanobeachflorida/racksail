@@ -29,8 +29,9 @@ var ErrConnectionInUse = i18n.Define("dns.connection_in_use", http.StatusConflic
 
 // Hooks implements modules.HookProvider: new zones get their default
 // records, deleted zones take their records with them, a connection stays
-// while zones use it, and the configuration points are checked as Knot
-// DNS would check them.
+// while zones use it, an import is announced once its change set is
+// applied, and the configuration points are checked as Knot DNS would
+// check them.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.bind(svc)
 	if svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil {
@@ -42,7 +43,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		})
 	}
 	const owner = "module:dns"
-	return []hooks.Registration{
+	regs := []hooks.Registration{
 		{
 			Point: hooks.KindPoint(Zone.Name(), "create", changeset.StagePlan), Kind: hooks.Modify, Owner: owner,
 			Label: "Default records", Failure: hooks.Block, Deadline: 5 * time.Second,
@@ -59,6 +60,10 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			OnValidate: m.connectionInUse,
 		},
 	}
+	for _, p := range importPoints() {
+		regs = append(regs, hooks.Registration{Point: p, Kind: hooks.Observe, Owner: owner, Label: "Imports", OnObserve: m.announceImport})
+	}
+	return regs
 }
 
 // createsRecords reports whether a change set creates records in a zone.

@@ -16,7 +16,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -293,17 +292,17 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			"its name servers and SOA record are this server's.",
 		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings; its job publishes the zone"),
 	}, api.Info{Kind: Zone.Name(), Operation: "import", Permission: string(auth.KindPermission(Zone.Name(), "create")), Risk: store.RiskLow, DryRun: true, Reversible: true})
+	// The import's change set says it's one in its title, so once it is
+	// applied, however that happens, the module announces it; see
+	// announceImport.
 	huma.Register(a, *op, func(ctx context.Context, in *importZoneInput) (*api.ChangeSetOutput, error) {
 		b := in.Body
 		name := cleanName(b.Name)
-		zoneID := store.NewID(Zone.Info().Prefix)
-		imported := -1
-		// A retry with the first request's key answers as it did, and
-		// doesn't say the records were imported again.
-		out, err := api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
+		return api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
 			if len(b.Records) == 0 {
 				return changeset.Request{}, ErrNothingToImport.New()
 			}
+			zoneID := store.NewID(Zone.Info().Prefix)
 			spec, err := json.Marshal(ZoneSpec{Name: name, Mode: ModePrimary, TTL: b.TTL, Empty: true})
 			if err != nil {
 				return changeset.Request{}, err
@@ -313,14 +312,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return changeset.Request{}, err
 			}
-			imported = len(recs)
-			return changeset.Request{Title: "Import " + name, Changes: append(changes, recs...)}, nil
+			return changeset.Request{Title: importTitle(name, b.Source, false), Changes: append(changes, recs...)}, nil
 		})
-		if err == nil && !in.DryRun && imported >= 0 {
-			m.publish(ctx, store.Meta{ID: zoneID, Kind: Zone.Name(), Scope: b.Scope}, EventImported, events.SeverityInfo,
-				fmt.Sprintf("%d records were imported into %s.", imported, name), ImportEvent{Zone: name, Source: b.Source, Records: imported, Change: out.Body.ID})
-		}
-		return out, err
 	})
 
 	op = register(huma.Operation{
@@ -331,31 +324,23 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings; its job publishes the zone"),
 	}, api.Info{Kind: Record.Name(), Operation: "import", Permission: string(auth.KindPermission(Record.Name(), "create")), Risk: store.RiskMedium, DryRun: true, Reversible: true})
 	huma.Register(a, *op, func(ctx context.Context, in *importRecordsInput) (*api.ChangeSetOutput, error) {
-		var z *store.Object[ZoneSpec, ZoneStatus]
-		var added int
-		out, err := api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
-			var err error
-			if z, err = zoneOf(ctx, in.ID); err != nil {
+		return api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
+			z, err := zoneOf(ctx, in.ID)
+			if err != nil {
 				return changeset.Request{}, err
 			}
 			if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Record.Name(), "create"), auth.Target{Scope: z.Scope}); err != nil {
 				return changeset.Request{}, err
 			}
-			changes, n, err := mergeChanges(ctx, svc.Store, z, in.Body.Records, in.Body.Replace)
+			changes, err := mergeChanges(ctx, svc.Store, z, in.Body.Records, in.Body.Replace)
 			if err != nil {
 				return changeset.Request{}, err
 			}
-			added = n
 			if len(changes) == 0 {
 				return changeset.Request{}, ErrNothingToImport.New()
 			}
-			return changeset.Request{Title: "Import records into " + z.Spec.Name, Changes: changes}, nil
+			return changeset.Request{Title: importTitle(z.Spec.Name, in.Body.Source, true), Changes: changes}, nil
 		})
-		if err == nil && !in.DryRun && z != nil {
-			m.publish(ctx, z.Meta, EventImported, events.SeverityInfo, fmt.Sprintf("%d records were imported into %s.", added, z.Spec.Name),
-				ImportEvent{Zone: z.Spec.Name, Source: in.Body.Source, Records: added, Change: out.Body.ID})
-		}
-		return out, err
 	})
 
 	op = register(huma.Operation{
@@ -602,10 +587,10 @@ func recordChanges(zone store.ID, scope store.Scope, records []ImportedRecord) (
 // mergeChanges adds imported records to a zone's: those it has already
 // stay, and with replace the records people added that the import doesn't
 // have go, deletes first.
-func mergeChanges(ctx context.Context, rd store.Reader, z *store.Object[ZoneSpec, ZoneStatus], records []ImportedRecord, replace bool) ([]changeset.Change, int, error) {
+func mergeChanges(ctx context.Context, rd store.Reader, z *store.Object[ZoneSpec, ZoneStatus], records []ImportedRecord, replace bool) ([]changeset.Change, error) {
 	existing, err := zoneRecords(ctx, rd, z.ID)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	key := func(name string, t RecordType, value string) string {
 		v, err := NormalizeValue(t, value)
@@ -642,9 +627,9 @@ func mergeChanges(ctx context.Context, rd store.Reader, z *store.Object[ZoneSpec
 	}
 	creates, err := recordChanges(z.ID, z.Scope, fresh)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	return append(changes, creates...), len(creates), nil
+	return append(changes, creates...), nil
 }
 
 // reverseRequest builds the creation of a reverse zone, with PTR records

@@ -134,6 +134,8 @@ The panel reads the records and lints them before anything changes. Choose the o
 
 One import brings in at most 5,000 records, so its preview comes back while you wait. For a larger zone, split its file and import the parts one after another: the first creates the zone, and each of the others adds its records to it.
 
+Once applied, the import's records are in the zone at once, and its job publishes the zone's file with all of them first, so the zone answers with them within moments. The job then goes through the records one by one, which takes a few minutes for thousands of them; its progress shows in the change's notice and with the panel's jobs. When the job is done, the panel's timeline gets a `dns.zone.imported` event saying how many records came in and from where, which webhooks and automations can act on. An import that is only previewed, or whose job fails, sends none.
+
 The zone file of a zone this server serves can be downloaded from its screen, as Knot DNS loads it before signing, so another server can import it too.
 
 ```sh

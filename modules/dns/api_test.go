@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -401,13 +402,126 @@ func TestImportRetriesAnswerAsTheFirst(t *testing.T) {
 		t.Fatalf("import: %d %s", first.Code, first.Body)
 	}
 	cs := applied(t, e, first.Body.Bytes())
+	importEvents(t, e, 1)
 	again := a.Post("/api/v1/dns/zones/import", "Idempotency-Key: import-example-net", body)
 	var replay changeset.ChangeSet
 	if err := json.Unmarshal(again.Body.Bytes(), &replay); err != nil || again.Code != http.StatusAccepted || replay.ID != cs.ID {
 		t.Fatalf("the retry: %d %s", again.Code, again.Body)
 	}
-	evs, _, err := e.Events.QueryEvents(context.Background(), events.Query{Types: []string{EventImported.Name}, Limit: 10})
-	if err != nil || len(evs) != 1 {
-		t.Errorf("the import was announced %d times: %v", len(evs), err)
+	importEvents(t, e, 1)
+}
+
+// importEvents waits until imports were announced n times, and returns the
+// announcements once a moment has passed without another: observe hooks run
+// on their own, so one that announced an import twice would have by then.
+func importEvents(t *testing.T, e *modulestest.Env, n int) map[store.ID]events.Event {
+	t.Helper()
+	query := func() []events.Event {
+		evs, _, err := e.Events.QueryEvents(context.Background(), events.Query{Types: []string{EventImported.Name}, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return evs
 	}
+	waitFor(t, func() bool { return len(query()) >= n })
+	time.Sleep(200 * time.Millisecond)
+	evs := query()
+	if len(evs) != n {
+		t.Fatalf("imports were announced %d times, not %d: %+v", len(evs), n, evs)
+	}
+	out := map[store.ID]events.Event{}
+	for _, ev := range evs {
+		out[ev.ChangeSet] = ev
+	}
+	return out
+}
+
+// The panel's screens preview an import and then apply the preview by its
+// ID, which doesn't go through the import's operation again: the import is
+// announced once its change set is applied, by whoever applied it, and
+// undoing it or changing records otherwise announces nothing.
+func TestImportAnnouncedOnceApplied(t *testing.T) {
+	e, _, a := apiEnv(t, newFakeNet())
+	ctx := context.Background()
+	scope := e.Account(t)
+	preview := func(path string, body map[string]any) *changeset.ChangeSet {
+		t.Helper()
+		resp := a.Post(path+"?dryRun=true", body)
+		var cs changeset.ChangeSet
+		if err := json.Unmarshal(resp.Body.Bytes(), &cs); err != nil || resp.Code != http.StatusOK || !cs.DryRun {
+			t.Fatalf("preview of %s: %d %s", path, resp.Code, resp.Body)
+		}
+		return &cs
+	}
+	apply := func(id store.ID) *changeset.ChangeSet {
+		t.Helper()
+		cs, err := e.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: e.Admin, ChangeSet: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(cs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return applied(t, e, raw)
+	}
+	data := func(ev events.Event) ImportEvent {
+		t.Helper()
+		var d ImportEvent
+		if err := json.Unmarshal(ev.Data, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+
+	first := preview("/api/v1/dns/zones/import", map[string]any{
+		"scope": scope, "name": "example.net", "source": "transfer",
+		"records": []ImportedRecord{{Name: "@", Type: TypeA, Value: "203.0.113.10"}, {Name: "www", Type: TypeCNAME, Value: "example.net"}},
+	})
+	importEvents(t, e, 0)
+	cs := apply(first.ID)
+	if cs.Title != "Import example.net from a zone transfer" {
+		t.Errorf("the import's title: %q", cs.Title)
+	}
+	z := zoneNamed(t, e, "example.net")
+	ev, ok := importEvents(t, e, 1)[cs.ID]
+	if !ok || ev.Subject != z.ID || ev.Kind != Zone.Name() || ev.Scope != scope || ev.Actor == nil || ev.Actor.ID != e.Admin.ID ||
+		ev.Job != cs.Job || ev.Message != "2 records were imported into example.net." {
+		t.Errorf("the announcement: %+v", ev)
+	}
+	if d := data(ev); d != (ImportEvent{Zone: "example.net", Source: SourceTransfer, Records: 2, Change: cs.ID}) {
+		t.Errorf("what it says: %+v", d)
+	}
+
+	// Records imported into the zone it made, replacing those people
+	// added since, remove those first.
+	e.MustApply(t, changeset.Request{Title: "Add old", Changes: []changeset.Change{
+		recordChange(t, scope, RecordSpec{Zone: z.ID, Name: "old", Type: TypeA, Value: "203.0.113.99"}),
+	}})
+	more := apply(preview("/api/v1/dns/zones/"+string(z.ID)+"/records/import", map[string]any{
+		"source": "file", "replace": true,
+		"records": []ImportedRecord{{Name: "@", Type: TypeA, Value: "203.0.113.10"}, {Name: "mail", Type: TypeA, Value: "203.0.113.25"}},
+	}).ID)
+	if more.Changes[0].Op != changeset.OpDelete || more.Title != "Import records into example.net from a zone file" {
+		t.Fatalf("the import into the zone: %q starts with %s", more.Title, more.Changes[0].Op)
+	}
+	evs := importEvents(t, e, 2)
+	if d := data(evs[more.ID]); d != (ImportEvent{Zone: "example.net", Source: SourceFile, Records: 1, Change: more.ID}) ||
+		evs[more.ID].Message != "1 record was imported into example.net." {
+		t.Errorf("the import into the zone says %+v: %q", d, evs[more.ID].Message)
+	}
+
+	undo, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: more.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(undo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied(t, e, raw)
+	e.MustApply(t, changeset.Request{Title: "Add ftp", Changes: []changeset.Change{
+		recordChange(t, scope, RecordSpec{Zone: z.ID, Name: "ftp", Type: TypeA, Value: "203.0.113.21"}),
+	}})
+	importEvents(t, e, 2)
 }

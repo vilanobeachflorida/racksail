@@ -29,7 +29,7 @@ var (
 	}
 	EventImported = events.Type{
 		Name: "dns.zone.imported", Severity: events.SeverityInfo, Data: ImportEvent{},
-		Description: "Records were imported into a zone from a zone file, a zone transfer, a scan of its public records or an outside DNS service.",
+		Description: "An import's change was applied: records were imported into a zone from a zone file, a zone transfer, a scan of its public records or an outside DNS service.",
 	}
 	EventFlattened = events.Type{
 		Name: "dns.record.flattened", Severity: events.SeverityInfo, Data: FlattenEvent{},

@@ -90,7 +90,7 @@ test("shows a zone's DS record and checks propagation only when asked", async ({
   await expect(page.getByRole("button", { name: "Check now" })).toBeVisible();
 });
 
-test("imports a zone from its file through a preview", async ({ page }) => {
+test("imports a zone from its file through a preview", async ({ page, request }) => {
   const name = domain("imported");
   await page.goto("/dns/import");
   await page.getByRole("textbox", { name: /Domain/ }).fill(name);
@@ -104,4 +104,16 @@ test("imports a zone from its file through a preview", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   const table = page.getByRole("table", { name: `Records of ${name}` });
   await expect(table.getByText("203.0.113.10")).toBeVisible();
+
+  // The preview was applied by its ID; the import is announced once that
+  // change set is applied, and once only.
+  const announced = async () => {
+    const answer = await request.get("/api/v1/events?type=dns.zone.imported&limit=100");
+    const body = (await answer.json()) as {
+      events: { data?: { zone?: string; source?: string; records?: number } }[] | null;
+    };
+    return (body.events ?? []).filter((event) => event.data?.zone === name);
+  };
+  await expect.poll(async () => (await announced()).length, { timeout: 20_000 }).toBe(1);
+  expect((await announced())[0]?.data).toMatchObject({ source: "file", records: 2 });
 });

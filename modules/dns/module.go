@@ -109,18 +109,22 @@ func (m *Module) enqueue(id store.ID, reason string) {
 
 // publish sends one of the module's events about a resource.
 func (m *Module) publish(ctx context.Context, meta store.Meta, t events.Type, severity events.Severity, message string, data any) {
+	m.emit(ctx, events.Event{Type: t.Name, Severity: severity, Subject: meta.ID, Kind: meta.Kind, Scope: meta.Scope, Message: message}, data)
+}
+
+// emit sends an event with its data.
+func (m *Module) emit(ctx context.Context, ev events.Event, data any) {
 	svc := m.services()
 	if svc == nil || svc.Events == nil {
 		return
 	}
-	ev := events.Event{Type: t.Name, Severity: severity, Subject: meta.ID, Kind: meta.Kind, Scope: meta.Scope, Message: message}
 	if data != nil {
 		if raw, err := marshal(data); err == nil {
 			ev.Data = raw
 		}
 	}
 	if err := svc.Events.Publish(context.WithoutCancel(ctx), ev); err != nil && svc.Log != nil {
-		svc.Log.Warn("publishing a DNS event", "type", t.Name, "error", err)
+		svc.Log.Warn("publishing a DNS event", "type", ev.Type, "error", err)
 	}
 }
 
