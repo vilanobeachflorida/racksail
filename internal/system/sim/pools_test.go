@@ -465,3 +465,88 @@ func TestBtrfsRemovalNeedsRoom(t *testing.T) {
 		t.Fatalf("took out a device whose data the others can't hold: %v", err)
 	}
 }
+
+func TestEncryptedDisks(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	disk := system.Disk{Name: "sdc", Model: "SIM HDD", Serial: "E0001", SizeBytes: 8e12,
+		Partitions: []system.Partition{{Number: 1, SizeBytes: 8e12 - 32768, FSType: "xfs", UUID: "4c1f0e2a-0000-4000-8000-000000000001"}}}
+	if err := m.AddDisk(disk); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("correct horse battery staple")
+	if err := m.EncryptDevice("/dev/sdc1", key); err != nil {
+		t.Fatal(err)
+	}
+	disks, _ := b.Disks.List(ctx)
+	part := disks[slices.IndexFunc(disks, func(d system.Disk) bool { return d.Name == "sdc" })].Partitions[0]
+	if part.FSType != system.FSTypeLUKS {
+		t.Fatalf("the partition holds %q", part.FSType)
+	}
+	if ok, err := b.Crypt.Opens(ctx, "/dev/sdc1", []byte("wrong")); err != nil || ok {
+		t.Fatalf("a wrong key opens it: %v %v", ok, err)
+	}
+	if err := b.Crypt.Open(ctx, "/dev/sdc1", "racksail-array-disk1", []byte("wrong"), true); err == nil {
+		t.Fatal("opened with a wrong key")
+	}
+	if err := b.Crypt.Open(ctx, "/dev/sdc1", "racksail-array-disk1", key, true); err != nil {
+		t.Fatal(err)
+	}
+	list, err := b.Crypt.Containers(ctx)
+	if err != nil || len(list) != 1 || list[0].Device != "/dev/sdc1" || !list[0].ReadOnly || list[0].Volume.FSType != "xfs" {
+		t.Fatalf("containers = %+v %v", list, err)
+	}
+	// What is in it is found by its link, and the partition is in use.
+	link := system.CryptByID("racksail-array-disk1")
+	if err := b.Disks.Wipe(ctx, "/dev/sdc1"); err == nil {
+		t.Fatal("wiped a partition an open container is on")
+	}
+	unit := func(options string) error {
+		content := fmt.Sprintf("[Unit]\nDescription=disk1\n\n[Mount]\nWhat=%s\nWhere=/mnt/racksail/array.disk1\nType=xfs\nOptions=%s\n", link, options)
+		if err := b.Units.WriteUnit(ctx, "mnt-racksail-array.disk1.mount", []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+		_ = b.Units.Stop(ctx, "mnt-racksail-array.disk1.mount")
+		return b.Units.Start(ctx, "mnt-racksail-array.disk1.mount")
+	}
+	if err := unit("noatime"); err == nil {
+		t.Fatal("mounted a volume opened read-only for writing")
+	}
+	if err := unit("ro,noatime"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Crypt.Close(ctx, "racksail-array-disk1"); err == nil {
+		t.Fatal("closed a volume that is mounted")
+	}
+	// A restart closes it; it opens again, the other way.
+	m.Reboot()
+	if list, _ := b.Crypt.Containers(ctx); len(list) != 0 {
+		t.Fatalf("open after the restart: %+v", list)
+	}
+	if err := b.Crypt.Open(ctx, "/dev/sdc1", "racksail-array-disk1", key, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := unit("noatime"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Stop(ctx, "mnt-racksail-array.disk1.mount"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Crypt.Close(ctx, "racksail-array-disk1"); err != nil {
+		t.Fatal(err)
+	}
+	// A new container destroys what was on the device.
+	if err := b.Crypt.Format(ctx, "/dev/sdc1", []byte("another key")); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := b.Crypt.Opens(ctx, "/dev/sdc1", key); ok {
+		t.Fatal("the old key opens the new container")
+	}
+	if err := b.Crypt.Open(ctx, "/dev/sdc1", "racksail-x", []byte("another key"), false); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := b.Crypt.Containers(ctx); len(list) != 1 || list[0].Volume.FSType != "" {
+		t.Fatalf("a new container holds %+v", list)
+	}
+}

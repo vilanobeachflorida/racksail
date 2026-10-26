@@ -2,6 +2,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
   FolderOpen,
+  KeyRound,
   Layers,
   LockOpen,
   Pencil,
@@ -14,7 +15,7 @@ import {
 import { type FormEvent, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
-import { deleteResource, runAction } from "@/app/screens/resources/api";
+import { deleteResource, runAction, updateResource } from "@/app/screens/resources/api";
 import { Sparkline } from "@/design/components/charts/sparkline";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
@@ -50,6 +51,7 @@ import {
   useVolumes,
 } from "./data";
 import { m } from "./ids";
+import { KeyFields, keySecret } from "./key";
 import {
   base,
   Fact,
@@ -381,6 +383,28 @@ function ScrubCard({ status, type }: { status: PoolStatus | undefined; type: Poo
   );
 }
 
+/** Asks for the key a pool's encrypted disks open with, then previews keeping it. */
+function KeyForm({ preview, busy }: { preview: (key: string) => void; busy: boolean }) {
+  const intl = useIntl();
+  const [key, setKey] = useState<Uint8Array | null>(null);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (key) {
+      preview(keySecret(key));
+    }
+  };
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <KeyFields onChange={setKey} />
+      <DialogFooter>
+        <Button type="submit" busy={busy} disabled={!key}>
+          {intl.formatMessage(m("storage.action.preview"))}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
 function PoolDetail() {
   const intl = useIntl();
   const f = useFormat();
@@ -522,6 +546,29 @@ function PoolDetail() {
       send: act("make_writable", { confirm: name }),
       confirmText: name,
     });
+  // A pool taken in read-only whose key didn't open its disks takes it again.
+  const encrypted = (spec.disks ?? []).some((d) => d.encrypted);
+  const giveKey = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.keyTitle"), { pool: name }),
+      description: intl.formatMessage(m("storage.pool.keyHelp")),
+      form: (preview, busy) => (
+        <KeyForm
+          busy={busy}
+          preview={(key) =>
+            preview((options) =>
+              updateResource(
+                api,
+                kind,
+                pool.id,
+                { spec, secrets: { encryptionKey: key }, revision: pool.resource.revision },
+                options,
+              ),
+            )
+          }
+        />
+      ),
+    });
   const remove = () =>
     change.launch({
       title: intl.formatMessage(m("storage.pool.deleteTitle"), { pool: name }),
@@ -611,10 +658,18 @@ function PoolDetail() {
           title={intl.formatMessage(m("storage.pool.readOnlyTitle"))}
           actions={
             canAct ? (
-              <Button size="sm" variant="destructive" onClick={makeWritable}>
-                <LockOpen aria-hidden="true" />
-                {intl.formatMessage(m("storage.pool.makeWritable"))}
-              </Button>
+              <>
+                {encrypted ? (
+                  <Button size="sm" variant="outline" onClick={giveKey}>
+                    <KeyRound aria-hidden="true" />
+                    {intl.formatMessage(m("storage.pool.giveKey"))}
+                  </Button>
+                ) : null}
+                <Button size="sm" variant="destructive" onClick={makeWritable}>
+                  <LockOpen aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.makeWritable"))}
+                </Button>
+              </>
             ) : null
           }
         >

@@ -320,3 +320,88 @@ func TestDegradedBtrfsMount(t *testing.T) {
 		}
 	}
 }
+
+func TestEncryptedDiskOperations(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	disk := system.Disk{Name: "sdc", Model: "SIM HDD", Serial: "E0001", SizeBytes: 8e12,
+		Partitions: []system.Partition{{Number: 1, SizeBytes: 8e12 - 32768, FSType: "xfs", UUID: "4c1f0e2a-0000-4000-8000-000000000001"}}}
+	if err := m.AddDisk(disk); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("correct horse battery staple")
+	if err := m.EncryptDevice("/dev/sdc1", key); err != nil {
+		t.Fatal(err)
+	}
+	part := "/dev/disk/by-id/ata-SIM_HDD_E0001-part1"
+	open := EncryptedDiskInput{Device: part, Name: "racksail-array-disk1", Key: key, ReadOnly: true, Mount: "/mnt/racksail/array.disk1"}
+	// The preview works before cryptsetup is installed; opening doesn't.
+	if res, err := OpenEncryptedDisk.Call(ctx, c, open, CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Fatalf("preview = %+v, %v", res, err)
+	}
+	if _, err := OpenEncryptedDisk.Call(ctx, c, open, CallOptions{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("without cryptsetup: %v", err)
+	}
+	install(t, c, "cryptsetup-bin", "xfsprogs")
+	wrong := open
+	wrong.Key = []byte("wrong")
+	if _, err := OpenEncryptedDisk.Call(ctx, c, wrong, CallOptions{Check: true}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a wrong key in the preview: %v", err)
+	}
+	if res, err := OpenEncryptedDisk.Call(ctx, c, open, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("open = %+v, %v", res, err)
+	}
+	if res, err := OpenEncryptedDisk.Call(ctx, c, open, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("open again = %+v, %v", res, err)
+	}
+	mount := PoolMountInput{Name: "array.disk1", Description: "Disk disk1 of the Racksail pool array", Source: system.CryptByID("racksail-array-disk1"), FSType: "xfs", ReadOnly: true}
+	if _, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Opened read-write, it is unmounted first and mounted again after.
+	open.ReadOnly, mount.ReadOnly = false, false
+	if _, err := OpenEncryptedDisk.Call(ctx, c, open, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := m.Backend().Crypt.Containers(ctx)
+	if len(list) != 1 || list[0].ReadOnly {
+		t.Fatalf("containers = %+v", list)
+	}
+	if err := m.Backend().Files.WriteFile(ctx, "/mnt/racksail/array.disk1/new", []byte("x"), 0o644, system.Owner{}); err != nil {
+		t.Fatalf("the volume isn't writable: %v", err)
+	}
+	// The partition is in use, and the volume is closed only once nothing
+	// uses it.
+	if _, err := EnsureEncrypted.Call(ctx, c, EncryptDiskInput{Device: part, Key: []byte("another key")}, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("encrypted a container another key opens: %v", err)
+	}
+	if _, err := CloseEncryptedDisk.Call(ctx, c, CryptNameInput{Name: "racksail-array-disk1"}, CallOptions{}); err == nil {
+		t.Fatal("closed a mounted volume")
+	}
+	if _, err := RemovePoolMount.Call(ctx, c, MountNameInput{Name: "array.disk1"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := CloseEncryptedDisk.Call(ctx, c, CryptNameInput{Name: "racksail-array-disk1"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("close = %+v, %v", res, err)
+	}
+	// A disk joining an encrypted pool is encrypted with its key, once.
+	enc := EncryptDiskInput{Device: diskB, Key: key}
+	if res, err := EnsureEncrypted.Call(ctx, c, enc, CallOptions{}); err != nil || !res.Changed || !res.Effects[len(res.Effects)-1].Destructive {
+		t.Fatalf("encrypt = %+v, %v", res, err)
+	}
+	if res, err := EnsureEncrypted.Call(ctx, c, enc, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("encrypt again = %+v, %v", res, err)
+	}
+	for _, bad := range []EncryptedDiskInput{
+		{Device: part, Name: "cryptdata", Key: key},
+		{Device: "/dev/sdc1", Name: "racksail-a", Key: key},
+		{Device: part, Name: "racksail-a"},
+	} {
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%+v is valid", bad.Name)
+		}
+	}
+}

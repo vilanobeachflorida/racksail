@@ -90,6 +90,7 @@ var (
 		"mdadm":                  {version: "4.4-11", download: 500 << 10, installed: 1 << 20, units: []string{"mdmonitor.service"}},
 		"snapraid":               {version: "12.4-1", download: 300 << 10, installed: 900 << 10},
 		"mergerfs":               {version: "2.40.2-5", download: 300 << 10, installed: 900 << 10},
+		"cryptsetup-bin":         {version: "2:2.7.5-2", download: 220 << 10, installed: 700 << 10},
 		"smartmontools":          {version: "7.4-3", download: 600 << 10, installed: 2 << 20, units: []string{"smartmontools.service"}},
 		"hd-idle":                {version: "1.21+ds-3", download: 1 << 20, installed: 3 << 20, units: []string{"hd-idle.service"}},
 		"zfs-dkms":               {version: "2.3.2-2", origin: debianOrigin, download: 3 << 20, installed: 20 << 20},
@@ -438,6 +439,11 @@ func (m *Machine) rebootLocked() {
 	for name, rt := range m.units {
 		m.stopUnit(name)
 		rt.applied = nil
+	}
+	// Encrypted volumes stay closed until someone opens them again.
+	for name := range m.crypts {
+		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })
+		m.closeVolume(name)
 	}
 	// /run is empty again, and with it what a runtime set-property kept.
 	m.removeTree(system.RuntimeControlDir)

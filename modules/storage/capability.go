@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -260,17 +261,22 @@ func adoptedName(req capabilities.AdoptRequest) string {
 	return name
 }
 
-// parityFileSystems are the filesystems a parity pool's data disks keep.
-var parityFileSystems = []string{"xfs", "btrfs", "ext4"}
+// parityFileSystems are the filesystems a parity pool's data disks keep:
+// a data disk Unraid formats with ZFS is a ZFS pool of its own.
+var parityFileSystems = []string{"xfs", "btrfs", "ext4", "zfs"}
 
 // Adopt implements capabilities.StorageAllocation: the disks become a pool,
-// read-only, mounted where the data is found by the names it had.
+// read-only, mounted where the data is found by the names it had. The
+// containers of encrypted disks open read-only with the key the request
+// carries, which the pool keeps as its secret.
 func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilities.AdoptRequest) (capabilities.AdoptPlan, error) {
 	if err := req.Validate(); err != nil {
 		return capabilities.AdoptPlan{}, err
 	}
 	src := req.Pool
-	if src.Encrypted {
+	perDisk := slices.ContainsFunc(src.Disks, func(d capabilities.PoolDisk) bool { return d.Encrypted })
+	encrypted := src.Encrypted || perDisk
+	if encrypted && len(req.Key) == 0 {
 		return capabilities.AdoptPlan{}, ErrEncrypted.New("pool", src.Name)
 	}
 	name := adoptedName(req)
@@ -297,21 +303,39 @@ func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilitie
 		}
 		spec.Type, spec.Import = TypeZFS, &PoolImport{Source: "zfs", ZPool: src.Name}
 	}
-	data := 0
+	data, zfsChecked := 0, false
 	for _, d := range src.Disks {
-		// Unraid formats some array disks with ZFS, each its own pool, which
-		// a parity pool's union can't mount as a disk of its own.
 		if spec.Type == TypeParity && d.Role == RoleData && d.FileSystem != "" && !slices.Contains(parityFileSystems, d.FileSystem) {
 			return capabilities.AdoptPlan{}, ErrAdoptFS.New("slot", d.Slot, "pool", src.Name, "fs", d.FileSystem)
+		}
+		// A data disk that is a ZFS pool of its own needs ZFS, which an
+		// admin allows first, so the migration says so before it starts.
+		if spec.Type == TypeParity && d.FileSystem == "zfs" && !zfsChecked {
+			if _, err := a.m.install(ctx, rd, "zfs"); err != nil {
+				return capabilities.AdoptPlan{}, ErrZFSOptIn.Wrap(err)
+			}
+			zfsChecked = true
 		}
 		pd := PoolDisk{Serial: d.Serial, Role: d.Role, Slot: d.Slot, FileSystem: d.FileSystem}
 		if spec.Type != TypeParity {
 			pd.Slot, pd.FileSystem = "", ""
 		}
-		// The disks of Unraid and most other servers keep their data on
-		// their first partition; ZFS finds its own, and parity disks are
-		// formatted anew when the pool is made writable.
-		if spec.Type != TypeZFS && d.Role == RoleData {
+		// A data disk is encrypted as its pool says, or as it says itself
+		// when only some are; parity disks are formatted anew, encrypted
+		// with the pool's key, when the pool is made writable.
+		switch {
+		case d.Role != RoleData:
+			pd.Encrypted = encrypted
+		case perDisk:
+			pd.Encrypted = d.Encrypted
+		default:
+			pd.Encrypted = src.Encrypted
+		}
+		// The disks of Unraid and most other servers keep their data, or
+		// the container it is encrypted in, on their first partition; ZFS
+		// finds its own, and parity disks are formatted anew when the
+		// pool is made writable.
+		if d.Role == RoleData && (spec.Type != TypeZFS || pd.Encrypted) {
 			pd.Partition = 1
 		}
 		if src.Type == "xfs" && pd.FileSystem == "" {
@@ -341,8 +365,12 @@ func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilitie
 	if err != nil {
 		return capabilities.AdoptPlan{}, err
 	}
+	create := changeset.Change{Op: changeset.OpCreate, Kind: Pool.Name(), ID: id, Scope: store.ServerScope(), Spec: raw, Labels: labels}
+	if encrypted {
+		create.Secrets = map[string]string{"encryptionKey": base64.StdEncoding.EncodeToString(req.Key)}
+	}
 	plan := capabilities.AdoptPlan{
-		Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Pool.Name(), ID: id, Scope: store.ServerScope(), Spec: raw, Labels: labels}},
+		Changes: []changeset.Change{create},
 		Mounts:  map[string]string{src.Name: poolMount(name)},
 	}
 	if spec.Type == TypeParity {

@@ -669,6 +669,11 @@ func checkDataDevice(ctx context.Context, sys *system.Backend, m system.Mount, c
 		} else if found {
 			return checkArrayDevice(ctx, sys, disks, arr, m.Target)
 		}
+		if volumes, err := findCrypt(ctx, sys, m.Source); err != nil {
+			return nil, err
+		} else if len(volumes) > 0 {
+			return checkCryptVolumes(ctx, sys, disks, volumes, m, check)
+		}
 		if check {
 			return nil, checkPlannedDevice(disks, m.Source)
 		}
@@ -941,6 +946,9 @@ func kernelDevice(ctx context.Context, sys *system.Backend, dev string) string {
 	if d, ok := system.FindDevice(disks, dev); ok {
 		return d.Path()
 	}
+	if volumes, err := findCrypt(ctx, sys, dev); err == nil && len(volumes) == 1 {
+		return volumes[0].Volume.Path
+	}
 	return dev
 }
 
@@ -961,6 +969,11 @@ func deviceUnused(ctx context.Context, sys *system.Backend, device string) error
 		} else if isArray {
 			_, err := checkArrayDevice(ctx, sys, disks, arr, "")
 			return err
+		}
+		if volumes, err := findCrypt(ctx, sys, device); err != nil {
+			return err
+		} else if len(volumes) == 1 {
+			return cryptVolumeUnused(ctx, sys, disks, volumes[0])
 		}
 		return fmt.Errorf("device %s: %w", device, system.ErrNotFound)
 	}

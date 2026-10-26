@@ -19,11 +19,13 @@ type Backend struct {
 	Btrfs    Btrfs
 	Mounts   Mounts
 	Disks    Disks
-	// RAID, ZFS and Tasks are the storage module's: software RAID
-	// arrays, ZFS pools, and work that outlasts a call, such as burn-in
-	// tests and parity syncs.
+	// RAID, ZFS, Crypt and Tasks are the storage module's: software RAID
+	// arrays, ZFS pools, the LUKS containers encrypted disks keep their
+	// filesystems in, and work that outlasts a call, such as burn-in tests
+	// and parity syncs.
 	RAID      RAID
 	ZFS       ZFS
+	Crypt     Crypt
 	Tasks     StorageTasks
 	Firewall  Firewall
 	Network   Network

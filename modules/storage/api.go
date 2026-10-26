@@ -83,6 +83,9 @@ type ImportCandidate struct {
 	FSType  string         `json:"fsType,omitempty" doc:"The filesystem on it"`
 	State   string         `json:"state,omitempty" doc:"Whether all of it is here: complete or degraded"`
 	Members []ImportMember `json:"members" doc:"Its disks"`
+	// Encrypted says a disk keeps its filesystem in a LUKS container,
+	// which shows only once the disk's key opens it.
+	Encrypted bool `json:"encrypted,omitempty" doc:"Whether the disk keeps its filesystem in a LUKS container, which its key opens"`
 }
 
 // Inventory is every disk and what can be taken in.
@@ -379,6 +382,8 @@ func importCandidates(disks []system.Disk, foreign []system.MDArray, zpools []sy
 			c.Members = append(c.Members, member(dev))
 		case "xfs", "ext4":
 			out = append(out, ImportCandidate{Source: "disk", Name: label, UUID: uuid, FSType: fs, State: "complete", Members: []ImportMember{member(dev)}})
+		case system.FSTypeLUKS:
+			out = append(out, ImportCandidate{Source: "disk", UUID: uuid, FSType: fs, State: "complete", Encrypted: true, Members: []ImportMember{member(dev)}})
 		}
 	}
 	keys := make([]string, 0, len(btrfs))

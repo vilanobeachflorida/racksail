@@ -298,6 +298,8 @@ type snapshot struct {
 	Smart    map[string]*diskHealth          `json:"smart"`
 	Arrays   map[string]*mdArray             `json:"arrays,omitempty"`
 	ZPools   map[string]*zpool               `json:"zpools,omitempty"`
+	LUKS     map[string]*luksVolume          `json:"luks,omitempty"`
+	Crypts   map[string]*openVolume          `json:"crypts,omitempty"`
 	MOK      *mokState                       `json:"mok,omitempty"`
 	Journal  []logEntry                      `json:"journal"`
 	NextLog  uint64                          `json:"nextLog"`
@@ -341,7 +343,7 @@ func (m *Machine) snapshot() snapshot {
 		Packages: m.packages, Offers: m.offers, Sources: m.sources, Archives: m.archives, Subvols: m.subvols,
 		Quotas: m.quotas, NextSub: m.nextSub, BtrfsFS: map[string]btrfsJSON{}, Mounts: m.mounts, Disks: m.disks,
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
-		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, MOK: m.mok,
+		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
 		Journal: m.journal, NextLog: m.nextLog,
 		Activity: m.activity, Stats: m.stats,
 	}
@@ -384,7 +386,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		subvols: s.Subvols, quotas: s.Quotas, nextSub: s.NextSub, btrfsFS: map[string]*btrfsFS{},
 		mounts: s.Mounts, disks: s.Disks, ruleset: s.Ruleset, sets: s.Sets, ifaces: s.Ifaces, routes: s.Routes,
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),
-		smart: s.Smart, arrays: s.Arrays, zpools: s.ZPools, mok: s.MOK, journal: s.Journal, nextLog: s.NextLog,
+		smart: s.Smart, arrays: s.Arrays, zpools: s.ZPools, luks: s.LUKS, crypts: s.Crypts, mok: s.MOK, journal: s.Journal, nextLog: s.NextLog,
 		activity: s.Activity, stats: s.Stats,
 		programs: map[string]Program{}, failures: map[string][]error{},
 	}
@@ -423,6 +425,12 @@ func load(data []byte, opts Options) (*Machine, error) {
 	}
 	if m.arrays == nil {
 		m.arrays = map[string]*mdArray{}
+	}
+	if m.luks == nil {
+		m.luks = map[string]*luksVolume{}
+	}
+	if m.crypts == nil {
+		m.crypts = map[string]*openVolume{}
 	}
 	if m.zpools == nil {
 		m.zpools = map[string]*zpool{}

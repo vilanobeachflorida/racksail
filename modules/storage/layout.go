@@ -207,6 +207,27 @@ func memberMountName(pool, slot string) string { return pool + "." + slot }
 // the mover puts what the cache held.
 func arrayMountName(pool string) string { return pool + ".array" }
 
+var cryptChars = regexp.MustCompile(`[^a-z0-9_.-]`)
+
+// cryptName is the name an encrypted disk of a pool opens as under
+// /dev/mapper: the pool's name and the disk's serial, so a disk replacing
+// another never takes its name.
+func cryptName(pool, serial string) string {
+	name := "racksail-" + pool + "-" + cryptChars.ReplaceAllString(strings.ToLower(serial), "_")
+	if len(name) > 100 {
+		name = name[:100]
+	}
+	return name
+}
+
+// zpoolName is the ZFS pool an imported data disk formatted with ZFS is.
+func zpoolName(d PoolDisk) string {
+	if d.ZPool != "" {
+		return d.ZPool
+	}
+	return d.Slot
+}
+
 // cacheDir is where a pool's cache keeps its files on the cache pool.
 func cacheDir(cachePool, pool string) string { return poolMount(cachePool) + "/.cache/" + pool }
 

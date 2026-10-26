@@ -439,6 +439,90 @@ describe("the storage screens", () => {
     expect(within(confirm).getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 
+  it("take in encrypted disks only with their key, which goes as the pool's secret", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/import",
+      api: api({
+        "GET /api/v1/storage/inventory": () =>
+          json({
+            ...inventory,
+            candidates: [
+              {
+                source: "disk",
+                fsType: "crypto_LUKS",
+                encrypted: true,
+                state: "complete",
+                members: [
+                  {
+                    serial: "U0001",
+                    device: "/dev/disk/by-id/ata-SIM_HDD_U0001-part1",
+                    partition: 1,
+                    fsType: "crypto_LUKS",
+                    sizeBytes: 8e12,
+                  },
+                ],
+              },
+            ],
+          }),
+        "POST /api/v1/storage/pools": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({
+              id: "chg_array",
+              title: "Create the pool array",
+              risk: "high",
+              changes: [
+                {
+                  op: "create",
+                  kind: "storage.pool",
+                  id: "pool_2",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                  after: { name: "array" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("checkbox", { name: /U0001/ }));
+    expect(screen.getByText("8 TB, encrypted")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Take in a disk" }));
+    const dialog = await screen.findByRole("dialog");
+    const preview = within(dialog).getByRole("button", { name: "Preview" });
+    expect(preview).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Key"), "old server passphrase");
+    await user.click(preview);
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: {
+          name: "array",
+          type: "parity",
+          fileSystem: "xfs",
+          disks: [
+            {
+              serial: "U0001",
+              role: "data",
+              slot: "disk1",
+              partition: 1,
+              encrypted: true,
+              fileSystem: "xfs",
+            },
+          ],
+          import: { source: "disks" },
+          readOnly: true,
+        },
+        scope: { level: "server" },
+        secrets: { encryptionKey: btoa("old server passphrase") },
+      }),
+    );
+  });
+
   it("explain the steps ZFS takes before it can be used, and allow it through a preview", async () => {
     let body: unknown;
     const user = userEvent.setup();

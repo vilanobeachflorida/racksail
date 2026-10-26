@@ -29,7 +29,8 @@ var (
 	ErrNoSnapshots    = i18n.Define("storage.no_snapshots", http.StatusUnprocessableEntity, "Volumes on the {type} pool {pool} can't have snapshots.")
 	ErrNoPool         = i18n.Define("storage.no_pool", http.StatusConflict, "There is no pool to make the volume in. Create a pool first.")
 	ErrPoolFull       = i18n.Define("storage.pool_full", http.StatusConflict, "The pool {pool} has {free} free, less than the {quota} asked for.")
-	ErrEncrypted      = i18n.Define("storage.encrypted_pool", http.StatusUnprocessableEntity, "The pool {pool} is encrypted. Decrypt its disks on the old server first.")
+	ErrEncrypted      = i18n.Define("storage.encrypted_pool", http.StatusUnprocessableEntity, "The disks of {pool} are encrypted. Give the key the old server opened them with to take them in.")
+	ErrNoKey          = i18n.Define("storage.key_missing", http.StatusConflict, "The key that opens the encrypted disks of {pool} is missing. Give it again on the pool's page.")
 	ErrAdoptFS        = i18n.Define("storage.adopt_filesystem", http.StatusUnprocessableEntity, "The disk {slot} of {pool} keeps its files on {fs}, which Racksail can't take in.")
 	ErrZFSOptIn       = i18n.Define("storage.zfs_not_allowed", http.StatusConflict, "ZFS isn't allowed yet. Allow it in the storage settings, which explain the Secure Boot step first.")
 	ErrBusy           = i18n.Define("storage.busy", http.StatusConflict, "The pool {pool} is busy: {reason}.")
@@ -195,8 +196,15 @@ type PoolDisk struct {
 	// Partition is the partition that holds an imported disk's data; 0
 	// for the whole disk.
 	Partition int `json:"partition,omitempty" minimum:"0" maximum:"128" doc:"The partition that holds an imported disk's data; 0 for the whole disk"`
-	// FileSystem is a parity pool's imported data disk's own.
-	FileSystem string `json:"fileSystem,omitempty" enum:"xfs,btrfs,ext4" doc:"The filesystem an imported parity pool's data disk keeps"`
+	// FileSystem is a parity pool's imported data disk's own; zfs for a
+	// disk that is a ZFS pool of its own, as Unraid formats array disks.
+	FileSystem string `json:"fileSystem,omitempty" enum:"xfs,btrfs,ext4,zfs" doc:"The filesystem an imported parity pool's data disk keeps; zfs for a disk that is a ZFS pool of its own, as Unraid formats some; the pool's own for a disk the pool formats"`
+	// ZPool is the ZFS pool such a disk is, as the old server named it;
+	// its slot when empty, as Unraid names them.
+	ZPool string `json:"zpool,omitempty" doc:"The ZFS pool an imported data disk formatted with ZFS is, as the old server named it; the disk's slot when empty"`
+	// Encrypted says the disk keeps its filesystem in a LUKS container
+	// that the pool's key opens.
+	Encrypted bool `json:"encrypted,omitempty" doc:"Whether the disk keeps its filesystem in a LUKS container, which the pool's key opens"`
 }
 
 // PoolImport says a pool takes in disks that hold data already, rather
@@ -251,6 +259,10 @@ type PoolSpec struct {
 	ScrubOlderThanDays int        `json:"scrubOlderThanDays,omitempty" minimum:"0" maximum:"365" doc:"How old a block's last check must be for a parity pool's scrub to check it, in days"`
 	Exclude            []string   `json:"exclude,omitempty" maxItems:"64" doc:"Patterns of files a parity pool's parity leaves out, as SnapRAID writes them"`
 	Cache              *PoolCache `json:"cache,omitempty" doc:"A fast pool in front of a parity pool, which new files land on"`
+	// EncryptionKey is the secret that opens the pool's encrypted disks:
+	// the bytes of a passphrase or key file, in base64. A parity pool's
+	// disks that it formats are encrypted with it too.
+	EncryptionKey string `json:"encryptionKey,omitempty" doc:"The key that opens the pool's encrypted disks, a passphrase or key file in base64, set through the change's secrets; the disks a parity pool formats are encrypted with it too"`
 }
 
 // PoolDeviceStatus is what Racksail last saw of a pool's disk.
@@ -424,7 +436,7 @@ var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 		Fields: map[string]store.FieldHint{
 			"name": {CreateOnly: true}, "type": {CreateOnly: true}, "fileSystem": {CreateOnly: true}, "import": {CreateOnly: true, Advanced: true},
 			"exclude": {Advanced: true}, "scrubPercent": {Advanced: true}, "scrubOlderThanDays": {Advanced: true},
-			"cache.pool": {Widget: "resource", Kind: "storage.pool"},
+			"cache.pool": {Widget: "resource", Kind: "storage.pool"}, "encryptionKey": {Sensitive: true, Advanced: true},
 		},
 	},
 	Backup: store.Backup{Exclude: true, Reason: "A pool is hardware in this server; the data on it is backed up through the volumes and resources that keep it."},
@@ -539,6 +551,23 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 		if d.Partition > 0 && s.Import == nil {
 			bad(p+".partition", "only disks taken in name a partition")
 		}
+		switch {
+		case d.Encrypted && s.EncryptionKey == "":
+			bad(p+".encrypted", "an encrypted disk is opened with the pool's key, which the pool needs")
+		case d.Encrypted && s.Type == TypeMD:
+			bad(p+".encrypted", "an mdadm array's disks aren't opened one by one")
+		case d.Encrypted && s.Type != TypeParity && s.Import == nil:
+			bad(p+".encrypted", "only a parity pool encrypts the disks it formats")
+		}
+		if d.FileSystem == "zfs" && (s.Type != TypeParity || s.Import == nil || d.Role != RoleData) {
+			bad(p+".fileSystem", "only a data disk of a parity pool taken in is a ZFS pool of its own")
+		}
+		if d.ZPool != "" && (d.FileSystem != "zfs" || !system.ValidZPoolName(d.ZPool)) {
+			bad(p+".zpool", "it names the ZFS pool of a data disk formatted with ZFS")
+		}
+	}
+	if s.EncryptionKey != "" && s.Type == TypeMD {
+		bad("spec.encryptionKey", "an mdadm array's disks aren't opened one by one")
 	}
 	if s.Type == TypeParity {
 		if parity > 6 {
@@ -608,7 +637,9 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 		case (imp.Source == "unraid" || imp.Source == "disks") && s.Type != TypeParity:
 			bad("spec.import.source", "an Unraid array or disks with filesystems of their own are taken in as a parity pool")
 		}
-		if s.Type == TypeParity {
+		// The disks a pool takes in keep the filesystems they have; a disk
+		// that joins it later is the pool's to format.
+		if s.Type == TypeParity && old == nil {
 			for i, d := range s.Disks {
 				if d.Role == RoleData && d.FileSystem == "" {
 					bad(fmt.Sprintf("spec.disks[%d].fileSystem", i), "say which filesystem the disk keeps")
@@ -631,6 +662,11 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 		}
 		if !old.Spec.ReadOnly && s.ReadOnly && s.Import == nil {
 			bad("spec.readOnly", "only a pool that took disks in is read-only")
+		}
+		// A pool taken in that is read-only yet has written nothing with its
+		// key, so a key mistyped can be given again.
+		if s.EncryptionKey != old.Spec.EncryptionKey && !(old.Spec.ReadOnly && s.ReadOnly) {
+			bad("spec.encryptionKey", "the key its disks are encrypted with can't change once the pool is writable")
 		}
 		if s.Type == TypeParity {
 			if reason := parityDiskChange(old.Spec.Disks, s.Disks); reason != "" {

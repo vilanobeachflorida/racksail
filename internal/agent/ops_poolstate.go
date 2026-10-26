@@ -62,6 +62,12 @@ func readBlock(ctx context.Context, env *Env, disks []system.Disk, dev string) (
 	if d, ok := system.FindDevice(disks, dev); ok {
 		return blockState{fsType: d.FSType(), uuid: d.UUID(), label: labelOf(d), found: true}, nil
 	}
+	if volumes, err := findCrypt(ctx, env.System, dev); err != nil {
+		return blockState{}, err
+	} else if len(volumes) == 1 {
+		v := volumes[0].Volume
+		return blockState{fsType: v.FSType, uuid: v.UUID, label: v.Label, found: true}, nil
+	}
 	a, ok, err := findArray(ctx, env.System, dev)
 	if err != nil || !ok {
 		return blockState{}, err
@@ -526,6 +532,11 @@ var ReadPool = Register(Def[ReadPoolInput, PoolState]{
 			st := MemberState{Device: m}
 			if d, ok := system.FindDevice(disks, m); ok {
 				st.Present, st.Kernel, st.FSType, st.Label, st.UUID = true, d.Path(), d.FSType(), labelOf(d), d.UUID()
+			} else if volumes, err := findCrypt(ctx, env.System, m); err != nil {
+				return out, err
+			} else if len(volumes) == 1 {
+				v := volumes[0].Volume
+				st.Present, st.Kernel, st.FSType, st.Label, st.UUID = true, v.Path, v.FSType, v.Label, v.UUID
 			}
 			out.Members = append(out.Members, st)
 		}

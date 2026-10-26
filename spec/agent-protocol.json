@@ -1702,6 +1702,19 @@
         ],
         "type": "object"
       },
+      "CryptNameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name it is open as under /dev/mapper",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "DatabasesCheckSwitchInput": {
         "additionalProperties": false,
         "properties": {
@@ -3246,6 +3259,61 @@
       },
       "Empty": {
         "additionalProperties": false,
+        "type": "object"
+      },
+      "EncryptDiskInput": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "The disk or partition, by its link under /dev/disk",
+            "type": "string"
+          },
+          "key": {
+            "contentEncoding": "base64",
+            "description": "The passphrase or key file that opens the container",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "key"
+        ],
+        "type": "object"
+      },
+      "EncryptedDiskInput": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "The disk or partition the container is on, by its link under /dev/disk",
+            "type": "string"
+          },
+          "key": {
+            "contentEncoding": "base64",
+            "description": "The passphrase or key file that opens it",
+            "type": "string"
+          },
+          "mount": {
+            "description": "Where the opened volume is mounted, unmounted first when the container opens again the other way",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name it opens as under /dev/mapper, starting with racksail-",
+            "type": "string"
+          },
+          "readOnly": {
+            "description": "Open it read-only, so nothing in it changes",
+            "type": "boolean"
+          },
+          "zpool": {
+            "description": "The ZFS pool on the opened volume, exported first when the container opens again the other way",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "name",
+          "key"
+        ],
         "type": "object"
       },
       "EnrollKeyInput": {
@@ -11246,6 +11314,119 @@
         ]
       }
     },
+    "/v1/ops/CloseEncryptedDisk": {
+      "post": {
+        "description": "Closes an open LUKS container once nothing uses the volume it opened as. What is in it stays, encrypted.",
+        "operationId": "CloseEncryptedDisk",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CryptNameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Close an encrypted disk",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/ConfigureDiskMonitoring": {
       "post": {
         "description": "Writes smartd's configuration, which watches every disk's health and temperature without waking sleeping ones and runs self-tests on schedule, and restarts smartd; or stops smartd.",
@@ -14059,6 +14240,119 @@
           }
         },
         "summary": "Adjust a systemd unit with a drop-in",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/EnsureEncrypted": {
+      "post": {
+        "description": "Wipes a disk or partition nothing uses and makes a LUKS2 container on it that the key opens, installing cryptsetup the first time. A device whose container the key opens already is left as it is; one the key doesn't open is refused.",
+        "operationId": "EnsureEncrypted",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptDiskInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Encrypt a disk",
         "tags": [
           "core"
         ]
@@ -18896,6 +19190,119 @@
           }
         },
         "summary": "Report the space of mounted filesystems",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/OpenEncryptedDisk": {
+      "post": {
+        "description": "Opens the LUKS container on a disk or partition with its key, read-only when asked, as /dev/mapper/\u003cname\u003e, installing cryptsetup the first time. A container open the other way is closed and opened again, once what uses it let it go. The key is never kept.",
+        "operationId": "OpenEncryptedDisk",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptedDiskInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Open an encrypted disk",
         "tags": [
           "core"
         ]

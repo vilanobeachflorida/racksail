@@ -63,6 +63,11 @@ type AdoptRequest struct {
 	// an array or one XFS disk, and a Btrfs or ZFS pool for a pool that is
 	// one of those.
 	Keep bool
+	// Key opens the LUKS containers an encrypted pool's disks keep their
+	// file systems in: the bytes of the passphrase or key file the source
+	// opened them with, as the pool item's key secret carries it. The
+	// storage module keeps it as the pool's secret, never in its settings.
+	Key []byte
 }
 
 // Validate checks the owner, the pool and the name.

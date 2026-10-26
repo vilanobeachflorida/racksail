@@ -514,5 +514,15 @@
   "storage.zfs.stepReboot": "Restart the server",
   "storage.zfs.stepRebootHelp": "At the start, a blue screen asks about the key: choose Enroll MOK, then Continue, then Yes, type the password you chose, and choose Reboot. ZFS loads from then on.",
   "storage.zfs.title": "ZFS",
-  "storage.zfs.todo": "To do"
+  "storage.zfs.todo": "To do",
+  "storage.import.diskEncrypted": "{size}, encrypted",
+  "storage.import.key": "Key",
+  "storage.import.keyHelp": "The passphrase the old server opened the encrypted disks with. The pool keeps it as a secret, to open them again after every restart.",
+  "storage.import.keyFile": "Or its key file",
+  "storage.import.keyFileHelp": "The key file the old server opened them with, such as Unraid's keyfile, in place of a passphrase.",
+  "storage.import.inner": "Filesystem inside",
+  "storage.import.innerHelp": "What the encrypted disks hold once they are open. Unraid encrypts XFS unless you chose another.",
+  "storage.pool.giveKey": "Give the key again",
+  "storage.pool.keyTitle": "Give the key of {pool} again",
+  "storage.pool.keyHelp": "The pool keeps the key its encrypted disks open with as a secret. While it is read-only, a key that didn't open them can be given again; once it is writable, its disks are encrypted with the key it has."
 }

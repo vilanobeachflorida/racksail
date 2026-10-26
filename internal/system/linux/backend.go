@@ -87,6 +87,7 @@ func NewWith(opts Options) *system.Backend {
 		Disks:     &disks{h},
 		RAID:      &raid{h},
 		ZFS:       &zfsAdapter{h},
+		Crypt:     &crypt{h},
 		Tasks:     &tasks{h},
 		Firewall:  &firewall{h},
 		Network:   &network{h},

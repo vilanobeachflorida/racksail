@@ -1888,6 +1888,13 @@ func (m *Machine) RemoveDisk(name string) error {
 	for _, p := range d.Partitions {
 		paths = append(paths, p.Path)
 	}
+	// An encrypted volume on the disk goes with it.
+	for cname, v := range m.crypts {
+		if slices.Contains(paths, v.Device) {
+			paths = append(paths, v.Volume.Path)
+			delete(m.crypts, cname)
+		}
+	}
 	for _, a := range m.arrays {
 		for j := range a.Members {
 			if slices.Contains(paths, a.Members[j].Device) {
@@ -2000,6 +2007,9 @@ func (m *Machine) mountFromUnit(name string) error {
 			if err := m.btrfsMountable(what, kernel, mt.Options); err != nil {
 				return err
 			}
+		}
+		if v := m.volumeOf(kernel); v != nil && v.ReadOnly && !slices.Contains(mt.Options, "ro") {
+			return invalid("%s is write-protected, opened read-only", what)
 		}
 		mt.Source = kernel
 	case fstype == "fuse.mergerfs":

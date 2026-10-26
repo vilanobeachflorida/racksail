@@ -16536,6 +16536,10 @@
       "StorageImportCandidate": {
         "additionalProperties": false,
         "properties": {
+          "encrypted": {
+            "description": "Whether the disk keeps its filesystem in a LUKS container, which its key opens",
+            "type": "boolean"
+          },
           "fsType": {
             "description": "The filesystem on it",
             "type": "string"
@@ -16934,7 +16938,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: encryptionKey",
             "type": "object"
           },
           "server": {
@@ -17013,12 +17017,17 @@
       "StoragePoolDisk": {
         "additionalProperties": false,
         "properties": {
+          "encrypted": {
+            "description": "Whether the disk keeps its filesystem in a LUKS container, which the pool's key opens",
+            "type": "boolean"
+          },
           "fileSystem": {
-            "description": "The filesystem an imported parity pool's data disk keeps",
+            "description": "The filesystem an imported parity pool's data disk keeps; zfs for a disk that is a ZFS pool of its own, as Unraid formats some; the pool's own for a disk the pool formats",
             "enum": [
               "xfs",
               "btrfs",
-              "ext4"
+              "ext4",
+              "zfs"
             ],
             "type": "string"
           },
@@ -17050,6 +17059,10 @@
           "slot": {
             "description": "A parity pool's name for the disk, such as disk1 or parity1",
             "pattern": "^[a-z][a-z0-9_]{0,15}$",
+            "type": "string"
+          },
+          "zpool": {
+            "description": "The ZFS pool an imported data disk formatted with ZFS is, as the old server named it; the disk's slot when empty",
             "type": "string"
           }
         },
@@ -17140,6 +17153,10 @@
               "array",
               "null"
             ]
+          },
+          "encryptionKey": {
+            "description": "The key that opens the pool's encrypted disks, a passphrase or key file in base64, set through the change's secrets; the disks a parity pool formats are encrypted with it too",
+            "type": "string"
           },
           "exclude": {
             "description": "Patterns of files a parity pool's parity leaves out, as SnapRAID writes them",
@@ -17403,7 +17420,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: encryptionKey",
             "type": "object"
           },
           "spec": {

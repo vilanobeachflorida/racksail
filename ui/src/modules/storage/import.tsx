@@ -11,6 +11,13 @@ import { DialogFooter } from "@/design/components/ui/dialog";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/design/components/ui/select";
 import { EmptyState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
@@ -25,6 +32,7 @@ import {
   useZFS,
 } from "./data";
 import { m } from "./ids";
+import { KeyFields, keySecret } from "./key";
 import { poolNamePattern } from "./new-pool";
 import { base, Gate, ScreenHeader, Section, StorageScreen } from "./parts";
 
@@ -85,10 +93,17 @@ function poolFor(candidate: ImportCandidate, name: string): PoolSpec | null {
   }
 }
 
-/** Asks for the pool's name, then previews taking the disks in. */
+/** The filesystems an encrypted disk holds once its container opens. */
+const innerFileSystems = ["xfs", "btrfs", "ext4"] as const;
+
+/**
+ * Asks for the pool's name, and for encrypted disks their key and what
+ * they hold, then previews taking the disks in.
+ */
 function NameForm({
   initial,
   fixed,
+  encrypted = false,
   taken,
   build,
   preview,
@@ -97,13 +112,17 @@ function NameForm({
   initial: string;
   /** A ZFS pool keeps its name. */
   fixed: boolean;
+  /** Some of the disks are encrypted, which takes their key. */
+  encrypted?: boolean;
   taken: (name: string) => boolean;
-  build: (name: string) => PoolSpec | null;
-  preview: (spec: PoolSpec) => void;
+  build: (name: string, inner: string) => PoolSpec | null;
+  preview: (spec: PoolSpec, key?: string) => void;
   busy: boolean;
 }) {
   const intl = useIntl();
   const [name, setName] = useState(initial);
+  const [key, setKey] = useState<Uint8Array | null>(null);
+  const [inner, setInner] = useState<string>("xfs");
   const valid = poolNamePattern.test(name);
   const error = !valid
     ? intl.formatMessage(fixed ? m("storage.import.zfsName") : m("storage.newPool.nameInvalid"))
@@ -112,9 +131,9 @@ function NameForm({
       : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const spec = build(name);
-    if (!error && spec) {
-      preview(spec);
+    const spec = build(name, inner);
+    if (!error && spec && (!encrypted || key)) {
+      preview(spec, encrypted && key ? keySecret(key) : undefined);
     }
   };
   return (
@@ -132,11 +151,33 @@ function NameForm({
           onChange={(e) => setName(e.target.value.toLowerCase())}
         />
       </Field>
+      {encrypted ? (
+        <>
+          <KeyFields onChange={setKey} />
+          <Field
+            label={intl.formatMessage(m("storage.import.inner"))}
+            description={intl.formatMessage(m("storage.import.innerHelp"))}
+          >
+            <Select value={inner} onValueChange={setInner}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {innerFileSystems.map((fs) => (
+                  <SelectItem key={fs} value={fs}>
+                    {fs}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </>
+      ) : null}
       <Alert tone="info" title={intl.formatMessage(m("storage.import.readOnly"))}>
         {intl.formatMessage(m("storage.import.readOnlyHelp"))}
       </Alert>
       <DialogFooter>
-        <Button type="submit" busy={busy} disabled={error !== undefined}>
+        <Button type="submit" busy={busy} disabled={error !== undefined || (encrypted && !key)}>
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
@@ -238,7 +279,8 @@ function Import() {
     title: string,
     initial: string,
     fixed: boolean,
-    build: (name: string) => PoolSpec | null,
+    build: (name: string, inner: string) => PoolSpec | null,
+    encrypted = false,
   ) => {
     if (!kind) {
       return;
@@ -250,12 +292,22 @@ function Import() {
         <NameForm
           initial={initial}
           fixed={fixed}
+          encrypted={encrypted}
           taken={taken}
           build={build}
           busy={busy}
-          preview={(spec) =>
+          preview={(spec, key) =>
             preview((options) =>
-              createResource(api, kind, { spec, scope: { level: "server" } }, options),
+              createResource(
+                api,
+                kind,
+                {
+                  spec,
+                  scope: { level: "server" },
+                  ...(key ? { secrets: { encryptionKey: key } } : {}),
+                },
+                options,
+              ),
             )
           }
         />
@@ -269,8 +321,11 @@ function Import() {
 
   const chosenData = single.filter((c) => data[c.members?.[0]?.serial ?? ""]);
   const chosenParity = parityChoices.filter((d) => parity[d.serial ?? ""]);
+  // Encrypted disks open with the pool's key, and the parity disks of such
+  // a pool are encrypted with it once the pool is writable.
+  const encrypted = chosenData.some((c) => c.encrypted);
   const takeDisks = () => {
-    const disks: PoolDisk[] = [
+    const disks = (inner: string): PoolDisk[] => [
       ...chosenData.map((c, i) => {
         const member = c.members?.[0];
         return {
@@ -278,28 +333,36 @@ function Import() {
           role: "data" as const,
           slot: `disk${i + 1}`,
           ...(member?.partition ? { partition: member.partition } : {}),
+          ...(c.encrypted ? { encrypted: true } : {}),
           fileSystem: (fileSystems.has(c.fsType ?? "")
             ? c.fsType
-            : "xfs") as PoolDisk["fileSystem"],
+            : inner) as PoolDisk["fileSystem"],
         };
       }),
       ...chosenParity.map((d, i) => ({
         serial: d.serial ?? "",
         role: "parity" as const,
         slot: i === 0 ? "parity" : `parity${i + 1}`,
+        ...(encrypted ? { encrypted: true } : {}),
       })),
     ];
     const fsTypes = chosenData
       .map((c) => c.fsType)
       .filter((t): t is string => fileSystems.has(t ?? ""));
-    launch(intl.formatMessage(m("storage.import.disksTitle")), "array", false, (name) => ({
-      name,
-      type: "parity",
-      fileSystem: (fsTypes[0] ?? "xfs") as PoolSpec["fileSystem"],
-      disks,
-      import: { source: chosenParity.length > 0 ? "unraid" : "disks" },
-      readOnly: true,
-    }));
+    launch(
+      intl.formatMessage(m("storage.import.disksTitle")),
+      "array",
+      false,
+      (name, inner) => ({
+        name,
+        type: "parity",
+        fileSystem: (fsTypes[0] ?? inner) as PoolSpec["fileSystem"],
+        disks: disks(inner),
+        import: { source: chosenParity.length > 0 ? "unraid" : "disks" },
+        readOnly: true,
+      }),
+      encrypted,
+    );
   };
 
   return (
@@ -387,10 +450,14 @@ function Import() {
                         <Label htmlFor={check} className="flex flex-col items-start gap-0.5">
                           <span className="font-mono text-xs">{serial}</span>
                           <span className="font-normal text-muted-foreground text-xs">
-                            {intl.formatMessage(m("storage.import.diskLine"), {
-                              size: f.bytes(member?.sizeBytes ?? 0),
-                              fs: c.fsType ?? "",
-                            })}
+                            {c.encrypted
+                              ? intl.formatMessage(m("storage.import.diskEncrypted"), {
+                                  size: f.bytes(member?.sizeBytes ?? 0),
+                                })
+                              : intl.formatMessage(m("storage.import.diskLine"), {
+                                  size: f.bytes(member?.sizeBytes ?? 0),
+                                  fs: c.fsType ?? "",
+                                })}
                           </span>
                         </Label>
                       </li>

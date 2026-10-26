@@ -1042,17 +1042,27 @@ func (m *Machine) findDevice(dev string) (*system.Disk, *system.Partition) {
 		}
 	}
 	// Running arrays are block devices too, found by their kernel name,
-	// their name under /dev/md or their link under /dev/disk.
+	// their name under /dev/md or their link under /dev/disk, and so are
+	// open encrypted volumes.
 	for _, a := range m.arrays {
 		if a.Running && a.Dev != nil && (a.Dev.Name == name || a.Dev.Path == dev || a.Dev.ByID == dev || "/dev/md/"+a.Name == dev) {
 			return a.Dev, nil
 		}
+	}
+	if v := m.volumeOf(dev); v != nil {
+		return v.Volume, nil
+	}
+	if v := m.volumeOf(name); v != nil {
+		return v.Volume, nil
 	}
 	inventory := make([]system.Disk, 0, len(m.disks))
 	for _, d := range m.disks {
 		inventory = append(inventory, *d)
 	}
 	for _, d := range m.arrayDevices() {
+		inventory = append(inventory, *d)
+	}
+	for _, d := range m.cryptVolumes() {
 		inventory = append(inventory, *d)
 	}
 	found, ok := system.FindDevice(inventory, dev)
@@ -1124,6 +1134,9 @@ func (m *Machine) deviceFree(dev string) error {
 	if a, _ := m.memberArray(path); a != nil && a.Running {
 		return invalid("%s is in use by %s", path, a.Dev.Name)
 	}
+	if name, _ := m.openOn(path); name != "" {
+		return invalid("%s is in use by the encrypted volume %s", path, name)
+	}
 	if pool := m.zpoolOf(path); pool != nil && pool.Imported {
 		return invalid("%s is in use by the ZFS pool %s", path, pool.Name)
 	}
@@ -1157,6 +1170,9 @@ func (m *Machine) holdersOf(dev string) []string {
 	if a, mb := m.memberArray(dev); a != nil && a.Running && mb.State != "faulty" {
 		return []string{a.Dev.Name}
 	}
+	if _, v := m.openOn(dev); v != nil {
+		return []string{v.Volume.Name}
+	}
 	return nil
 }
 
@@ -1189,12 +1205,18 @@ func (s simDisks) Wipe(ctx context.Context, device string) error {
 	d, p := m.findDevice(device)
 	if p != nil {
 		p.FSType, p.Label, p.UUID = "", "", ""
+		delete(m.luks, p.Path)
 		return nil
 	}
 	for _, part := range d.Partitions {
 		if err := m.deviceFree(part.Path); err != nil {
 			return err
 		}
+	}
+	// What a LUKS container held can't be read once its header is gone.
+	delete(m.luks, d.Path)
+	for _, part := range d.Partitions {
+		delete(m.luks, part.Path)
 	}
 	d.FSType, d.Label, d.UUID, d.Partitions = "", "", "", nil
 	return nil

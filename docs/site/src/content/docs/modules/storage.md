@@ -82,7 +82,17 @@ A volume is a place on a pool for one share, app, VM or backup: a Btrfs subvolum
 
 ## Taking in existing disks
 
-**Storage → Pools → Take in disks** finds data on disks nothing uses yet: mdadm arrays, ZFS pools, Btrfs filesystems, and disks with filesystems of their own, such as the data disks of an Unraid array. Choose what to take in and it becomes a pool, mounted read-only, so nothing on the disks changes while you check that everything is there. **Make writable** on the pool's page then makes it a pool of this server's. For a parity pool, this formats the parity disks and builds parity anew from the data disks, which takes hours; the data disks keep their files. Encrypted disks aren't taken in, since Racksail takes in only disks it can read as they are: decrypt them on the old server first. Nor are array disks formatted with ZFS on their own, which Unraid allows: move their files onto a disk with XFS, Btrfs or ext4 first. A ZFS pool taken in read-only is mounted at its place under /mnt/racksail with its datasets below it, as they sat below the pool's own mount point. The [Unraid migration](../../migration/unraid/) takes an Unraid server's array in the same way.
+**Storage → Pools → Take in disks** finds data on disks nothing uses yet: mdadm arrays, ZFS pools, Btrfs filesystems, disks with filesystems of their own, such as the data disks of an Unraid array, and encrypted disks. Choose what to take in and it becomes a pool, mounted read-only, so nothing on the disks changes while you check that everything is there. **Make writable** on the pool's page then makes it a pool of this server's. For a parity pool, this formats the parity disks and builds parity anew from the data disks, which takes hours; the data disks keep their files. A ZFS pool taken in read-only is mounted at its place under /mnt/racksail with its datasets below it, as they sat below the pool's own mount point. The [Unraid migration](../../migration/unraid/) takes an Unraid server's array and pools in the same way.
+
+### Encrypted disks
+
+Disks encrypted with LUKS, as Unraid encrypts an array's or a pool's disks, are taken in with their key: the passphrase the old server opened them with, or its key file, such as the `keyfile` Unraid keeps. Racksail installs cryptsetup the first time, opens each disk read-only with the key and mounts what is inside; choose the filesystem the disks hold, XFS unless you chose another on the old server. The pool keeps the key as a secret, never in its settings, and opens its disks with it again after every restart. If the key was wrong, nothing is opened and the pool says so: **Give the key again** on its page, which works while it is read-only.
+
+**Make writable** opens the disks read-write. A parity pool's parity disks are then encrypted with the same key before parity is built on them, since parity holds what the data disks hold, and so is every disk that joins the pool or replaces one of its disks. A Btrfs or ZFS pool taken in encrypted keeps the disks it came with; to change them, copy its data into a new pool. Keep the key somewhere safe yourself too: without it, nothing on the disks can be read.
+
+### Unraid disks formatted with ZFS
+
+Unraid can format each array disk with ZFS, as a ZFS pool of its own named after its slot, such as `disk1`. Such a disk is taken in as a data disk of the parity pool like the others: its ZFS pool is imported read-only where the disk is mounted, and read-write once the pool is writable. This needs ZFS, so allow it first, as [ZFS](#zfs) explains. A disk that replaces it later is formatted with the pool's own filesystem.
 
 ## Settings
 

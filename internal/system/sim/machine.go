@@ -71,6 +71,8 @@ type Machine struct {
 	smart     map[string]*diskHealth
 	arrays    map[string]*mdArray
 	zpools    map[string]*zpool
+	luks      map[string]*luksVolume
+	crypts    map[string]*openVolume
 	mok       *mokState
 	journal   []logEntry
 	nextLog   uint64
@@ -136,6 +138,8 @@ func New(opts Options) *Machine {
 		smart:     map[string]*diskHealth{},
 		arrays:    map[string]*mdArray{},
 		zpools:    map[string]*zpool{},
+		luks:      map[string]*luksVolume{},
+		crypts:    map[string]*openVolume{},
 		activity:  map[string]time.Time{},
 		programs:  map[string]Program{},
 		failures:  map[string][]error{},
@@ -159,6 +163,7 @@ func (m *Machine) Backend() *system.Backend {
 		Disks:     simDisks{m},
 		RAID:      simRAID{m},
 		ZFS:       simZFS{m},
+		Crypt:     simCrypt{m},
 		Tasks:     simTasks{m},
 		Firewall:  simFirewall{m},
 		Network:   simNetwork{m},

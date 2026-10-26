@@ -81,6 +81,16 @@ upstream:
       type: debian
       packages: [rsync]
     install: When a parity pool gets a cache, whose mover copies files onto the pool's disks.
+  - id: cryptsetup
+    name: cryptsetup
+    license: GPL-2.0-or-later
+    homepage: https://gitlab.com/cryptsetup/cryptsetup
+    source:
+      type: debian
+      packages: [cryptsetup-bin]
+    install: >-
+      When the first pool with encrypted disks is taken in, such as an Unraid server's encrypted array,
+      whose LUKS containers it opens.
   - id: zfs
     name: OpenZFS
     license: CDDL-1.0

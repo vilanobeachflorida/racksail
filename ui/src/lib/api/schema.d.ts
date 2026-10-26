@@ -14111,6 +14111,8 @@ export interface components {
             samples: number;
         };
         StorageImportCandidate: {
+            /** @description Whether the disk keeps its filesystem in a LUKS container, which its key opens */
+            encrypted?: boolean;
             /** @description The filesystem on it */
             fsType?: string;
             /** @description An array's RAID level, or a ZFS pool's layout when all its groups of devices share one */
@@ -14287,7 +14289,7 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: encryptionKey */
             secrets?: {
                 [key: string]: string;
             };
@@ -14326,11 +14328,13 @@ export interface components {
             usedBytes?: number;
         };
         StoragePoolDisk: {
+            /** @description Whether the disk keeps its filesystem in a LUKS container, which the pool's key opens */
+            encrypted?: boolean;
             /**
-             * @description The filesystem an imported parity pool's data disk keeps
+             * @description The filesystem an imported parity pool's data disk keeps; zfs for a disk that is a ZFS pool of its own, as Unraid formats some; the pool's own for a disk the pool formats
              * @enum {string}
              */
-            fileSystem?: "xfs" | "btrfs" | "ext4";
+            fileSystem?: "xfs" | "btrfs" | "ext4" | "zfs";
             /**
              * Format: int64
              * @description The partition that holds an imported disk's data; 0 for the whole disk
@@ -14348,6 +14352,8 @@ export interface components {
             serial: string;
             /** @description A parity pool's name for the disk, such as disk1 or parity1 */
             slot?: string;
+            /** @description The ZFS pool an imported data disk formatted with ZFS is, as the old server named it; the disk's slot when empty */
+            zpool?: string;
         };
         StoragePoolImport: {
             /** @description The UUID of the mdadm array taken in */
@@ -14380,6 +14386,8 @@ export interface components {
             default?: boolean;
             /** @description The pool's disks */
             disks: components["schemas"]["StoragePoolDisk"][] | null;
+            /** @description The key that opens the pool's encrypted disks, a passphrase or key file in base64, set through the change's secrets; the disks a parity pool formats are encrypted with it too */
+            encryptionKey?: string;
             /** @description Patterns of files a parity pool's parity leaves out, as SnapRAID writes them */
             exclude?: string[] | null;
             /**
@@ -14503,7 +14511,7 @@ export interface components {
              * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
              */
             revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: encryptionKey */
             secrets?: {
                 [key: string]: string;
             };

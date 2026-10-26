@@ -1012,3 +1012,22 @@ func TestMountsAdapter(t *testing.T) {
 		t.Errorf("ran %q for refused mount points", got[len(want):])
 	}
 }
+
+func TestContainersParsing(t *testing.T) {
+	out := []byte(`{"blockdevices":[
+	 {"name":"sda","kname":"sda","path":"/dev/sda","type":"disk","size":8001563222016,"fstype":null,"ro":false,"mountpoints":[null],
+	  "children":[{"name":"sda1","kname":"sda1","path":"/dev/sda1","type":"part","size":8001563189248,"fstype":"crypto_LUKS","ro":false,"mountpoints":[null],
+	    "children":[{"name":"racksail-array-disk1","kname":"dm-0","path":"/dev/mapper/racksail-array-disk1","type":"crypt","size":8001546412032,
+	      "fstype":"xfs","label":null,"uuid":"4c1f0e2a-0000-4000-8000-000000000001","ro":true,"mountpoints":["/mnt/racksail/array.disk1"]}]}]},
+	 {"name":"nvme0n1","kname":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":512110190592,"ro":false,"mountpoints":[null]}]}`)
+	list, err := parseContainers(out)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("containers = %+v, %v", list, err)
+	}
+	c := list[0]
+	if c.Name != "racksail-array-disk1" || c.Device != "/dev/sda1" || !c.ReadOnly || c.Volume.Path != "/dev/mapper/racksail-array-disk1" ||
+		c.Volume.ByID != "/dev/disk/by-id/dm-name-racksail-array-disk1" || c.Volume.FSType != "xfs" || c.Volume.Name != "dm-0" ||
+		len(c.Volume.MountPoints) != 1 {
+		t.Errorf("container = %+v", c)
+	}
+}
