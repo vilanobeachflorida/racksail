@@ -173,6 +173,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"retryJob":                  {path: map[string]string{"id": string(store.NewID(store.PrefixJob))}, body: map[string]any{}},
 		"listRoles":                 {open: true},
 
+		// The storage module's views of the hardware and the ZFS setup.
+		"getStorageInventory": {},
+		"getStorageZFS":       {},
+		"enrollStorageZFSKey": {body: map[string]any{"password": "one-time password"}},
+
 		// The kinds add-ons add, which authorize with the kind's own
 		// permissions.
 		"listSchemaKindResources":      {path: map[string]string{"name": "guard.rule"}},
@@ -350,6 +355,17 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
 		"previewHostingEmail":             {body: map[string]any{"template": "welcome"}},
 		"removeHostingReseller":           {path: map[string]string{"id": string(store.NewID("rsl"))}},
+
+		// The marketplace: what catalogs offer is for everyone signed in,
+		// with the installations of it the caller may see; installing and
+		// upgrading add-ons authorize where they go and what they change.
+		"getMarketplaceItem":           {open: true, path: map[string]string{"catalog": catalog, "item": "secret-shop"}},
+		"listMarketplaceInstallations": {open: true},
+		"getMarketplaceInstallation":   {path: map[string]string{"id": string(installation)}},
+		"installMarketplaceAddon": {body: map[string]any{
+			"catalog": catalog, "item": "secret-guard", "scope": map[string]any{"level": "account", "id": account.ID}, "approved": map[string]any{},
+		}},
+		"upgradeMarketplaceAddon": {path: map[string]string{"id": string(store.NewID("acaddon"))}, body: map[string]any{}},
 
 		// The builder: what can be built, and the build of a recipe hash.
 		"listBuilderOffers": {},

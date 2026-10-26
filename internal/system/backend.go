@@ -10,15 +10,23 @@ import (
 // Backend is one implementation of every adapter area for one machine.
 type Backend struct {
 	// Name is "linux" or "sim".
-	Name      string
-	Facts     Facts
-	Users     Users
-	Files     Files
-	Units     Units
-	Packages  Packages
-	Btrfs     Btrfs
-	Mounts    Mounts
-	Disks     Disks
+	Name     string
+	Facts    Facts
+	Users    Users
+	Files    Files
+	Units    Units
+	Packages Packages
+	Btrfs    Btrfs
+	Mounts   Mounts
+	Disks    Disks
+	// RAID, ZFS, Crypt and Tasks are the storage module's: software RAID
+	// arrays, ZFS pools, the LUKS containers encrypted disks keep their
+	// filesystems in, and work that outlasts a call, such as burn-in tests
+	// and parity syncs.
+	RAID      RAID
+	ZFS       ZFS
+	Crypt     Crypt
+	Tasks     StorageTasks
 	Firewall  Firewall
 	Network   Network
 	Sysctl    Sysctl
@@ -64,8 +72,8 @@ var (
 
 // Owner names the user and group that own a file. Empty fields mean root.
 type Owner struct {
-	User  string `json:"user,omitempty"`
-	Group string `json:"group,omitempty"`
+	User  string `json:"user,omitempty" doc:"The user; root when empty"`
+	Group string `json:"group,omitempty" doc:"The group; the user's own when empty"`
 }
 
 // Signal names a process signal without the SIG prefix, such as "TERM".

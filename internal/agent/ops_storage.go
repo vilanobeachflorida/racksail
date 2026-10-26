@@ -664,6 +664,16 @@ func checkDataDevice(ctx context.Context, sys *system.Backend, m system.Mount, c
 	}
 	dev, ok := system.FindDevice(disks, m.Source)
 	if !ok {
+		if arr, found, err := findArray(ctx, sys, m.Source); err != nil {
+			return nil, err
+		} else if found {
+			return checkArrayDevice(ctx, sys, disks, arr, m.Target)
+		}
+		if volumes, err := findCrypt(ctx, sys, m.Source); err != nil {
+			return nil, err
+		} else if len(volumes) > 0 {
+			return checkCryptVolumes(ctx, sys, disks, volumes, m, check)
+		}
 		if check {
 			return nil, checkPlannedDevice(disks, m.Source)
 		}
@@ -936,6 +946,9 @@ func kernelDevice(ctx context.Context, sys *system.Backend, dev string) string {
 	if d, ok := system.FindDevice(disks, dev); ok {
 		return d.Path()
 	}
+	if volumes, err := findCrypt(ctx, sys, dev); err == nil && len(volumes) == 1 {
+		return volumes[0].Volume.Path
+	}
 	return dev
 }
 
@@ -951,10 +964,28 @@ func deviceUnused(ctx context.Context, sys *system.Backend, device string) error
 	}
 	found, ok := system.FindDevice(disks, device)
 	if !ok {
+		if arr, isArray, err := findArray(ctx, sys, device); err != nil {
+			return err
+		} else if isArray {
+			_, err := checkArrayDevice(ctx, sys, disks, arr, "")
+			return err
+		}
+		if volumes, err := findCrypt(ctx, sys, device); err != nil {
+			return err
+		} else if len(volumes) == 1 {
+			return cryptVolumeUnused(ctx, sys, disks, volumes[0])
+		}
 		return fmt.Errorf("device %s: %w", device, system.ErrNotFound)
 	}
 	if found.Disk.System {
 		return fmt.Errorf("%s holds the running system: %w", found.Disk.Path, system.ErrExists)
+	}
+	if found.FSType() == "zfs_member" {
+		if pool, err := zpoolHolding(ctx, sys, disks, found.Path()); err != nil {
+			return err
+		} else if pool != "" {
+			return fmt.Errorf("%s is in use by the ZFS pool %s: %w", found.Path(), pool, system.ErrExists)
+		}
 	}
 	mountedUUIDs := map[string]bool{}
 	for _, d := range disks {
@@ -1113,3 +1144,67 @@ var FormatDevice = Register(Def[FormatInput, Result]{
 		return Changed(effects...), env.System.Disks.Format(ctx, in.Spec)
 	},
 })
+
+// findArray finds the running software RAID array a device path names: its
+// link under /dev/disk by UUID, its name under /dev/md, or its kernel path.
+func findArray(ctx context.Context, sys *system.Backend, dev string) (system.MDArray, bool, error) {
+	if !strings.HasPrefix(dev, system.DiskByIDDir+"/md-uuid-") && !strings.HasPrefix(dev, "/dev/md") {
+		return system.MDArray{}, false, nil
+	}
+	arrays, err := sys.RAID.Arrays(ctx)
+	if err != nil {
+		return system.MDArray{}, false, err
+	}
+	for _, a := range arrays {
+		if dev == system.MDByID(a.UUID) || dev == "/dev/md/"+a.Name || dev == a.Device {
+			return a, true, nil
+		}
+	}
+	return system.MDArray{}, false, nil
+}
+
+// checkArrayDevice holds an array to what a data disk is held to: none of
+// its members on the system disk, and the array mounted nowhere but at
+// target, when one is given. It returns the array's kernel path.
+func checkArrayDevice(ctx context.Context, sys *system.Backend, disks []system.Disk, a system.MDArray, target string) ([]string, error) {
+	for _, m := range a.Members {
+		if d, ok := system.FindDevice(disks, m.Device); ok && d.Disk.System {
+			return nil, fmt.Errorf("the array %s is on %s, the disk the system runs from: %w", a.Name, d.Disk.Path, system.ErrInvalid)
+		}
+	}
+	mounts, err := sys.Mounts.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, mt := range mounts {
+		if mt.Source == a.Device && mt.Target != target {
+			return nil, fmt.Errorf("the array %s is mounted at %s: %w", a.Name, mt.Target, system.ErrExists)
+		}
+	}
+	return []string{a.Device}, nil
+}
+
+// zpoolHolding names the imported ZFS pool a device belongs to, if any.
+func zpoolHolding(ctx context.Context, sys *system.Backend, disks []system.Disk, kernel string) (string, error) {
+	st, err := sys.ZFS.Status(ctx)
+	if err != nil || !st.Installed || !st.Loaded {
+		return "", err
+	}
+	pools, err := sys.ZFS.Pools(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range pools {
+		for _, v := range p.Vdevs {
+			for _, d := range v.Devices {
+				if d.Path == kernel {
+					return p.Name, nil
+				}
+				if found, ok := system.FindDevice(disks, d.Path); ok && found.Path() == kernel {
+					return p.Name, nil
+				}
+			}
+		}
+	}
+	return "", nil
+}

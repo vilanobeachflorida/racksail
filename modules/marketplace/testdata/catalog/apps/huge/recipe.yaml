@@ -1,0 +1,23 @@
+format: 1
+kind: app
+id: huge
+name: Huge
+version: "1.0.0"
+summary: An app that needs more than a small server has.
+license: Apache-2.0
+licenseClass: open-source
+categories: [analytics]
+maintainers: [{name: Test maintainers, github: example}]
+requires:
+  modules: [notes]
+  memoryMB: 1048576
+  arch: [arm64]
+  features: [kvm, gpu]
+resources:
+  - name: page
+    kind: notes.page
+    spec: {title: Huge}
+health:
+  - {type: resource, target: page}
+tests:
+  timeoutSeconds: 60

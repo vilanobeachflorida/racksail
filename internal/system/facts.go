@@ -92,6 +92,9 @@ type DiskFact struct {
 	Rotational bool   `json:"rotational"`
 	Removable  bool   `json:"removable"`
 	Transport  string `json:"transport,omitempty" doc:"sata, nvme, usb, sas, virtio or scsi"`
+	// ByID is the disk's link under /dev/disk/by-id, which names it
+	// whatever order the kernel finds the disks in.
+	ByID string `json:"byId,omitempty" doc:"The disk's link under /dev/disk/by-id"`
 }
 
 // NICFact summarizes a network interface backed by a device.

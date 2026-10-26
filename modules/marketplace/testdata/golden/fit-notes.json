@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "check": "module",
+      "name": "notes",
+      "ok": true,
+      "message": "It needs the notes module, which is on."
+    },
+    {
+      "check": "memory",
+      "ok": true,
+      "needMB": 64,
+      "haveMB": 4096,
+      "freeMB": 1024,
+      "message": "It needs 64 MiB of memory and the server has 4096."
+    },
+    {
+      "check": "disk",
+      "ok": true,
+      "needMB": 10,
+      "haveMB": 900,
+      "path": "/srv/racksail/accounts",
+      "message": "It needs 10 MiB of free disk space and /srv/racksail/accounts has 900."
+    }
+  ]
+}

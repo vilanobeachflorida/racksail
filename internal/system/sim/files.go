@@ -132,6 +132,9 @@ func (m *Machine) writeFile(p string, data []byte, perm fs.FileMode, owner syste
 	if err := m.parentDir(p); err != nil {
 		return err
 	}
+	if err := m.writable(p); err != nil {
+		return err
+	}
 	if n, ok := m.files[p]; ok && n.mode.IsDir() {
 		return invalid("%s is a directory", p)
 	}
@@ -181,6 +184,9 @@ func (m *Machine) mkdir(p string, perm fs.FileMode, owner system.Owner) error {
 		return fmt.Errorf("%s: %w", p, system.ErrExists)
 	}
 	if err := m.parentDir(p); err != nil {
+		return err
+	}
+	if err := m.writable(p); err != nil {
 		return err
 	}
 	uid, gid, err := m.pathOwner(owner)

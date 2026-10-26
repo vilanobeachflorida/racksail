@@ -6648,6 +6648,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/marketplace/addons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install an add-on
+         * @description Installs an add-on from a catalog, onto the server or into an account, as one change set: the installation that records where it came from, and the add-on with the permissions you approve, which must cover everything its manifest asks for, as getMarketplaceItem lists them. Its program is the one the catalog's recipe pins for this server's architecture. Only a server admin may approve core.override, secrets.read and system hooks, and an account's add-on never gets them.
+         */
+        post: operations["installMarketplaceAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/addons/{id}/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upgrade an add-on
+         * @description Moves an add-on installed from a catalog to the version its catalog offers now, as one change set: its installation's upgrade, and the add-on's new manifest and program. A new version that asks for more than was approved needs its permissions approved again, in approved; one that asks for no more keeps what was approved.
+         */
+        post: operations["upgradeMarketplaceAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what is installed
+         * @description Everything installed from catalogs and modules' recipes that you may see, into accounts and onto the server, each with how its health checks went, a newer version its catalog offers, what its catalog says of it now, such as broken or unmaintained, and what it made.
+         */
+        get: operations["listMarketplaceInstallations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/installations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe something installed
+         * @description An installation with how its health checks went, a newer version its catalog offers, how its recipe says it is upgraded and uninstalled, what its catalog says of it now and what it made, with whether each holds data that uninstalling keeps.
+         */
+        get: operations["getMarketplaceInstallation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/items/{catalog}/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe an item before installing it
+         * @description An item with its recipe, checked against its catalog's signed index, and what the panel finds about installing it here: whether its catalog is Racksail's own, where it can be installed, every requirement checked against this server (modules, memory, free disk space, architecture and hardware), the notice for software that isn't open source, everything an add-on asks to see and do, a theme's colors, and where it is installed already, as far as you may see.
+         */
+        get: operations["getMarketplaceItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -8576,6 +8676,694 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/disks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List disks
+         * @description A disk Racksail watches: its SMART health, temperature and self-tests, with alerts when it starts to fail, and when it spins down. Disks are found by their serial numbers, whatever the kernel calls them. Lists the disks you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listStorageDisks"];
+        put?: never;
+        /**
+         * Create a disk
+         * @description A disk Racksail watches: its SMART health, temperature and self-tests, with alerts when it starts to fail, and when it spins down. Disks are found by their serial numbers, whatever the kernel calls them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createStorageDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a disk
+         * @description Returns one disk: its settings (spec), and what Racksail last saw of it (status). A disk Racksail watches: its SMART health, temperature and self-tests, with alerts when it starts to fail, and when it spins down. Disks are found by their serial numbers, whatever the kernel calls them.
+         */
+        get: operations["getStorageDisk"];
+        /**
+         * Change a disk
+         * @description Replaces the disk's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateStorageDisk"];
+        post?: never;
+        /**
+         * Delete a disk
+         * @description Deletes the disk and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteStorageDisk"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}/actions/burn_in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a new disk across its whole surface
+         * @description Writes and reads back test patterns across the whole disk, then runs a long self-test, and compares what SMART reports before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and takes hours to days. A job follows it. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["burnInStorageDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}/actions/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read the disk's health now
+         * @description Reads the disk's SMART data now, waking it if it sleeps, and installs smartmontools the first time. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["refreshStorageDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}/actions/self_test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a SMART self-test
+         * @description Starts the disk's short self-test, or its long one, which reads the whole surface and takes hours. The disk keeps working meanwhile. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["selfTestStorageDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}/actions/spin_down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Spin the disk down now
+         * @description Spins the disk down at once; the next read or write spins it up again. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["spinDownStorageDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}/actions/stop_burn_in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the disk's burn-in test
+         * @description Stops a burn-in test that runs. What it wrote stays on the disk. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["stopBurnInStorageDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}/actions/wipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase what identifies the disk's contents
+         * @description Removes the partition table and every filesystem, RAID and ZFS signature from a disk nothing uses, so it can join a pool. What was on it can't be reached any more. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["wipeStorageDisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/disks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a disk's history
+         * @description Returns every recorded version of the disk's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getStorageDiskHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the server's disks
+         * @description Lists every disk of the server with its partitions, what it holds and whether something uses it, the disks Racksail watches and the pools they are in, and storage on unused disks a pool can take in: arrays, ZFS pools, Btrfs filesystems and disks with filesystems of their own, such as an Unraid server's.
+         */
+        get: operations["getStorageInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pools
+         * @description Disks that keep data together, mounted at /mnt/racksail/<name>: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Lists the pools you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listStoragePools"];
+        put?: never;
+        /**
+         * Create a pool
+         * @description Disks that keep data together, mounted at /mnt/racksail/<name>: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a pool
+         * @description Returns one pool: its settings (spec), and what Racksail last saw of it (status). Disks that keep data together, mounted at /mnt/racksail/<name>: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable.
+         */
+        get: operations["getStoragePool"];
+        /**
+         * Change a pool
+         * @description Replaces the pool's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateStoragePool"];
+        post?: never;
+        /**
+         * Delete a pool
+         * @description Deletes the pool and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteStoragePool"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/add_disk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a disk to the pool
+         * @description Formats a disk nothing uses and adds it to the pool: to a Btrfs filesystem, as a member or spare of an mdadm array, to a ZFS mirror, or as a data or parity disk of a parity pool. Everything on the disk is destroyed. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["addDiskStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Convert a Btrfs pool to another layout
+         * @description Rewrites a Btrfs pool's data in another layout, such as raid1 after adding a second disk, in the background. The pool stays usable meanwhile. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["balanceStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/make_writable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make an imported pool writable
+         * @description Mounts an imported pool's disks read-write, so it becomes a pool of this server's. A parity pool's parity disks are formatted and its parity built anew from its data disks, which takes hours; what was on the parity disks is gone. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["makeWritableStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/remove_disk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a disk out of the pool
+         * @description Takes a disk out of the pool where the pool keeps all its data without it: a Btrfs pool first moves the disk's data onto its other disks, which need room for it, converting its metadata to dup when one disk is left, and a job follows until the disk is empty, when it leaves the pool's settings; an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest parity level, which leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["removeDiskStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/replace_disk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild a failing or missing disk onto a new one
+         * @description Puts a new disk in the place of one that fails or is gone and rebuilds what it held from the pool's redundancy: Btrfs adds the new disk and moves the old one's data onto the pool's disks, the old disk leaving the pool's settings once it is empty, ZFS resilvers onto it, an mdadm array copies onto it, and a parity pool rebuilds a data disk's files from its parity. A job follows the rebuild. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["replaceDiskStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/run_mover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move the cache's files onto the pool's disks now
+         * @description Moves what a parity pool's cache holds onto the pool's disks now rather than on schedule, in the background. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["runMoverStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/scrub": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the pool's data now
+         * @description Reads the pool's data back and checks it against its checksums or parity, repairing what it can, in the background. Pools are scrubbed on schedule too. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["scrubStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/actions/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a parity pool's parity up to date now
+         * @description Updates a parity pool's parity to cover the files written since the last sync, in the background. It runs on schedule too. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["syncStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/pools/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a pool's history
+         * @description Returns every recorded version of the pool's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getStoragePoolHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List settings
+         * @description How Racksail watches the disks: whether smartd runs their self-tests and when, the temperatures that raise alerts, and when a pool filling up needs attention. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listStorageSettings"];
+        put?: never;
+        /**
+         * Create a storage settings
+         * @description How Racksail watches the disks: whether smartd runs their self-tests and when, the temperatures that raise alerts, and when a pool filling up needs attention. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createStorageSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/settings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a storage settings
+         * @description Returns one storage settings: its settings (spec), and what Racksail last saw of it (status). How Racksail watches the disks: whether smartd runs their self-tests and when, the temperatures that raise alerts, and when a pool filling up needs attention.
+         */
+        get: operations["getStorageSettings"];
+        /**
+         * Change a storage settings
+         * @description Replaces the storage settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateStorageSettings"];
+        post?: never;
+        /**
+         * Delete a storage settings
+         * @description Deletes the storage settings and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteStorageSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/settings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a storage settings's history
+         * @description Returns every recorded version of the storage settings's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getStorageSettingsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/volumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List volumes
+         * @description A place on a pool for a share's files, an app's data, a VM's disks or backups: a Btrfs subvolume or ZFS dataset with its own quota and snapshots, or a directory on a pool without them. A volume made for a resource belongs where that resource does. Lists the volumes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listStorageVolumes"];
+        put?: never;
+        /**
+         * Create a volume
+         * @description A place on a pool for a share's files, an app's data, a VM's disks or backups: a Btrfs subvolume or ZFS dataset with its own quota and snapshots, or a directory on a pool without them. A volume made for a resource belongs where that resource does. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createStorageVolume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/volumes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a volume
+         * @description Returns one volume: its settings (spec), and what Racksail last saw of it (status). A place on a pool for a share's files, an app's data, a VM's disks or backups: a Btrfs subvolume or ZFS dataset with its own quota and snapshots, or a directory on a pool without them. A volume made for a resource belongs where that resource does.
+         */
+        get: operations["getStorageVolume"];
+        /**
+         * Change a volume
+         * @description Replaces the volume's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateStorageVolume"];
+        post?: never;
+        /**
+         * Delete a volume
+         * @description Deletes the volume and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteStorageVolume"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/volumes/{id}/actions/delete_snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete one of the volume's snapshots
+         * @description Deletes a snapshot, freeing the space it kept. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["deleteSnapshotStorageVolume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/volumes/{id}/actions/restore_snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the volume back as a snapshot has it
+         * @description Replaces what the volume holds with what a snapshot holds. What was written after the snapshot is lost, and on ZFS so are later snapshots. Stop what uses the volume first. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restoreSnapshotStorageVolume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/volumes/{id}/actions/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a snapshot of the volume
+         * @description Keeps the volume's data as it is now, read-only, until the snapshot is deleted. Snapshots take space only for what changes after them. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["snapshotStorageVolume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/volumes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a volume's history
+         * @description Returns every recorded version of the volume's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getStorageVolumeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/zfs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say where ZFS stands
+         * @description Says whether an admin allowed ZFS, whether it is installed and its kernel module loaded, where the key that signs the module for Secure Boot stands, and lists its pools, with the steps that set ZFS up.
+         */
+        get: operations["getStorageZFS"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/zfs/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enroll the ZFS module's signing key
+         * @description On a server with Secure Boot, asks the firmware to trust the key the ZFS module is signed with. At the next start the firmware's key manager shows a blue screen that asks to enroll it and for the one-time password given here; once confirmed, ZFS loads. The password isn't kept anywhere.
+         */
+        post: operations["enrollStorageZFSKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/themes/packages": {
         parameters: {
             query?: never;
@@ -9748,6 +10536,12 @@ export interface components {
             /** @description Why the kind isn't backed up */
             reason?: string;
         };
+        BtrfsProfiles: {
+            /** @description How file data is kept across the devices: single, dup, raid1, raid1c3, raid1c4 or raid10 */
+            data?: string;
+            /** @description How the filesystem's metadata is kept across the devices */
+            metadata?: string;
+        };
         BuildInfo: {
             /** @description The processor architecture it was built for, such as amd64 or arm64 */
             arch: string;
@@ -10325,6 +11119,43 @@ export interface components {
              * @description When it was switched back
              */
             time: string;
+        };
+        BurnInState: {
+            /**
+             * Format: int64
+             * @description The blocks that didn't read back as written
+             */
+            badBlocks: number;
+            /**
+             * Format: date-time
+             * @description When the test ended
+             */
+            finished?: string;
+            /**
+             * Format: int64
+             * @description The pass the test is on
+             */
+            pass?: number;
+            /**
+             * Format: int64
+             * @description The pattern of the pass, from 1 to 4
+             */
+            pattern?: number;
+            /**
+             * Format: double
+             * @description How far along the whole test is, in percent
+             */
+            percent: number;
+            /**
+             * Format: date-time
+             * @description When the test started
+             */
+            started?: string;
+            /**
+             * @description idle, running, passed, failed or stopped
+             * @enum {string}
+             */
+            state: "idle" | "running" | "passed" | "failed" | "stopped";
         };
         Capabilities: {
             /** @description What it needs other modules to provide, such as network.firewall */
@@ -15025,6 +15856,14 @@ export interface components {
             /** @description Every engine Racksail runs */
             engines: components["schemas"]["DatabasesEngineInfo"][] | null;
         };
+        EnrollInputBody: {
+            /** @description A one-time password, which you type again when the server starts to confirm the key */
+            password: string;
+        };
+        EnrollOutputBody: {
+            /** @description Whether the key waits for the next start to be confirmed */
+            pending: boolean;
+        };
         EnterSafeModeInputBody: {
             /**
              * @description Why, for the audit log and whoever turns it off
@@ -17242,6 +18081,10 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description A newer version the catalog offers */
             upgrade?: string;
+        };
+        InstallationsOutputBody: {
+            /** @description What is installed that you may see, by name */
+            installations: components["schemas"]["MarketplaceInstallation"][] | null;
         };
         InstalledResource: {
             /** @description The resource's ID */
@@ -19651,6 +20494,319 @@ export interface components {
             /** @description The module's version */
             version: string;
         };
+        MarketplaceAddonHook: {
+            /** @description What the hook does there: observe, validate, modify, system, provide or extend */
+            kind: string;
+            /** @description The hook point, such as web.site.create.validate */
+            point: string;
+            /** @description Whether it enforces a security policy, so a change it can't decide on is refused */
+            security?: boolean;
+        };
+        MarketplaceAddonInfo: {
+            /** @description Whether an account's owner may install it for their account */
+            accounts: boolean;
+            /** @description Why it can only be installed for the whole server */
+            accountsReason?: string;
+            /** @description What it asks for that only a server admin may approve: core.override, secrets.read and system hooks */
+            adminOnly?: string[] | null;
+            /** @description Who made it */
+            author?: string;
+            /** @description What it does, in its own words */
+            description?: string;
+            /** @description The hook points it attaches to */
+            hooks?: components["schemas"]["MarketplaceAddonHook"][] | null;
+            /** @description The add-on's id, as in its manifest */
+            id: string;
+            /** @description The kinds of resources it adds */
+            kinds?: string[] | null;
+            /** @description The add-on's name */
+            name: string;
+            /** @description Everything the add-on asks for, which installing it approves */
+            permissions: components["schemas"]["Permissions"];
+            /** @description The program downloaded for this server's architecture; missing when the catalog has none for it */
+            program?: components["schemas"]["MarketplaceProgram"];
+            /** @description The capabilities it provides, such as auth-provider */
+            provides?: string[] | null;
+            /** @description The API routes it serves under /api/v1/addons/<id>/ */
+            routes?: components["schemas"]["MarketplaceAddonRoute"][] | null;
+            /** @description Where its source code is */
+            source?: string;
+            /** @description What it adds to the panel's screens */
+            ui?: components["schemas"]["UIExtension"][] | null;
+            /** @description The version the catalog offers */
+            version: string;
+        };
+        MarketplaceAddonInstallInput: {
+            /** @description Accept the license of an add-on that isn't open source */
+            acceptLicense?: boolean;
+            /** @description The permissions you approve, as the permissions screen showed them; they must cover everything the add-on asks for */
+            approved: components["schemas"]["Permissions"];
+            /** @description The catalog the add-on is from, by its ID or its name, such as official */
+            catalog: string;
+            /** @description The add-on's item id */
+            item: string;
+            /** @description The server, for an add-on that works across it, or an account, for one that only ever sees and changes what belongs to the account */
+            scope: components["schemas"]["Scope"];
+        };
+        MarketplaceAddonRoute: {
+            /** @description The route's HTTP method */
+            method: string;
+            /** @description Its path under /api/v1/addons/<id>/ */
+            path: string;
+            /** @description What it does */
+            summary: string;
+        };
+        MarketplaceAddonUpgradeInput: {
+            /** @description Accept the license of a new version that isn't open source */
+            acceptLicense?: boolean;
+            /** @description The permissions you approve for the new version, which must cover all it asks for; left out, those approved before stay, which only works when it asks for no more */
+            approved?: components["schemas"]["Permissions"];
+        };
+        MarketplaceFit: {
+            /** @description What the item needs of the server, one check at a time; an item that needs nothing in particular has none */
+            checks: components["schemas"]["MarketplaceFitCheck"][] | null;
+            /** @description Whether every check passes */
+            ok: boolean;
+        };
+        MarketplaceFitCheck: {
+            /** @description The processor architectures it runs on */
+            arch?: string[] | null;
+            /**
+             * @description What is checked: a module that must be on, memory, free disk space, the processor architecture or a hardware feature
+             * @enum {string}
+             */
+            check: "module" | "memory" | "disk" | "arch" | "feature";
+            /**
+             * Format: int64
+             * @description The memory free now, in MiB
+             */
+            freeMB?: number;
+            /** @description The server's processor architecture */
+            have?: string;
+            /**
+             * Format: int64
+             * @description The memory the server has, or the disk space free where the item's data goes, in MiB
+             */
+            haveMB?: number;
+            /** @description What the check found, in a sentence */
+            message: string;
+            /** @description The module or the hardware feature checked */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The memory or free disk space it needs, in MiB
+             */
+            needMB?: number;
+            /** @description Whether the server has it */
+            ok: boolean;
+            /** @description Where the item's data goes, whose filesystem was measured */
+            path?: string;
+            /** @description Whether it passes with little to spare: the server has the memory, but less of it is free now than the item needs */
+            tight?: boolean;
+        };
+        MarketplaceInstallation: {
+            /** @description Whether its catalog marks the item broken now */
+            broken?: boolean;
+            /** @description The catalog it came from */
+            catalog?: string;
+            /** @description That catalog's name */
+            catalogName?: string;
+            /**
+             * Format: date-time
+             * @description When they last ran
+             */
+            checkedAt?: string;
+            /**
+             * Format: date-time
+             * @description When it was installed
+             */
+            createdAt: string;
+            /** @description How its health checks went the last time they ran */
+            health?: components["schemas"]["HealthResult"][] | null;
+            /** @description The installation's ID */
+            id: string;
+            /** @description The SHA-256 of the catalog index that listed it */
+            indexSha256?: string;
+            /** @description The values given at install, without passwords and secrets */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /** @description The item's id */
+            item: string;
+            /** @description What sort of item it is */
+            itemKind: string;
+            /** @description Whether uninstalling keeps what holds data, unless told otherwise */
+            keepData: boolean;
+            /**
+             * @description core.installation for what is installed into an account, core.server_installation for what the server has
+             * @enum {string}
+             */
+            kind: "core.installation" | "core.server_installation";
+            /** @description The software's license, as an SPDX expression */
+            license: string;
+            /** @description Whether the software is open source, free to use or proprietary */
+            licenseClass: string;
+            /** @description Whether its catalog still lists the item */
+            listed: boolean;
+            /** @description Why it isn't ready, when it isn't */
+            message?: string;
+            /** @description The module that ships its recipe, when it didn't come from a catalog */
+            module?: string;
+            /** @description The item's name */
+            name: string;
+            /** @description What the recipe says about upgrading it */
+            notes?: string;
+            /** @description Whether it came from Racksail's own catalog or a module */
+            official: boolean;
+            /** @description How it is: ready while its health checks pass */
+            phase: string;
+            /** @description The SHA-256 of the recipe installed */
+            recipeSha256: string;
+            /** @description What the installation made */
+            resources: components["schemas"]["MarketplaceMade"][] | null;
+            /** @description The account it is installed into, or the server */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How the recipe installed says it is upgraded: in place, with a snapshot of its data first, or by hand
+             * @enum {string}
+             */
+            strategy?: "in-place" | "snapshot-then-replace" | "manual";
+            /** @description What the recipe says about uninstalling it */
+            uninstallNotes?: string;
+            /** @description Whether its catalog marks the item unmaintained now */
+            unmaintained?: boolean;
+            /**
+             * Format: date-time
+             * @description When it was last installed, upgraded or changed
+             */
+            updatedAt: string;
+            /** @description A newer version its catalog offers */
+            upgrade?: string;
+            /** @description The version installed */
+            version: string;
+        };
+        MarketplaceItem: {
+            /** @description For an add-on: what it is and everything it asks to see and do, for the permissions screen */
+            addon?: components["schemas"]["MarketplaceAddonInfo"];
+            /** @description Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to */
+            broken?: boolean;
+            /** @description The ID of the catalog that offers it */
+            catalog: string;
+            /** @description That catalog's name, such as official */
+            catalogName: string;
+            /** @description What that catalog is called */
+            catalogTitle: string;
+            /** @description The marketplace's categories it is listed under */
+            categories?: string[] | null;
+            /** @description Whether the catalog's maintainers feature it */
+            featured?: boolean;
+            /** @description Every file of the item, its recipe included, with the checksums the signed index gives them */
+            files?: components["schemas"]["IndexFile"][] | null;
+            /** @description Whether it can be installed on this server, check by check */
+            fit: components["schemas"]["MarketplaceFit"];
+            /** @description Where its icon is, relative to the index */
+            icon?: string;
+            /** @description The item's id in its catalog */
+            id: string;
+            /** @description Where it is installed already, as far as you may see */
+            installed: components["schemas"]["MarketplaceInstallation"][] | null;
+            /** @description What sort of item it is: an app, a runtime, a service, a stack, a DNS template, an automation, a tuning preset, a model, a theme or an add-on */
+            kind: string;
+            /** @description The software's license, as an SPDX expression */
+            license: string;
+            /** @description Whether the software is open source, free to use or proprietary; anything but open source shows a notice before it is installed */
+            licenseClass: string;
+            /** @description Who looks after the item */
+            maintainers: components["schemas"]["MarketplaceMaintainer"][] | null;
+            /** @description The item's name */
+            name: string;
+            /** @description What installing it means, for software that isn't open source */
+            notice?: string;
+            /** @description Whether it comes from Racksail's own catalog; the rest are third-party */
+            official: boolean;
+            /** @description Where its recipe is, relative to the catalog's index */
+            path: string;
+            /**
+             * @description Where the fit was checked for
+             * @enum {string}
+             */
+            place?: "account" | "server";
+            /** @description Where it can be installed: account, into an account, or server, onto the server; empty when what it creates can't belong to either */
+            places: string[] | null;
+            /** @description The item's recipe, as spec/schemas/recipe.schema.json describes it: the inputs the install wizard asks for, the downloads it checks and its health checks */
+            recipe: unknown;
+            /** @description What the server must have before it can be installed */
+            requires?: components["schemas"]["Requirements"];
+            /** @description The SHA-256 of its recipe */
+            sha256: string;
+            /** @description What it is, in a line */
+            summary: string;
+            /** @description For a theme: its colors, to preview before it is installed */
+            theme?: components["schemas"]["MarketplaceThemePreview"];
+            /**
+             * @description official for Racksail's own catalog, whose items are reviewed and tested on every release; third-party for every other catalog
+             * @enum {string}
+             */
+            trust: "official" | "third-party";
+            /** @description Whether nobody looks after it any more; the marketplace lists it only when asked to */
+            unmaintained?: boolean;
+            /** @description The version of the software it installs */
+            version: string;
+        };
+        MarketplaceMade: {
+            /** @description Whether it holds data, which uninstalling keeps unless asked not to */
+            data?: boolean;
+            /** @description Whether it is gone, as when someone deleted it */
+            gone?: boolean;
+            /** @description The resource's ID */
+            id: string;
+            /** @description The resource's kind */
+            kind: string;
+            /** @description The resource's name in the recipe; the item's id for the add-on an add-on item is installed as, and theme for the server's theme a theme item set */
+            name: string;
+            /** @description How the resource is: ready, pending, degraded or failed; empty when it is gone */
+            phase?: string;
+        };
+        MarketplaceMaintainer: {
+            /** @description Their GitHub account */
+            github?: string;
+            /** @description The maintainer's name */
+            name: string;
+        };
+        MarketplaceProgram: {
+            /** @description The SHA-256 the archive must have */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description The archive's size in bytes
+             */
+            size: number;
+            /** @description Where the archive is downloaded from */
+            url: string;
+        };
+        MarketplaceThemePreview: {
+            /** @description Who made it */
+            author?: string;
+            /** @description Its colors in dark mode, as its theme.yaml sets them */
+            dark: unknown;
+            /** @description How dense its controls and tables are */
+            density?: string;
+            /** @description What it is like, in its own words */
+            description?: string;
+            /**
+             * Format: int64
+             * @description How many files it brings, such as logos and fonts
+             */
+            files: number;
+            /** @description The theme's id */
+            id: string;
+            /** @description Its colors in light mode, as its theme.yaml sets them */
+            light: unknown;
+            /** @description The theme's name */
+            name: string;
+            /** @description The theme's version */
+            version: string;
+        };
         MatrixEntry: {
             /** @description What it lets someone do */
             description: string;
@@ -21666,6 +22822,12 @@ export interface components {
             /** @description The groups the API reference lists it under */
             tags?: string[] | null;
         };
+        Owner: {
+            /** @description The group; the user's own when empty */
+            group?: string;
+            /** @description The user; root when empty */
+            user?: string;
+        };
         Package: {
             /**
              * @description The archive's format
@@ -21718,6 +22880,35 @@ export interface components {
              * @description How many packages it upgraded
              */
             upgraded: number;
+        };
+        ParityReport: {
+            /**
+             * Format: int64
+             * @description What SnapRAID found wrong
+             */
+            errors: number;
+            /**
+             * Format: int64
+             * @description How many days ago the least recently checked block was checked
+             */
+            oldestScrubDays: number;
+            /**
+             * @description Whether a scrub runs, or the last one failed
+             * @enum {string}
+             */
+            scrub: "idle" | "running" | "failed" | "missing";
+            /**
+             * Format: int64
+             * @description How much of the array was ever checked against parity, in percent
+             */
+            scrubbedPercent: number;
+            /**
+             * @description Whether a sync runs, or the last one failed
+             * @enum {string}
+             */
+            sync: "idle" | "running" | "failed" | "missing";
+            /** @description Whether the parity covers every file */
+            synced: boolean;
         };
         PasskeyFinishInputBody: {
             /** @description The ceremony the step's first half answered with */
@@ -22592,6 +23783,56 @@ export interface components {
             /** @description The exact version */
             version: string;
         };
+        SMARTAttribute: {
+            /** @description Whether the attribute is past its threshold */
+            failing: boolean;
+            /**
+             * Format: int64
+             * @description The attribute's number
+             */
+            id: number;
+            /** @description The attribute's name */
+            name: string;
+            /**
+             * Format: int64
+             * @description The raw value the disk counts, such as sectors or hours
+             */
+            raw: number;
+            /**
+             * Format: int64
+             * @description The value below which the disk counts it as failing
+             */
+            threshold: number;
+            /**
+             * Format: int64
+             * @description Its normalized value now, where lower is worse
+             */
+            value: number;
+            /**
+             * Format: int64
+             * @description The worst normalized value it had
+             */
+            worst: number;
+        };
+        SMARTSelfTest: {
+            /**
+             * Format: int64
+             * @description How long the disk had run when the test ran, in hours
+             */
+            lifetimeHours?: number;
+            /**
+             * Format: int64
+             * @description How much of a running test is left, in percent
+             */
+            remainingPercent?: number;
+            /**
+             * @description Whether the test runs, passed, failed or was aborted
+             * @enum {string}
+             */
+            status: "running" | "passed" | "failed" | "aborted";
+            /** @description short or long */
+            type?: string;
+        };
         SSHKey: {
             /**
              * Format: int64
@@ -22640,6 +23881,28 @@ export interface components {
             active: boolean;
             /** @description What turned it on; it stays on until every one is gone */
             sources?: components["schemas"]["SafeModeSource"][] | null;
+        };
+        Schedule: {
+            /**
+             * @description The time of day it runs, as HH:MM
+             * @example 03:30
+             */
+            at?: string;
+            /**
+             * Format: int64
+             * @description The day of the month of monthly runs
+             */
+            day?: number;
+            /**
+             * @description How often it runs
+             * @enum {string}
+             */
+            every: "hourly" | "daily" | "weekly" | "monthly";
+            /**
+             * @description The day of the week of weekly runs
+             * @enum {string}
+             */
+            weekday?: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
         };
         Scope: {
             /** @description The owning reseller or account; empty for server-wide resources */
@@ -23236,6 +24499,1112 @@ export interface components {
              */
             steppedUpUntil: string;
         };
+        StorageAddDiskInput: {
+            /** @description The disk's serial number, typed to confirm that everything on it is destroyed */
+            confirm: string;
+            /**
+             * @description data, parity for a parity pool's disk of parity, or spare for an mdadm array; data when empty
+             * @enum {string}
+             */
+            role?: "data" | "parity" | "spare";
+            /** @description The disk's serial number */
+            serial: string;
+        };
+        StorageBalanceInput: {
+            /**
+             * @description The layout to convert the pool to
+             * @enum {string}
+             */
+            layout: "single" | "raid1" | "raid1c3" | "raid10";
+        };
+        StorageBurnInInput: {
+            /** @description The disk's serial number, typed to confirm that everything on it is destroyed */
+            confirm: string;
+            /**
+             * Format: int64
+             * @description How many times every pattern is written and read back; 1 when 0
+             */
+            passes?: number;
+        };
+        StorageBurnInOutput: {
+            /** @description The job that follows the test through its stages */
+            job: string;
+        };
+        StorageConfirmInput: {
+            /** @description The name asked for, typed to confirm */
+            confirm: string;
+        };
+        /** @description Disk: A disk Racksail watches: its SMART health, temperature and self-tests, with alerts when it starts to fail, and when it spins down. Disks are found by their serial numbers, whatever the kernel calls them. */
+        StorageDisk: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the disk should be: its settings */
+            spec: components["schemas"]["StorageDiskSpec"];
+            /** @description What Racksail last saw of the disk, as its reconciler reports */
+            status?: components["schemas"]["StorageDiskStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new disk. */
+        StorageDiskCreateRequest: {
+            /** @description An ID chosen up front, starting with disk_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new disk's settings */
+            spec: components["schemas"]["StorageDiskSpec"];
+        };
+        /** @description One page of disks. */
+        StorageDiskList: {
+            /** @description The disks on this page */
+            items: components["schemas"]["StorageDisk"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        StorageDiskSpec: {
+            /**
+             * @description What you call the disk, such as where it sits
+             * @example Bay 3
+             */
+            label?: string;
+            /**
+             * @description The disk's serial number, which finds it whatever the kernel calls it
+             * @example WD-WX12D3456789
+             */
+            serial: string;
+            /**
+             * Format: int64
+             * @description How long the disk must be idle before it spins down, in minutes; 0 keeps it spinning
+             */
+            spinDownMinutes?: number;
+            /**
+             * Format: int64
+             * @description The temperature that is critical, in °C; the storage settings' when 0
+             */
+            temperatureCritC?: number;
+            /**
+             * Format: int64
+             * @description The temperature that is a warning, in °C; the storage settings' when 0
+             */
+            temperatureWarnC?: number;
+        };
+        StorageDiskStatus: {
+            /** @description The SMART attributes */
+            attributes?: components["schemas"]["SMARTAttribute"][] | null;
+            /** @description The latest burn-in test */
+            burnIn?: components["schemas"]["BurnInState"];
+            /** @description Its link under /dev/disk/by-id */
+            byId?: string;
+            /**
+             * Format: date-time
+             * @description When the disk's health was last read; a sleeping disk isn't woken for it
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * @description healthy, warning, failing or unknown
+             * @enum {string}
+             */
+            health: "healthy" | "warning" | "failing" | "unknown";
+            /**
+             * Format: int64
+             * @description Errors an NVMe disk reported reading or writing
+             */
+            mediaErrors?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description Its model */
+            model?: string;
+            /** @description The kernel's name for it, such as sda */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description Sectors waiting to be moved after they failed to read
+             */
+            pendingSectors?: number;
+            /**
+             * Format: int64
+             * @description How much of an SSD's rated endurance is used, in percent
+             */
+            percentageUsed?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The pool the disk is in */
+            pool?: string;
+            /**
+             * @description Whether it spins: active, standby, or unknown
+             * @enum {string}
+             */
+            power?: "active" | "standby" | "unknown";
+            /**
+             * Format: int64
+             * @description How long it has run, in hours
+             */
+            powerOnHours?: number;
+            /** @description Whether the disk is in the server */
+            present: boolean;
+            /** @description Why the disk isn't healthy, such as reallocated_sectors or temperature */
+            problems?: string[] | null;
+            /**
+             * Format: int64
+             * @description Sectors the disk moved after they failed
+             */
+            reallocatedSectors?: number;
+            /** @description Whether it spins */
+            rotational?: boolean;
+            /** @description The latest SMART self-test */
+            selfTest?: components["schemas"]["SMARTSelfTest"];
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: int64
+             * @description Its temperature, in °C
+             */
+            temperatureC?: number;
+            /** @description How it is attached: sata, nvme, usb, sas or virtio */
+            transport?: string;
+        };
+        /** @description New settings for a disk. */
+        StorageDiskUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The disk's new settings, which replace the old ones whole */
+            spec: components["schemas"]["StorageDiskSpec"];
+        };
+        StorageForecast: {
+            /**
+             * Format: int64
+             * @description How many days are left before the pool is full at that pace; left out while it isn't growing
+             */
+            daysToFull?: number;
+            /**
+             * Format: date-time
+             * @description When the pool would be full at that pace
+             */
+            fullAt?: string;
+            /**
+             * Format: int64
+             * @description How fast the pool's data grew over the last 30 days, in bytes a day
+             */
+            growthBytesPerDay: number;
+            /**
+             * Format: int64
+             * @description How many daily measurements the forecast rests on
+             */
+            samples: number;
+        };
+        StorageImportCandidate: {
+            /** @description Whether the disk keeps its filesystem in a LUKS container, which its key opens */
+            encrypted?: boolean;
+            /** @description The filesystem on it */
+            fsType?: string;
+            /** @description An array's RAID level, or a ZFS pool's layout when all its groups of devices share one */
+            level?: string;
+            /** @description Its disks */
+            members: components["schemas"]["StorageImportMember"][] | null;
+            /** @description Its name, where it has one */
+            name?: string;
+            /**
+             * @description What it is: an mdadm array, a ZFS pool, a Btrfs filesystem or a disk with a filesystem of its own
+             * @enum {string}
+             */
+            source: "mdadm" | "zfs" | "btrfs" | "disk";
+            /** @description Whether all of it is here: complete or degraded */
+            state?: string;
+            /** @description An array's or filesystem's UUID */
+            uuid?: string;
+        };
+        StorageImportMember: {
+            /** @description The device that holds the data, by its link under /dev/disk */
+            device: string;
+            /** @description What the device holds */
+            fsType?: string;
+            /**
+             * Format: int64
+             * @description The partition that holds the data; 0 for the whole disk
+             */
+            partition?: number;
+            /** @description The disk's serial number */
+            serial: string;
+            /**
+             * Format: int64
+             * @description The device's size, in bytes
+             */
+            sizeBytes: number;
+        };
+        StorageInventory: {
+            /** @description Storage on disks nothing uses yet that a pool can take in */
+            candidates: components["schemas"]["StorageImportCandidate"][] | null;
+            /** @description The server's disks */
+            disks: components["schemas"]["StorageInventoryDisk"][] | null;
+            /** @description Whether Secure Boot is on */
+            secureBoot: boolean;
+        };
+        StorageInventoryDisk: {
+            /** @description Whether nothing uses the disk, so it can join a pool or be burned in */
+            available: boolean;
+            /** @description Whether the disk holds no partitions and no filesystem */
+            blank: boolean;
+            /** @description Its link under /dev/disk/by-id */
+            byId?: string;
+            /** @description The disk's resource, once Racksail watches it */
+            disk?: string;
+            /** @description What the whole disk holds, such as linux_raid_member or zfs_member */
+            fsType?: string;
+            /** @description What is built on it, such as an array */
+            holders?: string[] | null;
+            /** @description Its filesystem's label */
+            label?: string;
+            /** @description Its model */
+            model?: string;
+            /** @description Where it is mounted */
+            mountPoints?: string[] | null;
+            /** @description The kernel's name for it, such as sda */
+            name: string;
+            /** @description Its partitions */
+            partitions?: components["schemas"]["StorageInventoryPartition"][] | null;
+            /** @description Its kernel path */
+            path: string;
+            /** @description The pool the disk is in */
+            pool?: string;
+            /** @description The name of the pool the disk is in */
+            poolName?: string;
+            /** @description Whether it is removable, as a USB stick is */
+            removable: boolean;
+            /** @description Whether it spins */
+            rotational: boolean;
+            /** @description Its serial number */
+            serial?: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes: number;
+            /** @description Whether the running system is on it */
+            system: boolean;
+            /** @description How it is attached: sata, nvme, usb, sas or virtio */
+            transport?: string;
+        };
+        StorageInventoryPartition: {
+            /** @description Its link under /dev/disk/by-id */
+            byId?: string;
+            /** @description What it holds */
+            fsType?: string;
+            /** @description Its filesystem's label */
+            label?: string;
+            /** @description Where it is mounted */
+            mountPoints?: string[] | null;
+            /**
+             * Format: int64
+             * @description The partition's number
+             */
+            number: number;
+            /** @description Its kernel path */
+            path: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes: number;
+            /** @description Its filesystem's UUID */
+            uuid?: string;
+        };
+        /** @description Pool: Disks that keep data together, mounted at /mnt/racksail/<name>: a Btrfs filesystem, an mdadm array, a ZFS pool, or a parity pool of disks that each keep their own filesystem, joined with mergerfs and protected by SnapRAID parity, with a cache in front when one is set. Creating a pool formats its disks; taking existing disks in mounts them read-only until you make the pool writable. */
+        StoragePool: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the pool should be: its settings */
+            spec: components["schemas"]["StoragePoolSpec"];
+            /** @description What Racksail last saw of the pool, as its reconciler reports */
+            status?: components["schemas"]["StoragePoolStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        StoragePoolCache: {
+            /**
+             * Format: int64
+             * @description New files skip the cache while it has less free than this, in GB
+             */
+            minFreeGB?: number;
+            /** @description When the mover moves the cache's files onto the pool's disks */
+            move: components["schemas"]["Schedule"];
+            /** @description The pool the cache keeps its files on, usually SSDs */
+            pool: string;
+        };
+        /** @description A new pool. */
+        StoragePoolCreateRequest: {
+            /** @description An ID chosen up front, starting with pool_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: encryptionKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new pool's settings */
+            spec: components["schemas"]["StoragePoolSpec"];
+        };
+        StoragePoolDeviceStatus: {
+            /** @description The disk or partition, by its link under /dev/disk */
+            device?: string;
+            /** @description How a ZFS pool names the device */
+            poolPath?: string;
+            /** @description Whether the disk is in the server */
+            present: boolean;
+            /** @description data, parity or spare */
+            role: string;
+            /** @description The disk's serial number */
+            serial: string;
+            /**
+             * Format: int64
+             * @description A parity pool's disk's size, in bytes
+             */
+            sizeBytes?: number;
+            /** @description A parity pool's name for the disk */
+            slot?: string;
+            /**
+             * @description online, rebuilding, spare, faulty, missing, pending until the pool is set up, or removing while its data moves onto the pool's other disks
+             * @enum {string}
+             */
+            state: "online" | "rebuilding" | "spare" | "faulty" | "missing" | "pending" | "removing";
+            /**
+             * Format: int64
+             * @description What a parity pool's disk holds, in bytes
+             */
+            usedBytes?: number;
+        };
+        StoragePoolDisk: {
+            /** @description Whether the disk keeps its filesystem in a LUKS container, which the pool's key opens */
+            encrypted?: boolean;
+            /**
+             * @description The filesystem an imported parity pool's data disk keeps; zfs for a disk that is a ZFS pool of its own, as Unraid formats some; the pool's own for a disk the pool formats
+             * @enum {string}
+             */
+            fileSystem?: "xfs" | "btrfs" | "ext4" | "zfs";
+            /**
+             * Format: int64
+             * @description The partition that holds an imported disk's data; 0 for the whole disk
+             */
+            partition?: number;
+            /**
+             * @description data, parity for a parity pool's disk of parity, or spare for a disk an mdadm array rebuilds onto
+             * @enum {string}
+             */
+            role?: "data" | "parity" | "spare";
+            /**
+             * @description The disk's serial number
+             * @example WD-WX12D3456789
+             */
+            serial: string;
+            /** @description A parity pool's name for the disk, such as disk1 or parity1 */
+            slot?: string;
+            /** @description The ZFS pool an imported data disk formatted with ZFS is, as the old server named it; the disk's slot when empty */
+            zpool?: string;
+        };
+        StoragePoolImport: {
+            /** @description The UUID of the mdadm array taken in */
+            arrayUuid?: string;
+            /**
+             * @description What the disks come from: an Unraid array, a Btrfs filesystem, an mdadm array, a ZFS pool, or disks with filesystems of their own
+             * @enum {string}
+             */
+            source: "unraid" | "btrfs" | "mdadm" | "zfs" | "disks";
+            /** @description The name of the ZFS pool taken in */
+            zpool?: string;
+        };
+        /** @description One page of pools. */
+        StoragePoolList: {
+            /** @description The pools on this page */
+            items: components["schemas"]["StoragePool"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        StoragePoolSpec: {
+            /** @description A fast pool in front of a parity pool, which new files land on */
+            cache?: components["schemas"]["StoragePoolCache"];
+            /**
+             * @description How a Btrfs or ZFS pool compresses what is written
+             * @enum {string}
+             */
+            compression?: "zstd" | "lz4" | "lzo" | "none";
+            /** @description Whether volumes go in this pool when none is chosen */
+            default?: boolean;
+            /** @description The pool's disks */
+            disks: components["schemas"]["StoragePoolDisk"][] | null;
+            /** @description The key that opens the pool's encrypted disks, a passphrase or key file in base64, set through the change's secrets; the disks a parity pool formats are encrypted with it too */
+            encryptionKey?: string;
+            /** @description Patterns of files a parity pool's parity leaves out, as SnapRAID writes them */
+            exclude?: string[] | null;
+            /**
+             * @description The filesystem on an mdadm array, or on each disk of a parity pool
+             * @enum {string}
+             */
+            fileSystem?: "xfs" | "ext4" | "btrfs";
+            /** @description Take in disks that hold data already, rather than formatting them */
+            import?: components["schemas"]["StoragePoolImport"];
+            /**
+             * @description How the data is kept across the disks: single, raid1, raid1c3 or raid10 for Btrfs; raid1, raid5, raid6 or raid10 for mdadm; single, mirror, raidz1, raidz2 or raidz3 for ZFS
+             * @enum {string}
+             */
+            layout?: "single" | "raid1" | "raid1c3" | "raid10" | "raid5" | "raid6" | "mirror" | "raidz1" | "raidz2" | "raidz3";
+            /**
+             * @description The pool's name, which is also where it is mounted: /mnt/racksail/<name>
+             * @example tank
+             */
+            name: string;
+            /** @description Whether the pool's disks are mounted read-only, as an imported pool's are until you make it writable */
+            readOnly?: boolean;
+            /** @description When the pool is scrubbed: its data read back and checked */
+            scrub?: components["schemas"]["Schedule"];
+            /**
+             * Format: int64
+             * @description How old a block's last check must be for a parity pool's scrub to check it, in days
+             */
+            scrubOlderThanDays?: number;
+            /**
+             * Format: int64
+             * @description How much of a parity pool each scrub checks, in percent
+             */
+            scrubPercent?: number;
+            /** @description When a parity pool's parity is brought up to date */
+            sync?: components["schemas"]["Schedule"];
+            /**
+             * @description How the pool keeps its data: Btrfs, an mdadm array, ZFS, or parity disks beside data disks that each keep their own filesystem
+             * @enum {string}
+             */
+            type: "btrfs" | "mdadm" | "zfs" | "parity";
+        };
+        StoragePoolStatus: {
+            /** @description An mdadm pool's array's UUID */
+            arrayUuid?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Its disks */
+            devices?: components["schemas"]["StoragePoolDeviceStatus"][] | null;
+            /** @description When the pool fills at the pace it grows */
+            forecast?: components["schemas"]["StorageForecast"];
+            /**
+             * Format: int64
+             * @description The space left, in bytes
+             */
+            freeBytes?: number;
+            /** @description A Btrfs pool's filesystem's UUID */
+            fsUuid?: string;
+            /**
+             * @description healthy, degraded while it runs without the redundancy it should have, failing when it can't keep its data, or unknown
+             * @enum {string}
+             */
+            health: "healthy" | "degraded" | "failing" | "unknown";
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description Where the pool is mounted */
+            mount?: string;
+            /** @description Whether it is mounted */
+            mounted: boolean;
+            /** @description Whether a cache's mover runs, or the last run failed */
+            mover?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description A parity pool's parity */
+            parity?: components["schemas"]["ParityReport"];
+            /** @description Whether a parity pool's parity was built in full at least once */
+            parityBuilt?: boolean;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Why the pool isn't healthy */
+            problems?: string[] | null;
+            /** @description A Btrfs pool's data and metadata profiles */
+            profiles?: components["schemas"]["BtrfsProfiles"];
+            /** @description Work that restores or reshapes the pool's redundancy */
+            rebuild?: components["schemas"]["StorageRebuildState"];
+            /**
+             * Format: int64
+             * @description How many disks the pool can lose and keep its data
+             */
+            redundancy: number;
+            /** @description The latest scrub */
+            scrub?: components["schemas"]["StorageScrubState"];
+            /**
+             * Format: int64
+             * @description Its usable size, in bytes
+             */
+            sizeBytes?: number;
+            /** @description The pool's space, measured once a day */
+            usage?: components["schemas"]["StorageUsageSample"][] | null;
+            /**
+             * Format: int64
+             * @description What its data takes, in bytes
+             */
+            usedBytes?: number;
+        };
+        /** @description New settings for a pool. */
+        StoragePoolUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: encryptionKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The pool's new settings, which replace the old ones whole */
+            spec: components["schemas"]["StoragePoolSpec"];
+        };
+        StorageRebuildState: {
+            /** @description resync, recover, reshape, resilver, balance or fix */
+            action: string;
+            /**
+             * Format: double
+             * @description How far along it is, in percent
+             */
+            percent?: number;
+        };
+        StorageRemoveDiskInput: {
+            /** @description The pool's name, typed to confirm */
+            confirm: string;
+            /** @description The disk's serial number */
+            serial: string;
+        };
+        StorageRemoveOutput: {
+            /** @description The job that follows the disk's data onto the pool's other disks and takes it out of the pool's settings once it is empty; none when the pool let it go at once */
+            job?: string;
+        };
+        StorageReplaceDiskInput: {
+            /** @description The new disk's serial number, typed to confirm that everything on it is destroyed */
+            confirm: string;
+            /** @description The serial number of the disk to replace */
+            serial: string;
+            /** @description The serial number of the new disk */
+            with: string;
+        };
+        StorageReplaceOutput: {
+            /** @description The job that follows the rebuild onto the new disk */
+            job: string;
+        };
+        StorageRestoreInput: {
+            /** @description The volume's name, typed to confirm that what it holds now is replaced */
+            confirm: string;
+            /** @description The snapshot's name */
+            name: string;
+        };
+        StorageScrubState: {
+            /**
+             * Format: int64
+             * @description What it found wrong
+             */
+            errors?: number;
+            /**
+             * Format: date-time
+             * @description When the latest one finished
+             */
+            finished?: string;
+            /**
+             * Format: double
+             * @description How far along it is, in percent
+             */
+            percent?: number;
+            /** @description Whether a scrub runs */
+            running: boolean;
+        };
+        StorageSelfTestInput: {
+            /** @description Run the long test, which reads the whole disk and takes hours */
+            long?: boolean;
+        };
+        /** @description Storage settings: How Racksail watches the disks: whether smartd runs their self-tests and when, the temperatures that raise alerts, and when a pool filling up needs attention. */
+        StorageSettings: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the storage settings should be: its settings */
+            spec: components["schemas"]["StorageSettingsSpec"];
+            /** @description What Racksail last saw of the storage settings, as its reconciler reports */
+            status?: components["schemas"]["StorageSettingsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new storage settings. */
+        StorageSettingsCreateRequest: {
+            /** @description An ID chosen up front, starting with stset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new storage settings's settings */
+            spec: components["schemas"]["StorageSettingsSpec"];
+        };
+        /** @description One page of settings. */
+        StorageSettingsList: {
+            /** @description The settings on this page */
+            items: components["schemas"]["StorageSettings"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        StorageSettingsSpec: {
+            /**
+             * Format: int64
+             * @description How full a pool gets before it needs attention, in percent
+             */
+            capacityWarnPercent?: number;
+            /**
+             * Format: int64
+             * @description How soon a pool may fill, at the pace it grows, before it needs attention, in days
+             */
+            forecastWarnDays?: number;
+            /**
+             * @description How often disks run their long self-test
+             * @enum {string}
+             */
+            longTest?: "weekly" | "monthly" | "off";
+            /** @description Whether smartd watches every disk and runs self-tests on schedule */
+            monitoring: boolean;
+            /**
+             * @description How often disks run their short self-test
+             * @enum {string}
+             */
+            shortTest?: "daily" | "weekly" | "off";
+            /**
+             * Format: int64
+             * @description The temperature of a disk that is critical, in °C
+             */
+            temperatureCritC?: number;
+            /**
+             * Format: int64
+             * @description The temperature of a disk that is a warning, in °C
+             */
+            temperatureWarnC?: number;
+            /**
+             * Format: int64
+             * @description The hour self-tests start at
+             */
+            testHour?: number;
+        };
+        StorageSettingsStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a storage settings. */
+        StorageSettingsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The storage settings's new settings, which replace the old ones whole */
+            spec: components["schemas"]["StorageSettingsSpec"];
+        };
+        StorageSnapshotInput: {
+            /** @description The snapshot's name; the time when empty */
+            name?: string;
+        };
+        StorageSnapshotNameInput: {
+            /** @description The snapshot's name */
+            name: string;
+        };
+        StorageUsageSample: {
+            /**
+             * Format: int64
+             * @description The pool's size, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description When it was measured
+             */
+            time: string;
+            /**
+             * Format: int64
+             * @description What the pool's data took, in bytes
+             */
+            usedBytes: number;
+        };
+        /** @description Volume: A place on a pool for a share's files, an app's data, a VM's disks or backups: a Btrfs subvolume or ZFS dataset with its own quota and snapshots, or a directory on a pool without them. A volume made for a resource belongs where that resource does. */
+        StorageVolume: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the volume should be: its settings */
+            spec: components["schemas"]["StorageVolumeSpec"];
+            /** @description What Racksail last saw of the volume, as its reconciler reports */
+            status?: components["schemas"]["StorageVolumeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new volume. */
+        StorageVolumeCreateRequest: {
+            /** @description An ID chosen up front, starting with vol_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server, the reseller or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new volume's settings */
+            spec: components["schemas"]["StorageVolumeSpec"];
+        };
+        /** @description One page of volumes. */
+        StorageVolumeList: {
+            /** @description The volumes on this page */
+            items: components["schemas"]["StorageVolume"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        StorageVolumeSpec: {
+            /**
+             * @description A ZFS volume's compression; the pool's when empty
+             * @enum {string}
+             */
+            compression?: "zstd" | "lz4" | "lzo" | "none";
+            /** @description A directory of the pool that becomes the volume as it is, with its data */
+            existing?: string;
+            /** @description The user and group that own the volume's top directory; root when empty */
+            fileOwner?: components["schemas"]["Owner"];
+            /** @description Whether the volume's owner is gone and its data was kept */
+            kept?: boolean;
+            /** @description The resource the kept volume was made for */
+            keptFrom?: string;
+            /**
+             * Format: int32
+             * @description The permission bits of its top directory; 0755 when 0
+             */
+            mode?: number;
+            /**
+             * @description The volume's name
+             * @example media
+             */
+            name: string;
+            /** @description Turn copy-on-write off, for disk images and databases; on for VM volumes */
+            noCopyOnWrite?: boolean;
+            /** @description The pool the volume is on */
+            pool: string;
+            /**
+             * @description What the volume holds: a share's files, an app's data, a VM's disks or backups
+             * @enum {string}
+             */
+            purpose: "share" | "app" | "vm" | "backup";
+            /**
+             * Format: int64
+             * @description A Btrfs or ZFS volume's quota, in bytes; none when 0
+             */
+            quotaBytes?: number;
+        };
+        StorageVolumeStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description A ZFS volume's dataset */
+            dataset?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Where the volume is on the server */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description Its quota in bytes
+             */
+            quotaBytes?: number;
+            /** @description Its snapshots, oldest first */
+            snapshots?: components["schemas"]["VolumeSnapshotInfo"][] | null;
+            /**
+             * Format: int64
+             * @description What its data takes, in bytes, for Btrfs and ZFS volumes
+             */
+            usedBytes?: number;
+        };
+        /** @description New settings for a volume. */
+        StorageVolumeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The volume's new settings, which replace the old ones whole */
+            spec: components["schemas"]["StorageVolumeSpec"];
+        };
+        StorageZFSProblem: {
+            /**
+             * @description not_allowed until an admin allows ZFS, key_not_enrolled while Secure Boot waits for the module key, or restart_needed until the server starts again
+             * @enum {string}
+             */
+            code: "not_allowed" | "key_not_enrolled" | "restart_needed";
+        };
+        StorageZFSSetupStep: {
+            /** @description Whether the step is done */
+            done: boolean;
+            /**
+             * @description allow, install, enroll or reboot
+             * @enum {string}
+             */
+            id: "allow" | "install" | "enroll" | "reboot";
+            /** @description Whether this server needs the step */
+            needed: boolean;
+        };
+        StorageZFSState: {
+            /** @description Whether an admin allowed the storage module to install ZFS */
+            allowed: boolean;
+            /** @description Pools on this server's disks that aren't imported */
+            importable: components["schemas"]["ZPool"][] | null;
+            /** @description Whether the ZFS tools are installed */
+            installed: boolean;
+            /** @description Whether the firmware trusts the key the ZFS module is signed with */
+            keyEnrolled?: boolean;
+            /** @description Whether enrolling the key waits for the next boot */
+            keyPending?: boolean;
+            /** @description Whether the ZFS kernel module is loaded */
+            loaded: boolean;
+            /** @description The storage module's resource, which the permission to install ZFS is set on */
+            module?: string;
+            /** @description The imported pools */
+            pools: components["schemas"]["ZPool"][] | null;
+            /** @description What keeps ZFS from working now */
+            problems?: components["schemas"]["StorageZFSProblem"][] | null;
+            /** @description Whether Secure Boot is on, so the ZFS module must be signed with an enrolled key */
+            secureBoot: boolean;
+            /** @description What installing ZFS brings in */
+            software?: components["schemas"]["Software"][] | null;
+            /** @description The steps of setting ZFS up, and where each stands */
+            steps: components["schemas"]["StorageZFSSetupStep"][] | null;
+            /** @description The version of the ZFS tools */
+            version?: string;
+        };
         SubmitInputBody: {
             /** @description The changes, planned in order: each sees what the ones before it create, change or delete */
             changes: components["schemas"]["Change"][] | null;
@@ -23765,6 +26134,20 @@ export interface components {
              * @description When the version was written
              */
             time: string;
+        };
+        VolumeSnapshotInfo: {
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            created?: string;
+            /** @description The snapshot's name */
+            name: string;
+            /**
+             * Format: int64
+             * @description What keeping it takes, in bytes
+             */
+            sizeBytes?: number;
         };
         WebAccessRule: {
             /**
@@ -25444,6 +27827,93 @@ export interface components {
             start: string;
             /** @description The time zone the times are in; UTC when empty */
             timeZone?: string;
+        };
+        ZDevice: {
+            /**
+             * Format: int64
+             * @description Read, write and checksum errors
+             */
+            errors?: number;
+            /** @description How the pool names the device */
+            path: string;
+            /** @description ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL or REMOVED */
+            state: string;
+        };
+        ZPool: {
+            /**
+             * Format: int64
+             * @description What its data takes, in bytes
+             */
+            allocBytes?: number;
+            /**
+             * Format: int64
+             * @description The data errors the pool knows of
+             */
+            errors?: number;
+            /**
+             * Format: int64
+             * @description The space left, in bytes
+             */
+            freeBytes?: number;
+            /** @description The pool's GUID */
+            guid?: string;
+            /** @description Where the pool's top dataset is mounted */
+            mountpoint?: string;
+            /**
+             * @description The pool's name
+             * @example tank
+             */
+            name: string;
+            /** @description Whether the pool is imported read-only */
+            readOnly?: boolean;
+            /** @description The latest scrub or resilver */
+            scan?: components["schemas"]["ZPoolScan"];
+            /**
+             * Format: int64
+             * @description The pool's raw size, in bytes
+             */
+            sizeBytes?: number;
+            /** @description ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL or REMOVED */
+            state: string;
+            /** @description The pool's groups of devices */
+            vdevs: components["schemas"]["ZVdev"][] | null;
+        };
+        ZPoolScan: {
+            /**
+             * Format: int64
+             * @description What it found wrong
+             */
+            errors?: number;
+            /**
+             * Format: date-time
+             * @description When it finished
+             */
+            finished?: string;
+            /** @description scrub or resilver */
+            function?: string;
+            /**
+             * Format: double
+             * @description How far along it is, in percent
+             */
+            percent?: number;
+            /**
+             * Format: int64
+             * @description What it repaired, in bytes
+             */
+            repairedBytes?: number;
+            /** @description scanning, finished or canceled */
+            state?: string;
+        };
+        ZVdev: {
+            /** @description The group's devices */
+            devices: components["schemas"]["ZDevice"][] | null;
+            /** @description ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL or REMOVED */
+            state?: string;
+            /**
+             * @description How the group keeps its data
+             * @enum {string}
+             */
+            type: "disk" | "mirror" | "raidz1" | "raidz2" | "raidz3";
         };
     };
     responses: never;
@@ -45277,6 +47747,208 @@ export interface operations {
             };
         };
     };
+    installMarketplaceAddon: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceAddonInstallInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job installs and starts the add-on */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upgradeMarketplaceAddon: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The add-on's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceAddonUpgradeInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job installs the new program and restarts the add-on */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMarketplaceInstallations: {
+        parameters: {
+            query?: {
+                /** @description Only what is installed into this account */
+                account?: string;
+                /** @description Only installations of this item */
+                item?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMarketplaceInstallation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The installation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceInstallation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMarketplaceItem: {
+        parameters: {
+            query?: {
+                /** @description Check the fit for installing it into an account or onto the server; the first place it can go when left out */
+                place?: "account" | "server";
+            };
+            header?: never;
+            path: {
+                /** @description The catalog's ID, or its name, such as official */
+                catalog: string;
+                /** @description The item's id */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceItem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -50222,6 +52894,2018 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listStorageDisks: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, serial, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose serial is this value */
+                serial?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of disks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageDiskList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageDiskCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The disk */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageDisk"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageDiskUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the disk since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the disk from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    burnInStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageBurnInInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    selfTestStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageSelfTestInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    spinDownStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stopBurnInStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    wipeStorageDisk: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageDiskHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The disk's ID, which starts with disk_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageInventory"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listStoragePools: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, type, disk, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Only those whose disks.serial is this value */
+                disk?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of pools */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoragePoolList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoragePoolCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pool */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoragePool"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoragePoolUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteStoragePool: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the pool since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the pool from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addDiskStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageAddDiskInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    balanceStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageBalanceInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    makeWritableStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageConfirmInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeDiskStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageRemoveDiskInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replaceDiskStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageReplaceDiskInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runMoverStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    scrubStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStoragePoolHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listStorageSettings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageSettingsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createStorageSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageSettingsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageSettings: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The storage settings's ID, which starts with stset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The storage settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageSettings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateStorageSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The storage settings's ID, which starts with stset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteStorageSettings: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the storage settings since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The storage settings's ID, which starts with stset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the storage settings from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageSettingsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The storage settings's ID, which starts with stset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listStorageVolumes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, pool, purpose, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose pool is this value */
+                pool?: string;
+                /** @description Only those whose purpose is this value */
+                purpose?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of volumes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageVolumeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createStorageVolume: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageVolumeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageVolume: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The volume's ID, which starts with vol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The volume */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageVolume"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateStorageVolume: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The volume's ID, which starts with vol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageVolumeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteStorageVolume: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the volume since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The volume's ID, which starts with vol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the volume from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSnapshotStorageVolume: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The volume's ID, which starts with vol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageSnapshotNameInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreSnapshotStorageVolume: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The volume's ID, which starts with vol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageRestoreInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshotStorageVolume: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The volume's ID, which starts with vol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageSnapshotInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageVolumeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The volume's ID, which starts with vol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getStorageZFS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageZFSState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    enrollStorageZFSKey: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrollInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollOutputBody"];
                 };
             };
             /** @description Error */
