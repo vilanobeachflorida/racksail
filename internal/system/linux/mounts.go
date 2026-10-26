@@ -136,3 +136,22 @@ func (m *mounts) Unmount(ctx context.Context, target string) error {
 	_, err := m.h.exec(ctx, progUmount, "--", target)
 	return wrap("unmounting "+target, err)
 }
+
+func (m *mounts) Usage(ctx context.Context, target string) (system.FSUsage, error) {
+	list, err := m.List(ctx)
+	if err != nil {
+		return system.FSUsage{}, err
+	}
+	for _, mt := range list {
+		if mt.Target != target {
+			continue
+		}
+		u, err := statfs(m.h.path(target))
+		if err != nil {
+			return system.FSUsage{}, fmt.Errorf("reading the space of %s: %w", target, err)
+		}
+		u.Mount, u.Device, u.FSType = mt.Target, mt.Source, mt.FSType
+		return u, nil
+	}
+	return system.FSUsage{}, fmt.Errorf("mount %s: %w", target, system.ErrNotFound)
+}

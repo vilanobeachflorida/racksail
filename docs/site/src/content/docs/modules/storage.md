@@ -1,6 +1,107 @@
 ---
 title: "Storage"
-description: "Disks, SMART, pools (Btrfs, mdadm, ZFS), parity arrays (SnapRAID with mergerfs), cache tiering, spin-down, scrubs and disk replacement."
+description: "Disks and their health, pools of Btrfs, mdadm, ZFS or parity disks, a cache in front of them, and replacing a disk that fails."
 ---
 
-Disks, SMART, pools (Btrfs, mdadm, ZFS), parity arrays (SnapRAID with mergerfs), cache tiering, spin-down, scrubs and disk replacement.
+The storage module looks after the server's disks and the pools you keep your data on. It reads every disk's health, tests new disks before they hold anything, joins disks into pools with the redundancy you choose, and walks you through replacing a disk when one fails. Open **Storage** in the rail: the overview puts whatever needs attention first, a failing disk before a pool filling up.
+
+Nothing here changes a disk without a preview first. A change that destroys data lists what it destroys in red, and asks you to type the disk's serial number or the pool's name before it applies. Taking existing disks in never formats them.
+
+## Disks
+
+**Storage → Disks** lists every disk the server sees: its model, serial number, size, whether it spins, and what uses it now: the system, a pool, or nothing. Choose **Watch** for the disks you care about, or **Watch all**, which includes the disk the system runs from. For a watched disk, Racksail installs smartmontools the first time it is needed, reads the disk's SMART data, and tells you when it starts to fail:
+
+- **Failing**: the disk itself says so, a self-test failed, or it is too hot.
+- **Needs attention**: it moved sectors that failed, has sectors it couldn't read, wears out, or runs warm.
+- **Gone**: a watched disk is no longer in the server.
+
+Each of these shows on the overview and in the attention inbox, and goes out as an event to your notification channels. A disk that sleeps isn't woken just to be read.
+
+A disk's page shows its temperature, how long it has run, its sector counts, its latest self-test and its SMART attributes. **Short test** and **Long test** start a self-test, which the disk runs while it keeps working. **Edit** sets what you call the disk, its own temperature limits, and **Spin-down**: after how many idle minutes hd-idle spins it down. A parity pool reads only the disk that holds the file you open, so the others can sleep.
+
+### Burning in a new disk
+
+Disks that fail early usually fail in their first hours. **Start burn-in** on a new disk's page writes four test patterns across the whole disk and reads each back, then runs a long self-test, and compares the disk's SMART counters before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and asks for the serial number. One pass over a 4 TB disk takes two to three days; a job follows the test and tells you whether the disk passed. **Stop burn-in** ends it early.
+
+**Wipe** removes a disk's partition table and every filesystem, RAID and ZFS signature, so a disk that held something else can join a pool.
+
+## Pools
+
+A pool joins disks into one place, mounted at `/mnt/racksail/<name>`. **Storage → Pools → New pool** asks what kind of pool, which disks, the layout and a name, shows how much it holds and how many disks it can lose, and previews creating it. Only disks nothing uses are offered.
+
+| Type | Layouts | Good for |
+|---|---|---|
+| Btrfs | single, RAID 1, RAID 1C3, RAID 10 | General use. Checksums, snapshots and quotas; disks of different sizes; disks added or taken out later. |
+| RAID array (mdadm) | RAID 1, 5, 6, 10 | Fast, well-known Linux RAID with XFS or ext4 on top, and spares that take a failed disk's place. Disks of one size. |
+| ZFS | single, mirror, RAIDZ1 to RAIDZ3 | Checksums, snapshots and quotas, for those who know ZFS. Optional; see [ZFS](#zfs). |
+| Parity pool | data and parity disks | Media and large files that change little. Disks of any size, each with its own filesystem; only the disk in use spins; a lost disk's files are rebuilt from parity. |
+
+**Make it the default pool** sends shares, apps and backups there unless they ask for another. Pools are scrubbed once a month, reading everything back against its checksums or parity; **Scrub now** starts one. A pool's page shows its space, the disks with their state, its last scrub, and **Full in about N days** once a few days of measurements show how fast it grows. Settings decide how full is too full and how soon is too soon; the inbox warns before either.
+
+From a pool's page:
+
+- **Add a disk** formats a free disk and adds it: to a Btrfs pool, as a member or spare of an array, or as a data or parity disk of a parity pool. An array reshapes onto a new member in the background, which takes hours, and its filesystem grows into the space once it has.
+- **Change layout** converts a Btrfs pool, such as from single to RAID 1 once it has a second disk, while it stays in use. Only what isn't in the new layout yet is rewritten.
+- **Take out** removes a disk where the pool keeps all its data without it. A Btrfs pool moves the disk's data onto its other disks, which need room for it, and a job follows the move; the disk stays in the pool until nothing is left on it, shown as **Being emptied**, and if the move fails it stays with its data. Taking a pool down to one disk first moves its metadata's two copies onto that disk, since RAID 1 needs two disks. An mdadm array gives up a spare, or one disk of a mirror. A parity pool gives up its highest parity level and survives one disk failure fewer. A parity pool's data disks hold files nowhere else, and a ZFS pool keeps its disks, so those are only ever replaced.
+- **Replace** puts a new disk in the place of one that fails or is gone, and rebuilds what it held. A job follows the rebuild and tells you when the pool is healthy again.
+- **Delete the pool** unmounts it and stops using its disks. What is on them stays until they are wiped or join another pool.
+
+### When a disk fails
+
+A pool with redundancy keeps working when a disk fails or is pulled, and tells you it is degraded. Replace the disk as soon as you can: until then, one more failure loses data.
+
+- **Btrfs**: the pool runs on the disks it has. From then on it is mounted without the missing disk, after a restart too, which Btrfs only does when asked. What it writes meanwhile keeps one copy. **Replace** adds the new disk, writes what the old one held anew from the other copies, converts what was written with one copy back to the pool's layout, and then takes the old disk out of the pool. A pool in the single layout keeps one copy of its data, so what was on a lost disk can't be rebuilt: copy what is left elsewhere and restore the rest from a backup.
+- **RAID array**: a spare takes the failed disk's place at once; otherwise **Replace** rebuilds onto the new disk, or copies onto it while the old disk still works.
+- **ZFS**: **Replace** resilvers onto the new disk, which takes the old one's place in the pool.
+- **Parity pool**: **Replace** formats the new disk, mounts it where the old one was, rebuilds its files from parity, and syncs parity again.
+
+### Parity pools
+
+A parity pool keeps each data disk's own filesystem, XFS unless you choose otherwise, mounted at `/mnt/racksail/<pool>.<slot>`, and shows them as one folder with mergerfs. SnapRAID keeps parity of the data disks on the parity disks, each at least as large as the largest data disk. Parity is brought up to date every night at 02:30, and a scrub checks the oldest 8% of the data every month. **Sync parity now** catches up at once. A sync, a scrub and a rebuild of the same pool never run at once: one that starts while another runs waits for it to finish.
+
+Parity covers files as they were at the last sync: a file written since then is only on its own disk. If a data disk fails, its files come back from parity onto the disk that replaces it; if two disks fail with one parity disk, the files of the others are still whole on their own disks. Parity is not a backup, so keep backups of what matters with the [backups module](../backups/).
+
+### Cache
+
+**Storage → Cache** puts a fast pool, usually SSDs, in front of a parity pool. New files land on the cache while it has more free than you ask for, and the mover moves them onto the pool's disks every night at 03:40, or on the schedule you set. Writes are fast and the disks can sleep meanwhile. Until the mover runs, those files are only as safe as the cache pool, so give it redundancy, such as two SSDs in RAID 1. The free space you set applies to the cache alone; the pool's disks keep their own small reserve. The mover waits while a parity sync or scrub runs, so parity is never computed from files on the move. If the mover fails, such as when the pool's disks are full, the pool needs attention until it runs again. Before you remove a cache, run the mover so nothing is left on it.
+
+## ZFS
+
+ZFS can't ship with Linux itself, so it is optional software, built on the server with DKMS when you first need it. **Settings → Storage** takes you through it:
+
+1. **Allow ZFS**, which lets the storage module install it. Nothing is installed yet.
+2. Create or take in a ZFS pool. ZFS installs, and its kernel module is built for the server's kernel.
+3. With Secure Boot on, the firmware only loads kernel modules signed with a key it trusts, and the ZFS module is signed with a key of this server's. Choose a one-time password and **Enroll the key**.
+4. Restart the server with a screen and keyboard at hand, or a remote console. A blue screen asks about the key: choose **Enroll MOK**, **Continue**, **Yes**, type the password, then **Reboot**. ZFS loads from then on, and the pool you created in step 2 is made.
+
+Without Secure Boot, steps 3 and 4 aren't needed.
+
+## Volumes and snapshots
+
+A volume is a place on a pool for one share, app, VM or backup: a Btrfs subvolume or ZFS dataset with its own quota and snapshots, or a folder on a pool that has neither. Other modules make the volumes they need, which you find under **Storage → Volumes** and on their own pages. **Take a snapshot** keeps a volume as it is; **Restore** puts it back as a snapshot has it, losing what was written since, and asks for the volume's name. Snapshots on a schedule come from the [backups module](../backups/). When what a volume was made for is removed with its data kept, the volume stays as a kept volume, closed to everything else, until you delete it.
+
+## Taking in existing disks
+
+**Storage → Pools → Take in disks** finds data on disks nothing uses yet: mdadm arrays, ZFS pools, Btrfs filesystems, disks with filesystems of their own, such as the data disks of an Unraid array, and encrypted disks. Choose what to take in and it becomes a pool, mounted read-only, so nothing on the disks changes while you check that everything is there. **Make writable** on the pool's page then makes it a pool of this server's. For a parity pool, this formats the parity disks and builds parity anew from the data disks, which takes hours; the data disks keep their files. A ZFS pool taken in read-only is mounted at its place under /mnt/racksail with its datasets below it, as they sat below the pool's own mount point. The [Unraid migration](../../migration/unraid/) takes an Unraid server's array and pools in the same way.
+
+### Encrypted disks
+
+Disks encrypted with LUKS, as Unraid encrypts an array's or a pool's disks, are taken in with their key: the passphrase the old server opened them with, or its key file, such as the `keyfile` Unraid keeps. Racksail installs cryptsetup the first time, opens each disk read-only with the key and mounts what is inside; choose the filesystem the disks hold, XFS unless you chose another on the old server. The pool keeps the key as a secret, never in its settings, and opens its disks with it again after every restart. If the key was wrong, nothing is opened and the pool says so: **Give the key again** on its page, which works while it is read-only.
+
+**Make writable** opens the disks read-write. A parity pool's parity disks are then encrypted with the same key before parity is built on them, since parity holds what the data disks hold, and so is every disk that joins the pool or replaces one of its disks. A Btrfs or ZFS pool taken in encrypted keeps the disks it came with; to change them, copy its data into a new pool. Keep the key somewhere safe yourself too: without it, nothing on the disks can be read.
+
+### Unraid disks formatted with ZFS
+
+Unraid can format each array disk with ZFS, as a ZFS pool of its own named after its slot, such as `disk1`. Such a disk is taken in as a data disk of the parity pool like the others: its ZFS pool is imported read-only where the disk is mounted, and read-write once the pool is writable. This needs ZFS, so allow it first, as [ZFS](#zfs) explains. A disk that replaces it later is formatted with the pool's own filesystem.
+
+## Settings
+
+**Settings → Storage** sets whether smartd watches every disk, how often the short and long self-tests run and at what hour, the temperatures that count as a warning and as critical, how full a pool may get, and how many days before a pool fills you want to know.
+
+## Alerts, charts and automations
+
+What the overview and the inbox show also goes out as events, which notification channels, webhooks and automations can follow: `storage.disk.health_failed`, `storage.disk.health_warned`, `storage.disk.health_recovered` and `storage.disk.disappeared` for disks, `storage.disk.burn_in_passed` and `storage.disk.burn_in_failed` for burn-ins, `storage.pool.degraded`, `storage.pool.faulted` and `storage.pool.recovered` for pools, `storage.pool.rebuilt` and `storage.pool.rebuild_failed` for replacements, and `storage.pool.disk_removed` and `storage.pool.disk_removal_failed` when a disk taken out has left its pool or couldn't. Every action has its own event as well, such as `storage.pool.scrubbed`, and `storage.pool.disk_removal_started` when you take a disk out. With the [monitoring module](../monitoring/) on, each pool's space, health and days until it fills, and each disk's health, temperature and hours of use, are charted, and the services that keep the pools are watched.
+
+## From the command line and the API
+
+Every screen works through the panel's API, so the same is done with `racksail storage` commands, such as `racksail storage pool list`, and through `/api/v1/storage/...`, where `GET /api/v1/storage/inventory` lists every disk with what can be taken in. Each change goes through the [change pipeline](../../architecture/change-pipeline/), with its preview and undo.

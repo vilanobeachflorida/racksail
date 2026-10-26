@@ -18,10 +18,147 @@ import (
 )
 
 type btrfsFS struct {
-	devices  []string
+	devices []string
+	// missing are the devices whose disks were pulled out, which the
+	// filesystem runs without until they are replaced or taken out.
+	missing []btrfsMissing
+	// reduced says the filesystem wrote chunks with fewer copies than its
+	// profiles keep, as one mounted degraded does, until a balance
+	// converts them back.
+	reduced  bool
 	profiles system.BtrfsProfiles
 	quotas   bool
 	scrub    system.ScrubStatus
+}
+
+// btrfsMissing is a device a Btrfs filesystem lost, by the path and size
+// it had.
+type btrfsMissing struct {
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+// btrfsKey is the key a filesystem is kept under. The caller holds m.mu.
+func (m *Machine) btrfsKey(fsys *btrfsFS) string {
+	for key, f := range m.btrfsFS {
+		if f == fsys {
+			return key
+		}
+	}
+	return ""
+}
+
+// rekeyBtrfs keeps a filesystem under one of the devices it still has, and
+// has what was mounted from a device it no longer has mounted from that
+// one, as the kernel shows a filesystem by a device it has. The caller
+// holds m.mu.
+func (m *Machine) rekeyBtrfs(fsys *btrfsFS, gone []string) {
+	if len(fsys.devices) == 0 {
+		return
+	}
+	if key := m.btrfsKey(fsys); slices.Contains(gone, key) {
+		delete(m.btrfsFS, key)
+		m.btrfsFS[fsys.devices[0]] = fsys
+	}
+	for i := range m.mounts {
+		if m.mounts[i].FSType == "btrfs" && slices.Contains(gone, m.mounts[i].Source) {
+			m.mounts[i].Source = fsys.devices[0]
+		}
+	}
+}
+
+// btrfsOfDevice returns the Btrfs filesystem a device is in. The caller
+// holds m.mu.
+func (m *Machine) btrfsOfDevice(kernel string) *btrfsFS {
+	for _, fsys := range m.btrfsFS {
+		if slices.Contains(fsys.devices, kernel) {
+			return fsys
+		}
+	}
+	return nil
+}
+
+// btrfsUsed is what a filesystem holds: its files, and a gigabyte of its
+// own. The caller holds m.mu.
+func (m *Machine) btrfsUsed(key string) int64 {
+	var used int64 = 1 << 30
+	for fp, n := range m.files {
+		if !n.mode.IsDir() && m.subvolumeFS(fp) == key {
+			used += int64(len(n.data))
+		}
+	}
+	return used
+}
+
+// udevReady reports whether a udev rule marks the devices of a filesystem
+// ready although one of them is missing, which udev's own rule for Btrfs
+// holds back until all of them are there. The caller holds m.mu.
+func (m *Machine) udevReady(uuid string) bool {
+	for p, n := range m.files {
+		if !strings.HasPrefix(p, system.UdevRulesDir+"/") || n.mode.IsDir() {
+			continue
+		}
+		rule := string(n.data)
+		if uuid != "" && strings.Contains(rule, `ENV{ID_FS_UUID}=="`+uuid+`"`) && strings.Contains(rule, `ENV{SYSTEMD_READY}="1"`) {
+			return true
+		}
+	}
+	return false
+}
+
+// btrfsMountable refuses to mount a Btrfs filesystem that lost a device as
+// the kernel and systemd do: systemd waits for devices udev holds back,
+// the kernel mounts it only degraded and, for writing, only while its data
+// keeps a copy of everything; written that way, new chunks keep fewer
+// copies. The caller holds m.mu.
+func (m *Machine) btrfsMountable(what, kernel string, options []string) error {
+	fsys := m.btrfsOfDevice(kernel)
+	if fsys == nil || len(fsys.missing) == 0 {
+		return nil
+	}
+	_, uuid, _ := m.kernelPath(kernel)
+	lost := len(fsys.missing)
+	readOnly := slices.Contains(options, "ro")
+	switch {
+	case !m.udevReady(uuid):
+		return invalid("%s waits for every device of its Btrfs filesystem, which udev holds back while one is missing", what)
+	case !slices.Contains(options, "degraded"):
+		return invalid("%d devices of the Btrfs filesystem on %s are missing; it mounts only with -o degraded", lost, what)
+	case lost > system.BtrfsTolerance(fsys.profiles.Metadata):
+		return invalid("the Btrfs filesystem on %s lost more devices than its metadata survives", what)
+	case !readOnly && lost > system.BtrfsTolerance(fsys.profiles.Data):
+		return invalid("writable mount of %s is not allowed due to too many missing devices", what)
+	}
+	if !readOnly && (len(fsys.devices) < system.BtrfsMinDevices(fsys.profiles.Data) || len(fsys.devices) < system.BtrfsMinDevices(fsys.profiles.Metadata)) {
+		fsys.reduced = true
+	}
+	return nil
+}
+
+// btrfsCanShrink refuses to take a device out of a filesystem, as btrfs
+// does, below the devices its profiles need or when what it holds wouldn't
+// fit on the devices left. without is the device that goes, or empty for
+// a missing one. The caller holds m.mu.
+func (m *Machine) btrfsCanShrink(fsys *btrfsFS, without string) error {
+	left := len(fsys.devices) + len(fsys.missing) - 1
+	for _, p := range []string{fsys.profiles.Data, fsys.profiles.Metadata} {
+		if n := system.BtrfsMinDevices(p); left < n {
+			return invalid("unable to go below %d devices on %s", n, p)
+		}
+	}
+	if without == "" && system.BtrfsTolerance(fsys.profiles.Data) == 0 {
+		return invalid("the data on the missing device has no other copy: input/output error")
+	}
+	var sizes []int64
+	for _, d := range fsys.devices {
+		if d != without {
+			sizes = append(sizes, m.deviceSize(d))
+		}
+	}
+	if used, room := m.btrfsUsed(m.btrfsKey(fsys)), system.BtrfsUsable(sizes, fsys.profiles.Data); used > room {
+		return invalid("no space left on device: the other devices hold %d bytes of the %d the filesystem keeps", room, used)
+	}
+	return nil
 }
 
 func (m *Machine) seedStorage(now time.Time) {
@@ -343,17 +480,18 @@ func (b simBtrfs) Usage(ctx context.Context, mount string) (system.FilesystemUsa
 	if err != nil {
 		return system.FilesystemUsage{}, err
 	}
-	var size int64
+	var size, missing int64
 	for _, d := range fsys.devices {
 		size += m.deviceSize(d)
 	}
-	var used int64 = 1 << 30
-	for fp, n := range m.files {
-		if !n.mode.IsDir() && m.subvolumeFS(fp) == dev {
-			used += int64(len(n.data))
-		}
+	for _, d := range fsys.missing {
+		missing += d.SizeBytes
 	}
-	return system.FilesystemUsage{SizeBytes: size, UsedBytes: used, FreeBytes: size - used, BtrfsProfiles: fsys.profiles, Devices: slices.Clone(fsys.devices)}, nil
+	used := m.btrfsUsed(dev)
+	return system.FilesystemUsage{
+		SizeBytes: size + missing, UsedBytes: used, FreeBytes: max(0, size-used), BtrfsProfiles: fsys.profiles, Devices: slices.Clone(fsys.devices),
+		MissingDevices: len(fsys.missing), MissingBytes: missing, MultipleProfiles: fsys.reduced,
+	}, nil
 }
 
 // sendEntry is a line of a simulated send stream: the header, naming the
@@ -566,8 +704,16 @@ func (b simBtrfs) AddDevice(ctx context.Context, mount, device string) error {
 		return notFound("device " + device)
 	}
 	_, uuid, _ := m.kernelPath(fsys.devices[0])
+	// Every device of the filesystem carries its label, as its superblock
+	// does.
+	label := ""
+	if d, p := m.findDevice(fsys.devices[0]); p != nil {
+		label = p.Label
+	} else if d != nil {
+		label = d.Label
+	}
 	fsys.devices = append(fsys.devices, dev)
-	m.setDeviceFS(dev, "btrfs", "", uuid)
+	m.setDeviceFS(dev, "btrfs", label, uuid)
 	return nil
 }
 
@@ -584,6 +730,18 @@ func (b simBtrfs) RemoveDevice(ctx context.Context, mount, device string) error 
 	if err != nil {
 		return err
 	}
+	if device == "missing" {
+		// btrfs takes out one of the devices whose disks were pulled out,
+		// writing what it held anew from the other copies.
+		if len(fsys.missing) == 0 {
+			return notFound("a missing device in " + mount)
+		}
+		if err := m.btrfsCanShrink(fsys, ""); err != nil {
+			return err
+		}
+		fsys.missing = fsys.missing[1:]
+		return nil
+	}
 	if dev, _, ok := m.kernelPath(device); ok {
 		device = dev
 	}
@@ -591,14 +749,12 @@ func (b simBtrfs) RemoveDevice(ctx context.Context, mount, device string) error 
 	if i < 0 {
 		return notFound("device " + device + " in " + mount)
 	}
-	if len(fsys.devices)-1 < minDevices(fsys.profiles.Data) || len(fsys.devices)-1 < minDevices(fsys.profiles.Metadata) {
-		return invalid("removing %s would leave too few devices for %s/%s", device, fsys.profiles.Data, fsys.profiles.Metadata)
-	}
-	if i == 0 {
-		return invalid("%s is the device the filesystem is mounted from", device)
+	if err := m.btrfsCanShrink(fsys, device); err != nil {
+		return err
 	}
 	fsys.devices = slices.Delete(fsys.devices, i, i+1)
 	m.setDeviceFS(device, "", "", "")
+	m.rekeyBtrfs(fsys, []string{device})
 	return nil
 }
 
@@ -651,6 +807,11 @@ func (b simBtrfs) Balance(ctx context.Context, mount string, profiles system.Btr
 	}
 	if profiles.Metadata != "" {
 		fsys.profiles.Metadata = profiles.Metadata
+	}
+	// Chunks written with fewer copies are converted too, once the devices
+	// there are hold the profiles.
+	if len(fsys.devices) >= minDevices(fsys.profiles.Data) && len(fsys.devices) >= minDevices(fsys.profiles.Metadata) {
+		fsys.reduced = false
 	}
 	return nil
 }
@@ -799,6 +960,70 @@ func (s simMounts) Unmount(ctx context.Context, target string) error {
 	return notFound("mount " + target)
 }
 
+func (s simMounts) Usage(ctx context.Context, target string) (system.FSUsage, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return system.FSUsage{}, err
+	}
+	defer m.mu.Unlock()
+	return m.mountUsage(target, 0)
+}
+
+// mountUsage reports the space of what is mounted at target. The caller
+// holds m.mu.
+func (m *Machine) mountUsage(target string, depth int) (system.FSUsage, error) {
+	i := slices.IndexFunc(m.mounts, func(mt system.Mount) bool { return mt.Target == target })
+	if i < 0 || depth > 8 {
+		return system.FSUsage{}, notFound("mount " + target)
+	}
+	mt := m.mounts[i]
+	u := system.FSUsage{Mount: mt.Target, Device: mt.Source, FSType: mt.FSType}
+	switch mt.FSType {
+	case "fuse.mergerfs":
+		for _, branch := range strings.Split(mt.Source, ":") {
+			dir, _, _ := strings.Cut(branch, "=")
+			if b, err := m.mountUsage(dir, depth+1); err == nil {
+				u.SizeBytes += b.SizeBytes
+				u.UsedBytes += b.UsedBytes
+				u.FreeBytes += b.FreeBytes
+			} else if mt, ok := m.mountOf(dir); ok && mt.Target != dir {
+				// A branch that is a directory of another pool shares its space.
+				if b, err := m.mountUsage(mt.Target, depth+1); err == nil {
+					u.SizeBytes += b.SizeBytes
+					u.UsedBytes += m.treeSize(dir)
+					u.FreeBytes += b.FreeBytes
+				}
+			}
+		}
+		return u, nil
+	case "zfs":
+		pool, _, _ := strings.Cut(mt.Source, "/")
+		if p := m.zpoolByName(pool, true); p != nil {
+			v := m.zpoolView(p)
+			u.SizeBytes, u.UsedBytes, u.FreeBytes = v.SizeBytes, m.treeSize(mt.Target), v.FreeBytes
+			return u, nil
+		}
+	case "btrfs":
+		if fsys, dev, err := m.btrfsOf(mt.Target); err == nil {
+			for _, d := range fsys.devices {
+				u.SizeBytes += m.deviceSize(d)
+			}
+			u.UsedBytes = 1 << 30
+			for fp, n := range m.files {
+				if !n.mode.IsDir() && m.subvolumeFS(fp) == dev {
+					u.UsedBytes += int64(len(n.data))
+				}
+			}
+			u.FreeBytes = max(0, u.SizeBytes-u.UsedBytes)
+			return u, nil
+		}
+	}
+	u.SizeBytes = m.filesystemSize(mt.Source)
+	u.UsedBytes = m.treeSize(mt.Target) + u.SizeBytes/50
+	u.FreeBytes = max(0, u.SizeBytes-u.UsedBytes)
+	return u, nil
+}
+
 type simDisks struct{ m *Machine }
 
 // findDevice returns the disk and, for partitions, the partition that dev
@@ -816,9 +1041,29 @@ func (m *Machine) findDevice(dev string) (*system.Disk, *system.Partition) {
 			}
 		}
 	}
-	inventory := make([]system.Disk, len(m.disks))
-	for i, d := range m.disks {
-		inventory[i] = *d
+	// Running arrays are block devices too, found by their kernel name,
+	// their name under /dev/md or their link under /dev/disk, and so are
+	// open encrypted volumes.
+	for _, a := range m.arrays {
+		if a.Running && a.Dev != nil && (a.Dev.Name == name || a.Dev.Path == dev || a.Dev.ByID == dev || "/dev/md/"+a.Name == dev) {
+			return a.Dev, nil
+		}
+	}
+	if v := m.volumeOf(dev); v != nil {
+		return v.Volume, nil
+	}
+	if v := m.volumeOf(name); v != nil {
+		return v.Volume, nil
+	}
+	inventory := make([]system.Disk, 0, len(m.disks))
+	for _, d := range m.disks {
+		inventory = append(inventory, *d)
+	}
+	for _, d := range m.arrayDevices() {
+		inventory = append(inventory, *d)
+	}
+	for _, d := range m.cryptVolumes() {
+		inventory = append(inventory, *d)
 	}
 	found, ok := system.FindDevice(inventory, dev)
 	if !ok {
@@ -886,6 +1131,15 @@ func (m *Machine) deviceFree(dev string) error {
 			return invalid("%s belongs to a Btrfs filesystem", path)
 		}
 	}
+	if a, _ := m.memberArray(path); a != nil && a.Running {
+		return invalid("%s is in use by %s", path, a.Dev.Name)
+	}
+	if name, _ := m.openOn(path); name != "" {
+		return invalid("%s is in use by the encrypted volume %s", path, name)
+	}
+	if pool := m.zpoolOf(path); pool != nil && pool.Imported {
+		return invalid("%s is in use by the ZFS pool %s", path, pool.Name)
+	}
 	return nil
 }
 
@@ -900,12 +1154,26 @@ func (s simDisks) List(ctx context.Context) ([]system.Disk, error) {
 		c := *d
 		c.Partitions = slices.Clone(d.Partitions)
 		c.MountPoints = m.mountPointsOf(d.Path)
+		c.Holders = m.holdersOf(d.Path)
 		for j := range c.Partitions {
 			c.Partitions[j].MountPoints = m.mountPointsOf(c.Partitions[j].Path)
+			c.Partitions[j].Holders = m.holdersOf(c.Partitions[j].Path)
 		}
 		out[i] = c
 	}
 	return out, nil
+}
+
+// holdersOf names the running arrays built on a device, as lsblk lists
+// them below it. The caller holds m.mu.
+func (m *Machine) holdersOf(dev string) []string {
+	if a, mb := m.memberArray(dev); a != nil && a.Running && mb.State != "faulty" {
+		return []string{a.Dev.Name}
+	}
+	if _, v := m.openOn(dev); v != nil {
+		return []string{v.Volume.Name}
+	}
+	return nil
 }
 
 // mountPointsOf lists where a device is mounted, sorted as lsblk sorts
@@ -937,12 +1205,18 @@ func (s simDisks) Wipe(ctx context.Context, device string) error {
 	d, p := m.findDevice(device)
 	if p != nil {
 		p.FSType, p.Label, p.UUID = "", "", ""
+		delete(m.luks, p.Path)
 		return nil
 	}
 	for _, part := range d.Partitions {
 		if err := m.deviceFree(part.Path); err != nil {
 			return err
 		}
+	}
+	// What a LUKS container held can't be read once its header is gone.
+	delete(m.luks, d.Path)
+	for _, part := range d.Partitions {
+		delete(m.luks, part.Path)
 	}
 	d.FSType, d.Label, d.UUID, d.Partitions = "", "", "", nil
 	return nil
@@ -1062,6 +1336,10 @@ func (s simDisks) Format(ctx context.Context, spec system.FormatSpec) error {
 	uuid := m.fsUUID(spec.Devices[0], spec.Type, spec.Label)
 	for _, dev := range spec.Devices {
 		m.setDeviceFS(dev, spec.Type, spec.Label, uuid)
+		if a := m.arrayOfDevice(dev); a != nil {
+			// A new filesystem fills the array.
+			a.FSBytes = 0
+		}
 	}
 	return nil
 }
