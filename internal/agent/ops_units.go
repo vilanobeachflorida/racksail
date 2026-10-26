@@ -248,6 +248,12 @@ var (
 // UnitsInput names several units.
 type UnitsInput struct {
 	Names []string `json:"names" doc:"Unit names"`
+	// IfPresent leaves out the units that aren't installed, such as those
+	// of a package installed on first use, rather than failing on them.
+	IfPresent bool `json:"ifPresent,omitempty" doc:"Leave out units that aren't installed instead of failing on them"`
+	// Now also starts the units as they are enabled, or stops them as
+	// they are disabled, as systemctl's --now does.
+	Now bool `json:"now,omitempty" doc:"Start the units as well as they are enabled, or stop them as they are disabled"`
 }
 
 // Validate implements Input.
@@ -276,7 +282,7 @@ func unitEnablement(name, summary, action string, enable bool) *Op[UnitsInput, R
 		},
 		Run: func(ctx context.Context, env *Env, in UnitsInput) (Result, error) {
 			units := env.System.Units
-			var todo []string
+			var todo, now []string
 			var effects []system.Effect
 			for _, n := range in.Names {
 				if !enable && n == system.AgentUnit {
@@ -288,24 +294,49 @@ func unitEnablement(name, summary, action string, enable bool) *Op[UnitsInput, R
 				if err != nil {
 					return Result{}, err
 				}
+				if in.IfPresent && st.LoadState == "not-found" {
+					continue
+				}
 				if (st.UnitFileState == "enabled") != enable {
 					todo = append(todo, n)
 					effects = append(effects, system.Effect{Type: system.EffectService, Action: action, Target: n})
 				}
+				if in.Now && st.Active() != enable {
+					now = append(now, n)
+				}
 			}
-			if len(todo) == 0 {
+			for _, n := range now {
+				effects = append(effects, system.Effect{Type: system.EffectService, Action: map[bool]string{true: "start", false: "stop"}[enable], Target: n})
+			}
+			if len(effects) == 0 {
 				return Unchanged(), nil
 			}
 			if env.Check {
 				return Changed(effects...), nil
 			}
-			var err error
-			if enable {
-				err = units.Enable(ctx, todo...)
-			} else {
-				err = units.Disable(ctx, todo...)
+			if len(todo) > 0 {
+				var err error
+				if enable {
+					err = units.Enable(ctx, todo...)
+				} else {
+					err = units.Disable(ctx, todo...)
+				}
+				if err != nil {
+					return Changed(effects...), err
+				}
 			}
-			return Changed(effects...), err
+			for _, n := range now {
+				var err error
+				if enable {
+					err = units.Start(ctx, n)
+				} else {
+					err = units.Stop(ctx, n)
+				}
+				if err != nil {
+					return Changed(effects...), err
+				}
+			}
+			return Changed(effects...), nil
 		},
 	})
 }

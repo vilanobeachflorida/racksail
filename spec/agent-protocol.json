@@ -7447,6 +7447,10 @@
       "UnitsInput": {
         "additionalProperties": false,
         "properties": {
+          "ifPresent": {
+            "description": "Leave out units that aren't installed instead of failing on them",
+            "type": "boolean"
+          },
           "names": {
             "description": "Unit names",
             "items": {
@@ -7456,6 +7460,10 @@
               "array",
               "null"
             ]
+          },
+          "now": {
+            "description": "Start the units as well as they are enabled, or stop them as they are disabled",
+            "type": "boolean"
           }
         },
         "required": [

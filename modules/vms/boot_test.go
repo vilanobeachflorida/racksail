@@ -72,9 +72,10 @@ func TestServerRestart(t *testing.T) {
 	}
 }
 
-// While the module is off, Incus doesn't start with the server, so no
-// machine autostarts behind the panel's back; turning it on again starts
-// Incus at boot and the machines that should run.
+// While the module is off, its machines and Incus are stopped, and Incus
+// doesn't start with the server, so no machine autostarts behind the
+// panel's back; turning it on again starts Incus, at boot too, and the
+// machines that should run.
 func TestOffKeepsIncusFromBoot(t *testing.T) {
 	te := newEnv(t, modulestest.Options{})
 	s := debian("auto")
@@ -92,18 +93,39 @@ func TestOffKeepsIncusFromBoot(t *testing.T) {
 		}
 		return out
 	}
-	if got := enabled(); got["incus.service"] != "enabled" {
+	if got := enabled(); got["incus.service"] != "enabled" || got["incus-startup.service"] != "enabled" {
 		t.Fatalf("before = %v", got)
 	}
 	te.TurnOff(t, "vms")
-	if got := enabled(); got["incus.service"] == "enabled" || got["incus.socket"] == "enabled" {
+	if got := enabled(); got["incus.service"] == "enabled" || got["incus.socket"] == "enabled" || got["incus-startup.service"] == "enabled" {
 		t.Errorf("while off = %v", got)
 	}
-	if in := instance(t, te.Machine, "auto"); in.State != system.StateStopped {
-		t.Errorf("while off the machine is %s", in.State)
+	// Its machines stop, and Incus with them.
+	if st, _ := units.Status(ctx, "incus.service"); st.Active() {
+		t.Errorf("while off, Incus runs: %+v", st)
+	}
+	// Nothing starts Incus as the server boots, so the machine that
+	// autostarts stays stopped.
+	te.Machine.Reboot()
+	if st, _ := units.Status(ctx, "incus.service"); st.Active() {
+		t.Errorf("after a reboot while off, Incus runs: %+v", st)
 	}
 	te.TurnOn(t, "vms")
-	if got := enabled(); got["incus.service"] != "enabled" {
+	if got := enabled(); got["incus.service"] != "enabled" || got["incus-startup.service"] != "enabled" {
 		t.Errorf("on again = %v", got)
+	}
+	if in := instance(t, te.Machine, "auto"); in.State != system.StateRunning {
+		t.Errorf("on again the machine is %s", in.State)
+	}
+}
+
+// Before the first machine, Incus isn't installed, and the module still
+// turns off and on.
+func TestOffAndOnBeforeIncus(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	te.TurnOff(t, "vms")
+	te.TurnOn(t, "vms")
+	if st, err := te.Machine.Backend().Units.Status(ctx, "incus.service"); err != nil || st.LoadState != "not-found" {
+		t.Errorf("incus.service = %+v, %v", st, err)
 	}
 }

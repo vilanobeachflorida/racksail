@@ -81,7 +81,7 @@ var (
 		"rspamd":                 {version: "3.12.1-1", download: 4 << 20, installed: 16 << 20, units: []string{"rspamd.service"}},
 		"docker.io":              {version: "26.1.5+dfsg1-9", download: 30 << 20, installed: 110 << 20, units: []string{"docker.service", "docker.socket"}},
 		"podman":                 {version: "5.4.2+ds1-2", download: 14 << 20, installed: 50 << 20},
-		"incus":                  {version: "6.0.4-2", download: 30 << 20, installed: 100 << 20, units: []string{"incus.service", "incus.socket"}},
+		"incus":                  {version: "6.0.4-2", download: 30 << 20, installed: 100 << 20, units: []string{"incus.service", "incus.socket", "incus-startup.service"}},
 		"qemu-system-x86":        {version: "1:10.0.3+ds-1", download: 12 << 20, installed: 50 << 20},
 		"qemu-system-arm":        {version: "1:10.0.3+ds-1", download: 12 << 20, installed: 50 << 20},
 		"ovmf":                   {version: "2025.02-8", download: 7 << 20, installed: 20 << 20},

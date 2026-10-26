@@ -42,8 +42,9 @@ func init() {
 	modules.Register(New())
 	// Machines' media, uploads and imports live under the module's own
 	// directory, which is under /srv/racksail, a root the agent writes.
-	agent.AllowUnit("incus.service")
-	agent.AllowUnit("incus.socket")
+	for _, u := range incusUnits {
+		agent.AllowUnit(u)
+	}
 }
 
 // Permissions the module checks beyond its kinds' operations.
@@ -213,14 +214,12 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 			}))
 		}
 		// Incus starts the machines that autostart when it starts, so it
-		// doesn't start with the server while the module is off.
-		if len(machines) > 0 {
-			plan.Steps = append(plan.Steps, agent.DisableUnits.Titled("Keep Incus, and the machines that autostart, from starting with the server", agent.UnitsInput{Names: incusUnits}))
-		}
+		// stops, and doesn't start with the server, while the module is off.
+		// It is installed with the first machine, so its units may not be
+		// there.
+		plan.Steps = append(plan.Steps, agent.DisableUnits.Titled("Stop Incus, and keep it and the machines that autostart from starting with the server", agent.UnitsInput{Names: incusUnits, IfPresent: true, Now: true}))
 	case req.To.IsOn():
-		if len(machines) > 0 {
-			plan.Steps = append(plan.Steps, agent.EnableUnits.Titled("Start Incus, and the machines that autostart, with the server again", agent.UnitsInput{Names: incusUnits}))
-		}
+		plan.Steps = append(plan.Steps, agent.EnableUnits.Titled("Start Incus, and with the server again, and the machines that autostart", agent.UnitsInput{Names: incusUnits, IfPresent: true, Now: true}))
 		for _, obj := range machines {
 			if obj.Deleted() || obj.Spec.State == StateStopped {
 				continue
@@ -233,8 +232,10 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	return plan, nil
 }
 
-// incusUnits are Incus's units, which start it at boot.
-var incusUnits = []string{"incus.socket", "incus.service"}
+// incusUnits are Incus's units that start it at boot: its socket and
+// daemon, and incus-startup, which starts the daemon as the server boots
+// when an instance autostarts.
+var incusUnits = []string{"incus.socket", "incus.service", "incus-startup.service"}
 
 // listMachines lists the machines, on one server when server isn't nil.
 func listMachines(ctx context.Context, rd store.Reader, server *store.ID) ([]*store.Object[MachineSpec, MachineStatus], error) {

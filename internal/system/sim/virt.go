@@ -82,11 +82,13 @@ func (m *Machine) virtLocked() *virtState {
 
 // bootInstances does what Incus does as the server boots: every instance
 // stopped with it, and those with boot.autostart start, in their order,
-// highest priority first. The caller holds m.mu.
+// highest priority first, when Incus starts at boot, as its daemon or
+// incus-startup does once enabled. The caller holds m.mu.
 func (m *Machine) bootInstances(now time.Time) {
 	if m.virt == nil {
 		return
 	}
+	starts := m.enabled["incus.service"] || m.enabled["incus-startup.service"]
 	names := slices.Sorted(maps.Keys(m.virt.Instances))
 	priority := func(name string) int {
 		p, _ := strconv.Atoi(m.virt.Instances[name].Spec.Config["boot.autostart.priority"])
@@ -96,7 +98,7 @@ func (m *Machine) bootInstances(now time.Time) {
 	for _, name := range names {
 		in := m.virt.Instances[name]
 		in.State, in.StartedAt = system.StateStopped, time.Time{}
-		if in.Spec.Config["boot.autostart"] == "true" {
+		if starts && in.Spec.Config["boot.autostart"] == "true" {
 			in.State, in.StartedAt = system.StateRunning, now
 			m.logLocked("incus.service", "incusd", 0, 6, "Started instance "+name+" as the server booted")
 		}
