@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -247,10 +248,12 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 }
 
 // PlanTransition implements modules.TransitionPlanner. Turning the module
-// off while zones exist stops Knot DNS and the local resolver and points
-// the server back at the resolvers it had, keeping the zones; turning it
-// on again lets the zones' reconcilers start them. Removing it does the
-// same before its software goes.
+// off while zones exist has Knot DNS hand over the signed zones' keys, for
+// the backups made while it is off, stops Knot DNS and the local resolver
+// and points the server back at the resolvers it had, keeping the zones;
+// turning it on again starts them, and Knot DNS loads the keys restores
+// brought meanwhile. Removing it stops them the same way before its
+// software goes.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
 	if req.To == modules.StateOn {
 		serving, err := m.serving(ctx, req.Read, "")
@@ -261,13 +264,16 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 		if err != nil {
 			return reconcile.Plan{}, err
 		}
+		release := ReleaseZoneKeys.Titled("Load the DNSSEC keys restored while DNS was off", agent.Empty{})
 		if !env.resolverOn("") {
 			return reconcile.Plan{Steps: []agent.Step{
 				StartServices.Titled("Start Knot DNS again", StopServicesInput{Units: []string{knotUnit}}),
+				release,
 			}}, nil
 		}
 		steps := []agent.Step{
 			StartServices.Titled("Start Knot DNS and the local resolver again", StopServicesInput{Units: []string{knotUnit, unboundUnit}}),
+			release,
 		}
 		if !env.settings.Resolver.KeepSystem {
 			steps = append(steps, UseLocalResolver.Step(LocalResolverInput{Enable: true}))
@@ -277,14 +283,40 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	if req.To != modules.StateOff {
 		return reconcile.Plan{}, nil
 	}
-	steps := []agent.Step{
+	var steps []agent.Step
+	if !req.Remove {
+		zones, err := signedZones(ctx, req.Read, "")
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		if len(zones) > 0 {
+			steps = append(steps, HoldZoneKeys.Titled("Keep the zones' DNSSEC keys for the backups made while DNS is off", HoldKeysInput{Zones: zones}))
+		}
+	}
+	steps = append(steps,
 		UseLocalResolver.Titled("Put back the server's resolver settings", LocalResolverInput{Enable: false}),
 		StopServices.Titled("Stop Knot DNS and the local resolver", StopServicesInput{Units: []string{unboundUnit, knotUnit}}),
-	}
+	)
 	if req.Remove {
 		steps = append(steps, RemoveResolverConfig.Step(agent.Empty{}))
 	}
 	return reconcile.Plan{Steps: steps}, nil
+}
+
+// signedZones are the names of the zones a server serves and signs.
+func signedZones(ctx context.Context, rd store.Reader, server store.ID) ([]string, error) {
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, z := range zones {
+		if z.Server == server && !z.Deleted() && z.Spec.mode() == ModePrimary && !z.Spec.DNSSEC.Disabled {
+			out = append(out, z.Spec.Name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // systemActor is the module acting on its own, as for the edge's

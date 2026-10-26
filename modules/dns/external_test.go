@@ -354,11 +354,113 @@ func TestBackupsKeepTheKeys(t *testing.T) {
 	if keys := readFile(t, e, dir+"/knot/example.com/keys.json"); !strings.Contains(keys, `"ksk":true`) {
 		t.Errorf("the backup has no key-signing key: %s", keys)
 	}
+	// knotd, which runs as knot, wrote them in its own storage; the agent
+	// carried them into the backup, which knot may not be able to reach.
+	files := e.Machine.Backend().Files
+	if info, err := files.Stat(ctx, dir+"/knot/example.com/keys.json"); err != nil || info.Owner != "root" {
+		t.Errorf("the backup's keys: %+v %v", info, err)
+	}
 	restore, err := b.Restore(ctx, res, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := agent.Execute(ctx, e.Agent, restore, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := files.ReadDir(ctx, keysDir+"/"+keysWork); err != nil || len(left) != 0 {
+		t.Errorf("the copies made on the way stay: %v %v", left, err)
+	}
+}
+
+// Turning DNS off stops Knot DNS but keeps the zones, and backups go on: a
+// zone's keys are those Knot DNS wrote as it stopped, and a restore made
+// meanwhile is what it signs with once DNS is on again.
+func TestBackupsWhileDNSIsOff(t *testing.T) {
+	e, m := newEnv(t, nil)
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	zc := zoneChange(t, e.Account(t), ZoneSpec{Name: "example.com"})
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+	res, err := e.Store.Get(ctx, zc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := func() string {
+		t.Helper()
+		out, err := ZoneKeys.Call(ctx, e.Agent, ZoneKeysInput{Zone: "example.com"}, agent.CallOptions{})
+		if err != nil || len(out.Keys) == 0 {
+			t.Fatalf("the zone's keys: %+v %v", out, err)
+		}
+		raw, _ := json.Marshal(out.Keys)
+		return string(raw)
+	}
+	run := func(steps []agent.Step, err error) error {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = agent.Execute(ctx, e.Agent, steps, agent.CallOptions{}, nil)
+		return err
+	}
+	b := m.Backups()[0]
+	dir := "/var/lib/racksail/backup"
+	if err := files.Mkdir(ctx, dir, 0o700, sysRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(b.Dump(ctx, res, dir)); err != nil {
+		t.Fatal(err)
+	}
+	before := keys()
+
+	// The keys roll over after that backup.
+	if _, err := ZoneControl.Call(ctx, e.Agent, ZoneControlInput{Zone: "example.com", Action: ControlRollZSK}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	rolled := keys()
+	if rolled == before {
+		t.Fatal("the keys didn't roll over")
+	}
+
+	e.TurnOff(t, "dns")
+	e.RequireUnit(t, knotUnit, "inactive")
+	off := "/var/lib/racksail/backup-off"
+	if err := files.Mkdir(ctx, off, 0o700, sysRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(b.Dump(ctx, res, off)); err != nil {
+		t.Fatalf("a backup while DNS is off: %v", err)
+	}
+	if got, want := readFile(t, e, off+"/knot/example.com/keys.json"), readFile(t, e, keysPath(keysHeld, "example.com")+"/keys.json"); got != want {
+		t.Errorf("the backup made while DNS is off has other keys than Knot DNS had:\n%s\n%s", got, want)
+	}
+
+	// Restoring the first backup while DNS is off waits for Knot DNS, and
+	// a backup made meanwhile has the restored keys.
+	if err := run(b.Restore(ctx, res, dir)); err != nil {
+		t.Fatalf("a restore while DNS is off: %v", err)
+	}
+	if err := run(b.Dump(ctx, res, off)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readFile(t, e, off+"/knot/example.com/keys.json"), readFile(t, e, dir+"/knot/example.com/keys.json"); got != want {
+		t.Errorf("a backup after the restore has other keys:\n%s\n%s", got, want)
+	}
+
+	e.TurnOn(t, "dns")
+	e.Settle(t)
+	e.RequireUnit(t, knotUnit, "active")
+	if got := keys(); got != before {
+		t.Errorf("Knot DNS signs with other keys than the restored ones:\n%s\n%s", got, before)
+	}
+	if _, err := files.Stat(ctx, keysDir+"/"+keysHeld); err == nil {
+		t.Error("the copies held while DNS was off stay once it is on")
+	}
+	if _, err := files.Stat(ctx, keysDir+"/"+keysPending); err == nil {
+		t.Error("the restored keys stay once loaded")
+	}
+
+	// With DNS on, a backup is of the keys Knot DNS has now.
+	if err := run(b.Dump(ctx, res, off)); err != nil {
 		t.Fatal(err)
 	}
 }

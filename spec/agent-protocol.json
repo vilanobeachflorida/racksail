@@ -2713,6 +2713,26 @@
         ],
         "type": "object"
       },
+      "DnsHoldKeysInput": {
+        "additionalProperties": false,
+        "properties": {
+          "zones": {
+            "description": "The signed zones the server serves",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "zones"
+        ],
+        "type": "object"
+      },
       "DnsKnotACL": {
         "additionalProperties": false,
         "properties": {
@@ -23651,7 +23671,7 @@
     },
     "/v1/ops/dns.BackupZone": {
       "post": {
-        "description": "Has Knot DNS write a zone's signing keys and their timing into a backup directory, so a restore keeps the DS record the parent zone has. The records themselves are settings, which the panel's own backup holds.",
+        "description": "Has Knot DNS write a zone's signing keys and their timing into its own storage, and copies them into a backup directory, so a restore keeps the DS record the parent zone has. While Knot DNS is stopped, as DNS is while it is turned off, the backup gets the copy it wrote as it stopped. The records themselves are settings, which the panel's own backup holds.",
         "operationId": "dns.BackupZone",
         "parameters": [
           {
@@ -23757,6 +23777,119 @@
           }
         },
         "summary": "Back up a zone's DNSSEC keys",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.HoldZoneKeys": {
+      "post": {
+        "description": "Has Knot DNS write every signed zone's keys and their timing into its own storage before it stops, as when DNS is turned off, so backups made while it is stopped have them. Nothing changes the keys until Knot DNS starts again.",
+        "operationId": "dns.HoldZoneKeys",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsHoldKeysInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep the zones' DNSSEC keys for backups",
         "tags": [
           "dns"
         ]
@@ -23983,6 +24116,119 @@
           }
         },
         "summary": "Publish a zone's file",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.ReleaseZoneKeys": {
+      "post": {
+        "description": "Once Knot DNS runs again, as when DNS is turned on, has it load the zones' keys that restores brought while it was stopped, and removes the copies of keys it wrote as it stopped, which no longer say what its keys are.",
+        "operationId": "dns.ReleaseZoneKeys",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Load the DNSSEC keys restored while Knot DNS was stopped",
         "tags": [
           "dns"
         ]
@@ -24216,7 +24462,7 @@
     },
     "/v1/ops/dns.RestoreZone": {
       "post": {
-        "description": "Has Knot DNS load a zone's signing keys back from a backup BackupZone wrote, so the zone is signed with the keys its parent's DS record names.",
+        "description": "Copies a zone's signing keys from a backup BackupZone wrote into Knot DNS's storage and has Knot DNS load them, so the zone is signed with the keys its parent's DS record names. While Knot DNS is stopped, as DNS is while it is turned off, it loads them once it starts again, and backups made until then have them.",
         "operationId": "dns.RestoreZone",
         "parameters": [
           {

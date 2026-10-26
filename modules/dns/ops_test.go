@@ -402,6 +402,93 @@ func TestChallengesOutliveARestart(t *testing.T) {
 	}
 }
 
+// As DNS is turned off, Knot DNS hands over the keys of the zones it can;
+// one it doesn't serve doesn't keep DNS from turning off. Once it runs
+// again it loads what restores left meanwhile, drops what it can't load
+// anywhere, and the copies it held go.
+func TestZoneKeysHeldWhileStopped(t *testing.T) {
+	ctx := context.Background()
+	m, a := installed(t)
+	b := m.Backend()
+	if _, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Start(ctx, knotUnit); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := HoldZoneKeys.Call(ctx, a, HoldKeysInput{Zones: []string{"example.com", "gone.example"}}, agent.CallOptions{Check: true})
+	if err != nil || !preview.Changed {
+		t.Fatalf("a preview: %+v %v", preview, err)
+	}
+	if _, err := b.Files.Stat(ctx, keysDir); err == nil {
+		t.Fatal("a preview held keys")
+	}
+	res, err := HoldZoneKeys.Call(ctx, a, HoldKeysInput{Zones: []string{"example.com", "gone.example"}}, agent.CallOptions{})
+	if err != nil || len(res.Effects) != 1 || res.Effects[0].Target != keysPath(keysHeld, "example.com") {
+		t.Fatalf("holding the keys: %+v %v", res, err)
+	}
+	if info, err := b.Files.Stat(ctx, keysPath(keysHeld, "example.com")+"/keys.json"); err != nil || info.Owner != knotUser {
+		t.Fatalf("the held keys: %+v %v", info, err)
+	}
+	if _, err := b.Files.Stat(ctx, keysPath(keysHeld, "gone.example")); err == nil {
+		t.Error("a zone Knot DNS doesn't serve has keys held")
+	}
+
+	// Stopped, it holds nothing more and keeps what it held.
+	if err := b.Units.Stop(ctx, knotUnit); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := HoldZoneKeys.Call(ctx, a, HoldKeysInput{Zones: []string{"example.com"}}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("holding while stopped: %+v %v", res, err)
+	}
+	if _, err := b.Files.Stat(ctx, keysPath(keysHeld, "example.com")); err != nil {
+		t.Fatalf("the held keys went: %v", err)
+	}
+
+	// A restore left a zone's keys and those of one it no longer serves.
+	for _, zone := range []string{"example.com", "gone.example"} {
+		dir := keysPath(keysPending, zone)
+		for _, p := range []string{keysDir + "/" + keysPending, dir} {
+			if _, err := b.Files.Stat(ctx, p); err == nil {
+				continue
+			}
+			if err := b.Files.Mkdir(ctx, p, 0o700, knotOwned); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data := readMachineFile(t, m, keysPath(keysHeld, "example.com")+"/keys.json")
+		if err := b.Files.WriteFile(ctx, dir+"/keys.json", data, 0o600, knotOwned); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ReleaseZoneKeys.Call(ctx, a, agent.Empty{}, agent.CallOptions{}); err == nil {
+		t.Error("restored keys were loaded while Knot DNS is stopped")
+	}
+	if err := b.Units.Start(ctx, knotUnit); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := ReleaseZoneKeys.Call(ctx, a, agent.Empty{}, agent.CallOptions{}); err != nil || len(res.Effects) != 3 {
+		t.Fatalf("loading the restored keys: %+v %v", res, err)
+	}
+	for _, part := range []string{keysHeld, keysPending} {
+		if _, err := b.Files.Stat(ctx, keysDir+"/"+part); err == nil {
+			t.Errorf("%s stays once Knot DNS runs again", part)
+		}
+	}
+	if res, err := ReleaseZoneKeys.Call(ctx, a, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("with nothing left to load: %+v %v", res, err)
+	}
+}
+
+func readMachineFile(t *testing.T, m *sim.Machine, path string) []byte {
+	t.Helper()
+	data, err := m.Backend().Files.ReadFile(context.Background(), path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 // A zone's backup is written as root through the backup root's view, so a
 // link planted in a backup directory's place can't reach anywhere else.
 func TestZoneBackupsFollowNoLinks(t *testing.T) {
