@@ -11,12 +11,14 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -33,8 +35,45 @@ func init() {
 
 // renderZone stands in for the zone file renderer the example's module
 // would have.
-func renderZone(spec ZoneSpec) []byte {
-	return []byte("$ORIGIN " + spec.Name + ".\n@ 3600 IN SOA ns1." + spec.Name + ". hostmaster." + spec.Name + ". 1 7200 3600 1209600 3600\n")
+func renderZone(spec ZoneSpec, serial uint32) []byte {
+	return []byte("$ORIGIN " + spec.Name + ".\n@ 3600 IN SOA ns1." + spec.Name + ". hostmaster." + spec.Name + ". " +
+		strconv.FormatUint(uint64(serial), 10) + " 7200 3600 1209600 3600\n")
+}
+
+// knot simulates knotc for the example: it loads a zone's file when asked
+// to reload it, and says which serial it serves, as knotc zone-status does.
+type knot struct {
+	mu      sync.Mutex
+	serving map[string]string
+	reloads int
+}
+
+func (k *knot) run(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	switch {
+	case len(cmd.Args) == 3 && cmd.Args[0] == "zone-status" && cmd.Args[2] == "+serial":
+		serial, ok := k.serving[cmd.Args[1]]
+		if !ok {
+			return system.Output{ExitCode: 1, Stderr: []byte("error: [" + cmd.Args[1] + ".] (no such zone found)")}, nil
+		}
+		return system.Output{Stdout: []byte("[" + cmd.Args[1] + ".] serial: " + serial + "\n")}, nil
+	case len(cmd.Args) == 2 && cmd.Args[0] == "zone-reload":
+		data, err := m.Backend().Files.ReadFile(ctx, "/etc/knot/zones/"+cmd.Args[1]+".zone", 0)
+		if err != nil {
+			return system.Output{ExitCode: 1, Stderr: []byte(err.Error())}, nil
+		}
+		soa := strings.Fields(strings.Split(string(data), "\n")[1])
+		k.serving[cmd.Args[1]] = soa[6]
+		k.reloads++
+		return system.Output{}, nil
+	}
+	return system.Output{ExitCode: 1, Stderr: []byte("unexpected arguments")}, nil
+}
+
+func hasCondition(st store.Status, typ string) bool {
+	_, found := st.Condition(typ)
+	return found
 }
 
 // zoneModule is the module the example's kind and reconciler belong to.
@@ -65,14 +104,13 @@ upstream: []
 func TestZoneExampleRuns(t *testing.T) {
 	ctx := context.Background()
 	machine := sim.New(sim.Options{})
-	var reloads atomic.Int32
-	machine.SetProgram("/usr/sbin/knotc", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-		if !slices.Equal(cmd.Args, []string{"zone-reload"}) {
-			return system.Output{ExitCode: 1, Stderr: []byte("unexpected arguments")}, nil
-		}
-		reloads.Add(1)
-		return system.Output{}, nil
-	})
+	knotd := &knot{serving: map[string]string{}}
+	reloads := func() int {
+		knotd.mu.Lock()
+		defer knotd.mu.Unlock()
+		return knotd.reloads
+	}
+	machine.SetProgram("/usr/sbin/knotc", knotd.run)
 	e := modulestest.New(t, modulestest.Options{Machine: machine}, &zoneModule{Base: modules.NewBase(zoneManifest)})
 	e.TurnOn(t, "dns")
 
@@ -108,10 +146,10 @@ func TestZoneExampleRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("applying didn't write the zone file: %v", err)
 	}
-	if !bytes.Equal(data, renderZone(ZoneSpec{Name: "example.com"})) {
+	if !bytes.Equal(data, renderZone(ZoneSpec{Name: "example.com"}, 1)) {
 		t.Errorf("zone file = %q", data)
 	}
-	if n := reloads.Load(); n != 1 {
+	if n := reloads(); n != 1 {
 		t.Errorf("knotc zone-reload ran %d times, want once", n)
 	}
 	id := applied.Changes[0].ID
@@ -119,11 +157,13 @@ func TestZoneExampleRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if zone.Status.Phase != store.PhaseReady || !zone.Status.IsTrue("Ready") || zone.Status.ObservedGeneration != zone.Generation {
+	if zone.Status.Phase != store.PhaseReady || !zone.Status.IsTrue("Ready") || zone.Status.ObservedGeneration != zone.Generation || zone.Status.Serial != 1 {
 		t.Errorf("status = %+v", zone.Status)
 	}
 
-	// Planned again, every step finds its file in place and writes nothing.
+	// Planned again, as the resync does, every step finds its effect in
+	// place, the zone Knot serves included: nothing changes, so nothing
+	// counts as drift.
 	machine.ResetCalls()
 	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
 		t.Fatal(err)
@@ -132,6 +172,32 @@ func TestZoneExampleRuns(t *testing.T) {
 		if c.Area == "files" && strings.HasPrefix(c.Target, "/etc/knot") {
 			t.Errorf("reconciling again changed the zone's files: %s", c)
 		}
+	}
+	if n := reloads(); n != 1 {
+		t.Errorf("reconciling again reloaded the zone; knotc zone-reload ran %d times", n)
+	}
+	zone, err = Zone.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, found := zone.Status.Condition(reconcile.ConditionDrifted); found {
+		t.Errorf("reconciling again found drift: %+v", c)
+	}
+	drifts, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{"dns.zone.drifted"}})
+	if err != nil || len(drifts) != 0 {
+		t.Errorf("reconciling again published %d drift events: %v", len(drifts), err)
+	}
+
+	// A file someone changed by hand is put back: that is drift, and it says
+	// so. Knot never loaded the edit, so the file put back needs no reload.
+	if err := machine.Backend().Files.WriteFile(ctx, file, []byte("edited by hand\n"), 0o640, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if zone, _ := Zone.Get(ctx, e.Store, id); !hasCondition(zone.Status.Status, reconcile.ConditionDrifted) || reloads() != 1 {
+		t.Errorf("a file changed by hand wasn't drift, or was loaded again: %+v", zone.Status)
 	}
 
 	e.MustApply(t, changeset.Request{Title: "Delete example.com", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: "dns.zone", ID: id}}})

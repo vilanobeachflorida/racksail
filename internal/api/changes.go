@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 )
@@ -60,6 +61,18 @@ func ChangeResponses(a huma.API, body reflect.Type, preview, applied string) map
 // change set back on a retry; one built from what the store holds goes
 // through SubmitFunc.
 func Submit(ctx context.Context, p changeset.Pipeline, params ChangeParams, req changeset.Request) (*ChangeSetOutput, error) {
+	actor, err := Actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return SubmitAs(ctx, p, params, actor, req)
+}
+
+// SubmitAs is Submit for changes made as an actor built from the signed-in
+// one, such as the person with a grant for settings only they change, as
+// notification preferences are. What the changes need confirming is asked
+// of the signed-in person all the same.
+func SubmitAs(ctx context.Context, p changeset.Pipeline, params ChangeParams, as *auth.Actor, req changeset.Request) (*ChangeSetOutput, error) {
 	if p == nil {
 		return nil, i18n.ErrUnavailable.New("what", "The change pipeline")
 	}
@@ -67,7 +80,7 @@ func Submit(ctx context.Context, p changeset.Pipeline, params ChangeParams, req 
 	if err != nil {
 		return nil, err
 	}
-	req.Actor, req.DryRun, req.IdempotencyKey = actor, params.DryRun, params.IdempotencyKey
+	req.Actor, req.DryRun, req.IdempotencyKey = as, params.DryRun, params.IdempotencyKey
 	req.Confirm = confirmerFor(ctx, actor, req.Confirm)
 	cs, err := p.Submit(ctx, req)
 	if err != nil {

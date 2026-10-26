@@ -28,6 +28,7 @@ import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
+import { SettingsSections } from "../contributions";
 import { messages } from "../messages";
 import { updateSettingsMessages as m } from "../screens/messages";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
@@ -484,6 +485,7 @@ export default function UpdateSettings() {
           <Debian settings={current} />
         </>
       )}
+      <SettingsSections page="updates" />
     </div>
   );
 }

@@ -112,7 +112,8 @@ describe("signing in", () => {
           json({ setupRequired: false, passkeys: false, providers: [] }),
         "POST /api/v1/auth/sign-in": () =>
           json({ signedIn: false, challenge: "chal_1", methods: ["totp", "recovery"] }),
-        "POST /api/v1/auth/sign-in/second-step": () => problem(401, "auth.bad_code"),
+        "POST /api/v1/auth/sign-in/second-step": () =>
+          problem(401, "auth.bad_code", "That code isn't right, or it was used already."),
       }),
     );
     await userEvent.type(await screen.findByLabelText("Username"), "ada");

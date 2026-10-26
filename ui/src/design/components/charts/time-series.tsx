@@ -315,7 +315,7 @@ export function TimeSeries({
         <CollapsibleTrigger className="text-muted-foreground text-xs">
           {intl.formatMessage(m.chartTable)}
         </CollapsibleTrigger>
-        <CollapsibleContent className="mt-2 max-h-72 overflow-auto">
+        <CollapsibleContent className="relative mt-2 max-h-72 overflow-auto">
           <Table aria-labelledby={titleId}>
             <TableHeader>
               <TableRow>

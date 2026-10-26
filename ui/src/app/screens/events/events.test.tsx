@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { TimelineEvent } from "@/lib/events";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { webhookKind } from "@/test/resources";
 import { eventMatches, matchType } from "./list";
@@ -51,7 +51,9 @@ function panel() {
 }
 
 describe("the events screen", () => {
-  it("shows what happened by day, with who did it and links to what it touched", async () => {
+  it("shows what happened by day, with who did it and links to what it touched", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const { api } = panel();
     renderShell({ modules: [], messages: shellMessages, path: "/events", api });
     expect(await screen.findByRole("heading", { level: 1, name: "Events" })).toBeInTheDocument();

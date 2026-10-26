@@ -227,5 +227,5 @@ export function renderShell({
       </QueryClientProvider>
     </ApiProvider>,
   );
-  return { ...result, router };
+  return { ...result, router, queryClient: client };
 }

@@ -330,6 +330,16 @@ func TestKindValidateAndDefaults(t *testing.T) {
 	if err := k.Validate(ctx, wrongScope, nil); !errors.Is(err, i18n.ErrInvalid) {
 		t.Errorf("wrong scope level should be invalid, got %v", err)
 	}
+
+	// A spec whose fields have the wrong types is refused as invalid when
+	// it is defaulted, naming the field, rather than as an internal error.
+	for _, spec := range []string{`{"domains":"example.com"}`, `{"domains":[["example.com"]]}`} {
+		r := &Resource{Meta: Meta{ID: NewID("tsite"), Kind: "test.site", Scope: AccountScope(NewID("acct"))}, Spec: json.RawMessage(spec)}
+		err := k.Default(ctx, r)
+		if !errors.As(err, &e) || !errors.Is(err, i18n.ErrInvalid) || len(e.Fields) == 0 || !strings.HasPrefix(e.Fields[0].Path, "spec.domains") {
+			t.Errorf("defaulting %s: %v", spec, err)
+		}
+	}
 }
 
 func TestEventNames(t *testing.T) {

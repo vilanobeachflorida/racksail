@@ -53,6 +53,12 @@ upstream: []
 
 func do(t *testing.T, h http.Handler, method, path string, body any) (int, []byte) {
 	t.Helper()
+	return doKeyed(t, h, method, path, body, "")
+}
+
+// doKeyed sends a request with an Idempotency-Key, unless key is empty.
+func doKeyed(t *testing.T, h http.Handler, method, path string, body any, key string) (int, []byte) {
+	t.Helper()
 	var r io.Reader
 	if body != nil {
 		raw, _ := json.Marshal(body)
@@ -61,6 +67,9 @@ func do(t *testing.T, h http.Handler, method, path string, body any) (int, []byt
 	req := httptest.NewRequest(method, path, r)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -96,12 +105,22 @@ func TestHooksAndBreaker(t *testing.T) {
 	if len(e.Hooks.Registry.Disabled()) != 1 {
 		t.Fatalf("the breaker didn't trip: %+v", e.Hooks.Registry.Disabled())
 	}
-	code, body = do(t, h, http.MethodPost, "/api/v1/hooks/enable", map[string]any{"owner": "module:net", "point": hooks.CoreBoot})
-	if code != http.StatusNoContent || len(e.Hooks.Registry.Disabled()) != 0 {
-		t.Errorf("enable = %d %s", code, body)
+	hook := map[string]any{"owner": "module:net", "point": hooks.CoreBoot}
+	if code, body := do(t, h, http.MethodPost, "/api/v1/hooks/enable?dryRun=true", hook); code != http.StatusNoContent || len(e.Hooks.Registry.Disabled()) != 1 {
+		t.Errorf("a dry run of enable = %d %s", code, body)
 	}
-	if code, body := do(t, h, http.MethodPost, "/api/v1/hooks/enable", map[string]any{"owner": "module:net", "point": hooks.CoreBoot}); code != http.StatusConflict || !strings.Contains(string(body), "hooks.not_disabled") {
-		t.Errorf("enable again = %d %s", code, body)
+	// A retry with the key answers as the first did, rather than say the
+	// hook is on already.
+	for range 2 {
+		code, body = doKeyed(t, h, http.MethodPost, "/api/v1/hooks/enable", hook, "enable-boot")
+		if code != http.StatusNoContent || len(e.Hooks.Registry.Disabled()) != 0 {
+			t.Errorf("enable = %d %s", code, body)
+		}
+	}
+	for _, path := range []string{"/api/v1/hooks/enable", "/api/v1/hooks/enable?dryRun=true"} {
+		if code, body := do(t, h, http.MethodPost, path, hook); code != http.StatusConflict || !strings.Contains(string(body), "hooks.not_disabled") {
+			t.Errorf("%s again = %d %s", path, code, body)
+		}
 	}
 }
 
@@ -124,18 +143,32 @@ func TestRuleTester(t *testing.T) {
 }
 
 func TestSafeMode(t *testing.T) {
-	_, h := newEnv(t)
+	e, h := newEnv(t)
 	code, body := do(t, h, http.MethodGet, "/api/v1/safe-mode", nil)
 	if code != http.StatusOK || !strings.Contains(string(body), `"active":false`) {
 		t.Fatalf("status = %d %s", code, body)
 	}
-	code, body = do(t, h, http.MethodPost, "/api/v1/safe-mode", map[string]string{"reason": "An add-on misbehaves."})
+	reason := map[string]string{"reason": "An add-on misbehaves."}
+	code, body = do(t, h, http.MethodPost, "/api/v1/safe-mode?dryRun=true", reason)
+	if code != http.StatusOK || !strings.Contains(string(body), `"active":false`) || e.Services.Addons.SafeMode().Active() {
+		t.Fatalf("a dry run of enter = %d %s", code, body)
+	}
+	code, body = doKeyed(t, h, http.MethodPost, "/api/v1/safe-mode", reason, "safe-on")
 	if code != http.StatusOK || !strings.Contains(string(body), `"active":true`) || !strings.Contains(string(body), "An add-on misbehaves.") {
 		t.Fatalf("enter = %d %s", code, body)
+	}
+	code, body = do(t, h, http.MethodDelete, "/api/v1/safe-mode?dryRun=true", nil)
+	if code != http.StatusOK || !strings.Contains(string(body), `"active":true`) || !e.Services.Addons.SafeMode().Active() {
+		t.Errorf("a dry run of leave = %d %s", code, body)
 	}
 	code, body = do(t, h, http.MethodDelete, "/api/v1/safe-mode", nil)
 	if code != http.StatusOK || !strings.Contains(string(body), `"active":false`) {
 		t.Errorf("leave = %d %s", code, body)
+	}
+	// A retry of turning it on answers as the first did, and leaves it off.
+	code, body = doKeyed(t, h, http.MethodPost, "/api/v1/safe-mode", reason, "safe-on")
+	if code != http.StatusOK || !strings.Contains(string(body), `"active":true`) || e.Services.Addons.SafeMode().Active() {
+		t.Errorf("enter again with the key = %d %s", code, body)
 	}
 }
 

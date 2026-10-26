@@ -74,20 +74,44 @@ export interface SessionImpersonation {
   endsAt: string;
 }
 
-/** The session as the panel sends it; lists it leaves empty may come as null. */
-type SessionAnswer = Omit<PanelSession, "permissions" | "stepUpMethods" | "accounts"> & {
+type SessionTheme = NonNullable<PanelSession["theme"]>;
+
+/**
+ * The session as the panel sends it: lists it leaves empty may come as
+ * null, and its themes as any JSON, as the panel keeps them.
+ */
+type SessionAnswer = Omit<PanelSession, "permissions" | "stepUpMethods" | "accounts" | "theme"> & {
   permissions: string[] | null;
   stepUpMethods?: string[] | null;
   accounts?: { id: string; name: string; slug: string }[] | null;
+  theme?: Omit<SessionTheme, "server" | "reseller"> & { server?: unknown; reseller?: unknown };
 };
+
+/**
+ * A theme the session names. The panel checked it as it was set, so only
+ * something other than a theme, which it never sends, counts as none.
+ */
+function sessionTheme(value: unknown): Theme | null {
+  return typeof value === "object" && value !== null && "tokens" in value ? (value as Theme) : null;
+}
 
 /** The session the panel sent, with its empty lists as lists. */
 export function normalizeSession(answer: SessionAnswer): PanelSession {
+  const { theme, ...rest } = answer;
   return {
-    ...answer,
+    ...rest,
     permissions: answer.permissions ?? [],
     stepUpMethods: answer.stepUpMethods ?? [],
     accounts: answer.accounts ?? [],
+    ...(theme
+      ? {
+          theme: {
+            ...theme,
+            server: sessionTheme(theme.server),
+            reseller: sessionTheme(theme.reseller),
+          },
+        }
+      : {}),
   };
 }
 

@@ -168,6 +168,9 @@ func Kinds() []*store.KindOf[AddonSpec, AddonStatus] {
 func validateAddon[T any](account bool) func(ctx context.Context, obj, old *store.Object[AddonSpec, T]) error {
 	return func(ctx context.Context, obj, old *store.Object[AddonSpec, T]) error {
 		if _, err := Check(obj.Spec, account); err != nil {
+			// The field carries Check's own error: a manifest that can't be
+			// used, an approval that is missing, or what an account's add-on
+			// may not do, each in its own words.
 			e := i18n.From(err)
 			path := "spec"
 			switch e.Code {
@@ -176,7 +179,7 @@ func validateAddon[T any](account bool) func(ctx context.Context, obj, old *stor
 			case ErrNotApproved.Code:
 				path = "spec.approved"
 			}
-			return i18n.Invalid(i18n.Field(path, ErrManifest, "reason", e.Message))
+			return i18n.Invalid(e.At(path))
 		}
 		if old != nil && old.Spec.ID != obj.Spec.ID {
 			return i18n.Invalid(i18n.Field("spec.id", i18n.ErrImmutable))

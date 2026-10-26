@@ -450,6 +450,9 @@ func (s *Service) EndMySession(ctx context.Context, actor *auth.Actor, id store.
 	if err != nil || x.User != actor.Person() {
 		return notFound(string(id))
 	}
+	if dryRun(ctx) {
+		return nil
+	}
 	if err := s.opts.Store.DeleteSession(ctx, id); err != nil {
 		return err
 	}
@@ -473,6 +476,19 @@ func (s *Service) EndOtherSessions(ctx context.Context, actor *auth.Actor) (int,
 	u, err := s.User(ctx, actor.Person())
 	if err != nil {
 		return 0, err
+	}
+	if dryRun(ctx) {
+		list, err := s.opts.Store.Sessions(ctx, u.ID)
+		if err != nil {
+			return 0, err
+		}
+		others := 0
+		for _, x := range list {
+			if x.ID != store.ID(actor.SessionID) {
+				others++
+			}
+		}
+		return others, nil
 	}
 	n, err := s.opts.Store.DeleteSessions(ctx, u.ID, store.ID(actor.SessionID))
 	if err != nil {
@@ -517,6 +533,19 @@ func (s *Service) ForgetDevice(ctx context.Context, actor *auth.Actor, id store.
 	}
 	if actor.Impersonator != "" {
 		return auth.ErrImpersonating.New("user", actor.Name, "action", "change their trusted browsers")
+	}
+	if dryRun(ctx) {
+		if id == "" {
+			return nil
+		}
+		list, err := s.opts.Store.Devices(ctx, actor.Person())
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(list, func(d *Device) bool { return d.ID == id }) {
+			return notFound(string(id))
+		}
+		return nil
 	}
 	if id == "" {
 		return s.opts.Store.DeleteDevices(ctx, actor.Person())

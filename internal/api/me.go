@@ -52,6 +52,19 @@ type idPath struct {
 	ID store.ID `path:"id" doc:"The ID, as the list it comes from gives it"`
 }
 
+// keyedPath names what a request changes outside the change pipeline,
+// which it takes dryRun and an Idempotency-Key for.
+type keyedPath struct {
+	KeyedParams
+	ID store.ID `path:"id" doc:"The ID, as the list it comes from gives it"`
+}
+
+// keyedOnly is the input of a request that changes something outside the
+// change pipeline and takes nothing else.
+type keyedOnly struct {
+	KeyedParams
+}
+
 type passkeysOutput struct {
 	Body struct {
 		Passkeys []identity.PasskeyView `json:"passkeys" doc:"Your passkeys"`
@@ -71,6 +84,7 @@ type passkeyOutput struct {
 }
 
 type renameInput struct {
+	KeyedParams
 	ID   store.ID `path:"id" doc:"The passkey's ID"`
 	Body struct {
 		Name string `json:"name" minLength:"1" maxLength:"64" doc:"The passkey's new name"`
@@ -160,6 +174,11 @@ type linkProviderPath struct {
 	Provider store.ID `path:"provider" doc:"The sign-in provider's ID"`
 }
 
+type unlinkInput struct {
+	KeyedParams
+	Provider store.ID `path:"provider" doc:"The sign-in provider's ID"`
+}
+
 type mfaOptionsOutput struct {
 	Body struct {
 		Methods []identity.MFAOption `json:"methods" doc:"The second steps add-ons provide"`
@@ -208,6 +227,7 @@ type alertsOutput struct {
 }
 
 type alertsInput struct {
+	KeyedParams
 	Body identity.AlertChannelInput
 }
 
@@ -334,12 +354,14 @@ func (s *Server) registerMe() {
 		OperationID: "removeTotp", Method: http.MethodDelete, Path: base + "/totp", Summary: "Remove the authenticator app",
 		Description:   "Turns the authenticator app off. Without any second step left, your recovery codes and trusted browsers go too.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskHigh, confirmed), func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	}, store.RiskHigh, confirmed), func(ctx context.Context, in *keyedOnly) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.RemoveTOTP(ctx, actor)
+		return keyedAnswer(ctx, s, "removeTotp", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.RemoveTOTP(identity.WithDryRun(ctx, in.DryRun), actor)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
@@ -408,20 +430,24 @@ func (s *Server) registerMe() {
 		if err != nil {
 			return nil, err
 		}
-		view, err := id.RenamePasskey(ctx, actor, in.ID, in.Body.Name)
-		return &passkeyOutput{Body: view}, err
+		return keyedAnswer(ctx, s, "renamePasskey", ChangeParams(in.KeyedParams), func() (*passkeyOutput, error) {
+			view, err := id.RenamePasskey(identity.WithDryRun(ctx, in.DryRun), actor, in.ID, in.Body.Name)
+			return &passkeyOutput{Body: view}, err
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
 		OperationID: "removePasskey", Method: http.MethodDelete, Path: base + "/passkeys/{id}", Summary: "Remove a passkey",
 		Description:   "Stops one of your passkeys signing you in. The last way you have to sign in can't be removed.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskHigh, confirmed), func(ctx context.Context, in *idPath) (*struct{}, error) {
+	}, store.RiskHigh, confirmed), func(ctx context.Context, in *keyedPath) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.RemovePasskey(ctx, actor, in.ID)
+		return keyedAnswer(ctx, s, "removePasskey", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.RemovePasskey(identity.WithDryRun(ctx, in.DryRun), actor, in.ID)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
@@ -442,26 +468,30 @@ func (s *Server) registerMe() {
 		OperationID: "endMySession", Method: http.MethodDelete, Path: base + "/sessions/{id}", Summary: "Sign out one session",
 		Description:   "Ends one of your sessions, signing that browser out.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskLow, inPanel), func(ctx context.Context, in *idPath) (*struct{}, error) {
+	}, store.RiskLow, inPanel), func(ctx context.Context, in *keyedPath) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.EndMySession(ctx, actor, in.ID)
+		return keyedAnswer(ctx, s, "endMySession", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.EndMySession(identity.WithDryRun(ctx, in.DryRun), actor, in.ID)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
 		OperationID: "endMyOtherSessions", Method: http.MethodPost, Path: base + "/sessions/end-others", Summary: "Sign out everywhere else",
 		Description: "Ends every session of yours but the one asking.",
-	}, store.RiskMedium, inPanel), func(ctx context.Context, _ *struct{}) (*endedOutput, error) {
+	}, store.RiskMedium, inPanel), func(ctx context.Context, in *keyedOnly) (*endedOutput, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		n, err := id.EndOtherSessions(ctx, actor)
-		out := &endedOutput{}
-		out.Body.Ended = n
-		return out, err
+		return keyedAnswer(ctx, s, "endMyOtherSessions", ChangeParams(in.KeyedParams), func() (*endedOutput, error) {
+			n, err := id.EndOtherSessions(identity.WithDryRun(ctx, in.DryRun), actor)
+			out := &endedOutput{}
+			out.Body.Ended = n
+			return out, err
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
@@ -482,24 +512,28 @@ func (s *Server) registerMe() {
 		OperationID: "forgetMyDevice", Method: http.MethodDelete, Path: base + "/devices/{id}", Summary: "Stop trusting a browser",
 		Description:   "Stops one browser skipping the second sign-in step.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskLow, inPanel), func(ctx context.Context, in *idPath) (*struct{}, error) {
+	}, store.RiskLow, inPanel), func(ctx context.Context, in *keyedPath) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.ForgetDevice(ctx, actor, in.ID)
+		return keyedAnswer(ctx, s, "forgetMyDevice", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.ForgetDevice(identity.WithDryRun(ctx, in.DryRun), actor, in.ID)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
 		OperationID: "forgetMyDevices", Method: http.MethodDelete, Path: base + "/devices", Summary: "Stop trusting every browser",
 		Description:   "Stops every browser you trusted skipping the second sign-in step.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskLow, inPanel), func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	}, store.RiskLow, inPanel), func(ctx context.Context, in *keyedOnly) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.ForgetDevice(ctx, actor, "")
+		return keyedAnswer(ctx, s, "forgetMyDevices", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.ForgetDevice(identity.WithDryRun(ctx, in.DryRun), actor, "")
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
@@ -538,12 +572,14 @@ func (s *Server) registerMe() {
 		Description: "Stops one of your API tokens working, at once. In the panel you can revoke any of yours; with an API token, only that token itself, " +
 			"as racksail logout --revoke does.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskMedium, anyone), func(ctx context.Context, in *idPath) (*struct{}, error) {
+	}, store.RiskMedium, anyone), func(ctx context.Context, in *keyedPath) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.RevokeMyToken(ctx, actor, in.ID)
+		return keyedAnswer(ctx, s, "revokeMyToken", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.RevokeMyToken(identity.WithDryRun(ctx, in.DryRun), actor, in.ID)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
@@ -639,12 +675,14 @@ func (s *Server) registerMe() {
 		OperationID: "unlinkMyIdentity", Method: http.MethodDelete, Path: base + "/links/{provider}", Summary: "Stop signing in with a provider",
 		Description:   "Stops an outside provider signing you in. The last way you have to sign in can't be removed.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskMedium, confirmed), func(ctx context.Context, in *linkProviderPath) (*struct{}, error) {
+	}, store.RiskMedium, confirmed), func(ctx context.Context, in *unlinkInput) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.UnlinkMine(ctx, actor, in.Provider)
+		return keyedAnswer(ctx, s, "unlinkMyIdentity", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.UnlinkMine(identity.WithDryRun(ctx, in.DryRun), actor, in.Provider)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
@@ -694,12 +732,14 @@ func (s *Server) registerMe() {
 		OperationID: "disableMfa", Method: http.MethodDelete, Path: base + "/mfa/{id}", Summary: "Turn off a second step from an add-on",
 		Description:   "Turns off a second sign-in step an add-on provides.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskHigh, confirmed), func(ctx context.Context, in *idPath) (*struct{}, error) {
+	}, store.RiskHigh, confirmed), func(ctx context.Context, in *keyedPath) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.DisableMFA(ctx, actor, in.ID)
+		return keyedAnswer(ctx, s, "disableMfa", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.DisableMFA(identity.WithDryRun(ctx, in.DryRun), actor, in.ID)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
@@ -740,19 +780,23 @@ func (s *Server) registerMe() {
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.SetAlertChannel(ctx, actor, in.Body)
+		return keyedAnswer(ctx, s, "setMyAlerts", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.SetAlertChannel(identity.WithDryRun(ctx, in.DryRun), actor, in.Body)
+		})
 	})
 
 	huma.Register(s.api, reg(huma.Operation{
 		OperationID: "testMyAlerts", Method: http.MethodPost, Path: base + "/alerts/test", Summary: "Send a test alert",
 		Description:   "Sends a test alert to your channel and says how it went.",
 		DefaultStatus: http.StatusNoContent,
-	}, store.RiskLow, inPanel), func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+	}, store.RiskLow, inPanel), func(ctx context.Context, in *keyedOnly) (*struct{}, error) {
 		actor, id, err := withActor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.TestAlert(ctx, actor)
+		return keyedAnswer(ctx, s, "testMyAlerts", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.TestAlert(identity.WithDryRun(ctx, in.DryRun), actor)
+		})
 	})
 }
 

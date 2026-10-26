@@ -377,19 +377,14 @@ func sameRange(a, b *system.IDRange) bool {
 	return *a == *b
 }
 
-func (u *users) DeleteUser(ctx context.Context, name string, removeHome bool) error {
+func (u *users) DeleteUser(ctx context.Context, name string) error {
 	if err := checkName("user", name); err != nil {
 		return err
 	}
 	if name == "root" {
 		return fmt.Errorf("refusing to delete root: %w", system.ErrInvalid)
 	}
-	args := []string{}
-	if removeHome {
-		args = append(args, "--remove")
-	}
-	args = append(args, "--", name)
-	if _, err := u.h.exec(ctx, progUserdel, args...); err != nil {
+	if _, err := u.h.exec(ctx, progUserdel, "--", name); err != nil {
 		return fmt.Errorf("deleting user %s: %w", name, err)
 	}
 	return nil

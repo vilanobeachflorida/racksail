@@ -38,6 +38,14 @@ func JSONSchemaFields(prefix string, err error) []FieldError {
 	return out
 }
 
+// IsSchemaFinding reports whether err is, or wraps, what the validator of
+// the schemas in spec/schemas found wrong with a document, which
+// JSONSchemaFields words.
+func IsSchemaFinding(err error) bool {
+	var ve *jsonschema.ValidationError
+	return errors.As(err, &ve)
+}
+
 // collectSchemaFields adds the findings of e and of the errors it is made
 // of, each once.
 func collectSchemaFields(prefix string, e *jsonschema.ValidationError, out *[]FieldError) {

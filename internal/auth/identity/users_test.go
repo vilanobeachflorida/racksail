@@ -731,6 +731,10 @@ func TestImpersonation(t *testing.T) {
 	viewer := h.user("vic", store.ServerScope(), auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope()})
 
 	bobsOwn, _ := h.signIn("bob")
+	bobsToken, err := h.svc.CreateToken(ctx, bobsOwn, TokenInput{Name: "deploys"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	issued, err := h.svc.Impersonate(ctx, admin, bob.ID, client)
 	if err != nil {
 		t.Fatal(err)
@@ -755,6 +759,17 @@ func TestImpersonation(t *testing.T) {
 	}
 	if err := h.svc.ForgetDevice(ctx, as, ""); !auth.ErrImpersonating.Is(err) {
 		t.Errorf("forgetting their browsers = %v", err)
+	}
+	// Their tokens stay theirs: neither as their own nor as a user's someone
+	// helps back in, which waits until the viewing ends.
+	if err := h.svc.RevokeMyToken(ctx, as, bobsToken.ID); !auth.ErrImpersonating.Is(err) {
+		t.Errorf("revoking their token = %v", err)
+	}
+	if err := h.svc.RevokeUserToken(ctx, as, bob.ID, bobsToken.ID); !auth.ErrImpersonating.Is(err) {
+		t.Errorf("revoking their token as a user's = %v", err)
+	}
+	if tokens, err := h.svc.MyTokens(ctx, bobsOwn); err != nil || len(tokens) != 1 {
+		t.Errorf("bob's tokens after the attempts = %+v, %v", tokens, err)
 	}
 	// So is everything else of how bob signs in, his passkeys' names
 	// included.

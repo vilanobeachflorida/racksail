@@ -2,6 +2,8 @@ package edge
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"slices"
@@ -163,6 +165,59 @@ func (l *Link) Certificates(ctx context.Context) ([]Certificate, error) {
 		return []Certificate{}, nil
 	}
 	return l.opts.Client.Certificates(ctx)
+}
+
+// serving reports whether the edge serves anything, without starting it.
+func (l *Link) serving(ctx context.Context) bool {
+	l.mu.Lock()
+	active := len(l.active) > 0
+	l.mu.Unlock()
+	return active || l.running(ctx)
+}
+
+// ExportCertificate returns a certificate the edge obtained, and its key.
+func (l *Link) ExportCertificate(ctx context.Context, subject string) (ExportedCertificate, error) {
+	if !l.serving(ctx) {
+		return ExportedCertificate{}, fmt.Errorf("the edge isn't running, so it has no certificate for %s: %w", subject, fs.ErrNotExist)
+	}
+	return l.opts.Client.ExportCertificate(ctx, subject)
+}
+
+// Activity returns how much each route was used. A stopped edge served
+// nothing and isn't started to say so.
+func (l *Link) Activity(ctx context.Context) ([]RouteActivity, error) {
+	if !l.serving(ctx) {
+		return []RouteActivity{}, nil
+	}
+	return l.opts.Client.Activity(ctx)
+}
+
+// PurgeCache drops an owner's cached answers. A stopped edge caches
+// nothing.
+func (l *Link) PurgeCache(ctx context.Context, owner store.ID, paths []string) (int, error) {
+	if !l.serving(ctx) {
+		return 0, nil
+	}
+	return l.opts.Client.PurgeCache(ctx, owner, paths)
+}
+
+// AccessLog returns entries of an owner's access log. The logs are the
+// edge's files, which it reads whether or not it serves anything, so a
+// stopped edge is started to read them only while something is routed.
+func (l *Link) AccessLog(ctx context.Context, owner store.ID, q AccessQuery) ([]AccessEntry, error) {
+	if !l.serving(ctx) {
+		return []AccessEntry{}, nil
+	}
+	return l.opts.Client.AccessLog(ctx, owner, q)
+}
+
+// RouteCertificate returns a bundle route's certificate and key. A
+// stopped edge has none and isn't started to say so.
+func (l *Link) RouteCertificate(ctx context.Context, owner store.ID, route string) (ExportedCertificate, error) {
+	if !l.serving(ctx) {
+		return ExportedCertificate{}, fmt.Errorf("the edge isn't running: %w", fs.ErrNotExist)
+	}
+	return l.opts.Client.RouteCertificate(ctx, owner, route)
 }
 
 // flush sends the changes that waited. The caller holds l.mu.

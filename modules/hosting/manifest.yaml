@@ -21,4 +21,4 @@ cost:
     elsewhere and connect through its API.
 upstream: []
 capabilities:
-  provides: [hosting.plans, hosting.resellers, hosting.billing]
+  provides: [hosting.plans, hosting.resellers, hosting.billing, accounts.archive]

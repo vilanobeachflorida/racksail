@@ -9,6 +9,8 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -194,13 +196,17 @@ func proxyHandler(h Handler, transport obj) json.RawMessage {
 // static or FastCGI root is registered under.
 func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	h := r.Handler
-	var handlers []json.RawMessage
+	// pre comes first among the route's handlers: its error pages and headers.
+	var pre, handlers []json.RawMessage
+	if pages := errorPagesHandler(r.Rules); pages != nil {
+		pre = append(pre, pages)
+	}
 	if len(r.Headers) > 0 {
 		set := http.Header{}
 		for _, hd := range r.Headers {
 			set.Add(hd.Name, escapePlaceholders(hd.Value))
 		}
-		handlers = append(handlers, module("headers", obj{"response": obj{"set": set, "deferred": true}}))
+		pre = append(pre, module("headers", obj{"response": obj{"set": set, "deferred": true}}))
 	}
 	compressible := h.Type == HandleStatic || h.Type == HandleProxy || h.Type == HandleFastCGI
 	if compressible {
@@ -266,7 +272,156 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	default:
 		return nil, errors.New("unknown handler type " + string(h.Type))
 	}
-	return caddyhttp.RouteList{{HandlersRaw: handlers}}, nil
+	if r.Owner == PanelOwner {
+		// Caddy matches paths without regard to case, after decoding them
+		// and merging slashes, so no spelling of these reaches the panel.
+		hidden := caddyhttp.Route{
+			MatcherSetsRaw: matchers(obj{"path": []string{PanelEdgePaths + "*"}}),
+			HandlersRaw:    []json.RawMessage{module("static_response", obj{"status_code": strconv.Itoa(http.StatusNotFound)})},
+			Terminal:       true,
+		}
+		return append(caddyhttp.RouteList{hidden}, append(e.compileRules(r), caddyhttp.Route{HandlersRaw: append(pre, handlers...)})...), nil
+	}
+	if r.Auth == nil {
+		return append(e.compileRules(r), caddyhttp.Route{HandlersRaw: append(pre, handlers...)}), nil
+	}
+	// The browser comes back from the panel's sign-in below the route's
+	// own path, which goes to the panel as it is; everything else is
+	// asked about first, before the route's rules, so nothing they answer,
+	// cached pages among it, reaches anyone the panel wouldn't let in.
+	signIn := r.Auth.SignIn
+	if r.Path != "" && r.Path != "/" {
+		signIn = r.Path + signIn
+	}
+	routes := caddyhttp.RouteList{
+		{MatcherSetsRaw: matchers(obj{"path": []string{signIn}}), HandlersRaw: []json.RawMessage{signInProxy(r.Auth)}, Terminal: true},
+		{HandlersRaw: forwardAuth(r.Auth)},
+	}
+	routes = append(append(routes, e.compileRules(r)...), caddyhttp.Route{HandlersRaw: handlers})
+	return caddyhttp.RouteList{{HandlersRaw: append(pre, module("subroute", obj{"routes": routes}))}}, nil
+}
+
+// panelTransport is how the edge speaks to the panel: plain HTTP on its
+// socket, or HTTPS on a loopback address, trusting the panel's own
+// certificate since nothing else can answer there.
+func panelTransport(u Upstream) obj {
+	t := obj{"protocol": "http", "dial_timeout": "5s"}
+	if u.TLS {
+		t["tls"] = obj{"insecure_skip_verify": true}
+	}
+	return t
+}
+
+// forwardAuth builds what Caddy's forward_auth does, from the handlers it
+// is made of: the headers that say who the person is are removed from what
+// the client sent; the panel is asked with a GET at the check's address,
+// told the request's method and address; an answer of 2xx lets the request
+// on with the headers the answer set, and any other answer is the client's.
+// The sign-in's cookie is kept from the upstream last.
+func forwardAuth(a *Auth) []json.RawMessage {
+	var good []json.RawMessage
+	// A route that handles the answer, if only with vars, keeps Caddy from
+	// writing it to the client.
+	good = append(good, mustJSON(caddyhttp.Route{HandlersRaw: []json.RawMessage{module("vars", nil)}}))
+	for _, h := range a.Headers {
+		name := http.CanonicalHeaderKey(h)
+		value := "{http.reverse_proxy.header." + name + "}"
+		good = append(good,
+			mustJSON(caddyhttp.Route{HandlersRaw: []json.RawMessage{module("headers", obj{"request": obj{"delete": []string{name}}})}}),
+			mustJSON(caddyhttp.Route{
+				MatcherSetsRaw: matchers(obj{"not": []obj{{"vars": obj{value: []string{""}}}}}),
+				HandlersRaw:    []json.RawMessage{module("headers", obj{"request": obj{"set": http.Header{name: {value}}}})},
+			}),
+		)
+	}
+	// The method becomes GET, so the request's body stays for the
+	// upstream; an upgrade to a WebSocket is the upstream's to answer too.
+	check := module("reverse_proxy", obj{
+		"upstreams": []obj{{"dial": upstreamDial(a.Panel)}},
+		"transport": panelTransport(a.Panel),
+		"rewrite":   obj{"method": http.MethodGet, "uri": a.Check},
+		"headers": obj{"request": obj{
+			"set": http.Header{
+				"X-Forwarded-Method": {"{http.request.method}"},
+				"X-Forwarded-Uri":    {"{http.request.uri}"},
+			},
+			"delete": []string{"Upgrade", "Connection"},
+		}},
+		"handle_response": []obj{{"match": obj{"status_code": []int{2}}, "routes": good}},
+	})
+	out := []json.RawMessage{check}
+	if len(a.Headers) > 0 {
+		out = append([]json.RawMessage{module("headers", obj{"request": obj{"delete": spellings(a.Headers)}})}, out...)
+	}
+	if a.Cookie != "" {
+		// Only the panel reads the sign-in's cookie; the upstream gets the
+		// rest of what the browser sent.
+		out = append(out, module("headers", obj{"request": obj{"replace": obj{"Cookie": []obj{{
+			"search_regexp": `(^|;)\s*` + regexp.QuoteMeta(a.Cookie) + `=[^;]*`, "replace": "$1",
+		}}}}}))
+	}
+	return out
+}
+
+// signInProxy passes the browser coming back from the panel's sign-in to
+// the panel, at the path that takes it, with the query it came with.
+func signInProxy(a *Auth) json.RawMessage {
+	return module("reverse_proxy", obj{
+		"upstreams": []obj{{"dial": upstreamDial(a.Panel)}},
+		"transport": panelTransport(a.Panel),
+		"rewrite":   obj{"uri": a.SignInTo + "?{http.request.uri.query}"},
+	})
+}
+
+// spellings are the names of headers as a client may send them for an
+// upstream to read as the same: as they are, and with underscores for any
+// of their dashes, which CGI, FastCGI and WSGI servers turn into the same
+// variable, such as HTTP_REMOTE_USER for both Remote-User and Remote_User.
+// Letter case is the same header already.
+func spellings(names []string) []string {
+	var out []string
+	add := func(n string) {
+		if c := http.CanonicalHeaderKey(n); !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	for _, n := range names {
+		parts := strings.Split(n, "-")
+		if len(parts) > maxSpelledDashes+1 {
+			add(n)
+			add(strings.ReplaceAll(n, "-", "_"))
+			continue
+		}
+		// Each dash is a dash or an underscore: bit i of mask says which.
+		for mask := 0; mask < 1<<(len(parts)-1); mask++ {
+			var b strings.Builder
+			b.WriteString(parts[0])
+			for i, p := range parts[1:] {
+				if mask&(1<<i) != 0 {
+					b.WriteByte('_')
+				} else {
+					b.WriteByte('-')
+				}
+				b.WriteString(p)
+			}
+			add(b.String())
+		}
+	}
+	return out
+}
+
+// maxSpelledDashes bounds the dashes of a header name whose every mix of
+// dashes and underscores spellings lists; longer names get the two plain
+// ones.
+const maxSpelledDashes = 4
+
+func mustJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		// Only values this package builds go in; they always encode.
+		panic(err)
+	}
+	return b
 }
 
 // fastCGI builds what Caddy's php_fastcgi does: directories redirect to

@@ -25,4 +25,4 @@ upstream:
       verification: SHA-256 checksums published with each release.
     install: When a standby panel is set up.
 capabilities:
-  provides: [cluster.servers, cluster.placement, cluster.standby]
+  provides: [cluster.servers, cluster.placement, cluster.standby, monitoring.targets]

@@ -1,0 +1,700 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+func mustJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// eachSite calls fn for every site that isn't being deleted.
+func eachSite(ctx context.Context, rd store.Reader, q store.Query, fn func(*store.Object[SiteSpec, SiteStatus])) error {
+	q.Kind, q.Limit = Site.Name(), store.MaxLimit
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, r := range page.Items {
+			s, err := Site.Decode(r)
+			if err != nil || s.Deleted() {
+				continue
+			}
+			fn(s)
+		}
+		if page.Next == "" {
+			return nil
+		}
+		q.Cursor = page.Next
+	}
+}
+
+// monitoringTargets implements capabilities.MonitoringTargets: every site,
+// preview and account Apache, with the units that run them and a check
+// of each site's address.
+type monitoringTargets struct{ m *Module }
+
+// Targets implements capabilities.MonitoringTargets.
+func (t monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]capabilities.MonitoringTarget, error) {
+	var out []capabilities.MonitoringTarget
+	apaches := map[string]capabilities.MonitoringTarget{}
+	err := eachSite(ctx, rd, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
+		target := capabilities.MonitoringTarget{Name: siteTitle(s.Spec), Resource: s.ID, Kind: Site.Name(), Scope: s.Scope}
+		for _, u := range s.Status.Units {
+			if strings.HasPrefix(u, "racksail-apache-") {
+				base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(u, ".socket"), "-proxy.service"), ".service")
+				a := apaches[base]
+				a.Name, a.Scope, a.Kind = "Apache for "+strings.TrimPrefix(base, "racksail-apache-"), s.Scope, ""
+				if !slices.Contains(a.Units, u) {
+					a.Units = append(a.Units, u)
+				}
+				apaches[base] = a
+				continue
+			}
+			if strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "-proxy.service") {
+				target.Units = append(target.Units, u)
+			}
+		}
+		if s.Status.URL != "" && s.Spec.Suspended == nil {
+			target.Checks = append(target.Checks, reconcile.HealthCheck{Name: "answers", Type: "http", Target: s.Status.URL, Expect: ""})
+		}
+		if s.Spec.Database != "" {
+			target.DependsOn = append(target.DependsOn, s.Spec.Database)
+		}
+		out = append(out, target)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, base := range sortedTargetKeys(apaches) {
+		out = append(out, apaches[base])
+	}
+	previews, _, err := Preview.List(ctx, rd, store.Query{Kind: Preview.Name(), Limit: store.MaxLimit})
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range previews {
+		if p.Deleted() {
+			continue
+		}
+		target := capabilities.MonitoringTarget{Name: "Preview of " + p.Spec.Branch, Resource: p.ID, Kind: Preview.Name(), Scope: p.Scope, DependsOn: []store.ID{p.Spec.Site}}
+		for _, u := range p.Status.Units {
+			if strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "-proxy.service") {
+				target.Units = append(target.Units, u)
+			}
+		}
+		out = append(out, target)
+	}
+	return out, nil
+}
+
+func sortedTargetKeys(m map[string]capabilities.MonitoringTarget) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Collect implements capabilities.MonitoringTargets: how many sites are in
+// each state, and the requests the edge answered for each.
+func (t monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricSample, error) {
+	svc := t.m.svc()
+	if svc == nil || svc.Store == nil {
+		return nil, nil
+	}
+	phases := map[string]float64{}
+	if err := eachSite(ctx, svc.Store, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
+		phase := string(s.Status.Phase)
+		if phase == "" {
+			phase = string(store.PhasePending)
+		}
+		phases[phase]++
+	}); err != nil {
+		return nil, err
+	}
+	var out []capabilities.MetricSample
+	for _, phase := range []string{"pending", "applying", "ready", "degraded", "failed", "deleting"} {
+		out = append(out, capabilities.MetricSample{Name: "racksail_web_sites", Help: "Sites, by the state they are in", Labels: map[string]string{"phase": phase}, Value: phases[phase]})
+	}
+	if reader, ok := t.m.edge().(edge.ActivityReader); ok {
+		activity, err := reader.Activity(ctx)
+		if err == nil {
+			for _, a := range activity {
+				out = append(out, capabilities.MetricSample{
+					Name: "racksail_web_requests_total", Help: "Requests the edge answered for a site since it started", Counter: true,
+					Labels: map[string]string{"route": a.Route}, Value: float64(a.Requests), Resource: a.Owner,
+				})
+			}
+		}
+	}
+	return out, nil
+}
+
+// usageReporter implements capabilities.UsageReporter.
+type usageReporter struct{}
+
+// Meters implements capabilities.UsageReporter.
+func (usageReporter) Meters() []capabilities.UsageMeter {
+	return []capabilities.UsageMeter{
+		{Name: "web.sites", Title: "Sites", Description: "Websites and web applications, staging sites included", Unit: capabilities.UsageCount, Kind: Site.Name()},
+		{Name: "web.previews", Title: "Preview deployments", Description: "Previews of branches of sites deployed from Git", Unit: capabilities.UsageCount, Kind: Preview.Name()},
+		{Name: "web.disk", Title: "Site files", Description: "The space the account's sites' files take, their releases included", Unit: capabilities.UsageBytes},
+	}
+}
+
+// Usage implements capabilities.UsageReporter.
+func (usageReporter) Usage(ctx context.Context, rd store.Reader, acct store.ID) ([]capabilities.UsageMeasurement, error) {
+	now := time.Now().UTC()
+	scope := store.AccountScope(acct)
+	var sites, disk int64
+	if err := eachSite(ctx, rd, store.Query{Scope: &scope}, func(s *store.Object[SiteSpec, SiteStatus]) {
+		sites++
+		disk += s.Status.DiskBytes
+	}); err != nil {
+		return nil, err
+	}
+	previews, _, err := Preview.List(ctx, rd, store.Query{Kind: Preview.Name(), Scope: &scope, Limit: store.MaxLimit})
+	if err != nil {
+		return nil, err
+	}
+	n := int64(0)
+	for _, p := range previews {
+		if !p.Deleted() {
+			n++
+		}
+	}
+	return []capabilities.UsageMeasurement{
+		{Meter: "web.sites", Value: sites, At: now},
+		{Meter: "web.previews", Value: n, At: now},
+		{Meter: "web.disk", Value: disk, At: now},
+	}, nil
+}
+
+// siteExclude is what of a site's directory isn't worth keeping: what is
+// rebuilt or fetched again.
+var siteExclude = []string{"tmp", ".home", ".racksail/repo", ".racksail/uploads", ".racksail/downloads", "previews", "releases/*.checkout"}
+
+// backups say what data belongs to sites: their directory, but what is
+// fetched or built again.
+func backups() []capabilities.Backup {
+	return []capabilities.Backup{{
+		Kind: Site.Name(),
+		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+			s, err := Site.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			if s.Status.Dir == "" {
+				return nil, nil
+			}
+			return []string{s.Status.Dir}, nil
+		},
+		Exclude: siteExclude,
+	}}
+}
+
+// accountArchive implements capabilities.AccountArchive for sites and their
+// scheduled jobs.
+type accountArchive struct{ m *Module }
+
+// Kinds implements capabilities.AccountArchive.
+func (a accountArchive) Kinds() []string { return []string{Site.Name()} }
+
+// Types implements capabilities.AccountArchive.
+func (a accountArchive) Types() []capabilities.ItemType {
+	return []capabilities.ItemType{capabilities.ItemSite, capabilities.ItemCronJob}
+}
+
+// siteItemKey is a site's key in archives.
+func siteItemKey(s SiteSpec) string { return "site:" + siteTitle(s) }
+
+// itemRuntime is the runtime archives name for a stack.
+func itemRuntime(s Stack) string {
+	switch s {
+	case StackPHP, StackApache:
+		return "php"
+	case StackNode, StackBun, StackDeno:
+		return "node"
+	case StackPython:
+		return "python"
+	case StackRuby:
+		return "ruby"
+	}
+	return "static"
+}
+
+// Export implements capabilities.AccountArchive.
+func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
+	s, err := Site.Decode(r)
+	if err != nil {
+		return capabilities.ArchiveExport{}, err
+	}
+	key := siteItemKey(s.Spec)
+	item := capabilities.ArchiveItem{
+		Type: capabilities.ItemSite, Key: key, Title: siteTitle(s.Spec), Resource: s.ID,
+		Site: &capabilities.SiteItem{
+			Runtime: itemRuntime(s.Spec.Stack), RuntimeVersion: s.Spec.Runtime.Version, Root: s.Spec.Root,
+			Htaccess: s.Spec.Stack == StackApache,
+		},
+	}
+	if len(s.Spec.Domains) > 0 {
+		item.Site.Domain = s.Spec.Domains[0].Name
+		for _, d := range s.Spec.Domains[1:] {
+			item.Site.Aliases = append(item.Site.Aliases, d.Name)
+		}
+	} else {
+		item.Site.Domain = s.Spec.Name
+	}
+	if s.Spec.Database != "" {
+		if db, err := rd.Get(ctx, s.Spec.Database); err == nil {
+			var named struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(db.Spec, &named) == nil && named.Name != "" {
+				item.Site.Databases = []string{"database:" + named.Name}
+			}
+		}
+	}
+	var exp capabilities.ArchiveExport
+	if s.Status.Dir != "" {
+		name := archiveFileName(s.Spec.Name)
+		item.Data = []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar, SizeBytes: s.Status.DiskBytes}}
+		exp.Contents = append(exp.Contents, capabilities.ArchiveContent{
+			Type: capabilities.ContentFiles, Resource: s.ID, Item: key, Name: "files", Path: "data/web/" + name, Format: capabilities.FormatTar,
+		})
+		exp.Steps = append(exp.Steps, PackSite.Step(PackSiteInput{Site: SiteDir{Account: accountOfDir(s.Status.Dir), Name: s.Spec.Name}, Dest: path.Join(dir, "data", "web", name), Exclude: siteExclude}))
+	}
+	exp.Items = append(exp.Items, item)
+	for _, j := range s.Spec.Schedules {
+		exp.Items = append(exp.Items, capabilities.ArchiveItem{
+			Type: capabilities.ItemCronJob, Key: "cron:" + s.Spec.Name + ":" + j.Name, Title: j.Name, Resource: s.ID,
+			CronJob: &capabilities.CronJobItem{Schedule: j.When, Command: j.Command, Site: key},
+		})
+	}
+	svc := a.m.svc()
+	for field, ref := range map[string]string{"secrets": s.Spec.Secrets, "rules.credentials": s.Spec.Rules.Credentials, "source.git.deployKey": s.Spec.Source.Git.DeployKey, "source.git.webhookSecret": s.Spec.Source.Git.WebhookSecret} {
+		if ref == "" || svc == nil || svc.Secrets == nil {
+			continue
+		}
+		data, err := svc.Secrets.Get(ctx, secrets.Ref(ref))
+		if err != nil {
+			return capabilities.ArchiveExport{}, err
+		}
+		exp.Secrets = append(exp.Secrets, capabilities.ArchiveSecret{Item: key, Name: "spec." + field, Value: string(data)})
+	}
+	slices.SortFunc(exp.Secrets, func(x, y capabilities.ArchiveSecret) int { return strings.Compare(x.Name, y.Name) })
+	return exp, nil
+}
+
+// archiveFileName is the name of a site's files in an archive.
+func archiveFileName(site string) string { return site + ".tar.gz" }
+
+// accountOfDir is the account a site's directory belongs to.
+func accountOfDir(dir string) string {
+	rest := strings.TrimPrefix(dir, system.AccountsDir+"/")
+	acct, _, _ := strings.Cut(rest, "/")
+	return acct
+}
+
+var nameCleaner = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// siteNameFor makes a site's short name from a domain.
+func siteNameFor(domain string, taken map[string]bool) string {
+	base := strings.TrimPrefix(strings.ToLower(domain), "www.")
+	if i := strings.IndexByte(base, '.'); i > 0 {
+		base = base[:i]
+	}
+	base = strings.Trim(nameCleaner.ReplaceAllString(base, "-"), "-")
+	if base == "" || base[0] < 'a' || base[0] > 'z' {
+		base = "site-" + base
+	}
+	if len(base) > 28 {
+		base = strings.TrimRight(base[:28], "-")
+	}
+	name := base
+	for i := 2; taken[name]; i++ {
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+	taken[name] = true
+	return name
+}
+
+// Import implements capabilities.AccountArchive.
+func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
+	if err := req.Validate(); err != nil {
+		return capabilities.ArchivePlan{}, err
+	}
+	plan := capabilities.ArchivePlan{IDs: map[string]store.ID{}}
+	taken := map[string]bool{}
+	if err := eachSite(ctx, rd, store.Query{Scope: &req.Scope}, func(s *store.Object[SiteSpec, SiteStatus]) { taken[s.Spec.Name] = true }); err != nil {
+		return plan, err
+	}
+	acct, err := accountSlug(ctx, rd, req.Scope.ID)
+	if err != nil {
+		return plan, err
+	}
+	jobs := map[string][]Schedule{}
+	for _, it := range req.Items {
+		if it.Type == capabilities.ItemCronJob && it.CronJob.Site != "" {
+			words := it.CronJob
+			jobs[words.Site] = append(jobs[words.Site], Schedule{Name: jobName(it.Key, len(jobs[words.Site])), When: words.Schedule, Command: words.Command})
+		}
+	}
+	for _, it := range req.Items {
+		switch it.Type {
+		case capabilities.ItemCronJob:
+			if it.CronJob.Site == "" {
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "a scheduled job comes over with its site, and this one has none"})
+			}
+			continue
+		case capabilities.ItemSite:
+		default:
+			continue
+		}
+		spec, err := a.siteSpec(it, req, taken)
+		if err != nil {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: err.Error()})
+			continue
+		}
+		for _, j := range jobs[it.Key] {
+			if _, err := checkCommand(j.Command); err != nil {
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: "cron:" + j.Name, Reason: err.Error()})
+				continue
+			}
+			if _, err := calendarEvents(j.When); err != nil {
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: "cron:" + j.Name, Reason: err.Error()})
+				continue
+			}
+			spec.Schedules = append(spec.Schedules, j)
+		}
+		id := store.NewID("site")
+		change := changeset.Change{Op: changeset.OpCreate, Kind: Site.Name(), ID: id, Scope: req.Scope, Spec: mustJSON(spec)}
+		if it.Resource != "" {
+			if res, ok := req.Resources[it.Resource]; ok {
+				// Reserved labels name the other server's resources, and only
+				// the panel sets them.
+				change.Labels = store.UnreservedLabels(res.Labels)
+			}
+			for _, s := range req.Secrets {
+				field, ok := strings.CutPrefix(s.Name, "spec.")
+				if s.Item == it.Key && ok && slices.Contains([]string{"secrets", "rules.credentials", "source.git.deployKey", "source.git.webhookSecret"}, field) {
+					if change.Secrets == nil {
+						change.Secrets = map[string]string{}
+					}
+					change.Secrets[field] = s.Value
+				}
+			}
+		}
+		plan.Changes = append(plan.Changes, change)
+		plan.IDs[it.Key] = id
+		if d, ok := req.DataOf(it.Key, "files"); ok {
+			plan.Steps = append(plan.Steps, ImportFiles.Step(ImportFilesInput{
+				Site: SiteDir{Account: acct, Name: spec.Name}, From: d.Path, Unpacked: d.Unpacked, Live: spec.Source.Type == SourceDirect,
+			}))
+		}
+	}
+	return plan, nil
+}
+
+// jobName names an imported scheduled job.
+func jobName(key string, n int) string {
+	name := strings.Trim(nameCleaner.ReplaceAllString(strings.ToLower(key[strings.LastIndexByte(key, ':')+1:]), "-"), "-")
+	if name == "" || name[0] < 'a' || name[0] > 'z' || len(name) > 24 {
+		name = fmt.Sprintf("job-%d", n+1)
+	}
+	return name
+}
+
+// siteSpec turns a site item into a site's settings: as they were, for an
+// archive Racksail made, and from what the item says for one a migration
+// read.
+func (a accountArchive) siteSpec(it capabilities.ArchiveItem, req capabilities.ArchiveImport, taken map[string]bool) (SiteSpec, error) {
+	if it.Resource != "" {
+		if res, ok := req.Resources[it.Resource]; ok && res.Kind == Site.Name() {
+			var spec SiteSpec
+			if err := json.Unmarshal(res.Spec, &spec); err != nil {
+				return spec, fmt.Errorf("the site's settings can't be read: %w", err)
+			}
+			for i := range spec.Domains {
+				spec.Domains[i].Name = req.Domain(spec.Domains[i].Name)
+			}
+			if taken[spec.Name] {
+				spec.Name = siteNameFor(spec.Name+".x", taken)
+			}
+			taken[spec.Name] = true
+			spec.Port, spec.Database, spec.Staging, spec.Release = 0, "", nil, ""
+			// The files come back in place; the next deploy builds releases again.
+			spec.Source.Type = SourceDirect
+			spec.Source.Git = GitSource{}
+			spec.Build, spec.Hooks = BuildSettings{}, DeployHooks{}
+			spec.Secrets, spec.Rules.Credentials = "", ""
+			if dbs := it.Site.Databases; len(dbs) > 0 {
+				spec.Database = req.IDs[dbs[0]]
+			}
+			return spec, nil
+		}
+	}
+	s := it.Site
+	domain := req.Domain(s.Domain)
+	spec := SiteSpec{Name: siteNameFor(domain, taken), Root: s.Root, Source: SiteSource{Type: SourceDirect}}
+	if checkHost(domain) == nil {
+		spec.Domains = append(spec.Domains, SiteDomain{Name: domain})
+	}
+	for _, alias := range s.Aliases {
+		if name := req.Domain(alias); checkHost(name) == nil && name != domain {
+			spec.Domains = append(spec.Domains, SiteDomain{Name: name})
+		}
+	}
+	switch s.Runtime {
+	case "php":
+		spec.Stack = StackPHP
+		if s.Htaccess {
+			spec.Stack = StackApache
+		}
+	case "node":
+		spec.Stack = StackNode
+	case "python":
+		spec.Stack = StackPython
+	case "ruby":
+		spec.Stack = StackRuby
+	default:
+		spec.Stack = StackStatic
+	}
+	if name := stackRuntime[spec.Stack]; name != "" {
+		info, _ := runtimeInfo(name)
+		if _, ok := info.line(s.RuntimeVersion); ok {
+			spec.Runtime.Version = s.RuntimeVersion
+		} else {
+			spec.Runtime.Version = info.defaultLine().Version
+		}
+	}
+	if dbs := s.Databases; len(dbs) > 0 {
+		spec.Database = req.IDs[dbs[0]]
+	}
+	return spec, nil
+}
+
+// PackSiteInput packs a site's files into an archive's directory.
+type PackSiteInput struct {
+	Site    SiteDir  `json:"site" doc:"The site"`
+	Dest    string   `json:"dest" doc:"The archive file to write, in an archive's directory"`
+	Exclude []string `json:"exclude,omitempty" doc:"What to leave out, as patterns of paths within the site's directory"`
+}
+
+// archiveRoots are where archives are made: the panel's state and the
+// accounts' area, where backups and migrations stage them.
+var archiveRoots = []string{system.StateDir + "/", system.AccountsDir + "/", "/srv/racksail/"}
+
+// Validate checks the input.
+func (in PackSiteInput) Validate() error {
+	if err := in.Site.Validate(); err != nil {
+		return err
+	}
+	if path.Clean(in.Dest) != in.Dest || !slices.ContainsFunc(archiveRoots, func(r string) bool { return strings.HasPrefix(in.Dest, r) }) ||
+		!strings.HasSuffix(in.Dest, ".tar.gz") || strings.HasPrefix(in.Dest, in.Site.Path()+"/") {
+		return fmt.Errorf("archive %q must be a .tar.gz in an archive's directory outside the site", in.Dest)
+	}
+	for _, p := range in.Exclude {
+		if _, err := path.Match(p, ""); err != nil || len(p) > 256 {
+			return fmt.Errorf("exclude pattern %q", p)
+		}
+	}
+	return nil
+}
+
+// PackSite packs a site's directory, without following links, into an
+// archive's directory.
+var PackSite = agent.Register(agent.Def[PackSiteInput, agent.ArchiveResult]{
+	Name:        "web.PackSite",
+	Summary:     "Pack a site's files",
+	Description: "Packs a site's directory into a tar.gz in an archive's directory, keeping links as links and leaving out what is fetched or built again.",
+	Effects: func(in PackSiteInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Dest}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in PackSiteInput) (agent.ArchiveResult, error) {
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: in.Dest}
+		if env.Check {
+			return agent.ArchiveResult{Result: agent.Changed(effect)}, nil
+		}
+		dir := in.Site.Path()
+		tree, err := env.System.Files.OpenTree(ctx, dir)
+		if err != nil {
+			return agent.ArchiveResult{}, err
+		}
+		defer tree.Close()
+		tmp := ".racksail/pack-" + shortID(store.NewID("x")) + ".tar.gz"
+		stats, err := system.Pack(ctx, tree, system.PackSpec{
+			Source: ".", Dest: tmp, Format: system.ArchiveFormat("tar.gz"), Exclude: append(slices.Clone(in.Exclude), ".racksail/pack-*"), Perm: 0o600,
+		})
+		if err != nil {
+			_ = tree.Remove(tmp)
+			return agent.ArchiveResult{}, err
+		}
+		defer tree.Remove(tmp)
+		r, err := tree.Open(tmp)
+		if err != nil {
+			return agent.ArchiveResult{}, err
+		}
+		defer r.Close()
+		root := env.System.Files.Beneath(path.Dir(in.Dest))
+		if err := mkdirAll(ctx, root, path.Dir(in.Dest), system.Owner{}); err != nil {
+			return agent.ArchiveResult{}, err
+		}
+		if err := root.WriteFrom(ctx, in.Dest, r, 0o600, system.Owner{}); err != nil {
+			return agent.ArchiveResult{}, err
+		}
+		effect.DiskBytes = stats.Bytes
+		return agent.ArchiveResult{Result: agent.Changed(effect), Stats: stats}, nil
+	},
+})
+
+// ImportFilesInput puts a site's files in place from an archive or a
+// migration's staging.
+type ImportFilesInput struct {
+	Site SiteDir `json:"site" doc:"The site"`
+	// From is a .tar.gz, or a directory when Unpacked.
+	From     string `json:"from" doc:"The archive file, or the directory of files when unpacked"`
+	Unpacked bool   `json:"unpacked,omitempty" doc:"Whether From is a directory of the files"`
+	// Live puts them where a site edited in place keeps its files.
+	Live bool `json:"live,omitempty" doc:"Whether they go where a site edited in place keeps its files, rather than the whole site's directory"`
+}
+
+// Validate checks the input.
+func (in ImportFilesInput) Validate() error {
+	if err := in.Site.Validate(); err != nil {
+		return err
+	}
+	if path.Clean(in.From) != in.From || !slices.ContainsFunc(archiveRoots, func(r string) bool { return strings.HasPrefix(in.From, r) }) ||
+		strings.HasPrefix(in.From, in.Site.Path()) {
+		return fmt.Errorf("%q isn't an archive's or a migration's", in.From)
+	}
+	return nil
+}
+
+// ImportFiles puts imported files in a site's directory.
+var ImportFiles = agent.Register(agent.Def[ImportFilesInput, agent.Result]{
+	Name:    "web.ImportFiles",
+	Summary: "Put a site's imported files in place",
+	Description: "Unpacks a site's files from an archive, or copies them from a migration's staging, into the site's directory, " +
+		"owned by its account, never following a link out of either.",
+	Effects: func(in ImportFilesInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "unpack", Target: in.Site.Path(), Source: in.From}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in ImportFilesInput) (agent.Result, error) {
+		effect := system.Effect{Type: system.EffectFile, Action: "unpack", Target: in.Site.Path(), Source: in.From}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		dest := in.Site.Path()
+		if in.Live {
+			dest = path.Join(dest, "files")
+		}
+		files := env.System.Files.Beneath(path.Dir(in.Site.Path()))
+		if err := mkdirAll(ctx, files, dest, in.Site.owner()); err != nil {
+			return agent.Result{}, err
+		}
+		if in.Unpacked {
+			src := env.System.Files.Beneath(path.Dir(in.From))
+			if err := copyAcross(ctx, src, files, in.From, dest, in.Site.owner()); err != nil {
+				return agent.Result{}, err
+			}
+			return agent.Changed(effect), nil
+		}
+		archive, err := env.System.Files.Beneath(path.Dir(in.From)).Open(ctx, in.From)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		defer archive.Close()
+		// The archive is copied next to where it unpacks, so unpacking
+		// reads it from inside the same tree it writes to.
+		tree, err := env.System.Files.OpenTree(ctx, path.Dir(dest))
+		if err != nil {
+			return agent.Result{}, err
+		}
+		defer tree.Close()
+		tmp := system.TreeTempPrefix + "import-" + path.Base(dest) + ".tar.gz"
+		if _, err := tree.Create(tmp, archive, 0o600, system.Owner{}); err != nil {
+			return agent.Result{}, err
+		}
+		defer tree.Remove(tmp)
+		if _, err := system.Unpack(ctx, tree, system.UnpackSpec{Archive: tmp, Dest: path.Base(dest), Format: system.FormatTarGz, Owner: in.Site.owner(), Merge: true}); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), nil
+	},
+})
+
+// copyAcross copies a directory from one view to another, without
+// following links.
+func copyAcross(ctx context.Context, from, to system.Files, src, dst string, owner system.Owner) error {
+	info, err := from.Stat(ctx, src)
+	if err != nil {
+		return err
+	}
+	switch {
+	case info.IsSymlink():
+		return to.Symlink(ctx, info.Target, dst)
+	case info.IsDir():
+		if err := to.Mkdir(ctx, dst, 0o750, owner); err != nil && !errors.Is(err, system.ErrExists) {
+			return err
+		}
+		entries, err := from.ReadDir(ctx, src)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			name := path.Base(e.Path)
+			if err := copyAcross(ctx, from, to, path.Join(src, name), path.Join(dst, name), owner); err != nil {
+				return err
+			}
+		}
+		return nil
+	case info.Mode.IsRegular():
+		r, err := from.Open(ctx, src)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		return to.WriteFrom(ctx, dst, r, info.Perm(), owner)
+	}
+	return nil
+}
+
+// accountSlug is an account's short name.
+func accountSlug(ctx context.Context, rd store.Reader, id store.ID) (string, error) {
+	r, err := rd.Get(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	var spec struct {
+		Slug string `json:"slug"`
+	}
+	if err := json.Unmarshal(r.Spec, &spec); err != nil || spec.Slug == "" {
+		return "", fmt.Errorf("account %s has no short name", id)
+	}
+	return spec.Slug, nil
+}

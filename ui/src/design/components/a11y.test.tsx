@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Inbox } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import type { ChangeSet, Job } from "@/lib/changes";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { renderWithProviders } from "@/test/render";
 import { ChangePreview } from "./change-preview";
 import { Sparkline } from "./charts/sparkline";
@@ -51,7 +51,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 // axe checks what jsdom can show: names, roles, states and relations. The
 // theme checks cover color contrast for every pairing the tokens make.
 describe("the components' accessibility", () => {
-  it("is checked by a check that finds problems", async () => {
+  it("is checked by a check that finds problems", { timeout: axeTimeout(1) }, async () => {
     const { container } = renderWithProviders(
       <div>
         <input />
@@ -63,7 +63,7 @@ describe("the components' accessibility", () => {
     expect(found.some((v) => v.startsWith("button-name:"))).toBe(true);
   });
 
-  it("holds for controls and displays", async () => {
+  it("holds for controls and displays", { timeout: axeTimeout(1) }, async () => {
     const { container } = renderWithProviders(
       <main>
         <Logo label="Racksail" />
@@ -161,7 +161,7 @@ describe("the components' accessibility", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it("holds for dialogs and menus while open", async () => {
+  it("holds for dialogs and menus while open", { timeout: axeTimeout(3) }, async () => {
     const user = userEvent.setup();
     const { unmount } = renderWithProviders(
       <Dialog defaultOpen>
@@ -208,7 +208,9 @@ describe("the components' accessibility", () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
-  it("holds for tables, forms, change previews, jobs, charts and the editor", async () => {
+  it("holds for tables, forms, change previews, jobs, charts and the editor", {
+    timeout: axeTimeout(3),
+  }, async () => {
     const user = userEvent.setup();
     const changeSet: ChangeSet = {
       id: "chg_1",
@@ -287,6 +289,9 @@ describe("the components' accessibility", () => {
       <JobsDrawer open onOpenChange={() => {}} jobs={[job]} renderLog={() => null} />,
     );
     await screen.findByRole("dialog", { name: "Jobs" });
-    await waitFor(async () => expect(await axeViolations(document.body)).toEqual([]));
+    // waitFor gives up after a second by default, which one run can take on CI.
+    await waitFor(async () => expect(await axeViolations(document.body)).toEqual([]), {
+      timeout: axeTimeout(1),
+    });
   });
 });

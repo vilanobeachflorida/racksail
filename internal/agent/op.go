@@ -40,6 +40,11 @@ type Env struct {
 	// Caller is who asked, for the audit trail: "local", or the identity
 	// of a remote panel.
 	Caller string
+	// InProcess says the call comes from the agent's own process, as the
+	// installer's and the self-update code's do, rather than over the
+	// agent's socket, as the panel's do, or from another server. Only such
+	// callers run local operations and make the platform's own users.
+	InProcess bool
 }
 
 // remember records what an operation put on the machine for its owner, so
@@ -129,7 +134,7 @@ func Changed(effects ...system.Effect) Result { return Result{Changed: true, Eff
 // Def defines an operation.
 type Def[In Input, Out any] struct {
 	// Name is CamelCase. Core operations have bare names ("WriteFile");
-	// module operations are prefixed with the module ("dns.ReloadZones").
+	// module operations are prefixed with the module ("dns.ReloadZone").
 	Name string
 	// Summary and Description document the operation in the agent protocol.
 	Summary     string

@@ -869,12 +869,27 @@ func (in DiskInput) Validate() error {
 	return nil
 }
 
-// DiskHealth reads a disk's SMART report.
+// smartPackage provides smartctl, which Debian 13 doesn't install by
+// default.
+const smartPackage = "smartmontools"
+
+// DiskHealth reads a disk's SMART report. A read changes nothing, so it
+// doesn't install smartmontools itself; it says that it's missing, and a
+// self-test installs it.
 var DiskHealth = Register(Def[DiskInput, system.SMARTReport]{
-	Name:     "DiskHealth",
-	Summary:  "Read a disk's health",
+	Name:    "DiskHealth",
+	Summary: "Read a disk's health",
+	Description: "Reads a disk's SMART report with smartctl, from smartmontools, which Debian doesn't install by default: " +
+		"StartDiskSelfTest installs it the first time, and until then the report is refused as not found.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in DiskInput) (system.SMARTReport, error) {
+		installed, err := env.System.Packages.Installed(ctx, smartPackage)
+		if err != nil {
+			return system.SMARTReport{}, err
+		}
+		if len(installed) == 0 {
+			return system.SMARTReport{}, ErrNotFound.New("op", "DiskHealth", "reason", "smartmontools isn't installed, which a disk self-test installs")
+		}
 		return env.System.Disks.SMART(ctx, in.Name)
 	},
 })
@@ -888,19 +903,25 @@ type SelfTestInput struct {
 // Validate implements Input.
 func (in SelfTestInput) Validate() error { return DiskInput{Name: in.Name}.Validate() }
 
-// StartDiskSelfTest starts a SMART self-test, as burn-in and health checks do.
+// StartDiskSelfTest starts a SMART self-test, as burn-in and health checks
+// do, installing smartmontools the first time.
 var StartDiskSelfTest = Register(Def[SelfTestInput, Result]{
-	Name:    "StartDiskSelfTest",
-	Summary: "Start a disk self-test",
+	Name:        "StartDiskSelfTest",
+	Summary:     "Start a disk self-test",
+	Description: "Starts a disk's short or long SMART self-test with smartctl, installing smartmontools first when it isn't there.",
 	Effects: func(in SelfTestInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "self-test", Target: in.Name}}
 	},
 	Run: func(ctx context.Context, env *Env, in SelfTestInput) (Result, error) {
-		effect := system.Effect{Type: system.EffectStorage, Action: "self-test", Target: in.Name}
-		if env.Check {
-			return Changed(effect), nil
+		pkg, err := ensurePackage(ctx, env, smartPackage)
+		if err != nil {
+			return Result{}, err
 		}
-		return Changed(effect), env.System.Disks.SelfTest(ctx, in.Name, in.Long)
+		effects := append(pkg, system.Effect{Type: system.EffectStorage, Action: "self-test", Target: in.Name})
+		if env.Check {
+			return Changed(effects...), nil
+		}
+		return Changed(effects...), env.System.Disks.SelfTest(ctx, in.Name, in.Long)
 	},
 })
 

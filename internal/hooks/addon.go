@@ -192,7 +192,7 @@ var ReservedNamespaces = []string{
 	"settings", "jobs", "changes", "events", "search", "resources", "addons", "users", "accounts", "roles", "audit",
 	// The first parts of the paths of the API's own operations.
 	"health", "version", "operations", "kinds", "changesets", "stream", "metrics", "inbox",
-	"notifications", "catalog", "hooks", "rules", "modules", "auth", "me", "session",
+	"notifications", "catalog", "hooks", "rules", "modules", "auth", "me", "session", "themes",
 }
 
 // ParseAddonManifest reads and checks an addon.yaml: against the schema,

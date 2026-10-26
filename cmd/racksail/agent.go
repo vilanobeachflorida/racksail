@@ -45,7 +45,7 @@ func newAgentCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log := newLogger(os.Stderr, cfg.Log)
+			log := useLogger(os.Stderr, cfg.Log)
 			if err := checkRegistries(); err != nil {
 				return err
 			}

@@ -241,6 +241,18 @@ func TestRetryingAJobOnce(t *testing.T) {
 	if resp := s.call("owner", "POST", path, nil, nil, "Idempotency-Key", "retry-2"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("another retry of the job that is gone = %d %s", resp.StatusCode, bodyOf(resp))
 	}
+	// So does canceling: once the job it canceled is gone, the same request
+	// still answers with the job as the first one did.
+	if _, err := s.db.Exec(ctx, `DELETE FROM jobs WHERE id = ?`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	var canceled jobs.Job
+	if resp := s.call("owner", "POST", "/api/v1/jobs/"+string(first.ID)+"/cancel", nil, &canceled, "Idempotency-Key", "cancel-1"); resp.StatusCode != http.StatusOK || canceled.ID != first.ID {
+		t.Errorf("the same cancel once the job is gone = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if resp := s.call("owner", "POST", "/api/v1/jobs/"+string(first.ID)+"/cancel", nil, nil, "Idempotency-Key", "cancel-2"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("another cancel of the job that is gone = %d %s", resp.StatusCode, bodyOf(resp))
+	}
 }
 
 // A dry run of a job's controls checks the request and answers with the

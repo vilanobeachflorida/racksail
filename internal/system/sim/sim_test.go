@@ -144,13 +144,13 @@ func TestUsers(t *testing.T) {
 	if su, _ := u.LookupUser(ctx, "racksail-addon"); su.UID < 100 || su.UID > 999 {
 		t.Errorf("system uid = %d", su.UID)
 	}
-	if err := u.DeleteUser(ctx, "blog", false); err != nil {
+	if err := u.DeleteUser(ctx, "blog"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := u.LookupGroup(ctx, "blog"); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("private group should go with the user: %v", err)
 	}
-	if err := u.DeleteUser(ctx, "root", false); err == nil {
+	if err := u.DeleteUser(ctx, "root"); err == nil {
 		t.Error("deleting root should fail")
 	}
 }
@@ -580,6 +580,25 @@ func TestExecAndFailures(t *testing.T) {
 	}
 	if _, err := b.Exec.Run(ctx, system.Command{Path: "knotc"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("relative program path: %v", err)
+	}
+	m.SetProgram("/usr/bin/cat", func(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+		return system.Output{Stdout: cmd.Stdin}, nil
+	})
+	if err := b.Files.WriteFile(ctx, "/root/input.sql", []byte("SELECT 1;\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = b.Exec.Run(ctx, system.Command{Path: "/usr/bin/cat", StdinFile: "/root/input.sql", User: "nobody"})
+	if err != nil || string(out.Stdout) != "SELECT 1;\n" {
+		t.Errorf("standard input from a file = %q, %v", out.Stdout, err)
+	}
+	if err := b.Files.Symlink(ctx, "/root/input.sql", "/root/link.sql"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Exec.Run(ctx, system.Command{Path: "/usr/bin/cat", StdinFile: "/root/link.sql"}); err == nil {
+		t.Error("standard input should never come through a link")
+	}
+	if _, err := b.Exec.Run(ctx, system.Command{Path: "/usr/bin/cat", Stdin: []byte("x"), StdinFile: "/root/input.sql"}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("standard input given twice: %v", err)
 	}
 
 	boom := errors.New("simulated failure")

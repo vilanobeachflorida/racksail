@@ -69,6 +69,16 @@ func (s Shared) Port(port string) (string, bool) { m, ok := s.ports[port]; retur
 
 func portName(p Port) string { return fmt.Sprintf("%s/%d", p.Protocol, p.Port) }
 
+// PortKeeper is implemented by what the panel keeps firewall openings for
+// itself, whichever modules are on, as the edge's ports while it publishes
+// modules' web interfaces (Services.Publishing). Turning a module off
+// leaves those ports open, as it leaves another module's.
+type PortKeeper interface {
+	// KeptPorts returns the ports, such as tcp/443, that what rd shows
+	// keeps open, each with the name of what keeps it.
+	KeptPorts(ctx context.Context, rd store.Reader) (map[string]string, error)
+}
+
 // keepsSoftware reports whether a module uses its software in the planned
 // state rd shows: it is meant to be on, or it was turned off keeping
 // resources and hasn't been removed.
@@ -133,6 +143,17 @@ func (m *Manager) shared(ctx context.Context, rd store.Reader, id string) (Share
 		}
 		for _, p := range o.Ports {
 			add(s.ports, portName(p), o.Name)
+		}
+	}
+	if svc := m.opts.Services; svc != nil {
+		if keeper, ok := svc.Publishing.(PortKeeper); ok {
+			ports, err := keeper.KeptPorts(ctx, rd)
+			if err != nil {
+				return Shared{}, err
+			}
+			for port, by := range ports {
+				add(s.ports, port, by)
+			}
 		}
 	}
 	return s, nil

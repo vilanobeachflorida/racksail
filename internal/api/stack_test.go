@@ -30,6 +30,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // The sample kind the API tests run against: a static site whose page the
@@ -152,6 +153,7 @@ type stack struct {
 	authz    *auth.RoleAuthorizer
 	inbox    *inbox.Service
 	identity *identity.Service
+	themes   *themes.Service
 	owners   *account.Ownership
 	account  store.ID
 	// reseller owns the account the stack makes.
@@ -194,7 +196,7 @@ func newStackWith(t *testing.T, limits RateLimit, mods *modules.Registry) *stack
 	}
 	t.Cleanup(func() { db.Close() })
 	kinds := store.NewKindRegistry()
-	for _, k := range []store.Kind{siteKind, webhook.Kind, account.Kind, identity.PolicyKind, identity.ProviderKind, identity.UserKind} {
+	for _, k := range []store.Kind{siteKind, webhook.Kind, account.Kind, identity.PolicyKind, identity.ProviderKind, identity.UserKind, themes.Kind} {
 		if err := kinds.Register(k); err != nil {
 			t.Fatal(err)
 		}
@@ -258,6 +260,12 @@ func newStackWith(t *testing.T, limits RateLimit, mods *modules.Registry) *stack
 	}); err != nil {
 		t.Fatal(err)
 	}
+	s.themes = themes.New(themes.Options{Files: themes.NewMemoryFiles(), Store: st, Log: slog.New(slog.DiscardHandler)})
+	for _, h := range s.themes.Hooks() {
+		if err := registry.Register(h); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s.hooks = registry
 	runner := &reconcile.Runner{Store: st, Agent: agentClient, Registry: recs, Secrets: vault, Events: log, Log: slog.New(slog.DiscardHandler)}
 	s.owners = account.NewOwnership(st, owners{s.account: s.reseller})
@@ -304,16 +312,35 @@ func newStackWith(t *testing.T, limits RateLimit, mods *modules.Registry) *stack
 		}
 	}
 	go runner.Run(ctx, time.Hour)
+	// The webhook dispatcher starts with the events published once it
+	// knows where it starts, and the reconcile queue's first pass queues
+	// what the store holds as it starts. Waiting for both keeps the
+	// dispatcher from passing over what a test publishes next, and the
+	// pass from reconciling again a resource a test creates and expects to
+	// stay as its change set left it.
+	awaitStart(t, "the webhook dispatcher didn't start", func() bool { return dispatcher.Check(ctx) == nil })
+	awaitStart(t, "the reconcile queue didn't make its first pass", func() bool { return runner.Stats().Resyncs > 0 })
 	s.server = New(Options{
 		Auth: testAuth{actors: s.actors, identity: s.identity}, Modules: mods, Identity: s.identity, Accounts: s.owners,
 		Services: &modules.Services{
 			Store: st, Kinds: kinds, Pipeline: engine, Jobs: q, Events: log, Audit: log, Agent: agentClient, Secrets: vault, Authorizer: authz,
 		},
-		Timeline: log, Webhooks: dispatcher, Inbox: s.inbox, RateLimit: limits, Log: slog.New(slog.DiscardHandler),
+		Timeline: log, Webhooks: dispatcher, Inbox: s.inbox, RateLimit: limits, Themes: s.themes, Log: slog.New(slog.DiscardHandler),
 	})
 	s.http = httptest.NewServer(s.server.Handler())
 	t.Cleanup(s.http.Close)
 	return s
+}
+
+// awaitStart waits until something the stack runs in the background has
+// started, as ok says, and fails the test with failure if it doesn't.
+func awaitStart(t *testing.T, failure string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal(failure)
+		}
+	}
 }
 
 // newAccount puts an account straight in the store, a customer of reseller

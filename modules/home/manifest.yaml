@@ -57,5 +57,5 @@ upstream:
       packages: [lm-sensors]
     install: The first time hardware sensors are read.
 capabilities:
-  provides: [home.vpn, home.ups, home.sso]
+  provides: [home.vpn, home.ups, home.sso, monitoring.targets]
   needs: [network.firewall]

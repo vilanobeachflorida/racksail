@@ -2,6 +2,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { type IntlShape, useIntl } from "react-intl";
+import { useShowOnScreen } from "@/app/contributions";
 import { usePermission } from "@/app/modules";
 import { DataTable } from "@/design/components/data-table/data-table";
 import type { CellValue, Column } from "@/design/components/data-table/model";
@@ -211,6 +212,7 @@ export default function KindList() {
   const newPath = kind ? `${kindPath(kind)}/new` : "";
   const ids = useMemo(() => (list.data?.items ?? []).map((r) => r.id), [list.data]);
   const addonColumns = useAddonColumns(kind?.name, ids);
+  useShowOnScreen(kind ? { kind: kind.name } : null);
 
   // Commands link to a kind's list with ?new=1 to create one.
   useEffect(() => {
@@ -362,7 +364,7 @@ export default function KindList() {
           empty={
             <EmptyState
               title={intl.formatMessage(m.empty, { kinds: kindNouns(intl, kind) })}
-              description={intl.formatMessage(m.emptyHelp, { kind: kindNoun(intl, kind) })}
+              description={intl.formatMessage(m.emptyHelp)}
               action={create}
             />
           }

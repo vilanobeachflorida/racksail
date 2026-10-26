@@ -318,7 +318,7 @@ function Audit() {
         />
       ) : null}
       {rows.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="relative overflow-x-auto rounded-lg border border-border">
           <Table aria-label={intl.formatMessage(t.auditTitle)}>
             <TableHeader>
               <TableRow>

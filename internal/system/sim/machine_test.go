@@ -298,6 +298,33 @@ func TestInstallArchiveVerifiesAndUnpacks(t *testing.T) {
 	}
 }
 
+func TestInstallFileDownload(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	tool := []byte("<?php echo 'tool';")
+	sum := sha256.Sum256(tool)
+	url := "https://vendor.test/download/2.1.0/tool.phar"
+	m.SetDownload(url, tool)
+	a := system.Archive{URL: url, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(tool)), Format: system.FormatFile, File: "tool.phar", Dest: "/opt/racksail/runtimes/tool/2.1.0"}
+	if err := b.Packages.InstallArchive(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := b.Files.ReadFile(ctx, "/opt/racksail/runtimes/tool/2.1.0/tool.phar", 0); err != nil || !bytes.Equal(data, tool) {
+		t.Errorf("installed = %q, %v", data, err)
+	}
+	bad := a
+	bad.Dest, bad.SHA256 = "/opt/racksail/runtimes/tool/2.1.1", strings.Repeat("0", 64)
+	if err := b.Packages.InstallArchive(ctx, bad); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a file with the wrong checksum: %v", err)
+	}
+	named := a
+	named.File = "../escape"
+	if err := named.Validate(); err == nil {
+		t.Error("a file name with a path was accepted")
+	}
+}
+
 func TestTreeAndArchives(t *testing.T) {
 	ctx := context.Background()
 	m := New(Options{})

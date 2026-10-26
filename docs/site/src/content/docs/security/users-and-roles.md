@@ -110,4 +110,4 @@ curl -H "Authorization: Bearer $RACKSAIL_TOKEN" \
   -o refused.csv
 ```
 
-A refusal that keeps happening is counted on its first record rather than listed again: the export's last two columns, like `repeats` and `lastTime` in the API, say how many more times it happened within the hour and when it last did. Past a hundred different refusals of one person or token in an hour, the rest are counted together on one record of `core.refusals`, so someone who keeps trying can't crowd everyone else out of the log.
+A refusal that keeps happening is counted on its first record rather than listed again: the export's last two columns, like `repeats` and `lastTime` in the API, say how many more times it happened within the hour and when it last did. Past a hundred different refusals of one person or token in an hour, the rest are counted together on one record of `core.refusals`, so someone who keeps trying can't crowd everyone else out of the log. Changes that were allowed but failed, such as ones whose settings aren't valid, are counted the same way, apart from the refusals, on one record of `core.failures` past a hundred.

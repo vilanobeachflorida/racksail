@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/vilanobeachflorida/racksail/main/spec/schemas/archive.schema.json",
   "title": "Racksail portable account archive manifest",
-  "description": "manifest.json at the root of a portable account archive. Backups, customer downloads and migrations all produce and read this format.",
+  "description": "manifest.json at the root of a portable account archive. Backups, customer downloads and migrations all produce and read this format, and a migration's importers describe what a source holds in the same items. The data is in files under data/ that contents describe, and the secret values the items need are never here: they are in secrets.json beside it, or secrets.json.age when encrypted. Text is one line without control characters unless a field says otherwise, and Racksail also refuses the space characters beyond ASCII where a field allows no spaces.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "createdAt", "source", "account", "resources", "contents"],
@@ -16,10 +16,12 @@
       "required": ["product"],
       "properties": {
         "product": {
-          "enum": ["racksail", "cwp", "cpanel", "directadmin", "hestiacp", "vestacp", "plesk", "unraid", "ssh"]
+          "description": "racksail, or the migration source the account comes from: cwp, cpanel, directadmin, hestiacp, vestacp, plesk, unraid, ssh or an add-on's.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
         },
-        "version": { "type": "string" },
-        "hostname": { "type": "string" }
+        "version": { "description": "The product's version.", "$ref": "#/$defs/line", "maxLength": 64 },
+        "hostname": { "description": "The server it ran on.", "type": "string", "pattern": "^[A-Za-z0-9_.:\\[\\]-]{1,253}$" }
       }
     },
     "account": {
@@ -27,13 +29,14 @@
       "additionalProperties": false,
       "required": ["slug"],
       "properties": {
-        "slug": { "type": "string", "pattern": "^[a-z][a-z0-9]{2,15}$" },
-        "name": { "type": "string" },
-        "plan": { "type": "string" }
+        "slug": { "description": "The account's slug on the server that made the archive.", "type": "string", "pattern": "^[a-z][a-z0-9]{2,15}$" },
+        "name": { "description": "The account's display name.", "$ref": "#/$defs/line", "maxLength": 200 },
+        "email": { "description": "The email address of the account's owner.", "$ref": "#/$defs/email" },
+        "plan": { "description": "The key of the plan item the account is on.", "$ref": "#/$defs/key" }
       }
     },
     "resources": {
-      "description": "Every resource of the account, with its spec.",
+      "description": "Every resource of the account, with its spec, the fields that hold secrets emptied.",
       "type": "array",
       "items": {
         "type": "object",
@@ -41,44 +44,493 @@
         "required": ["kind", "id", "spec"],
         "properties": {
           "kind": { "type": "string", "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_]*$" },
-          "id": { "type": "string" },
+          "id": { "$ref": "#/$defs/id" },
           "labels": { "type": "object", "additionalProperties": { "type": "string" } },
           "spec": { "type": "object" }
         }
       }
     },
+    "items": {
+      "description": "What the account has, in terms every module and migration source shares: each item has the one field its type names, and says what its data is, which contents hold.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/item" }
+    },
     "contents": {
-      "description": "The data in the archive, by resource.",
+      "description": "The files in the archive that hold the data, by item and resource.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["type", "path", "sha256", "size"],
         "properties": {
-          "type": { "enum": ["files", "database", "mailbox", "dns-zone", "certificate", "app-data", "vm-disk"] },
-          "resource": { "description": "The resource the data belongs to.", "type": "string" },
+          "type": { "$ref": "#/$defs/contentType" },
+          "resource": { "description": "The resource the data belongs to.", "$ref": "#/$defs/id" },
+          "item": { "description": "The key of the item whose data it is.", "$ref": "#/$defs/key" },
+          "name": { "description": "The name of the item's data it is.", "$ref": "#/$defs/dataName" },
           "path": {
             "description": "Path inside the archive.",
             "type": "string",
             "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$"
           },
           "format": {
-            "description": "tar, sql, maildir, zone or raw.",
-            "enum": ["tar", "sql", "maildir", "zone", "pem", "raw"]
+            "description": "tar of a directory, sql dump, maildir as a tar of a Maildir, zone file, pem certificates, or raw.",
+            "$ref": "#/$defs/contentFormat"
           },
-          "engine": { "description": "Database engine and version for database dumps.", "type": "string" },
+          "engine": { "description": "Database engine and version for database dumps.", "$ref": "#/$defs/line", "maxLength": 64 },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "size": { "type": "integer", "minimum": 0 }
         }
       }
     },
     "secrets": {
-      "description": "How secrets in the archive are protected.",
+      "description": "How the secrets beside the manifest are protected: none keeps secrets.json in plain text, age encrypts it to the recipients as secrets.json.age. An archive without it carries no secret values.",
       "type": "object",
       "additionalProperties": false,
+      "required": ["encryption"],
       "properties": {
         "encryption": { "enum": ["none", "age"] },
-        "recipients": { "type": "array", "items": { "type": "string" } }
+        "recipients": { "description": "age recipients: X25519 keys or SSH public keys.", "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "$defs": {
+    "contentType": { "enum": ["files", "database", "mailbox", "dns-zone", "certificate", "app-data", "vm-disk"] },
+    "contentFormat": { "enum": ["tar", "sql", "maildir", "zone", "pem", "raw"] },
+    "line": {
+      "description": "One line of text: no control characters.",
+      "type": "string",
+      "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+    },
+    "text": {
+      "description": "One line of text that says something: no control characters, and more than spaces.",
+      "type": "string",
+      "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*[^\\s\\x00-\\x1f\\x7f-\\x9f][^\\x00-\\x1f\\x7f-\\x9f]*$"
+    },
+    "prose": {
+      "description": "Text whose only control characters are line breaks and tabs.",
+      "type": "string",
+      "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]*$"
+    },
+    "id": {
+      "description": "A resource's ID on the server that made the archive, a TypeID.",
+      "type": "string",
+      "pattern": "^([a-z]([a-z_]{0,61}[a-z])?_)?[0-7][0-9a-hjkmnp-tv-z]{25}$"
+    },
+    "key": {
+      "description": "An item's key, by which items, contents, secrets and transfers refer to it, such as site:example.com: up to 255 characters without spaces or control characters, not starting with . or -. It is never a path.",
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^[^\\s.\\x00-\\x1f\\x7f-\\x9f-][^\\s\\x00-\\x1f\\x7f-\\x9f]*$"
+    },
+    "dataName": { "description": "The name of some of an item's data, such as files or dump.", "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}$" },
+    "domain": {
+      "description": "A domain name in lowercase without the final dot.",
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
+    },
+    "dnsName": {
+      "description": "A fully qualified name in lowercase without the final dot, which may start with a wildcard label and have labels starting with an underscore.",
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^(\\*\\.)?([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
+    },
+    "email": {
+      "description": "An email address: a local part of up to 64 bytes without spaces, control characters or the characters that need quoting, and a domain name.",
+      "type": "string",
+      "maxLength": 254,
+      "pattern": "^[^\\s\"(),:;<>@\\[\\\\\\]\\x00-\\x1f\\x7f-\\x9f]{1,64}@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]$"
+    },
+    "version": { "description": "A version, such as 8.2 or 11.4.3-1.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+_~-]{0,63}$" },
+    "engine": { "description": "A database engine's name, such as mariadb, mysql, percona or postgresql.", "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+    "relativePath": {
+      "description": "A clean path within the item's files, without . or .. segments; empty for all of them.",
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^(([^./\\x00-\\x1f\\x7f-\\x9f][^/\\x00-\\x1f\\x7f-\\x9f]*|\\.[^./\\x00-\\x1f\\x7f-\\x9f][^/\\x00-\\x1f\\x7f-\\x9f]*|\\.\\.[^/\\x00-\\x1f\\x7f-\\x9f]+)(/([^./\\x00-\\x1f\\x7f-\\x9f][^/\\x00-\\x1f\\x7f-\\x9f]*|\\.[^./\\x00-\\x1f\\x7f-\\x9f][^/\\x00-\\x1f\\x7f-\\x9f]*|\\.\\.[^/\\x00-\\x1f\\x7f-\\x9f]+))*)?$"
+    },
+    "absolutePath": {
+      "description": "A clean absolute path other than /, without . or .. segments.",
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^(/([^./\\x00-\\x1f\\x7f-\\x9f][^/\\x00-\\x1f\\x7f-\\x9f]*|\\.[^./\\x00-\\x1f\\x7f-\\x9f][^/\\x00-\\x1f\\x7f-\\x9f]*|\\.\\.[^/\\x00-\\x1f\\x7f-\\x9f]+))+$"
+    },
+    "ttl": { "description": "Seconds resolvers may keep records.", "type": "integer", "minimum": 0, "maximum": 2147483647 },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "key", "title"],
+      "properties": {
+        "type": {
+          "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share", "app", "vm"]
+        },
+        "key": { "$ref": "#/$defs/key" },
+        "title": { "description": "What the item is called, for people.", "$ref": "#/$defs/text", "maxLength": 255 },
+        "resource": { "description": "The resource the item was exported from.", "$ref": "#/$defs/id" },
+        "data": {
+          "description": "What the item's data is, each by a name of its own.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "type", "format"],
+            "properties": {
+              "name": { "$ref": "#/$defs/dataName" },
+              "type": { "$ref": "#/$defs/contentType" },
+              "format": { "$ref": "#/$defs/contentFormat" },
+              "engine": { "description": "The database engine and version a dump comes from.", "$ref": "#/$defs/line", "maxLength": 64 },
+              "sizeBytes": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "plan": { "$ref": "#/$defs/plan" },
+        "dnsZone": { "$ref": "#/$defs/dnsZone" },
+        "certificate": { "$ref": "#/$defs/certificate" },
+        "database": { "$ref": "#/$defs/database" },
+        "databaseUser": { "$ref": "#/$defs/databaseUser" },
+        "mailDomain": { "$ref": "#/$defs/mailDomain" },
+        "mailbox": { "$ref": "#/$defs/mailbox" },
+        "mailAlias": { "$ref": "#/$defs/mailAlias" },
+        "autoresponder": { "$ref": "#/$defs/autoresponder" },
+        "site": { "$ref": "#/$defs/site" },
+        "cronJob": { "$ref": "#/$defs/cronJob" },
+        "sftpUser": { "$ref": "#/$defs/sftpUser" },
+        "shareUser": { "$ref": "#/$defs/shareUser" },
+        "share": { "$ref": "#/$defs/share" },
+        "app": { "$ref": "#/$defs/app" },
+        "vm": { "$ref": "#/$defs/vm" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "plan" } } }, "then": { "required": ["plan"] } },
+        { "if": { "properties": { "type": { "const": "dns_zone" } } }, "then": { "required": ["dnsZone"] } },
+        { "if": { "properties": { "type": { "const": "certificate" } } }, "then": { "required": ["certificate"] } },
+        { "if": { "properties": { "type": { "const": "database" } } }, "then": { "required": ["database"] } },
+        { "if": { "properties": { "type": { "const": "database_user" } } }, "then": { "required": ["databaseUser"] } },
+        { "if": { "properties": { "type": { "const": "mail_domain" } } }, "then": { "required": ["mailDomain"] } },
+        { "if": { "properties": { "type": { "const": "mailbox" } } }, "then": { "required": ["mailbox"] } },
+        { "if": { "properties": { "type": { "const": "mail_alias" } } }, "then": { "required": ["mailAlias"] } },
+        { "if": { "properties": { "type": { "const": "autoresponder" } } }, "then": { "required": ["autoresponder"] } },
+        { "if": { "properties": { "type": { "const": "site" } } }, "then": { "required": ["site"] } },
+        { "if": { "properties": { "type": { "const": "cron_job" } } }, "then": { "required": ["cronJob"] } },
+        { "if": { "properties": { "type": { "const": "sftp_user" } } }, "then": { "required": ["sftpUser"] } },
+        { "if": { "properties": { "type": { "const": "share_user" } } }, "then": { "required": ["shareUser"] } },
+        { "if": { "properties": { "type": { "const": "share" } } }, "then": { "required": ["share"] } },
+        { "if": { "properties": { "type": { "const": "app" } } }, "then": { "required": ["app"] } },
+        { "if": { "properties": { "type": { "const": "vm" } } }, "then": { "required": ["vm"] } }
+      ]
+    },
+    "plan": {
+      "description": "A hosting plan, which an account's archive carries for the account to be on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text", "maxLength": 200 },
+        "limits": {
+          "description": "Its limits, by the name of the hosting.usage meter each caps, such as web.sites or mail.storage.",
+          "type": "object",
+          "maxProperties": 128,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_]*$", "maxLength": 64 },
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "features": {
+          "description": "What the plan turns on, such as hosting.shell.",
+          "type": "array",
+          "maxItems": 128,
+          "items": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$" }
+        }
+      }
+    },
+    "dnsZone": {
+      "description": "A DNS zone with its records, those Racksail keeps for what it serves left out; its zone file is its zone data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 253, "pattern": "^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$" },
+        "ttl": { "$ref": "#/$defs/ttl" },
+        "records": {
+          "description": "The zone's records, each in the zone and kept for nothing.",
+          "type": "array",
+          "maxItems": 100000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "type", "value"],
+            "properties": {
+              "name": { "$ref": "#/$defs/dnsName" },
+              "type": { "enum": ["A", "AAAA", "CNAME", "ALIAS", "MX", "TXT", "SRV", "CAA", "NS", "PTR", "TLSA", "HTTPS", "SVCB", "DS"] },
+              "ttl": { "$ref": "#/$defs/ttl" },
+              "value": { "description": "The record's data as a zone file writes it, names without the final dot and TXT text without quotes.", "type": "string", "pattern": "^[^\\x00\\r\\n]*[^\\s\\x00][^\\x00\\r\\n]*$" }
+            }
+          }
+        }
+      }
+    },
+    "certificate": {
+      "description": "A certificate, whose chain is its pem data and whose private key travels in the secrets as key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hosts"],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": { "anyOf": [{ "$ref": "#/$defs/dnsName" }, { "type": "string", "format": "ipv4" }, { "type": "string", "format": "ipv6" }] }
+        },
+        "notAfter": { "type": "string", "format": "date-time" }
+      }
+    },
+    "database": {
+      "description": "A database, whose dump is its sql data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "name"],
+      "properties": {
+        "engine": { "$ref": "#/$defs/engine" },
+        "version": { "$ref": "#/$defs/version" },
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$" },
+        "charset": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+      }
+    },
+    "databaseUser": {
+      "description": "A database user with its grants, whose password hash travels in the secrets as passwordHash.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "username"],
+      "properties": {
+        "engine": { "$ref": "#/$defs/engine" },
+        "username": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.$-]{0,79}$" },
+        "hosts": {
+          "description": "Where it may connect from, as the engine writes it: an address, a name, a network or a pattern with %.",
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_.:%/*-]{1,255}$" }
+        },
+        "grants": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["database", "privileges"],
+            "properties": {
+              "database": { "description": "The key of the database item.", "$ref": "#/$defs/key" },
+              "privileges": {
+                "description": "The privileges, as the engine names them, or ALL.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z ]{0,63}$" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "mailDomain": {
+      "description": "A domain that receives mail.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["domain"],
+      "properties": {
+        "domain": { "$ref": "#/$defs/domain" },
+        "catchAll": { "description": "Where mail to addresses nobody has goes.", "$ref": "#/$defs/email" }
+      }
+    },
+    "mailbox": {
+      "description": "A mailbox, whose mail is its maildir data and whose password hash travels in the secrets as passwordHash.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address"],
+      "properties": {
+        "address": { "$ref": "#/$defs/email" },
+        "name": { "$ref": "#/$defs/line", "maxLength": 200 },
+        "quotaBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "mailAlias": {
+      "description": "An alias, or a forwarder when its destinations are elsewhere. Mail only ever goes on to email addresses, never to a program.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "destinations"],
+      "properties": {
+        "address": { "$ref": "#/$defs/email" },
+        "destinations": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/$defs/email" } }
+      }
+    },
+    "autoresponder": {
+      "description": "An automatic reply.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "subject", "body"],
+      "properties": {
+        "address": { "$ref": "#/$defs/email" },
+        "subject": { "$ref": "#/$defs/line", "maxLength": 255 },
+        "body": { "$ref": "#/$defs/prose", "maxLength": 65536 },
+        "start": { "type": "string", "format": "date-time" },
+        "end": { "type": "string", "format": "date-time" }
+      }
+    },
+    "site": {
+      "description": "A website, whose files are its files data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["domain", "runtime"],
+      "properties": {
+        "domain": { "$ref": "#/$defs/dnsName" },
+        "aliases": { "type": "array", "maxItems": 100, "uniqueItems": true, "items": { "$ref": "#/$defs/dnsName" } },
+        "root": { "description": "The document root, within the site's files.", "$ref": "#/$defs/relativePath" },
+        "runtime": { "enum": ["static", "php", "node", "python", "ruby"] },
+        "runtimeVersion": { "$ref": "#/$defs/version" },
+        "htaccess": { "type": "boolean" },
+        "databases": { "description": "The keys of the database items it uses.", "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/key" } },
+        "certificate": { "description": "The key of its certificate item.", "$ref": "#/$defs/key" }
+      }
+    },
+    "cronJob": {
+      "description": "A command run on a schedule as the account's user, which becomes a timer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schedule", "command"],
+      "properties": {
+        "schedule": { "description": "Five crontab fields, a shortcut such as @daily, or a systemd calendar event.", "type": "string", "pattern": "^[A-Za-z0-9 @*/,.:~_+-]{1,128}$" },
+        "command": { "$ref": "#/$defs/text", "maxLength": 4096 },
+        "site": { "description": "The key of the site it belongs to.", "$ref": "#/$defs/key" }
+      }
+    },
+    "sftpUser": {
+      "description": "A user who reaches files over SFTP, or FTP on the panel it comes from; its password hash travels in the secrets as passwordHash.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username"],
+      "properties": {
+        "username": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,127}$" },
+        "home": { "description": "The directory it is kept to, within the account's.", "$ref": "#/$defs/relativePath" },
+        "sshKeys": {
+          "description": "Its SSH public keys, one key per line as an authorized_keys file has them, without options.",
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "maxLength": 16384, "pattern": "^[A-Za-z0-9@.-]+ [A-Za-z0-9+/=]+( [^\\x00\\r\\n]*)?$" }
+        }
+      }
+    },
+    "shareUser": {
+      "description": "A user of file shares, whose password hash travels in the secrets as passwordHash.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username"],
+      "properties": {
+        "username": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$" }
+      }
+    },
+    "share": {
+      "description": "A file share, whose files are its files data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_]([A-Za-z0-9 _.+-]{0,78}[A-Za-z0-9_.+-])?$" },
+        "protocols": { "type": "array", "uniqueItems": true, "items": { "enum": ["smb", "nfs", "webdav"] } },
+        "readOnly": { "type": "boolean" },
+        "guest": { "type": "boolean" },
+        "users": {
+          "description": "Who may reach it, read or write, by the key of their share user item.",
+          "type": "object",
+          "maxProperties": 1000,
+          "propertyNames": { "$ref": "#/$defs/key" },
+          "additionalProperties": { "enum": ["read", "write"] }
+        },
+        "timeMachine": { "type": "boolean" }
+      }
+    },
+    "app": {
+      "description": "A container app, whose volumes are its app-data data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "image"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$" },
+        "image": {
+          "description": "The container image: an optional registry with its port, the repository, and a tag or a digest.",
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$"
+        },
+        "ports": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["host", "container"],
+            "properties": {
+              "host": { "type": "integer", "minimum": 0, "maximum": 65535 },
+              "container": { "type": "integer", "minimum": 1, "maximum": 65535 },
+              "protocol": { "enum": ["tcp", "udp"] }
+            }
+          }
+        },
+        "volumes": {
+          "description": "What it mounts: some of the item's data, or a share by its item's key.",
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path"],
+            "properties": {
+              "data": { "$ref": "#/$defs/dataName" },
+              "share": { "$ref": "#/$defs/key" },
+              "path": { "description": "Where it is mounted in the container.", "$ref": "#/$defs/absolutePath" },
+              "readOnly": { "type": "boolean" }
+            },
+            "oneOf": [{ "required": ["data"] }, { "required": ["share"] }]
+          }
+        },
+        "env": {
+          "description": "Its environment, secrets left out.",
+          "type": "object",
+          "maxProperties": 512,
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,255}$" },
+          "additionalProperties": { "$ref": "#/$defs/line", "maxLength": 32768 }
+        },
+        "network": { "description": "bridge, host, none or the name of a custom network.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
+        "webPort": { "type": "integer", "minimum": 0, "maximum": 65535 }
+      }
+    },
+    "vm": {
+      "description": "A virtual machine, whose disks are its vm-disk data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "cpus", "memoryMB", "firmware"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text", "maxLength": 128 },
+        "cpus": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "memoryMB": { "type": "integer", "minimum": 1, "maximum": 16777216 },
+        "firmware": { "enum": ["bios", "uefi"] },
+        "secureBoot": { "type": "boolean" },
+        "tpm": { "type": "boolean" },
+        "disks": {
+          "description": "Its disks, in boot order, each one of the item's vm-disk data.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "sizeBytes"],
+            "properties": {
+              "data": { "$ref": "#/$defs/dataName" },
+              "sizeBytes": { "type": "integer", "minimum": 1 },
+              "bus": { "enum": ["virtio", "sata", "scsi"] }
+            }
+          }
+        },
+        "networks": { "type": "array", "maxItems": 32, "items": { "enum": ["lan", "nat", "isolated"] } },
+        "definition": { "description": "The source's own description of the VM, such as libvirt's XML.", "$ref": "#/$defs/prose", "maxLength": 1048576 }
       }
     }
   }

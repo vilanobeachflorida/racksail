@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -48,12 +49,20 @@ var reservedModules = []string{"health", "version", "openapi.json", "operations"
 func (s *Server) registerKinds() {
 	reserved := append(slices.Clone(reservedModules), reservedByExtensions()...)
 	taken := map[string]string{}
-	for path, item := range s.api.OpenAPI().Paths {
-		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete} {
+	s.routes = newRouteProbe()
+	defer func() { s.routes = nil }()
+	paths := slices.Sorted(maps.Keys(s.api.OpenAPI().Paths))
+	for _, path := range paths {
+		item := s.api.OpenAPI().Paths[path]
+		for _, op := range []*huma.Operation{item.Get, item.Head, item.Post, item.Put, item.Patch, item.Delete} {
 			if op != nil {
 				taken[op.OperationID] = path
+				s.routes.add(op.Method+" "+path, op.OperationID)
 			}
 		}
+	}
+	for _, r := range s.rawRoutes {
+		s.routes.add(r[0], r[1])
 	}
 	for _, k := range s.kinds.All() {
 		if _, ok := k.(store.SchemaKind); ok {
@@ -69,6 +78,65 @@ func (s *Server) registerKinds() {
 			}
 		}
 		s.registerKind(k)
+	}
+}
+
+// routeProbe holds the patterns the API's router serves, so a kind's
+// operation that would conflict with one of them, as a module's operation
+// at a kind's path under another ID would, is reported as the kind's
+// mistake before the router stops the binary with a message that names
+// neither.
+type routeProbe struct {
+	mux   *http.ServeMux
+	names map[string]string
+}
+
+func newRouteProbe() *routeProbe {
+	return &routeProbe{mux: http.NewServeMux(), names: map[string]string{}}
+}
+
+func servesNothing(http.ResponseWriter, *http.Request) {}
+
+// add records what serves a pattern, and reports the route it conflicts
+// with, if any, in which case it isn't recorded.
+func (p *routeProbe) add(pattern, name string) (conflict string) {
+	defer func() {
+		if recover() != nil {
+			conflict = p.conflicting(pattern)
+		}
+	}()
+	p.mux.HandleFunc(pattern, servesNothing)
+	p.names[pattern] = name
+	return ""
+}
+
+// conflicting names the recorded route a pattern conflicts with, as the
+// router decides it.
+func (p *routeProbe) conflicting(pattern string) string {
+	for _, other := range slices.Sorted(maps.Keys(p.names)) {
+		if routesConflict(other, pattern) {
+			return p.names[other] + " (" + other + ")"
+		}
+	}
+	return pattern
+}
+
+func routesConflict(a, b string) (conflict bool) {
+	mux := http.NewServeMux()
+	mux.HandleFunc(a, servesNothing)
+	defer func() { conflict = recover() != nil }()
+	mux.HandleFunc(b, servesNothing)
+	return false
+}
+
+// claimRoute refuses an operation generated for a kind whose route the API
+// serves already, or would serve together with it, for another operation.
+func (s *Server) claimRoute(info *store.KindInfo, op *huma.Operation) {
+	if s.routes == nil {
+		return
+	}
+	if other := s.routes.add(op.Method+" "+op.Path, op.OperationID); other != "" {
+		panic(fmt.Sprintf("api: kind %s would generate operation %s at %s %s, which conflicts with %s", info.Name, op.OperationID, op.Method, op.Path, other))
 	}
 }
 
@@ -96,6 +164,10 @@ func (s *Server) registerKind(k store.Kind) {
 	listID := info.OperationID("list")
 	idParam := pathParam("id", "The "+title+"'s ID, which starts with "+info.Prefix+"_")
 	changeSet := s.schemaOf(typeOfChangeSet, "ChangeSet")
+	handle := func(op *huma.Operation, fn handler) {
+		s.claimRoute(info, op)
+		s.handle(op, fn)
+	}
 	changeResponses := func(applied string) map[string]*huma.Response {
 		return map[string]*huma.Response{
 			"200": jsonResponse("The change set without applying it, for a dry run", changeSet),
@@ -113,7 +185,7 @@ func (s *Server) registerKind(k store.Kind) {
 		Responses:  map[string]*huma.Response{"200": jsonResponse("A page of "+many, d.list)},
 	}
 	Describe(op, Info{Kind: info.Name, Operation: "list", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead})
-	s.handle(op, s.listKind(k))
+	handle(op, s.listKind(k))
 
 	// Get.
 	op = &huma.Operation{
@@ -124,7 +196,7 @@ func (s *Server) registerKind(k store.Kind) {
 		Responses:   map[string]*huma.Response{"200": jsonResponse("The "+title, d.resource)},
 	}
 	Describe(op, Info{Kind: info.Name, Operation: "get", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead})
-	s.handle(op, s.getKind(k))
+	handle(op, s.getKind(k))
 
 	// Create.
 	op = &huma.Operation{
@@ -137,7 +209,7 @@ func (s *Server) registerKind(k store.Kind) {
 		Responses:   changeResponses("The change set, applied to the settings; its job carries out the change on the server"),
 	}
 	Describe(op, Info{Kind: info.Name, Operation: "create", Permission: string(auth.KindPermission(info.Name, "create")), Risk: info.Risks.Create, DryRun: true, Reversible: true, StepUp: info.Confirm})
-	s.handle(op, s.createKind(k))
+	handle(op, s.createKind(k))
 
 	// Update.
 	op = &huma.Operation{
@@ -150,7 +222,7 @@ func (s *Server) registerKind(k store.Kind) {
 		Responses:   changeResponses("The change set, applied to the settings; its job carries out the change on the server"),
 	}
 	Describe(op, Info{Kind: info.Name, Operation: "update", Permission: string(auth.KindPermission(info.Name, "update")), Risk: info.Risks.Update, DryRun: true, Reversible: true, StepUp: info.Confirm})
-	s.handle(op, s.updateKind(k))
+	handle(op, s.updateKind(k))
 
 	// Delete.
 	revision := queryParam("revision", huma.TypeInteger, "The revision you read; when someone changed the "+title+" since, the delete fails with a conflict")
@@ -163,7 +235,7 @@ func (s *Server) registerKind(k store.Kind) {
 		Responses:  changeResponses("The change set; its job removes the " + title + " from the server"),
 	}
 	Describe(op, Info{Kind: info.Name, Operation: "delete", Permission: string(auth.KindPermission(info.Name, "delete")), Risk: info.Risks.Delete, DryRun: true, Destructive: true, Reversible: true, StepUp: info.Confirm})
-	s.handle(op, s.deleteKind(k))
+	handle(op, s.deleteKind(k))
 
 	// History.
 	op = &huma.Operation{
@@ -174,7 +246,7 @@ func (s *Server) registerKind(k store.Kind) {
 		Responses:   map[string]*huma.Response{"200": jsonResponse("The versions", s.schemaOf(typeOfHistory, "History"))},
 	}
 	Describe(op, Info{Kind: info.Name, Operation: "history", Permission: string(ReadPermission(info.Name)), Risk: store.RiskRead})
-	s.handle(op, s.kindHistory(k))
+	handle(op, s.kindHistory(k))
 
 	// Actions.
 	for _, a := range info.Actions {
@@ -209,7 +281,7 @@ func (s *Server) registerKind(k store.Kind) {
 			Kind: info.Name, Operation: a.Name, Permission: string(auth.KindPermission(info.Name, a.Name)), Risk: a.Risk,
 			DryRun: true, Long: a.Long, Destructive: a.Destructive, Reversible: a.Reversible, StepUp: info.Confirm && a.Risk != store.RiskLow,
 		})
-		s.handle(op, s.kindAction(k, a))
+		handle(op, s.kindAction(k, a))
 	}
 }
 
@@ -489,13 +561,15 @@ func (s *Server) kindAction(k store.Kind, a store.Action) handler {
 
 // submit sends a request through the change pipeline for the signed-in
 // actor. A short action that was applied is waited for, so the answer has
-// its output.
+// its output. Its changes come from the request's body, from outside the
+// panel's own code, so they can't set what only Racksail does
+// (store.WithOutsideChanges).
 func (s *Server) submit(ctx context.Context, params ChangeParams, req changeset.Request, wait bool) (int, any, error) {
 	pipeline := s.pipeline()
 	if pipeline == nil {
 		return 0, nil, i18n.ErrUnavailable.New("what", "The change pipeline")
 	}
-	out, err := Submit(ctx, pipeline, params, req)
+	out, err := Submit(store.WithOutsideChanges(ctx), pipeline, params, req)
 	if err != nil {
 		return 0, nil, err
 	}

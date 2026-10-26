@@ -106,6 +106,10 @@ type Options struct {
 	// AllowNetworks are the networks channels may reach besides public
 	// addresses: webhooks.allow_networks in racksail.toml.
 	AllowNetworks []netip.Prefix
+	// LocalRelay returns the server's own mail server as the relay while
+	// no relay is set up, or nil when there is none to send through, as
+	// while the mail module is off.
+	LocalRelay func(ctx context.Context) (*Relay, error)
 	// HTTP replaces the guarded client, for tests.
 	HTTP     *http.Client
 	Schedule []time.Duration
@@ -172,9 +176,8 @@ func (s *Service) Check(ctx context.Context) error {
 
 // Run routes and sends notifications until ctx is done. It starts where it
 // left off; the first run starts with the events published from then on.
+// Check passes once it knows where it starts.
 func (s *Service) Run(ctx context.Context) {
-	s.running.Store(true)
-	defer s.running.Store(false)
 	sub := s.opts.Log.Subscribe(events.Filter{}, 256)
 	defer sub.Close()
 	if _, ok, err := s.db.cursor(ctx); err == nil && !ok {
@@ -186,6 +189,8 @@ func (s *Service) Run(ctx context.Context) {
 			s.opts.Logger.Error("starting notifications", "error", err)
 		}
 	}
+	s.running.Store(true)
+	defer s.running.Store(false)
 	prune := time.NewTicker(time.Hour)
 	defer prune.Stop()
 	for {
@@ -361,14 +366,25 @@ func (s *Service) channels(ctx context.Context) ([]*store.Object[ChannelSpec, Ch
 	}
 }
 
-// relay returns the mail relay, or nil when none is set up.
+// relay returns the mail relay, or the server's own mail server while none
+// is set up, or nil when there is neither.
 func (s *Service) relay(ctx context.Context) (*Relay, error) {
 	page, _, err := RelayKind.List(ctx, s.opts.Store, store.Query{Limit: 1})
 	if err != nil {
 		return nil, err
 	}
 	if len(page) == 0 || page[0].Deleted() {
-		return nil, nil
+		if s.opts.LocalRelay == nil {
+			return nil, nil
+		}
+		r, err := s.opts.LocalRelay(ctx)
+		if err != nil || r == nil {
+			return nil, err
+		}
+		if r.FromName == "" {
+			r.FromName = s.opts.BrandName
+		}
+		return r, nil
 	}
 	spec := page[0].Spec
 	r := &Relay{
@@ -699,6 +715,20 @@ type Recipient struct {
 // delivery. Quiet hours apply to channels and people; urgent messages go
 // out at once.
 func (s *Service) Send(ctx context.Context, to Recipient, msg Message) (*Notification, error) {
+	dl, err := s.Prepare(ctx, to, msg)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.db.insert(ctx, dl); err != nil {
+		return nil, err
+	}
+	s.signal()
+	return dl, nil
+}
+
+// Prepare returns the delivery Send would queue, checked as Send checks
+// it, without queuing anything.
+func (s *Service) Prepare(ctx context.Context, to Recipient, msg Message) (*Notification, error) {
 	if msg.Severity == "" {
 		msg.Severity = events.SeverityInfo
 	}
@@ -738,12 +768,7 @@ func (s *Service) Send(ctx context.Context, to Recipient, msg Message) (*Notific
 	if msg.Event != nil {
 		e = *msg.Event
 	}
-	dl := s.newDelivery(d, msg, e, quiet)
-	if err := s.db.insert(ctx, dl); err != nil {
-		return nil, err
-	}
-	s.signal()
-	return dl, nil
+	return s.newDelivery(d, msg, e, quiet), nil
 }
 
 // Test sends a channel a test message at once and returns how it went.

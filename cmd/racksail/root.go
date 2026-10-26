@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -95,10 +97,12 @@ func buildRootCommand(withAPICommands bool) *cobra.Command {
 // modules. A binary with such problems refuses to run.
 func checkRegistries() error {
 	return errors.Join(i18n.Err(), agent.Err(), store.Err(), events.Err(), jobs.Err(), notify.Err(), auth.Err(), api.ExtensionErr(),
-		modules.Default().Err())
+		capabilities.Err(), modules.Default().Err())
 }
 
-// newLogger builds the logger for a role from its configuration.
+// newLogger builds the logger for a role from its configuration. Lines
+// logged with the context of an API request say which request they are
+// about.
 func newLogger(w io.Writer, c config.Log) *slog.Logger {
 	var level slog.Level
 	switch c.Level {
@@ -113,10 +117,35 @@ func newLogger(w io.Writer, c config.Log) *slog.Logger {
 	}
 	opts := &slog.HandlerOptions{Level: level}
 	if c.Format == "json" {
-		return slog.New(slog.NewJSONHandler(w, opts))
+		return slog.New(requestIDs{slog.NewJSONHandler(w, opts)})
 	}
-	return slog.New(slog.NewTextHandler(w, opts))
+	return slog.New(requestIDs{slog.NewTextHandler(w, opts)})
 }
+
+// useLogger builds a role's logger and makes it the default one, which the
+// API's error mapping and the libraries the role uses log through, so every
+// line follows [log] in racksail.toml.
+func useLogger(w io.Writer, c config.Log) *slog.Logger {
+	log := newLogger(w, c)
+	slog.SetDefault(log)
+	return log
+}
+
+// requestIDs adds the ID of the API request a line's context belongs to.
+type requestIDs struct{ slog.Handler }
+
+func (h requestIDs) Handle(ctx context.Context, r slog.Record) error {
+	if id := events.RequestID(ctx); id != "" {
+		r.AddAttrs(slog.String("request", id))
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h requestIDs) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return requestIDs{h.Handler.WithAttrs(attrs)}
+}
+
+func (h requestIDs) WithGroup(name string) slog.Handler { return requestIDs{h.Handler.WithGroup(name)} }
 
 // defaultLog is how roles that read no configuration log.
 func defaultLog() config.Log { return config.Default().Log }

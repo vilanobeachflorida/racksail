@@ -197,10 +197,16 @@ func TestAccounts(t *testing.T) {
 	if err := b.Users.CreateUser(ctx, system.User{Name: "--evil"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("a name that looks like an option must be refused: %v", err)
 	}
+	// userdel never removes the home, which it would do as root through any
+	// link in it; the agent removes homes itself.
+	if err := b.Users.DeleteUser(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		"/usr/sbin/useradd --no-create-home --shell /usr/sbin/nologin -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --home-dir /srv/racksail/accounts/shop --uid 20002 --user-group -- shop",
 		"/usr/sbin/usermod --add-subuids 1131072-1196607 --add-subgids 1131072-1196607 -- shop",
 		"/usr/sbin/usermod --shell /usr/sbin/nologin --comment  --groups  --unlock --del-subuids 1065536-1131071 --del-subgids 1065536-1131071 --add-subuids 2000000-2065535 --add-subgids 2000000-2065535 -- blog",
+		"/usr/sbin/userdel -- shop",
 	}
 	if got := runner.argv(); !slices.Equal(got, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -273,7 +279,7 @@ func TestUnitsAdapter(t *testing.T) {
 		"Description": "Blog", "LoadState": "loaded", "ActiveState": "active", "SubState": "running",
 		"UnitFileState": "enabled", "MainPID": uint32(4242), "MemoryCurrent": uint64(32 << 20),
 		"CPUUsageNSec": uint64(1_500_000_000), "TasksCurrent": uint64(3), "NRestarts": uint32(1),
-		"ActiveEnterTimestamp": uint64(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()),
+		"ActiveEnterTimestamp": uint64(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()), "Slice": "racksail-accounts-blog.slice",
 	}
 	if err := b.Units.WriteUnit(ctx, "racksail-site-blog.service", []byte("[Service]\n")); err != nil {
 		t.Fatal(err)
@@ -285,7 +291,8 @@ func TestUnitsAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := b.Units.Status(ctx, "racksail-site-blog.service")
-	if err != nil || !st.Active() || st.MainPID != 4242 || st.MemoryBytes != 32<<20 || st.CPUTime != 1500*time.Millisecond || st.ActiveSince.Year() != 2026 {
+	if err != nil || !st.Active() || st.MainPID != 4242 || st.MemoryBytes != 32<<20 || st.CPUTime != 1500*time.Millisecond || st.ActiveSince.Year() != 2026 ||
+		!st.InSlice("racksail-accounts-blog.slice") {
 		t.Errorf("status = %+v, %v", st, err)
 	}
 	list, _ := b.Units.List(ctx, "racksail-*")
@@ -875,6 +882,24 @@ func TestOSRunner(t *testing.T) {
 	var buf bytes.Buffer
 	if err := r.Stream(ctx, system.Command{Path: "/bin/cat"}, strings.NewReader("streamed"), &buf); err != nil || buf.String() != "streamed" {
 		t.Errorf("stream = %q, %v", buf.String(), err)
+	}
+	dir := t.TempDir()
+	in := filepath.Join(dir, "input.sql")
+	if err := os.WriteFile(in, []byte("SELECT 1;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = r.Run(ctx, system.Command{Path: "/bin/cat", StdinFile: in})
+	if err != nil || string(out.Stdout) != "SELECT 1;\n" {
+		t.Errorf("standard input from a file = %q, %v", out.Stdout, err)
+	}
+	if err := os.Symlink(in, filepath.Join(dir, "link.sql")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run(ctx, system.Command{Path: "/bin/cat", StdinFile: filepath.Join(dir, "link.sql")}); err == nil {
+		t.Error("standard input should never come through a link")
+	}
+	if _, err := r.Run(ctx, system.Command{Path: "/bin/cat", Stdin: []byte("x"), StdinFile: in}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("standard input given twice: %v", err)
 	}
 }
 

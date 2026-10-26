@@ -1,0 +1,51 @@
+package capabilities
+
+import (
+	"context"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Data is core.data: what data belongs to the resources of every kind and
+// how to keep it consistent while it is copied, as each kind's module
+// contributes it with modules.BackupProvider. The panel provides it from
+// every module, on or off, since a module that was turned off keeps its
+// data; backups, the portable account archive, migration, snapshot
+// requests and uninstalls that keep data use it.
+var Data = Define[DataContributions](Info{
+	Name: "core.data", Title: "Data of every kind", Core: true,
+	Description: "Says which directories, files and dumps hold the data of a kind's resources, and how to quiesce it while it is copied.",
+})
+
+// DataContributions answers what data belongs to resources.
+type DataContributions interface {
+	// Backup returns what the module of a kind contributes about its
+	// resources' data; ok is false for kinds whose resources hold nothing
+	// beyond their settings, which the store keeps.
+	Backup(kind string) (b Backup, ok bool)
+	// Kinds lists the kinds whose resources hold data, sorted.
+	Kinds() []string
+}
+
+// Backup says what data belongs to resources of a kind and how to quiesce
+// it, for backups, restores, snapshots and the portable account archive.
+type Backup struct {
+	Kind string
+	// Paths returns the directories and files that hold a resource's data.
+	Paths func(ctx context.Context, r *store.Resource) ([]string, error)
+	// Exclude are patterns of what under Paths isn't worth keeping, such
+	// as caches and temporary files, matched as path.Match does against
+	// each path relative to the directory it is under.
+	Exclude []string
+	// Quiesce and Resume return steps that pause and resume writes around a
+	// snapshot, such as locking a database's tables. Either may be nil.
+	Quiesce func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
+	Resume  func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
+	// Dump returns steps that write a consistent dump under dir, for data
+	// that isn't plain files, such as databases. It may be nil.
+	Dump func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error)
+	// Restore returns steps that load a dump Dump wrote under dir back
+	// into a resource. It is set whenever Dump is.
+	Restore func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error)
+}

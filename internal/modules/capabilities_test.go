@@ -4,12 +4,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	_ "github.com/vilanobeachflorida/racksail/modules/all"
 )
 
-// Every capability a bundled module's manifest needs is provided by
-// another bundled module, one it can count on being on with it.
+// Every capability a bundled module's manifest needs is provided by the
+// panel or another bundled module, one it can count on being on with it.
 func TestEveryNeededCapabilityIsProvided(t *testing.T) {
 	reg := modules.Default()
 	var provided []string
@@ -21,7 +22,7 @@ func TestEveryNeededCapabilityIsProvided(t *testing.T) {
 		man := m.Manifest()
 		for _, c := range man.Capabilities.Needs {
 			needed++
-			if !slices.Contains(provided, c) {
+			if !slices.Contains(provided, c) && !capabilities.PanelProvides(capabilities.Name(c)) {
 				t.Errorf("%s needs %s, which no module provides", man.ID, c)
 			}
 		}

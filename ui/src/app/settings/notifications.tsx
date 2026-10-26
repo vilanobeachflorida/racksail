@@ -39,6 +39,7 @@ import { useFormat } from "@/lib/format";
 import type { UIHints } from "@/lib/forms/model";
 import { availableLocales } from "@/lib/i18n";
 import type { JSONSchema } from "@/lib/schema";
+import { SettingsSections } from "../contributions";
 import { messages } from "../messages";
 import { notifySettingsMessages as m } from "../screens/messages";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
@@ -837,6 +838,7 @@ export default function NotificationSettings() {
       <Channels />
       <Relay />
       <Log />
+      <SettingsSections page="notifications" />
     </div>
   );
 }

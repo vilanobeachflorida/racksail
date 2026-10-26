@@ -83,10 +83,8 @@ type cancelJobInput struct {
 	ID store.ID `path:"id" doc:"The job's ID, which starts with job_"`
 	// A job's controls change no settings, so a dry run has no change set
 	// to show: it checks the request and answers with the job as it is.
-	DryRun bool `query:"dryRun" doc:"Check that you may cancel the job, and answer with it as it is, without canceling it"`
-	// Canceling twice changes nothing, so the key needs no keeping; it is
-	// taken for clients that send one with every change.
-	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128" doc:"Any unique string. Canceling a job again changes nothing, so a repeat is safe with or without it"`
+	DryRun         bool   `query:"dryRun" doc:"Check that you may cancel the job, and answer with it as it is, without canceling it"`
+	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128" doc:"Any unique string; a repeat with the same key answers as the first request did, for a day, even once the job is no longer kept"`
 }
 
 type retryJobInput struct {
@@ -226,35 +224,38 @@ func (s *Server) registerJobs() {
 		OperationID: "cancelJob", Method: http.MethodPost, Path: Prefix + "/jobs/{id}/cancel", Tags: tags, Security: Protected,
 		Summary: "Cancel a job",
 		Description: "Asks a running job to stop, and cancels a queued one before it starts. Canceling a job that already finished, or asking a job " +
-			"to stop again, changes nothing and isn't recorded in the audit log, so sending the request again, with or without the same Idempotency-Key, is safe. " +
+			"to stop again, changes nothing and isn't recorded in the audit log, so sending the request again is safe; with the first request's " +
+			"Idempotency-Key it answers as the first did for a day, even once the job is no longer kept. " +
 			"What the job did before it stopped stays done; a change set whose job is canceled ends as failed, and the settings it stored are " +
 			"carried out at the next resync unless it is undone. With dryRun=true it only checks that you may cancel the job and answers with the job as it is. " +
 			"You can cancel the jobs you started, and those of the owners you hold core.job.cancel on.",
 	}
 	Describe(&op, Info{Operation: "cancel", Risk: store.RiskMedium})
 	huma.Register(s.api, op, func(ctx context.Context, in *cancelJobInput) (*jobOutput, error) {
-		job, err := s.job(ctx, in.ID)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.authorizeJob(ctx, PermJobCancel, job); err != nil {
-			return nil, err
-		}
-		if in.DryRun {
+		return keyedAnswer(ctx, s, "cancelJob", ChangeParams{DryRun: in.DryRun, IdempotencyKey: in.IdempotencyKey}, func() (*jobOutput, error) {
+			job, err := s.job(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.authorizeJob(ctx, PermJobCancel, job); err != nil {
+				return nil, err
+			}
+			if in.DryRun {
+				return &jobOutput{Body: job}, nil
+			}
+			canceled, err := s.jobs().Cancel(ctx, in.ID)
+			if err != nil {
+				s.auditJob(ctx, PermJobCancel, job, events.OutcomeFailed, "Cancel "+job.Title, err)
+				return nil, err
+			}
+			if canceled {
+				s.auditJob(ctx, PermJobCancel, job, events.OutcomeSuccess, "Canceled "+job.Title, nil)
+			}
+			if job, err = s.jobs().Get(ctx, in.ID); err != nil {
+				return nil, err
+			}
 			return &jobOutput{Body: job}, nil
-		}
-		canceled, err := s.jobs().Cancel(ctx, in.ID)
-		if err != nil {
-			s.auditJob(ctx, PermJobCancel, job, events.OutcomeFailed, "Cancel "+job.Title, err)
-			return nil, err
-		}
-		if canceled {
-			s.auditJob(ctx, PermJobCancel, job, events.OutcomeSuccess, "Canceled "+job.Title, nil)
-		}
-		if job, err = s.jobs().Get(ctx, in.ID); err != nil {
-			return nil, err
-		}
-		return &jobOutput{Body: job}, nil
+		})
 	})
 
 	op = huma.Operation{

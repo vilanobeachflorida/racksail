@@ -73,7 +73,7 @@ upstream:
       verification: GPG signatures from the Roundcube release key.
     install: When webmail is turned on; it runs as a managed site with single sign-on.
 capabilities:
-  provides: [mail.domains, mail.mailboxes]
+  provides: [mail.domains, mail.mailboxes, mail.sending, monitoring.targets, hosting.usage, accounts.archive]
   needs: [network.firewall]
 hooks:
   - point: system.postfix.main

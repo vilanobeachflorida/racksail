@@ -1,0 +1,75 @@
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useMemo } from "react";
+import { IntlProvider, useIntl } from "react-intl";
+import { Skeleton } from "@/design/components/ui/skeleton";
+import { defaultLocale, useShownLocale } from "@/lib/i18n";
+import type { Messages } from "@/lib/messages";
+import { isPseudoLocale } from "@/lib/pseudo-locales";
+
+/*
+ * The module's catalog in messages/ loads with the shell, so it holds only
+ * what the shell shows before any of the module's screens: its name, its
+ * entries in the rail, the command bar and the inbox, its home card and
+ * its kinds' words. What the screens say is in messages/screens/, one file
+ * per language like the other, which loads with the first of them.
+ */
+const catalogs = import.meta.glob<Messages>("./messages/screens/*.json", { import: "default" });
+
+async function load(locale: string): Promise<Messages> {
+  if (isPseudoLocale(locale)) {
+    const [{ pseudoMessages }, english] = await Promise.all([
+      import("@/lib/pseudo"),
+      load(defaultLocale),
+    ]);
+    return pseudoMessages(english, locale);
+  }
+  const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
+  const loaded = await Promise.all(
+    layers.map((layer) => catalogs[`./messages/screens/${layer}.json`]?.() ?? Promise.resolve({})),
+  );
+  return Object.assign({}, ...loaded);
+}
+
+/** Shows its children with the module's screens' messages beside the shell's, once they've loaded. */
+export function DatabasesMessages({
+  children,
+  fallback = <Skeleton className="h-32 w-full" />,
+}: {
+  children: ReactNode;
+  fallback?: ReactNode;
+}) {
+  const intl = useIntl();
+  const locale = useShownLocale();
+  const loaded = useQuery({
+    queryKey: ["databases", "messages", locale],
+    queryFn: () => load(locale),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+  const messages = useMemo(
+    () => (loaded.data ? { ...(intl.messages as Record<string, string>), ...loaded.data } : null),
+    [intl.messages, loaded.data],
+  );
+  if (loaded.isError) {
+    // The screen's error boundary says what went wrong.
+    throw loaded.error;
+  }
+  if (!messages) {
+    return fallback;
+  }
+  return (
+    <IntlProvider
+      locale={intl.locale}
+      defaultLocale={intl.defaultLocale}
+      messages={messages}
+      onError={intl.onError}
+      {...(intl.timeZone ? { timeZone: intl.timeZone } : {})}
+      formats={intl.formats}
+      defaultFormats={intl.defaultFormats}
+      textComponent={intl.textComponent}
+    >
+      {children}
+    </IntlProvider>
+  );
+}

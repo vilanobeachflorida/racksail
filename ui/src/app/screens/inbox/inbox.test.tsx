@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { webhookKind } from "@/test/resources";
 import type { InboxItem } from "./api";
@@ -130,7 +130,9 @@ async function home(api: ReturnType<typeof panel>["api"], live = fakeLive()) {
 }
 
 describe("the attention inbox", () => {
-  it("shows what needs attention in the person's words, with what can be done", async () => {
+  it("shows what needs attention in the person's words, with what can be done", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const { api } = panel(() =>
       json({ items: [jobFailed, updates, certificate, degraded, backups], dismissed: 0 }),
     );

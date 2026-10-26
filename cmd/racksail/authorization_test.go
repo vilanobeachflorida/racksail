@@ -247,17 +247,21 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"restoreInboxItem": {open: true, path: map[string]string{"id": "suggestion:storage"}},
 
 		// Hooks, rules, safe mode and add-ons.
-		"listHooks":        {},
-		"listHookPoints":   {},
-		"enableHook":       {body: map[string]any{"owner": "addon:site-guard", "point": "web.site.create.validate"}},
-		"listAddonEntries": {open: true},
-		"getSafeMode":      {},
-		"enterSafeMode":    {body: map[string]any{"reason": "testing"}},
-		"leaveSafeMode":    {},
+		"listHooks":          {},
+		"listHookPoints":     {},
+		"enableHook":         {body: map[string]any{"owner": "addon:site-guard", "point": "web.site.create.validate"}},
+		"listAddonEntries":   {open: true},
+		"streamAddonEntries": {open: true},
+		"getSafeMode":        {},
+		"enterSafeMode":      {body: map[string]any{"reason": "testing"}},
+		"leaveSafeMode":      {},
 		"testRule": {body: map[string]any{
 			"rule": map[string]any{"name": "Nothing", "type": "validate", "expression": "false"}, "owner": server,
 			"operation": "create", "kind": "core.webhook", "scope": server,
 		}},
+
+		// A theme's package is uploaded by whoever may change the theme.
+		"uploadThemePackage": {body: map[string]any{}},
 
 		// The module manager.
 		"listModules":        {},
@@ -287,6 +291,42 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getNotificationPreferences": {open: true},
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
+
+		// The web module: everything about a site is for who may see or
+		// change it; the runtime versions and presets to choose from are
+		// the same for everyone.
+		"getWebSiteDns":            {path: ids},
+		"getWebSiteLogs":           {path: ids},
+		"streamWebSiteLogs":        {path: ids},
+		"getWebSiteUsage":          {path: ids},
+		"streamWebSiteUsage":       {path: ids},
+		"getWebAccountUsage":       {query: url.Values{"account": {string(store.NewID("acct"))}}},
+		"detectWebSite":            {path: ids},
+		"uploadWebSiteArchive":     {path: ids, body: map[string]any{}},
+		"makeWebSiteDeployKey":     {path: ids},
+		"makeWebSiteWebhookSecret": {path: ids},
+		"setWebSiteSecret":         {path: map[string]string{"id": ids["id"], "name": "API_KEY"}, body: map[string]any{"value": "s3cret"}},
+		"deleteWebSiteSecret":      {path: map[string]string{"id": ids["id"], "name": "API_KEY"}},
+		"setWebSitePassword":       {path: ids, body: map[string]any{"path": "/admin", "username": "ann", "password": "correct horse"}},
+		"createWebSiteStaging":     {path: ids, body: map[string]any{}},
+		"listWebRuntimeLines":      {open: true},
+		"listWebPresets":           {open: true},
+
+		// The builder: what can be built, and the build of a recipe hash.
+		"listBuilderOffers": {},
+		"getBuilderBundle":  {path: map[string]string{"hash": strings.Repeat("a", 64)}},
+
+		// The databases module: the engines are for who may see servers,
+		// and the servers new databases can go on for who may make them;
+		// the rest act on a server, database or user, whose own
+		// permissions decide.
+		"getDatabasesEngines":     {},
+		"listDatabasesPlacements": {},
+		"checkDatabasesServerCompatibility": {path: map[string]string{"id": string(store.NewID("dbserver"))},
+			query: url.Values{"engine": {"mysql"}, "version": {"8.4"}}},
+		"rotateDatabasesUserPassword":    {path: map[string]string{"id": string(store.NewID("dbuser"))}, body: map[string]any{}},
+		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
+		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

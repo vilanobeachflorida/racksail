@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -49,7 +50,7 @@ func newDevCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log := newLogger(os.Stderr, cfg.Log)
+			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
 			d, err := newDevServer(ctx, cfg, dataDir, fresh, log)
 			if err != nil {
@@ -73,7 +74,7 @@ func newDevCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			srv := newHTTPServer(cfg.Panel.Listen, apiServer, log)
+			srv := newHTTPServer(cfg.Panel.Listen, d.core.handler(apiServer), apiServer, log)
 			log.Info("racksail dev is running", "panel", "http://"+cfg.Panel.Listen, "data", dataDir, "edge", "https://"+cfg.Edge.HTTPS)
 			return serveUntilDone(ctx, srv, false)
 		},
@@ -141,7 +142,7 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		machine.Close()
 		return nil, err
 	}
-	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}); err != nil {
+	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false); err != nil {
 		machine.Close()
 		return nil, err
 	}
@@ -194,6 +195,32 @@ type devRouter struct {
 // Certificates lists the certificates the edge serves.
 func (r devRouter) Certificates(ctx context.Context) ([]edge.Certificate, error) {
 	return r.edge.Certificates(ctx), nil
+}
+
+// ExportCertificate returns a certificate the edge obtained, and its key.
+func (r devRouter) ExportCertificate(ctx context.Context, subject string) (edge.ExportedCertificate, error) {
+	cert, key, err := r.edge.ExportCertificate(ctx, subject)
+	return edge.ExportedCertificate{Certificate: string(cert), Key: string(key)}, err
+}
+
+// Activity says how much each route was used.
+func (r devRouter) Activity(context.Context) ([]edge.RouteActivity, error) {
+	return r.edge.Activity(), nil
+}
+
+// PurgeCache drops an owner's cached answers.
+func (r devRouter) PurgeCache(_ context.Context, owner store.ID, paths []string) (int, error) {
+	return r.edge.PurgeCache(owner, paths), nil
+}
+
+// AccessLog reads an owner's access log.
+func (r devRouter) AccessLog(_ context.Context, owner store.ID, q edge.AccessQuery) ([]edge.AccessEntry, error) {
+	return r.edge.AccessLog(owner, q)
+}
+
+// RouteCertificate returns a bundle route's certificate and key.
+func (r devRouter) RouteCertificate(ctx context.Context, owner store.ID, route string) (edge.ExportedCertificate, error) {
+	return r.edge.RouteCertificate(ctx, owner, route)
 }
 
 // close stops the edge and the sockets, then the panel's modules, and

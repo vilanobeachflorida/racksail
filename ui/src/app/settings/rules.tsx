@@ -37,6 +37,7 @@ import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { addonEntriesKey } from "../addons";
+import { SettingsSections } from "../contributions";
 import { messages } from "../messages";
 import { ruleSettingsMessages as m } from "../screens/messages";
 import { ChangeDialog, useChangeFlow } from "./change-flow";
@@ -961,6 +962,7 @@ export default function RulesSettings() {
       <Hooks />
       <Points />
       <SafeMode />
+      <SettingsSections page="rules" />
     </div>
   );
 }
