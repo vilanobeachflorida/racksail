@@ -175,3 +175,26 @@ func TestBtrfsRemovalNeedsRoom(t *testing.T) {
 		t.Fatalf("the refused removal changed the pool: %v", serials(p))
 	}
 }
+
+func TestBtrfsDiskIsOutOnceBtrfsLetItGo(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	addDisks(t, e.Machine, hdd("sdc", "H0003", 4))
+	tank := createPool(t, PoolSpec{Name: "tank", Type: TypeBtrfs, Layout: "raid1", Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "H0003"}}})
+	e.MustApply(t, changeset.Request{Title: "Tank", Changes: []changeset.Change{tank}})
+	resync(t, e, tank.ID)
+	// The disk comes out, and only converting what the pool wrote without
+	// it afterwards fails: the disk is out all the same.
+	e.Machine.FailNext("btrfs.balance", "/mnt/racksail/tank", errors.New("error during balancing: No space left on device"))
+	_, job := removeDisk(t, e, tank.ID, "tank", "H0003")
+	if j := waitJob(t, e, job); j.State != jobs.StateSucceeded {
+		t.Fatalf("the removal job: %+v", j)
+	}
+	if st, _ := e.Machine.Backend().Units.Status(context.Background(), system.PoolTaskUnit("tank", "remove", "")); !st.Failed() {
+		t.Fatalf("the removal's service is %s", st.ActiveState)
+	}
+	resync(t, e, tank.ID)
+	p := getPool(t, e, tank.ID)
+	if !slices.Equal(serials(p), []string{"H0001", "H0002"}) || p.Status.Health != HealthHealthy || slices.Contains(p.Status.Problems, "remove_failed") {
+		t.Fatalf("after the removal: %v %+v", serials(p), p.Status)
+	}
+}

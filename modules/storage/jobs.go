@@ -289,7 +289,7 @@ func (m *Module) runRemove(ctx context.Context, job *jobs.Job, raw json.RawMessa
 		m.publishRemoval(ctx, args, job.ID, err)
 		return nil, err
 	}
-	restarts := 0
+	var look removalLook
 	for {
 		obj, err := Pool.Get(ctx, svc.Store, args.Pool)
 		if err != nil {
@@ -305,7 +305,7 @@ func (m *Module) runRemove(ctx context.Context, job *jobs.Job, raw json.RawMessa
 		if err != nil {
 			return fail(err)
 		}
-		done, progress, message, err := m.removalStep(ctx, svc, obj, ms, args.Serial, args.Task, state, &restarts)
+		done, progress, message, err := m.removalStep(ctx, svc, obj, ms, args.Serial, args.Task, state, &look)
 		if err != nil {
 			return fail(err)
 		}
@@ -328,10 +328,19 @@ func (m *Module) runRemove(ctx context.Context, job *jobs.Job, raw json.RawMessa
 // stopped before the disk was out.
 const maxRemovalStarts = 3
 
+// removalLook is what a removal's job keeps between its looks.
+type removalLook struct {
+	restarts int
+	// failed says the last look found the removal's service failed, which
+	// the next look confirms before the job gives up: a service started
+	// again may not have left the state an earlier run left it in yet.
+	failed bool
+}
+
 // removalStep looks once at a Btrfs pool's removal of a disk: whether the
 // disk is out, how far it got, and starts the removal again when it
 // stopped without finishing or failing, as when the server restarted.
-func (m *Module) removalStep(ctx context.Context, svc *modules.Services, obj *store.Object[PoolSpec, PoolStatus], ms []member, serial string, task agent.PoolTaskInput, state agent.PoolState, restarts *int) (bool, float64, string, error) {
+func (m *Module) removalStep(ctx context.Context, svc *modules.Services, obj *store.Object[PoolSpec, PoolStatus], ms []member, serial string, task agent.PoolTaskInput, state agent.PoolState, look *removalLook) (bool, float64, string, error) {
 	moving := "Moving the data off the disk " + serial + " onto the pool's other disks"
 	var unit system.UnitState
 	if i := slices.IndexFunc(state.Units, func(u system.UnitState) bool { return u.Name == system.PoolTaskUnit(obj.Spec.Name, "remove", "") }); i >= 0 {
@@ -339,23 +348,31 @@ func (m *Module) removalStep(ctx context.Context, svc *modules.Services, obj *st
 	}
 	running := unit.Active() || unit.ActiveState == "activating"
 	ours := state.Removing == task.Device
+	failed := ours && unit.Failed()
+	defer func() { look.failed = failed }()
 	switch {
 	case running && ours:
 		return false, 50, moving, nil
 	case running:
 		return false, 5, "Waiting for another disk to come out of the pool first", nil
-	case ours && unit.Failed():
-		return false, 0, "", ErrRunFailed.New("run", "Taking the disk "+serial+" out of the pool "+obj.Spec.Name)
 	case state.Btrfs == nil:
 		return false, 0, "Waiting for the pool to be mounted", nil
 	}
+	// A disk Btrfs let go is out, even when converting what the pool wrote
+	// without it failed afterwards, which the pool's status then says.
 	if out, err := btrfsLetGo(ms, serial, task.Device, state); err != nil || out {
 		return out, 100, "The disk is out of the pool", err
 	}
-	if *restarts >= maxRemovalStarts {
+	switch {
+	case failed && look.failed:
+		return false, 0, "", ErrRunFailed.New("run", "Taking the disk "+serial+" out of the pool "+obj.Spec.Name)
+	case failed:
+		return false, 50, moving, nil
+	}
+	if look.restarts >= maxRemovalStarts {
 		return false, 0, "", ErrRunFailed.New("run", "Taking the disk "+serial+" out of the pool "+obj.Spec.Name)
 	}
-	*restarts++
+	look.restarts++
 	if _, err := agent.StartPoolTask.Call(ctx, svc.Agent, task, agent.CallOptions{Owner: obj.ID}); err != nil {
 		return false, 0, "", err
 	}
@@ -480,7 +497,8 @@ func (m *Module) runReplace(ctx context.Context, job *jobs.Job, raw json.RawMess
 		m.publishRebuild(ctx, args, job.ID, err)
 		return nil, err
 	}
-	started, restarts := false, 0
+	started := false
+	var look removalLook
 	for {
 		obj, err := Pool.Get(ctx, svc.Store, args.Pool)
 		if err != nil {
@@ -504,7 +522,7 @@ func (m *Module) runReplace(ctx context.Context, job *jobs.Job, raw json.RawMess
 			if err != nil {
 				return fail(err)
 			}
-			if done, progress, message, err = m.removalStep(ctx, svc, obj, ms, args.Serial, *args.Task, state, &restarts); err != nil {
+			if done, progress, message, err = m.removalStep(ctx, svc, obj, ms, args.Serial, *args.Task, state, &look); err != nil {
 				return fail(err)
 			}
 			if done {
