@@ -41,10 +41,19 @@ A pool joins disks into one place, mounted at `/mnt/racksail/<name>`. **Storage 
 From a pool's page:
 
 - **Add a disk** formats a free disk and adds it: to a Btrfs pool, as a member or spare of an array, or as a data or parity disk of a parity pool. An array reshapes onto a new member in the background, which takes hours, and its filesystem grows into the space once it has.
-- **Change layout** converts a Btrfs pool, such as from single to RAID 1 once it has a second disk, while it stays in use.
-- **Take out** removes a disk where the pool keeps all its data without it. A Btrfs pool first moves the disk's data onto its other disks, which need room for it. An mdadm array gives up a spare, or one disk of a mirror. A parity pool gives up its highest parity level and survives one disk failure fewer. A parity pool's data disks hold files nowhere else, and a ZFS pool keeps its disks, so those are only ever replaced.
+- **Change layout** converts a Btrfs pool, such as from single to RAID 1 once it has a second disk, while it stays in use. Only what isn't in the new layout yet is rewritten.
+- **Take out** removes a disk where the pool keeps all its data without it. A Btrfs pool moves the disk's data onto its other disks, which need room for it, and a job follows the move; the disk stays in the pool until nothing is left on it, shown as **Being emptied**, and if the move fails it stays with its data. Taking a pool down to one disk first moves its metadata's two copies onto that disk, since RAID 1 needs two disks. An mdadm array gives up a spare, or one disk of a mirror. A parity pool gives up its highest parity level and survives one disk failure fewer. A parity pool's data disks hold files nowhere else, and a ZFS pool keeps its disks, so those are only ever replaced.
 - **Replace** puts a new disk in the place of one that fails or is gone, and rebuilds what it held. A job follows the rebuild and tells you when the pool is healthy again.
 - **Delete the pool** unmounts it and stops using its disks. What is on them stays until they are wiped or join another pool.
+
+### When a disk fails
+
+A pool with redundancy keeps working when a disk fails or is pulled, and tells you it is degraded. Replace the disk as soon as you can: until then, one more failure loses data.
+
+- **Btrfs**: the pool runs on the disks it has. From then on it is mounted without the missing disk, after a restart too, which Btrfs only does when asked. What it writes meanwhile keeps one copy. **Replace** adds the new disk, writes what the old one held anew from the other copies, converts what was written with one copy back to the pool's layout, and then takes the old disk out of the pool. A pool in the single layout keeps one copy of its data, so what was on a lost disk can't be rebuilt: copy what is left elsewhere and restore the rest from a backup.
+- **RAID array**: a spare takes the failed disk's place at once; otherwise **Replace** rebuilds onto the new disk, or copies onto it while the old disk still works.
+- **ZFS**: **Replace** resilvers onto the new disk, which takes the old one's place in the pool.
+- **Parity pool**: **Replace** formats the new disk, mounts it where the old one was, rebuilds its files from parity, and syncs parity again.
 
 ### Parity pools
 
@@ -81,7 +90,7 @@ A volume is a place on a pool for one share, app, VM or backup: a Btrfs subvolum
 
 ## Alerts, charts and automations
 
-What the overview and the inbox show also goes out as events, which notification channels, webhooks and automations can follow: `storage.disk.health_failed`, `storage.disk.health_warned`, `storage.disk.health_recovered` and `storage.disk.disappeared` for disks, `storage.disk.burn_in_passed` and `storage.disk.burn_in_failed` for burn-ins, `storage.pool.degraded`, `storage.pool.faulted` and `storage.pool.recovered` for pools, and `storage.pool.rebuilt` and `storage.pool.rebuild_failed` for replacements. Every action has its own event as well, such as `storage.pool.scrubbed`. With the [monitoring module](../monitoring/) on, each pool's space, health and days until it fills, and each disk's health, temperature and hours of use, are charted, and the services that keep the pools are watched.
+What the overview and the inbox show also goes out as events, which notification channels, webhooks and automations can follow: `storage.disk.health_failed`, `storage.disk.health_warned`, `storage.disk.health_recovered` and `storage.disk.disappeared` for disks, `storage.disk.burn_in_passed` and `storage.disk.burn_in_failed` for burn-ins, `storage.pool.degraded`, `storage.pool.faulted` and `storage.pool.recovered` for pools, `storage.pool.rebuilt` and `storage.pool.rebuild_failed` for replacements, and `storage.pool.disk_removed` and `storage.pool.disk_removal_failed` when a disk taken out has left its pool or couldn't. Every action has its own event as well, such as `storage.pool.scrubbed`, and `storage.pool.disk_removal_started` when you take a disk out. With the [monitoring module](../monitoring/) on, each pool's space, health and days until it fills, and each disk's health, temperature and hours of use, are charted, and the services that keep the pools are watched.
 
 ## From the command line and the API
 

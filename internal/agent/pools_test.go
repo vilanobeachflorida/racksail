@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -244,5 +245,78 @@ func TestVolumeOperations(t *testing.T) {
 	}
 	if _, err := m.Backend().Files.Stat(ctx, vol.Path); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("the volume is left: %v", err)
+	}
+}
+
+func TestDegradedBtrfsMount(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	fs := FilesystemInput{Devices: []string{diskA, diskB}, Type: "btrfs", Label: "rs0123456789", Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}}
+	if _, err := EnsureFilesystem.Call(ctx, c, fs, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	disks, err := m.Backend().Disks.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uuid := ""
+	for _, d := range disks {
+		if d.ByID == diskA {
+			uuid = d.UUID
+		}
+	}
+	mount := PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: system.DiskByUUIDDir + "/" + uuid, FSType: "btrfs", Options: []string{"noatime"}}
+	if _, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveDisk("sdb"); err != nil {
+		t.Fatal(err)
+	}
+	m.Reboot()
+	if _, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err == nil {
+		t.Fatal("mounted a pool that lost a disk without mounting it degraded")
+	}
+	// Mounted degraded, with the rule that has udev let its other disk be
+	// used; the preview says so first.
+	mount.Degraded = true
+	res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{Check: true})
+	if err != nil || !res.Changed || res.Effects[0].Target != system.DegradedRulePath("tank") {
+		t.Fatalf("preview = %+v, %v", res, err)
+	}
+	m.ResetCalls()
+	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("degraded = %+v, %v", res, err)
+	}
+	triggered := false
+	for _, call := range m.Calls() {
+		triggered = triggered || call.Area == "exec" && call.Target == "/usr/bin/udevadm"
+	}
+	if !triggered {
+		t.Error("udev wasn't asked to look at the pool's disks again")
+	}
+	if mounts, _ := m.Backend().Mounts.List(ctx); !slices.ContainsFunc(mounts, func(mt system.Mount) bool {
+		return mt.Target == "/mnt/racksail/tank" && slices.Contains(mt.Options, "degraded")
+	}) {
+		t.Fatalf("the pool isn't mounted degraded: %+v", mounts)
+	}
+	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("degraded again = %+v, %v", res, err)
+	}
+	// Once the pool has its disks again, the rule goes, while the pool
+	// stays mounted.
+	mount.Degraded = false
+	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("whole again = %+v, %v", res, err)
+	}
+	if _, err := m.Backend().Files.Stat(ctx, system.DegradedRulePath("tank")); !errors.Is(err, system.ErrNotFound) {
+		t.Fatalf("the rule is left: %v", err)
+	}
+	for _, bad := range []PoolMountInput{
+		{Name: "tank", Description: "d", Source: diskA, FSType: "btrfs", Degraded: true},
+		{Name: "tank", Description: "d", Source: system.DiskByUUIDDir + "/" + uuid, FSType: "xfs", Degraded: true},
+	} {
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%+v is valid", bad)
+		}
 	}
 }

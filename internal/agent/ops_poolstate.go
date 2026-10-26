@@ -293,14 +293,20 @@ type PoolTaskInput struct {
 	Pool string `json:"pool" doc:"The pool's name"`
 	// Task is balance or remove, for a Btrfs pool, or fix, for a parity
 	// pool.
-	Task     string               `json:"task" enum:"balance,remove,fix" doc:"balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's data disk from its parity"`
-	Profiles system.BtrfsProfiles `json:"profiles,omitzero" doc:"What a balance converts the pool to"`
-	Disk     string               `json:"disk,omitempty" doc:"The data disk a fix rebuilds, by its name in the pool"`
-	Device   string               `json:"device,omitempty" doc:"The disk a removal takes out, by its link under /dev/disk, or missing for those that are gone"`
+	Task string `json:"task" enum:"balance,remove,fix" doc:"balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's data disk from its parity"`
+	// Profiles are what a balance converts the pool to, and what a removal
+	// converts back what the pool wrote with fewer copies while it ran
+	// without a disk.
+	Profiles system.BtrfsProfiles `json:"profiles,omitzero" doc:"What a balance converts the pool to, and the profiles a removal leaves the pool with"`
+	// Before are what a removal converts the pool to before it takes the
+	// disk out, as one disk's metadata needs dup.
+	Before system.BtrfsProfiles `json:"before,omitzero" doc:"What a removal converts the pool to before it takes the disk out, such as dup metadata for a pool going down to one disk"`
+	Disk   string               `json:"disk,omitempty" doc:"The data disk a fix rebuilds, by its name in the pool"`
+	Device string               `json:"device,omitempty" doc:"The disk a removal takes out, by its link under /dev/disk, or missing for those that are gone"`
 }
 
 func (in PoolTaskInput) task() system.PoolTask {
-	t := system.PoolTask{Pool: in.Pool, Kind: in.Task, Profiles: in.Profiles, Disk: in.Disk, Device: in.Device, Type: system.PoolBtrfs}
+	t := system.PoolTask{Pool: in.Pool, Kind: in.Task, Profiles: in.Profiles, Before: in.Before, Disk: in.Disk, Device: in.Device, Type: system.PoolBtrfs}
 	if in.Task == "fix" {
 		t.Type = system.PoolParity
 	}
@@ -464,6 +470,9 @@ type PoolState struct {
 	Parity     *ParityReport `json:"parity,omitempty" doc:"The parity's state"`
 	// Units are the states of the pool's services and timers.
 	Units []system.UnitState `json:"units" doc:"The pool's services and timers"`
+	// Removing is the device the service that takes a disk out of a Btrfs
+	// pool was last written for.
+	Removing string `json:"removing,omitempty" doc:"The device the last removal from a Btrfs pool takes out, by its link under /dev/disk, or missing"`
 }
 
 // BtrfsState is a Btrfs pool's devices, profiles and latest scrub.
@@ -471,6 +480,11 @@ type BtrfsState struct {
 	Devices  []string             `json:"devices" doc:"Its devices' kernel paths"`
 	Profiles system.BtrfsProfiles `json:"profiles" doc:"Its data and metadata profiles"`
 	Scrub    system.ScrubStatus   `json:"scrub" doc:"The latest scrub"`
+	// MissingDevices and MissingBytes are its devices that are gone.
+	MissingDevices int   `json:"missingDevices,omitempty" doc:"How many of its devices are gone, which it runs without"`
+	MissingBytes   int64 `json:"missingBytes,omitempty" doc:"The size of its devices that are gone"`
+	// MultipleProfiles says part of it keeps fewer copies than the rest.
+	MultipleProfiles bool `json:"multipleProfiles,omitempty" doc:"Whether part of its data or metadata keeps another profile, as what it wrote while it ran without a disk does"`
 }
 
 // parityReport reads a parity pool's sync and scrub.
@@ -533,7 +547,7 @@ var ReadPool = Register(Def[ReadPoolInput, PoolState]{
 				if err != nil {
 					return out, err
 				}
-				out.Btrfs = &BtrfsState{Devices: usage.Devices, Profiles: usage.BtrfsProfiles, Scrub: scrub}
+				out.Btrfs = &BtrfsState{Devices: usage.Devices, Profiles: usage.BtrfsProfiles, Scrub: scrub, MissingDevices: usage.MissingDevices, MissingBytes: usage.MissingBytes, MultipleProfiles: usage.MultipleProfiles}
 			}
 		case system.PoolMD:
 			arrays, err := runningArrays(ctx, env)
@@ -579,6 +593,15 @@ var ReadPool = Register(Def[ReadPoolInput, PoolState]{
 			}
 			if st.LoadState != "not-found" {
 				out.Units = append(out.Units, st)
+			}
+		}
+		if in.Type == system.PoolBtrfs {
+			unit, err := env.System.Units.ReadUnit(ctx, system.PoolTaskUnit(in.Name, "remove", ""))
+			switch {
+			case err == nil:
+				out.Removing = system.RemovalDevice(unit)
+			case !errors.Is(err, system.ErrNotFound):
+				return out, err
 			}
 		}
 		return out, nil

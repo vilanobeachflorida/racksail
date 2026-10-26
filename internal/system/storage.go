@@ -67,6 +67,15 @@ type FilesystemUsage struct {
 	FreeBytes int64 `json:"freeBytes"`
 	BtrfsProfiles
 	Devices []string `json:"devices,omitempty"`
+	// MissingDevices and MissingBytes are the devices that are gone, and
+	// their size, which a filesystem mounted degraded runs without.
+	MissingDevices int   `json:"missingDevices,omitempty"`
+	MissingBytes   int64 `json:"missingBytes,omitempty"`
+	// MultipleProfiles says part of the data or metadata keeps another
+	// profile than the rest, as what a filesystem wrote while it ran
+	// degraded does until a balance converts it. Data and Metadata are
+	// then the weaker ones.
+	MultipleProfiles bool `json:"multipleProfiles,omitempty"`
 }
 
 // BtrfsProfiles are the data and metadata profiles of a Btrfs filesystem:

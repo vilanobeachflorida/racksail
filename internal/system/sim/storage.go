@@ -18,10 +18,147 @@ import (
 )
 
 type btrfsFS struct {
-	devices  []string
+	devices []string
+	// missing are the devices whose disks were pulled out, which the
+	// filesystem runs without until they are replaced or taken out.
+	missing []btrfsMissing
+	// reduced says the filesystem wrote chunks with fewer copies than its
+	// profiles keep, as one mounted degraded does, until a balance
+	// converts them back.
+	reduced  bool
 	profiles system.BtrfsProfiles
 	quotas   bool
 	scrub    system.ScrubStatus
+}
+
+// btrfsMissing is a device a Btrfs filesystem lost, by the path and size
+// it had.
+type btrfsMissing struct {
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+// btrfsKey is the key a filesystem is kept under. The caller holds m.mu.
+func (m *Machine) btrfsKey(fsys *btrfsFS) string {
+	for key, f := range m.btrfsFS {
+		if f == fsys {
+			return key
+		}
+	}
+	return ""
+}
+
+// rekeyBtrfs keeps a filesystem under one of the devices it still has, and
+// has what was mounted from a device it no longer has mounted from that
+// one, as the kernel shows a filesystem by a device it has. The caller
+// holds m.mu.
+func (m *Machine) rekeyBtrfs(fsys *btrfsFS, gone []string) {
+	if len(fsys.devices) == 0 {
+		return
+	}
+	if key := m.btrfsKey(fsys); slices.Contains(gone, key) {
+		delete(m.btrfsFS, key)
+		m.btrfsFS[fsys.devices[0]] = fsys
+	}
+	for i := range m.mounts {
+		if m.mounts[i].FSType == "btrfs" && slices.Contains(gone, m.mounts[i].Source) {
+			m.mounts[i].Source = fsys.devices[0]
+		}
+	}
+}
+
+// btrfsOfDevice returns the Btrfs filesystem a device is in. The caller
+// holds m.mu.
+func (m *Machine) btrfsOfDevice(kernel string) *btrfsFS {
+	for _, fsys := range m.btrfsFS {
+		if slices.Contains(fsys.devices, kernel) {
+			return fsys
+		}
+	}
+	return nil
+}
+
+// btrfsUsed is what a filesystem holds: its files, and a gigabyte of its
+// own. The caller holds m.mu.
+func (m *Machine) btrfsUsed(key string) int64 {
+	var used int64 = 1 << 30
+	for fp, n := range m.files {
+		if !n.mode.IsDir() && m.subvolumeFS(fp) == key {
+			used += int64(len(n.data))
+		}
+	}
+	return used
+}
+
+// udevReady reports whether a udev rule marks the devices of a filesystem
+// ready although one of them is missing, which udev's own rule for Btrfs
+// holds back until all of them are there. The caller holds m.mu.
+func (m *Machine) udevReady(uuid string) bool {
+	for p, n := range m.files {
+		if !strings.HasPrefix(p, system.UdevRulesDir+"/") || n.mode.IsDir() {
+			continue
+		}
+		rule := string(n.data)
+		if uuid != "" && strings.Contains(rule, `ENV{ID_FS_UUID}=="`+uuid+`"`) && strings.Contains(rule, `ENV{SYSTEMD_READY}="1"`) {
+			return true
+		}
+	}
+	return false
+}
+
+// btrfsMountable refuses to mount a Btrfs filesystem that lost a device as
+// the kernel and systemd do: systemd waits for devices udev holds back,
+// the kernel mounts it only degraded and, for writing, only while its data
+// keeps a copy of everything; written that way, new chunks keep fewer
+// copies. The caller holds m.mu.
+func (m *Machine) btrfsMountable(what, kernel string, options []string) error {
+	fsys := m.btrfsOfDevice(kernel)
+	if fsys == nil || len(fsys.missing) == 0 {
+		return nil
+	}
+	_, uuid, _ := m.kernelPath(kernel)
+	lost := len(fsys.missing)
+	readOnly := slices.Contains(options, "ro")
+	switch {
+	case !m.udevReady(uuid):
+		return invalid("%s waits for every device of its Btrfs filesystem, which udev holds back while one is missing", what)
+	case !slices.Contains(options, "degraded"):
+		return invalid("%d devices of the Btrfs filesystem on %s are missing; it mounts only with -o degraded", lost, what)
+	case lost > system.BtrfsTolerance(fsys.profiles.Metadata):
+		return invalid("the Btrfs filesystem on %s lost more devices than its metadata survives", what)
+	case !readOnly && lost > system.BtrfsTolerance(fsys.profiles.Data):
+		return invalid("writable mount of %s is not allowed due to too many missing devices", what)
+	}
+	if !readOnly && (len(fsys.devices) < system.BtrfsMinDevices(fsys.profiles.Data) || len(fsys.devices) < system.BtrfsMinDevices(fsys.profiles.Metadata)) {
+		fsys.reduced = true
+	}
+	return nil
+}
+
+// btrfsCanShrink refuses to take a device out of a filesystem, as btrfs
+// does, below the devices its profiles need or when what it holds wouldn't
+// fit on the devices left. without is the device that goes, or empty for
+// a missing one. The caller holds m.mu.
+func (m *Machine) btrfsCanShrink(fsys *btrfsFS, without string) error {
+	left := len(fsys.devices) + len(fsys.missing) - 1
+	for _, p := range []string{fsys.profiles.Data, fsys.profiles.Metadata} {
+		if n := system.BtrfsMinDevices(p); left < n {
+			return invalid("unable to go below %d devices on %s", n, p)
+		}
+	}
+	if without == "" && system.BtrfsTolerance(fsys.profiles.Data) == 0 {
+		return invalid("the data on the missing device has no other copy: input/output error")
+	}
+	var sizes []int64
+	for _, d := range fsys.devices {
+		if d != without {
+			sizes = append(sizes, m.deviceSize(d))
+		}
+	}
+	if used, room := m.btrfsUsed(m.btrfsKey(fsys)), system.BtrfsUsable(sizes, fsys.profiles.Data); used > room {
+		return invalid("no space left on device: the other devices hold %d bytes of the %d the filesystem keeps", room, used)
+	}
+	return nil
 }
 
 func (m *Machine) seedStorage(now time.Time) {
@@ -343,17 +480,18 @@ func (b simBtrfs) Usage(ctx context.Context, mount string) (system.FilesystemUsa
 	if err != nil {
 		return system.FilesystemUsage{}, err
 	}
-	var size int64
+	var size, missing int64
 	for _, d := range fsys.devices {
 		size += m.deviceSize(d)
 	}
-	var used int64 = 1 << 30
-	for fp, n := range m.files {
-		if !n.mode.IsDir() && m.subvolumeFS(fp) == dev {
-			used += int64(len(n.data))
-		}
+	for _, d := range fsys.missing {
+		missing += d.SizeBytes
 	}
-	return system.FilesystemUsage{SizeBytes: size, UsedBytes: used, FreeBytes: size - used, BtrfsProfiles: fsys.profiles, Devices: slices.Clone(fsys.devices)}, nil
+	used := m.btrfsUsed(dev)
+	return system.FilesystemUsage{
+		SizeBytes: size + missing, UsedBytes: used, FreeBytes: max(0, size-used), BtrfsProfiles: fsys.profiles, Devices: slices.Clone(fsys.devices),
+		MissingDevices: len(fsys.missing), MissingBytes: missing, MultipleProfiles: fsys.reduced,
+	}, nil
 }
 
 // sendEntry is a line of a simulated send stream: the header, naming the
@@ -593,12 +731,15 @@ func (b simBtrfs) RemoveDevice(ctx context.Context, mount, device string) error 
 		return err
 	}
 	if device == "missing" {
-		// Devices whose disks were pulled out go, as btrfs removes them.
-		before := len(fsys.devices)
-		fsys.devices = slices.DeleteFunc(fsys.devices, func(d string) bool { dd, _ := m.findDevice(d); return dd == nil })
-		if len(fsys.devices) == before {
+		// btrfs takes out one of the devices whose disks were pulled out,
+		// writing what it held anew from the other copies.
+		if len(fsys.missing) == 0 {
 			return notFound("a missing device in " + mount)
 		}
+		if err := m.btrfsCanShrink(fsys, ""); err != nil {
+			return err
+		}
+		fsys.missing = fsys.missing[1:]
 		return nil
 	}
 	if dev, _, ok := m.kernelPath(device); ok {
@@ -608,14 +749,12 @@ func (b simBtrfs) RemoveDevice(ctx context.Context, mount, device string) error 
 	if i < 0 {
 		return notFound("device " + device + " in " + mount)
 	}
-	if len(fsys.devices)-1 < minDevices(fsys.profiles.Data) || len(fsys.devices)-1 < minDevices(fsys.profiles.Metadata) {
-		return invalid("removing %s would leave too few devices for %s/%s", device, fsys.profiles.Data, fsys.profiles.Metadata)
-	}
-	if i == 0 {
-		return invalid("%s is the device the filesystem is mounted from", device)
+	if err := m.btrfsCanShrink(fsys, device); err != nil {
+		return err
 	}
 	fsys.devices = slices.Delete(fsys.devices, i, i+1)
 	m.setDeviceFS(device, "", "", "")
+	m.rekeyBtrfs(fsys, []string{device})
 	return nil
 }
 
@@ -668,6 +807,11 @@ func (b simBtrfs) Balance(ctx context.Context, mount string, profiles system.Btr
 	}
 	if profiles.Metadata != "" {
 		fsys.profiles.Metadata = profiles.Metadata
+	}
+	// Chunks written with fewer copies are converted too, once the devices
+	// there are hold the profiles.
+	if len(fsys.devices) >= minDevices(fsys.profiles.Data) && len(fsys.devices) >= minDevices(fsys.profiles.Metadata) {
+		fsys.reduced = false
 	}
 	return nil
 }

@@ -156,6 +156,32 @@ func btrfsProfiles(layout string, disks int) system.BtrfsProfiles {
 	return system.BtrfsProfiles{Data: "single", Metadata: "dup"}
 }
 
+// btrfsTarget is what a Btrfs pool keeps once it is left with left disks:
+// the profiles it has, but for metadata that needs more disks, which steps
+// down to what they keep, as far as dup on one disk. Data keeps its
+// profile, and a pool whose data needs more disks than are left can't let
+// them go before its layout changes.
+func btrfsTarget(have system.BtrfsProfiles, left int) (system.BtrfsProfiles, bool) {
+	if left < 1 || system.BtrfsMinDevices(have.Data) > left {
+		return system.BtrfsProfiles{}, false
+	}
+	down := map[string]string{"raid1c4": "raid1c3", "raid1c3": "raid1", "raid10": "raid1", "raid1": "dup"}
+	meta := have.Metadata
+	for system.BtrfsMinDevices(meta) > left {
+		next, ok := down[meta]
+		if !ok {
+			return system.BtrfsProfiles{}, false
+		}
+		meta = next
+	}
+	return system.BtrfsProfiles{Data: have.Data, Metadata: meta}, true
+}
+
+// btrfsHeadroom is the room a Btrfs pool needs beyond its data to move it
+// between its disks: chunks move a gigabyte at a time, and metadata grows
+// with what moves.
+func btrfsHeadroom(used int64) int64 { return max(2<<30, used/100) }
+
 // zfsVdevs groups a pool's devices as its layout says.
 func zfsVdevs(layout string, devices []string) []system.ZVdevSpec {
 	switch layout {

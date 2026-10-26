@@ -609,8 +609,19 @@ func TestBtrfsParsing(t *testing.T) {
 		t.Errorf("qgroup = %+v, %v", q, err)
 	}
 	u := parseFilesystemUsage([]byte("Overall:\n    Device size:\t\t 21474836480\n    Used:\t\t\t   397606912\n    Free (estimated):\t\t 20219850752\t(min: 20219850752)\nData,RAID1: Size:1073741824, Used:386924544 (36.04%)\n   /dev/sda\t1073741824\n   /dev/sdb\t1073741824\n\nMetadata,RAID1: Size:536870912, Used:5324800 (0.99%)\n   /dev/sda\t536870912\n   /dev/sdb\t536870912\n"))
-	if u.SizeBytes != 21474836480 || u.Data != "raid1" || u.Metadata != "raid1" || len(u.Devices) != 2 {
+	if u.SizeBytes != 21474836480 || u.Data != "raid1" || u.Metadata != "raid1" || len(u.Devices) != 2 || u.MultipleProfiles || u.MissingDevices != 0 {
 		t.Errorf("usage = %+v", u)
+	}
+	// Mounted degraded after a disk went, part of what it wrote since keeps
+	// one copy.
+	u = parseFilesystemUsage([]byte("Overall:\n    Device size:\t\t 21474836480\n    Device missing:\t\t 10737418240\n    Used:\t\t\t   397606912\n" +
+		"    Multiple profiles:\t\t       yes\t(data)\n" +
+		"Data,single: Size:1073741824, Used:1048576 (0.10%)\n   /dev/sda\t1073741824\n\n" +
+		"Data,RAID1: Size:1073741824, Used:386924544 (36.04%)\n   /dev/sda\t1073741824\n   missing\t1073741824\n\n" +
+		"Metadata,RAID1: Size:536870912, Used:5324800 (0.99%)\n   /dev/sda\t536870912\n   missing\t536870912\n\n" +
+		"Unallocated:\n   /dev/sda\t8589934592\n   missing\t9126805504\n"))
+	if u.Data != "single" || u.Metadata != "raid1" || !u.MultipleProfiles || u.MissingDevices != 1 || u.MissingBytes != 10737418240 || len(u.Devices) != 1 {
+		t.Errorf("degraded usage = %+v", u)
 	}
 	s := parseScrubStatus([]byte("UUID: x\nScrub started:    Thu Oct 15 10:00:00 2026\nStatus:           finished\ndata_bytes_scrubbed: 1000\ntree_bytes_scrubbed: 24\ncsum_errors: 2\ncorrected_errors: 1\n"))
 	if s.Running || s.BytesScrubbed != 1024 || s.Errors != 2 || s.CorrectedCount != 1 || s.StartedAt.Day() != 15 {

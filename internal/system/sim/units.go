@@ -238,60 +238,86 @@ func (u simUnits) Start(ctx context.Context, name string) error {
 	}
 	wasActive := m.unitState(name).Active()
 	err := m.startUnit(name)
-	var run *system.Command
+	var run []system.Command
 	if err == nil && !wasActive {
 		run = m.oneshotProgram(name)
 	}
 	m.mu.Unlock()
 	if run != nil {
-		m.runUnitProgram(ctx, name, *run)
+		m.runUnitProgram(ctx, name, run)
 	}
 	return err
 }
 
-// oneshotProgram returns the command of a oneshot service whose program the
-// simulator knows, which starting the service runs. The caller holds m.mu.
-func (m *Machine) oneshotProgram(name string) *system.Command {
+// unitDirectives returns every value a directive has in a unit, in order,
+// as for a service's ExecStart= lines.
+func unitDirectives(content []byte, key string) []string {
+	var out []string
+	sc := bufio.NewScanner(bytes.NewReader(content))
+	for sc.Scan() {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), key+"="); ok {
+			out = append(out, strings.TrimSpace(v))
+		}
+	}
+	return out
+}
+
+// oneshotProgram returns the commands of a oneshot service whose programs
+// the simulator knows, which starting the service runs in order: those of
+// ExecStartPre=, ExecStart= and ExecStartPost=. The caller holds m.mu.
+func (m *Machine) oneshotProgram(name string) []system.Command {
 	content, ok := m.unitFile(name)
 	if !ok || path.Ext(name) != ".service" || unitDirective(content, "Type") != "oneshot" {
 		return nil
 	}
-	args := strings.Fields(strings.TrimLeft(unitDirective(content, "ExecStart"), "-@:+!"))
-	if len(args) == 0 {
-		return nil
-	}
-	if _, ok := m.programs[args[0]]; !ok {
-		programsMu.RLock()
-		_, ok = programs[args[0]]
-		programsMu.RUnlock()
-		if !ok {
-			return nil
+	var cmds []system.Command
+	for _, key := range []string{"ExecStartPre", "ExecStart", "ExecStartPost"} {
+		for _, line := range unitDirectives(content, key) {
+			args := strings.Fields(strings.TrimLeft(line, "-@:+!"))
+			if len(args) == 0 {
+				continue
+			}
+			if _, ok := m.programs[args[0]]; !ok {
+				programsMu.RLock()
+				_, ok = programs[args[0]]
+				programsMu.RUnlock()
+				if !ok {
+					return nil
+				}
+			}
+			cmds = append(cmds, system.Command{Path: args[0], Args: args[1:]})
 		}
 	}
-	return &system.Command{Path: args[0], Args: args[1:]}
+	return cmds
 }
 
 // runUnitProgram runs what a oneshot service runs, outside the machine's
-// lock, logging what it prints under the unit and marking the unit failed
-// when it fails, as systemd does.
-func (m *Machine) runUnitProgram(ctx context.Context, unit string, cmd system.Command) {
-	out, err := simExec{m}.Run(ctx, cmd)
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, stream := range [][]byte{out.Stdout, out.Stderr} {
-		for _, line := range strings.Split(strings.TrimSpace(string(stream)), "\n") {
-			if line != "" {
-				m.logLocked(unit, path.Base(cmd.Path), 0, system.PriorityInfo, line)
+// lock, one command after another, logging what they print under the unit
+// and marking the unit failed when one fails, which stops the rest, as
+// systemd does.
+func (m *Machine) runUnitProgram(ctx context.Context, unit string, cmds []system.Command) {
+	for _, cmd := range cmds {
+		out, err := simExec{m}.Run(ctx, cmd)
+		m.mu.Lock()
+		for _, stream := range [][]byte{out.Stdout, out.Stderr} {
+			for _, line := range strings.Split(strings.TrimSpace(string(stream)), "\n") {
+				if line != "" {
+					m.logLocked(unit, path.Base(cmd.Path), 0, system.PriorityInfo, line)
+				}
 			}
 		}
-	}
-	if err != nil {
-		if rt := m.units[unit]; rt != nil {
-			rt.active, rt.sub = "failed", "failed"
+		if err != nil {
+			if rt := m.units[unit]; rt != nil {
+				rt.active, rt.sub = "failed", "failed"
+			}
+			m.logSystemd(unit, system.PriorityError, "%s failed: %v", unit, err)
+			m.changed()
+			m.mu.Unlock()
+			return
 		}
-		m.logSystemd(unit, system.PriorityError, "%s failed: %v", unit, err)
+		m.changed()
+		m.mu.Unlock()
 	}
-	m.changed()
 }
 
 // startUnit starts a unit that isn't running. The caller holds m.mu.

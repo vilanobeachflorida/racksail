@@ -70,6 +70,11 @@ func TestPoolRenderGolden(t *testing.T) {
 		{Pool: "mirror", Kind: "scrub", Type: PoolMD},
 		{Pool: "tank", Kind: "balance", Type: PoolBtrfs, Profiles: BtrfsProfiles{Data: "raid10", Metadata: "raid1"}},
 		{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: "/dev/disk/by-id/ata-WDC_WD80_A1"},
+		// Down to one disk, metadata goes to dup first; a disk that is gone
+		// is written anew from its copies, and what was written while it was
+		// gone is converted back afterwards.
+		{Pool: "solo", Kind: "remove", Type: PoolBtrfs, Device: "/dev/disk/by-id/ata-WDC_WD80_A2", Before: BtrfsProfiles{Metadata: "dup"}, Profiles: BtrfsProfiles{Data: "single", Metadata: "dup"}},
+		{Pool: "mirror", Kind: "remove", Type: PoolBtrfs, Device: "missing", Profiles: BtrfsProfiles{Data: "raid1", Metadata: "raid1"}},
 		{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk2"},
 	} {
 		name, content, err := task.Unit()
@@ -77,6 +82,11 @@ func TestPoolRenderGolden(t *testing.T) {
 	}
 	content, err = ScrubTimer("tank", Schedule{Every: "monthly", At: "03:00", Day: 1})
 	add(ScrubTimerUnit("tank"), content, err)
+	content, err = DegradedRule("tank", "0a1b2c3d-1111-2222-3333-444455556666")
+	add(DegradedRulePath("tank"), content, err)
+	degraded := MountUnit{Description: "Racksail pool tank", What: "/dev/disk/by-uuid/0a1b2c3d-1111-2222-3333-444455556666", Where: "/mnt/racksail/tank", Type: "btrfs", Options: []string{"noatime", "degraded"}}
+	content, err = degraded.Render()
+	add(degraded.Name()+" (degraded)", content, err)
 	golden(t, "pools.golden", joined(files))
 }
 
@@ -160,6 +170,22 @@ func TestPoolRenderRefuses(t *testing.T) {
 			_, _, err := PoolTask{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: "/dev/sdb"}.Unit()
 			return err
 		},
+		"a removal converting to an unknown profile first": func() error {
+			_, _, err := PoolTask{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: "missing", Before: BtrfsProfiles{Metadata: "raid7"}}.Unit()
+			return err
+		},
+		"a removal converting to a profile with filters of its own": func() error {
+			_, _, err := PoolTask{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: "missing", Profiles: BtrfsProfiles{Data: "raid1,limit=1"}}.Unit()
+			return err
+		},
+		"a degraded rule for a UUID written another way": func() error {
+			_, err := DegradedRule("tank", "0A1B2C3D11112222333344445555666")
+			return err
+		},
+		"a degraded rule that breaks out of its line": func() error {
+			_, err := DegradedRule("tank", "0a1b2c3d-1111-2222-3333-444455556666\"\nRUN+=\"/bin/sh")
+			return err
+		},
 	}
 	for name, render := range cases {
 		if err := render(); !errors.Is(err, ErrInvalid) {
@@ -217,5 +243,44 @@ func TestPoolNames(t *testing.T) {
 	label := FilesystemLabel("pool_01j9/disk1")
 	if len(label) != 12 || label != FilesystemLabel("pool_01j9/disk1") || label == FilesystemLabel("pool_01j9/disk2") {
 		t.Errorf("label %q", label)
+	}
+}
+
+func TestRemovalDevice(t *testing.T) {
+	for _, device := range []string{"/dev/disk/by-id/ata-WDC_WD80_A1", "missing"} {
+		_, unit, err := PoolTask{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: device, Before: BtrfsProfiles{Metadata: "dup"}}.Unit()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RemovalDevice(unit); got != device {
+			t.Errorf("RemovalDevice = %q, want %q", got, device)
+		}
+	}
+	if got := RemovalDevice([]byte("[Service]\nExecStart=/usr/bin/btrfs scrub start -B -- /mnt/racksail/tank\n")); got != "" {
+		t.Errorf("a scrub removes %q", got)
+	}
+}
+
+func TestBtrfsUsable(t *testing.T) {
+	const tb = int64(1e12)
+	for _, c := range []struct {
+		sizes   []int64
+		profile string
+		want    int64
+	}{
+		{[]int64{4 * tb, 4 * tb}, "single", 8 * tb},
+		{[]int64{4 * tb}, "dup", 2 * tb},
+		{[]int64{4 * tb, 4 * tb}, "raid1", 4 * tb},
+		// A large disk can only pair its blocks with what the others hold.
+		{[]int64{8 * tb, 1 * tb, 1 * tb}, "raid1", 2 * tb},
+		{[]int64{4 * tb, 4 * tb, 4 * tb}, "raid1", 6 * tb},
+		{[]int64{4 * tb, 2 * tb, 1 * tb}, "raid1c3", 1 * tb},
+		{[]int64{4 * tb, 4 * tb}, "raid1c3", 0},
+		{[]int64{4 * tb, 4 * tb, 4 * tb, 4 * tb}, "raid10", 8 * tb},
+		{[]int64{4 * tb, 4 * tb, 4 * tb}, "raid5", 8 * tb},
+	} {
+		if got := BtrfsUsable(c.sizes, c.profile); got != c.want {
+			t.Errorf("BtrfsUsable(%v, %s) = %d, want %d", c.sizes, c.profile, got, c.want)
+		}
 	}
 }

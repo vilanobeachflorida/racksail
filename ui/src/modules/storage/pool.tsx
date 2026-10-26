@@ -78,6 +78,7 @@ const stateVariant: Record<
   faulty: "danger",
   missing: "danger",
   pending: "neutral",
+  removing: "info",
 };
 
 const stateMessages: Record<PoolDevice["state"], ReturnType<typeof m>> = {
@@ -87,6 +88,7 @@ const stateMessages: Record<PoolDevice["state"], ReturnType<typeof m>> = {
   faulty: m("storage.device.faulty"),
   missing: m("storage.device.missing"),
   pending: m("storage.device.pending"),
+  removing: m("storage.device.removing"),
 };
 
 /** Picks one of the disks nothing uses, for a disk to add or to rebuild onto. */
@@ -281,6 +283,8 @@ function BalanceForm({
   const id = useId();
   const data = (pool.spec.disks ?? []).filter((d) => (d.role ?? "data") === "data").length;
   const [layout, setLayout] = useState<string>(pool.spec.layout ?? "single");
+  // Converting to the layout it has rewrites what keeps fewer copies.
+  const mixed = (pool.status?.problems ?? []).includes("mixed_profiles");
   const submit = (event: FormEvent) => {
     event.preventDefault();
     preview(send(layout));
@@ -311,7 +315,7 @@ function BalanceForm({
         ))}
       </RadioGroup>
       <DialogFooter>
-        <Button type="submit" busy={busy} disabled={layout === pool.spec.layout}>
+        <Button type="submit" busy={busy} disabled={layout === pool.spec.layout && !mixed}>
           {intl.formatMessage(m("storage.action.preview"))}
         </Button>
       </DialogFooter>
@@ -474,6 +478,8 @@ function PoolDetail() {
       description: intl.formatMessage(m("storage.pool.removeHelp"), { how }),
       send: act("remove_disk", { serial, confirm: name }),
       confirmText: name,
+      // A Btrfs pool's removal runs as a job, which the dialog follows.
+      keep: how === "btrfs",
     });
   const replaceDisk = (serial: string) =>
     change.launch({

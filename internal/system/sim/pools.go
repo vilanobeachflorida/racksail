@@ -1648,13 +1648,13 @@ func (c simTasks) Queue(ctx context.Context, unit string) error {
 	}
 	wasActive := m.unitState(unit).Active()
 	err := m.startUnit(unit)
-	var run *system.Command
+	var run []system.Command
 	if err == nil && !wasActive {
 		run = m.oneshotProgram(unit)
 	}
 	m.mu.Unlock()
 	if run != nil {
-		m.runUnitProgram(ctx, unit, *run)
+		m.runUnitProgram(ctx, unit, run)
 	}
 	return err
 }
@@ -1904,6 +1904,28 @@ func (m *Machine) RemoveDisk(name string) error {
 			}
 		}
 	}
+	// A Btrfs filesystem runs on without the device, and stays mounted
+	// from another of its own.
+	keys := make([]string, 0, len(m.btrfsFS))
+	for key := range m.btrfsFS {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		fsys := m.btrfsFS[key]
+		var kept []string
+		for _, dev := range fsys.devices {
+			if slices.Contains(paths, dev) {
+				fsys.missing = append(fsys.missing, btrfsMissing{Path: dev, SizeBytes: m.deviceSize(dev)})
+			} else {
+				kept = append(kept, dev)
+			}
+		}
+		if len(kept) < len(fsys.devices) {
+			fsys.devices = kept
+			m.rekeyBtrfs(fsys, paths)
+		}
+	}
 	var gone []string
 	m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool {
 		if slices.Contains(paths, mt.Source) {
@@ -1973,6 +1995,11 @@ func (m *Machine) mountFromUnit(name string) error {
 		}
 		if got != fstype {
 			return invalid("%s holds %q, not %s", what, got, fstype)
+		}
+		if fstype == "btrfs" {
+			if err := m.btrfsMountable(what, kernel, mt.Options); err != nil {
+				return err
+			}
 		}
 		mt.Source = kernel
 	case fstype == "fuse.mergerfs":

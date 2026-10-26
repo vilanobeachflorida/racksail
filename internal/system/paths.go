@@ -40,6 +40,9 @@ const (
 	PanelSocket  = "/run/racksail/panel.sock"
 	DataDisksDir = "/mnt/racksail"
 	UnitDir      = "/etc/systemd/system"
+	// UdevRulesDir holds the udev rules the agent writes, such as the one
+	// that lets a Btrfs pool mount while one of its disks is gone.
+	UdevRulesDir = "/etc/udev/rules.d"
 	NetworkdDir  = "/etc/systemd/network"
 	AptSourceDir = "/etc/apt/sources.list.d"
 	AptKeyDir    = "/etc/apt/keyrings"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -134,8 +135,16 @@ func (r *poolReconciler) planBtrfs(obj *store.Object[PoolSpec, PoolStatus], ms [
 	case "lzo":
 		opts = append(opts, "compress=lzo")
 	}
+	// A pool that lost a disk mounts without it, at the next boot too, so
+	// the disk can be replaced; once the pool has all its disks again it
+	// mounts as before.
+	mount := agent.PoolMountInput{Name: s.Name, Description: "Racksail pool " + s.Name, Source: source, FSType: "btrfs", Options: opts, ReadOnly: s.ReadOnly}
+	title := "Mount the pool " + s.Name
+	if made(obj) && slices.ContainsFunc(ms, func(m member) bool { return m.Role == RoleData && m.Device == "" }) {
+		mount.Degraded, title = true, "Mount the pool "+s.Name+" without its missing disk"
+	}
 	steps = append(steps,
-		agent.EnsurePoolMount.Titled("Mount the pool "+s.Name, agent.PoolMountInput{Name: s.Name, Description: "Racksail pool " + s.Name, Source: source, FSType: "btrfs", Options: opts, ReadOnly: s.ReadOnly}),
+		agent.EnsurePoolMount.Titled(title, mount),
 		agent.EnsurePoolScrub.Titled("Schedule the scrub of "+s.Name, agent.PoolScrubInput{Pool: s.Name, Type: TypeBtrfs, Schedule: s.Scrub, Off: s.ReadOnly}))
 	return steps, nil
 }
@@ -437,9 +446,21 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	for _, d := range disks {
 		bySerial[d.Serial] = d
 	}
+	// ZFS names a disk that is gone by where it last saw it, which is how
+	// the disk is replaced.
+	seen := map[string]PoolDeviceStatus{}
+	for _, d := range st.Devices {
+		seen[d.Serial] = d
+	}
+	removing := ""
+	if slices.ContainsFunc(state.Units, func(u system.UnitState) bool {
+		return u.Name == system.PoolTaskUnit(s.Name, "remove", "") && (u.Active() || u.ActiveState == "activating")
+	}) {
+		removing = state.Removing
+	}
 	var problems []string
 	missing, parity, data := 0, 0, 0
-	st.Devices = st.Devices[:0]
+	st.Devices = nil
 	for _, d := range s.Disks {
 		ds := PoolDeviceStatus{Serial: d.Serial, Role: d.Role, Slot: d.Slot, State: "pending"}
 		if disk, ok := bySerial[d.Serial]; ok {
@@ -465,12 +486,18 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		}
 		if s.Type == TypeZFS {
 			ds.PoolPath = zfsPath(state.Zpool, ds.Device)
+			if !ds.Present {
+				ds.PoolPath = zfsMissingPath(state.Zpool, d.Serial, seen[d.Serial].PoolPath)
+			}
 		}
 		if s.Type == TypeBtrfs && ds.Present {
 			for _, m := range state.Members {
 				if m.Device == ds.Device && m.FSType == "btrfs" && m.UUID != "" {
 					st.FSUUID = m.UUID
 				}
+			}
+			if removing != "" && ds.Device == removing {
+				ds.State = "removing"
 			}
 		}
 		st.Devices = append(st.Devices, ds)
@@ -494,6 +521,11 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		st.Scrub = ScrubState{Running: sc.Running, Errors: sc.Errors}
 		if !sc.StartedAt.IsZero() && !sc.Running {
 			st.Scrub.Finished = sc.StartedAt
+		}
+		// The filesystem knows what it lost, whatever the pool's settings
+		// still list.
+		if state.Btrfs.MissingDevices > 0 || state.Btrfs.MissingBytes > 0 {
+			problems = append(problems, "degraded")
 		}
 	case state.Array != nil:
 		a := state.Array
@@ -558,9 +590,12 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 			problems = append(problems, "scrub_failed")
 		case u.Name == system.PoolTaskUnit(s.Name, "balance", "") && u.Failed():
 			problems = append(problems, "balance_failed")
-		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && u.Failed():
+		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && u.Failed() && removalPending(s, state):
 			problems = append(problems, "remove_failed")
 		}
+	}
+	if b := state.Btrfs; b != nil && b.MultipleProfiles && st.Rebuild == nil {
+		problems = append(problems, "mixed_profiles")
 	}
 	if st.Mover == "failed" {
 		problems = append(problems, "mover_failed")
@@ -586,10 +621,11 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		st.Health = HealthFailing
 	case missing > 0 || slices.ContainsFunc(problems, func(p string) bool {
 		// Files a failed mover leaves on the cache are only as safe as the
-		// cache until it runs again.
-		// A removal that failed leaves data on a disk the pool no longer
-		// lists.
-		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "remove_failed"}, p)
+		// cache until it runs again, and chunks a Btrfs pool wrote while it
+		// ran without a disk keep fewer copies until they are converted. A
+		// failed removal leaves the disk in the pool with its data, which
+		// only needs saying.
+		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "mixed_profiles"}, p)
 	}):
 		st.Health = HealthDegraded
 	default:
@@ -656,6 +692,34 @@ func deviceState(s PoolSpec, state agent.PoolState, ds PoolDeviceStatus, disks [
 	return "pending"
 }
 
+// removalPending reports whether a Btrfs pool still has the disk its last
+// removal was for, which a failed removal leaves where it was.
+func removalPending(s PoolSpec, state agent.PoolState) bool {
+	if state.Removing == "missing" {
+		return state.Btrfs == nil || state.Btrfs.MissingDevices > 0 || state.Btrfs.MissingBytes > 0
+	}
+	return state.Removing != "" && slices.ContainsFunc(state.Members, func(m agent.MemberState) bool { return m.Device == state.Removing })
+}
+
+// zfsMissingPath is how a ZFS pool names a disk that is gone: as it was
+// named when it was there, or as the pool lists a device it can't reach
+// that the disk's link under /dev/disk/by-id, which ends in its serial,
+// names.
+func zfsMissingPath(z *system.ZPool, serial, before string) string {
+	if before != "" || z == nil {
+		return before
+	}
+	for _, v := range z.Vdevs {
+		for _, d := range v.Devices {
+			base, _, _ := strings.Cut(path.Base(d.Path), "-part")
+			if d.State != "ONLINE" && strings.HasSuffix(base, "_"+serial) {
+				return d.Path
+			}
+		}
+	}
+	return ""
+}
+
 // zfsPath is how a ZFS pool names a device.
 func zfsPath(z *system.ZPool, device string) string {
 	if z == nil || device == "" {
@@ -693,7 +757,8 @@ var poolProblems = map[string]string{
 	"scrub_errors":   "The last scrub found errors.",
 	"scrub_failed":   "The last scrub failed.",
 	"balance_failed": "The last change of the pool's layout failed, so part of its data keeps the old one.",
-	"remove_failed":  "Taking a disk out failed, so the disk still holds part of the pool's data.",
+	"remove_failed":  "Taking a disk out failed, so it stays in the pool with what it holds.",
+	"mixed_profiles": "Part of the pool's data keeps fewer copies than its layout, as what it wrote while it ran without a disk does, until its layout is converted again.",
 	"mover_failed":   "The cache's mover failed, so new files stay on the cache until it runs again.",
 	"nearly_full":    "The pool is nearly full.",
 	"read_only":      "The pool is read-only until you make it writable.",
@@ -946,14 +1011,20 @@ func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.
 			return reconcile.ActionPlan{}, notFor("the pool would have too few disks for its layout")
 		}
 	}
-	dev := gone.Device
-	if dev == "" {
-		dev = "missing"
-	}
 	var st []agent.Step
 	switch s.Type {
 	case TypeBtrfs:
-		st = append(st, agent.StartPoolTask.Titled("Move the data off "+in.Serial+" and take it out of "+s.Name, agent.PoolTaskInput{Pool: s.Name, Task: "remove", Device: dev}))
+		// The disk stays in the pool's settings until Btrfs has moved what
+		// it holds and let it go, which the removal's job follows.
+		task, err := btrfsRemoval(obj, ms, gone, nil)
+		if err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		title := "Move the data off " + in.Serial + " and take it out of " + s.Name
+		if task.Before.Metadata != "" {
+			title = "Convert the metadata of " + s.Name + " to " + task.Before.Metadata + ", move the data off " + in.Serial + " and take it out"
+		}
+		return steps(agent.StartPoolTask.Titled(title, task))
 	case TypeMD:
 		switch {
 		case gone.Role == RoleSpare && gone.Device != "":
@@ -971,6 +1042,75 @@ func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.
 		return reconcile.ActionPlan{}, notFor("a ZFS pool keeps its disks; replace a disk instead")
 	}
 	return withSpec(s, st...)
+}
+
+// btrfsRemoval checks that a Btrfs pool can let a disk go, with another
+// joining it when the disk is replaced, and says how Btrfs takes it out:
+// the metadata of a pool left with fewer disks than it keeps copies on is
+// converted first, and what the pool wrote with fewer copies while it ran
+// without a disk is converted back to its profiles once the disk is out.
+func btrfsRemoval(obj *store.Object[PoolSpec, PoolStatus], ms []member, gone member, joining *system.DiskFact) (agent.PoolTaskInput, error) {
+	s, st := obj.Spec, obj.Status
+	notFor := func(reason string) error { return ErrNotForType.New("type", s.Type, "reason", reason) }
+	if !st.Mounted {
+		return agent.PoolTaskInput{}, ErrNotMounted.New("pool", s.Name)
+	}
+	if st.Rebuild != nil {
+		return agent.PoolTaskInput{}, ErrBusy.New("pool", s.Name, "reason", busyReason(st.Rebuild.Action))
+	}
+	data := 0
+	var sizes []int64
+	for _, m := range ms {
+		if m.Role != RoleData {
+			continue
+		}
+		data++
+		if m.Serial != gone.Serial && m.Device != "" {
+			sizes = append(sizes, m.Fact.SizeBytes)
+		}
+	}
+	if joining != nil {
+		sizes = append(sizes, joining.SizeBytes)
+	}
+	have := btrfsProfiles(s.Layout, data)
+	if p := st.Profiles; p != nil && p.Data != "" {
+		have = *p
+	}
+	target, ok := btrfsTarget(have, len(sizes))
+	if !ok {
+		return agent.PoolTaskInput{}, notFor(fmt.Sprintf("its data is kept as %s, which needs %d disks; change its layout first", have.Data, system.BtrfsMinDevices(have.Data)))
+	}
+	dev := gone.Device
+	if dev == "" {
+		dev = "missing"
+		if system.BtrfsTolerance(have.Data) == 0 {
+			return agent.PoolTaskInput{}, ErrNoCopy.New("pool", s.Name, "serial", gone.Serial)
+		}
+	}
+	if used := st.UsedBytes; used > 0 {
+		need := used + btrfsHeadroom(used)
+		if room := system.BtrfsUsable(sizes, target.Data); room < need {
+			return agent.PoolTaskInput{}, ErrNoRoom.New("pool", s.Name, "room", humanBytes(room), "need", humanBytes(need))
+		}
+	}
+	task := agent.PoolTaskInput{Pool: s.Name, Task: "remove", Device: dev, Profiles: target}
+	if target.Metadata != have.Metadata {
+		task.Before = system.BtrfsProfiles{Metadata: target.Metadata}
+	}
+	return task, nil
+}
+
+// busyReason says what a pool is busy with.
+func busyReason(action string) string {
+	switch action {
+	case "remove":
+		return "a disk is being taken out"
+	case "balance":
+		return "its layout is being converted"
+	case "resilver", "recover", "resync", "reshape", "fix":
+		return "it is rebuilding"
+	}
+	return "it is busy with " + action
 }
 
 func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.ActionRequest, obj *store.Object[PoolSpec, PoolStatus], ms []member) (reconcile.ActionPlan, error) {
@@ -995,22 +1135,29 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 		return reconcile.ActionPlan{}, err
 	}
 	s.Disks = slices.Clone(s.Disks)
-	for j := range s.Disks {
-		if s.Disks[j].Serial == in.Serial {
-			s.Disks[j].Serial, s.Disks[j].Partition, s.Disks[j].FileSystem = in.With, 0, ""
+	if s.Type == TypeBtrfs {
+		// Both disks are the pool's until Btrfs has let the old one go,
+		// which the job follows before it takes the old one out of the
+		// pool's settings.
+		s.Disks = append(s.Disks, PoolDisk{Serial: in.With, Role: old.Role})
+	} else {
+		for j := range s.Disks {
+			if s.Disks[j].Serial == in.Serial {
+				s.Disks[j].Serial, s.Disks[j].Partition, s.Disks[j].FileSystem = in.With, 0, ""
+			}
 		}
 	}
 	dev := f.ByID
 	var st []agent.Step
 	switch s.Type {
 	case TypeBtrfs:
-		oldDev := old.Device
-		if oldDev == "" {
-			oldDev = "missing"
+		task, err := btrfsRemoval(obj, ms, old, &f)
+		if err != nil {
+			return reconcile.ActionPlan{}, err
 		}
 		st = append(st,
 			agent.ReplaceBtrfsDevice.Titled("Add the disk "+in.With+" to "+s.Name, agent.BtrfsReplaceInput{Mount: poolMount(s.Name), Device: dev}),
-			agent.StartPoolTask.Titled("Move the data off "+in.Serial, agent.PoolTaskInput{Pool: s.Name, Task: "remove", Device: oldDev}))
+			agent.StartPoolTask.Titled("Move the data off "+in.Serial+" onto the pool's disks", task))
 	case TypeMD:
 		if old.Device != "" && slices.ContainsFunc(obj.Status.Devices, func(d PoolDeviceStatus) bool { return d.Serial == in.Serial && d.State == "online" }) {
 			st = append(st, agent.ChangeArray.Titled("Copy "+in.Serial+" onto "+in.With, agent.ChangeArrayInput{Name: s.Name, Action: "replace", Device: old.Device, With: dev}))
@@ -1044,22 +1191,85 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 // ApplyAction implements reconcile.ActionApplier.
 func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
 	r.m.enqueue(req.Resource.ID, req.Action)
-	if req.Action != "replace_disk" {
-		return nil, nil
-	}
-	var in ReplaceDiskInput
-	if err := decodeInput(req.Input, &in); err != nil {
-		return nil, err
-	}
 	obj, err := Pool.Decode(req.Resource)
 	if err != nil {
 		return nil, err
 	}
-	job, err := r.m.startReplaceJob(ctx, obj, in.Serial, in.With)
-	if err != nil {
-		return nil, err
+	switch req.Action {
+	case "replace_disk":
+		var in ReplaceDiskInput
+		if err := decodeInput(req.Input, &in); err != nil {
+			return nil, err
+		}
+		args := replaceArgs{Pool: obj.ID, Serial: in.Serial, With: in.With}
+		if obj.Spec.Type == TypeBtrfs {
+			task, err := r.removalTask(obj, req.Facts, in.Serial)
+			if err != nil {
+				return nil, err
+			}
+			args.Task = &task
+		}
+		job, err := r.m.startReplaceJob(ctx, obj, args)
+		if err != nil {
+			return nil, err
+		}
+		return ReplaceOutput{Job: job}, nil
+	case "remove_disk":
+		var in RemoveDiskInput
+		if err := decodeInput(req.Input, &in); err != nil {
+			return nil, err
+		}
+		if obj.Spec.Type != TypeBtrfs {
+			// The array and the parity let the disk go as the change applied.
+			r.m.publishRemoval(ctx, removeArgs{Pool: obj.ID, Serial: in.Serial}, "", nil)
+			return RemoveOutput{}, nil
+		}
+		task, err := r.removalTask(obj, req.Facts, in.Serial)
+		if err != nil {
+			return nil, err
+		}
+		job, err := r.m.startRemoveJob(ctx, obj, removeArgs{Pool: obj.ID, Serial: in.Serial, Task: task})
+		if err != nil {
+			return nil, err
+		}
+		return RemoveOutput{Job: job}, nil
 	}
-	return ReplaceOutput{Job: job}, nil
+	return nil, nil
+}
+
+// removalTask is how a Btrfs pool's disk is taken out, as its removal's
+// job starts it again when it stopped before the disk was out, such as
+// when the server restarted meanwhile. The pool's state may have moved on
+// since the action was planned, so nothing is checked again.
+func (r *poolReconciler) removalTask(obj *store.Object[PoolSpec, PoolStatus], facts system.MachineFacts, serial string) (agent.PoolTaskInput, error) {
+	ms, err := members(obj, facts)
+	if err != nil {
+		return agent.PoolTaskInput{}, err
+	}
+	task := agent.PoolTaskInput{Pool: obj.Spec.Name, Task: "remove", Device: "missing"}
+	data := 0
+	for _, m := range ms {
+		switch {
+		case m.Role != RoleData:
+		case m.Serial == serial:
+			if m.Device != "" {
+				task.Device = m.Device
+			}
+		default:
+			data++
+		}
+	}
+	have := btrfsProfiles(obj.Spec.Layout, data+1)
+	if p := obj.Status.Profiles; p != nil && p.Data != "" {
+		have = *p
+	}
+	if target, ok := btrfsTarget(have, data); ok {
+		task.Profiles = target
+		if target.Metadata != have.Metadata {
+			task.Before = system.BtrfsProfiles{Metadata: target.Metadata}
+		}
+	}
+	return task, nil
 }
 
 // snapraidPoint is where hooks patch a parity pool's SnapRAID configuration.

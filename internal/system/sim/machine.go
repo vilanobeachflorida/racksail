@@ -303,6 +303,7 @@ func (m *Machine) seed(opts Options) {
 		{"/etc", 0o755, "root"}, {"/etc/apt", 0o755, "root"}, {system.AptSourceDir, 0o755, "root"},
 		{system.AptKeyDir, 0o755, "root"}, {system.AptPrefsDir, 0o755, "root"},
 		{"/etc/systemd", 0o755, "root"}, {system.UnitDir, 0o755, "root"}, {system.NetworkdDir, 0o755, "root"},
+		{"/etc/udev", 0o755, "root"}, {system.UdevRulesDir, 0o755, "root"},
 		{"/etc/sysctl.d", 0o755, "root"}, {system.ConfigDir, 0o755, "root"}, {system.GeneratedDir, 0o755, "root"},
 		{"/home", 0o755, "root"}, {"/mnt", 0o755, "root"}, {system.DataDisksDir, 0o755, "root"},
 		{"/opt", 0o755, "root"}, {"/opt/racksail", 0o755, "root"}, {system.RuntimesDir, 0o755, "root"},

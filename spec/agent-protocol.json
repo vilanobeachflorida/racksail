@@ -479,6 +479,20 @@
               "null"
             ]
           },
+          "missingBytes": {
+            "description": "The size of its devices that are gone",
+            "format": "int64",
+            "type": "integer"
+          },
+          "missingDevices": {
+            "description": "How many of its devices are gone, which it runs without",
+            "format": "int64",
+            "type": "integer"
+          },
+          "multipleProfiles": {
+            "description": "Whether part of its data or metadata keeps another profile, as what it wrote while it ran without a disk does",
+            "type": "boolean"
+          },
           "profiles": {
             "$ref": "#/components/schemas/BtrfsProfiles",
             "description": "Its data and metadata profiles"
@@ -3676,6 +3690,17 @@
             "description": "How the filesystem's metadata is kept across the devices",
             "type": "string"
           },
+          "missingBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missingDevices": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "multipleProfiles": {
+            "type": "boolean"
+          },
           "sizeBytes": {
             "format": "int64",
             "type": "integer"
@@ -5415,6 +5440,10 @@
       "PoolMountInput": {
         "additionalProperties": false,
         "properties": {
+          "degraded": {
+            "description": "Mount a Btrfs pool that lost one of its disks: its other disks are marked ready for systemd and it is mounted degraded, until the disk is replaced",
+            "type": "boolean"
+          },
           "description": {
             "description": "What the mount is, for systemd",
             "type": "string"
@@ -5569,6 +5598,10 @@
             "$ref": "#/components/schemas/ParityReport",
             "description": "The parity's state"
           },
+          "removing": {
+            "description": "The device the last removal from a Btrfs pool takes out, by its link under /dev/disk, or missing",
+            "type": "string"
+          },
           "units": {
             "description": "The pool's services and timers",
             "items": {
@@ -5598,6 +5631,10 @@
       "PoolTaskInput": {
         "additionalProperties": false,
         "properties": {
+          "before": {
+            "$ref": "#/components/schemas/BtrfsProfiles",
+            "description": "What a removal converts the pool to before it takes the disk out, such as dup metadata for a pool going down to one disk"
+          },
           "device": {
             "description": "The disk a removal takes out, by its link under /dev/disk, or missing for those that are gone",
             "type": "string"
@@ -5612,7 +5649,7 @@
           },
           "profiles": {
             "$ref": "#/components/schemas/BtrfsProfiles",
-            "description": "What a balance converts the pool to"
+            "description": "What a balance converts the pool to, and the profiles a removal leaves the pool with"
           },
           "task": {
             "description": "balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's data disk from its parity",
@@ -14593,7 +14630,7 @@
     },
     "/v1/ops/EnsurePoolMount": {
       "post": {
-        "description": "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/\u003cname\u003e, enables it and mounts it, with nosuid and nodev, read-only when asked. The system disk, a disk with something else built on it and a filesystem mounted elsewhere are refused, as EnsureMounted refuses them.",
+        "description": "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/\u003cname\u003e, enables it and mounts it, with nosuid and nodev, read-only when asked. A Btrfs pool that lost one of its disks mounts degraded, with a udev rule that marks its other disks ready for systemd, until the disk is replaced. The system disk, a disk with something else built on it and a filesystem mounted elsewhere are refused, as EnsureMounted refuses them.",
         "operationId": "EnsurePoolMount",
         "parameters": [
           {

@@ -230,6 +230,10 @@ func (b *btrfs) Usage(ctx context.Context, mount string) (system.FilesystemUsage
 func parseFilesystemUsage(out []byte) system.FilesystemUsage {
 	var u system.FilesystemUsage
 	seen := map[string]bool{}
+	profiles := map[string]map[string]bool{"Data": {}, "Metadata": {}}
+	// Each device is listed once under Unallocated, where those that are
+	// gone are called missing.
+	section := ""
 	firstNumber := func(s string) int64 {
 		f := strings.Fields(s)
 		if len(f) == 0 {
@@ -239,7 +243,15 @@ func parseFilesystemUsage(out []byte) system.FilesystemUsage {
 	}
 	eachLine(out, func(line string) {
 		key, value, ok := strings.Cut(line, ":")
+		// A section starts with a heading of its own, or with a profile and
+		// its sizes.
+		heading := ok && strings.TrimSpace(value) == ""
+		if heading || strings.HasPrefix(key, "Data,") || strings.HasPrefix(key, "Metadata,") || strings.HasPrefix(key, "System,") {
+			section = key
+		}
 		switch {
+		case section == "Unallocated" && strings.Fields(line)[0] == "missing":
+			u.MissingDevices++
 		case strings.HasPrefix(line, "/dev/"):
 			dev := strings.Fields(line)[0]
 			if !seen[dev] {
@@ -253,13 +265,32 @@ func parseFilesystemUsage(out []byte) system.FilesystemUsage {
 			u.UsedBytes = firstNumber(value)
 		case key == "Free (estimated)":
 			u.FreeBytes = firstNumber(value)
+		case key == "Device missing":
+			u.MissingBytes = firstNumber(value)
+		case key == "Multiple profiles":
+			u.MultipleProfiles = strings.HasPrefix(strings.TrimSpace(value), "yes")
 		case strings.HasPrefix(key, "Data,"):
-			u.Data = strings.ToLower(strings.TrimPrefix(key, "Data,"))
+			p := strings.ToLower(strings.TrimPrefix(key, "Data,"))
+			u.Data, profiles["Data"][p] = weakerProfile(u.Data, p), true
 		case strings.HasPrefix(key, "Metadata,"):
-			u.Metadata = strings.ToLower(strings.TrimPrefix(key, "Metadata,"))
+			p := strings.ToLower(strings.TrimPrefix(key, "Metadata,"))
+			u.Metadata, profiles["Metadata"][p] = weakerProfile(u.Metadata, p), true
 		}
 	})
+	// Older btrfs-progs don't say so, but list each profile apart.
+	if len(profiles["Data"]) > 1 || len(profiles["Metadata"]) > 1 {
+		u.MultipleProfiles = true
+	}
 	return u
+}
+
+// weakerProfile is the one of two Btrfs profiles that keeps fewer copies:
+// with both, part of the data has only that many.
+func weakerProfile(a, b string) string {
+	if a == "" || system.BtrfsCopies(b) < system.BtrfsCopies(a) {
+		return b
+	}
+	return a
 }
 
 func (b *btrfs) Send(ctx context.Context, snapshot, parent string, w io.Writer) error {

@@ -35,6 +35,9 @@ var (
 	ErrBusy           = i18n.Define("storage.busy", http.StatusConflict, "The pool {pool} is busy: {reason}.")
 	ErrBurnInStopped  = i18n.Define("storage.burn_in_stopped", http.StatusConflict, "The burn-in was stopped before it finished.")
 	ErrRunFailed      = i18n.Define("storage.run_failed", http.StatusConflict, "{run} failed. The job's log says why.")
+	ErrNoRoom         = i18n.Define("storage.no_room", http.StatusConflict, "The disks {pool} would keep hold {room} of its data, less than the {need} it needs. Free some space or add a disk first.")
+	ErrNotMounted     = i18n.Define("storage.not_mounted", http.StatusConflict, "The pool {pool} isn't mounted, so its disks can't change. Its problems say why.")
+	ErrNoCopy         = i18n.Define("storage.no_copy", http.StatusConflict, "Nothing else in the pool {pool} kept a copy of what was on {serial}, so it can't be rebuilt. Copy what is left elsewhere and restore the rest from a backup.")
 )
 
 // DiskSpec is a disk Racksail watches.
@@ -259,8 +262,8 @@ type PoolDeviceStatus struct {
 	// PoolPath is how a ZFS pool names the device.
 	PoolPath string `json:"poolPath,omitempty" doc:"How a ZFS pool names the device"`
 	Present  bool   `json:"present" doc:"Whether the disk is in the server"`
-	// State is online, rebuilding, spare, faulty or missing.
-	State     string `json:"state" enum:"online,rebuilding,spare,faulty,missing,pending" doc:"online, rebuilding, spare, faulty, missing, or pending until the pool is set up"`
+	// State is online, rebuilding, spare, faulty, missing or removing.
+	State     string `json:"state" enum:"online,rebuilding,spare,faulty,missing,pending,removing" doc:"online, rebuilding, spare, faulty, missing, pending until the pool is set up, or removing while its data moves onto the pool's other disks"`
 	SizeBytes int64  `json:"sizeBytes,omitempty" doc:"A parity pool's disk's size, in bytes"`
 	UsedBytes int64  `json:"usedBytes,omitempty" doc:"What a parity pool's disk holds, in bytes"`
 }
@@ -337,6 +340,13 @@ type RemoveDiskInput struct {
 	Confirm string `json:"confirm" minLength:"1" doc:"The pool's name, typed to confirm"`
 }
 
+// RemoveOutput is the job that follows a disk out of a Btrfs pool.
+type RemoveOutput struct {
+	// Job is empty for the pools that let the disk go as the change
+	// applies.
+	Job store.ID `json:"job,omitempty" doc:"The job that follows the disk's data onto the pool's other disks and takes it out of the pool's settings once it is empty; none when the pool let it go at once"`
+}
+
 // ReplaceDiskInput puts a new disk in the place of one of a pool's.
 type ReplaceDiskInput struct {
 	Serial string `json:"serial" minLength:"1" doc:"The serial number of the disk to replace"`
@@ -389,14 +399,16 @@ var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 		{
 			Name: "remove_disk", Title: "Remove a disk", ChangeTitle: "Take a disk out of a pool", Summary: "Take a disk out of the pool",
 			Description: "Takes a disk out of the pool where the pool keeps all its data without it: a Btrfs pool first moves the disk's data onto its " +
-				"other disks, an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest parity level, which " +
-				"leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead.",
-			Risk: store.RiskHigh, Input: RemoveDiskInput{}, Past: "disk_removed",
+				"other disks, which need room for it, converting its metadata to dup when one disk is left, and a job follows until the disk is empty, " +
+				"when it leaves the pool's settings; an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest " +
+				"parity level, which leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead.",
+			Risk: store.RiskHigh, Input: RemoveDiskInput{}, Output: RemoveOutput{}, Long: true, Past: "disk_removal_started",
 		},
 		{
 			Name: "replace_disk", Title: "Replace a disk", ChangeTitle: "Replace a pool's disk", Summary: "Rebuild a failing or missing disk onto a new one",
-			Description: "Puts a new disk in the place of one that fails or is gone and rebuilds what it held from the pool's redundancy: Btrfs and ZFS " +
-				"rebuild onto it, an mdadm array copies onto it, and a parity pool rebuilds a data disk's files from its parity. A job follows the rebuild.",
+			Description: "Puts a new disk in the place of one that fails or is gone and rebuilds what it held from the pool's redundancy: Btrfs adds the " +
+				"new disk and moves the old one's data onto the pool's disks, the old disk leaving the pool's settings once it is empty, ZFS resilvers onto " +
+				"it, an mdadm array copies onto it, and a parity pool rebuilds a data disk's files from its parity. A job follows the rebuild.",
 			Risk: store.RiskHigh, Input: ReplaceDiskInput{}, Output: ReplaceOutput{}, Destructive: true, Long: true, Past: "disk_replaced",
 		},
 		{

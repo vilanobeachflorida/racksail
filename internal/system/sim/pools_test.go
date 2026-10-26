@@ -3,6 +3,9 @@ package sim
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -313,5 +316,152 @@ func TestQueueRunsOneshotPrograms(t *testing.T) {
 	}
 	if st, _ := b.Units.Status(ctx, "racksail-task.service"); st.Active() {
 		t.Errorf("a oneshot service that finished is %s", st.ActiveState)
+	}
+}
+
+func TestOneshotRunsItsStepsInOrder(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	var ran []string
+	m.SetProgram("/usr/bin/sim-step", func(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+		ran = append(ran, cmd.Args[0])
+		if cmd.Args[0] == "fail" {
+			return system.Output{ExitCode: 1}, errors.New("exit status 1")
+		}
+		return system.Output{}, nil
+	})
+	unit := "[Service]\nType=oneshot\nExecStartPre=/usr/bin/sim-step pre\nExecStart=/usr/bin/sim-step %s\nExecStartPost=/usr/bin/sim-step post\n"
+	if err := b.Units.WriteUnit(ctx, "racksail-task.service", fmt.Appendf(nil, unit, "main")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Tasks.Queue(ctx, "racksail-task.service"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ran, []string{"pre", "main", "post"}) {
+		t.Fatalf("ran %v", ran)
+	}
+	// A step that fails stops the rest and fails the service.
+	ran = nil
+	if err := b.Units.WriteUnit(ctx, "racksail-task.service", fmt.Appendf(nil, unit, "fail")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Tasks.Queue(ctx, "racksail-task.service"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := b.Units.Status(ctx, "racksail-task.service"); !slices.Equal(ran, []string{"pre", "fail"}) || !st.Failed() {
+		t.Fatalf("ran %v, the service is %s", ran, st.ActiveState)
+	}
+}
+
+func TestBtrfsRunsWithoutADevice(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	if err := m.AddDisk(system.Disk{Name: "sdc", Model: "SIM HDD", Serial: "H0003", SizeBytes: 4e12}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "btrfs", Devices: []string{"/dev/sda", "/dev/sdb"}, Label: "rs0123456789", Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}}); err != nil {
+		t.Fatal(err)
+	}
+	disks, _ := b.Disks.List(ctx)
+	uuid := disks[slices.IndexFunc(disks, func(d system.Disk) bool { return d.Name == "sda" })].UUID
+	mount := func(options string) error {
+		unit := fmt.Sprintf("[Unit]\nDescription=tank\n\n[Mount]\nWhat=/dev/disk/by-uuid/%s\nWhere=/mnt/racksail/tank\nType=btrfs\nOptions=%s\n", uuid, options)
+		if err := b.Units.WriteUnit(ctx, "mnt-racksail-tank.mount", []byte(unit)); err != nil {
+			t.Fatal(err)
+		}
+		_ = b.Units.Stop(ctx, "mnt-racksail-tank.mount")
+		return b.Units.Start(ctx, "mnt-racksail-tank.mount")
+	}
+	if err := mount("noatime"); err != nil {
+		t.Fatal(err)
+	}
+	// The disk it was mounted from goes; it runs on from the other.
+	if err := m.RemoveDisk("sda"); err != nil {
+		t.Fatal(err)
+	}
+	u, err := b.Btrfs.Usage(ctx, "/mnt/racksail/tank")
+	if err != nil || u.MissingDevices != 1 || u.MissingBytes != 4e12 || !slices.Equal(u.Devices, []string{"/dev/sdb"}) {
+		t.Fatalf("usage without a device: %+v %v", u, err)
+	}
+	// Mounting it again needs udev to let its other device be used, and
+	// -o degraded.
+	if err := mount("noatime"); err == nil {
+		t.Fatal("mounted a filesystem missing a device that udev holds back")
+	}
+	rule, err := system.DegradedRule("tank", uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.WriteFile(ctx, system.DegradedRulePath("tank"), rule, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mount("noatime"); err == nil || !strings.Contains(err.Error(), "degraded") {
+		t.Fatalf("mounted a filesystem missing a device without -o degraded: %v", err)
+	}
+	if err := mount("noatime,degraded"); err != nil {
+		t.Fatal(err)
+	}
+	// What it writes with one device keeps one copy.
+	if u, _ := b.Btrfs.Usage(ctx, "/mnt/racksail/tank"); !u.MultipleProfiles {
+		t.Fatalf("writable with one device of raid1: %+v", u)
+	}
+	// raid1 keeps two devices: the missing one goes once another came.
+	if err := b.Btrfs.RemoveDevice(ctx, "/mnt/racksail/tank", "missing"); err == nil {
+		t.Fatal("went below two devices on raid1")
+	}
+	if err := b.Btrfs.AddDevice(ctx, "/mnt/racksail/tank", "/dev/sdc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Btrfs.RemoveDevice(ctx, "/mnt/racksail/tank", "missing"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Btrfs.Balance(ctx, "/mnt/racksail/tank", system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := b.Btrfs.Usage(ctx, "/mnt/racksail/tank"); u.MissingDevices != 0 || u.MultipleProfiles || len(u.Devices) != 2 {
+		t.Fatalf("after the rebuild: %+v", u)
+	}
+	// Two devices are as few as raid1 keeps, until a balance converts it.
+	if err := b.Btrfs.RemoveDevice(ctx, "/mnt/racksail/tank", "/dev/sdb"); err == nil {
+		t.Fatal("went below two devices on raid1")
+	}
+	if err := b.Btrfs.Balance(ctx, "/mnt/racksail/tank", system.BtrfsProfiles{Data: "single", Metadata: "dup"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Btrfs.RemoveDevice(ctx, "/mnt/racksail/tank", "/dev/sdb"); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := b.Btrfs.Usage(ctx, "/mnt/racksail/tank"); err != nil || !slices.Equal(u.Devices, []string{"/dev/sdc"}) {
+		t.Fatalf("after taking out the device it was mounted from: %+v %v", u, err)
+	}
+}
+
+func TestBtrfsRemovalNeedsRoom(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	for i, name := range []string{"sdc", "sdd", "sde"} {
+		if err := m.AddDisk(system.Disk{Name: name, Model: "SIM SSD", Serial: fmt.Sprintf("T%04d", i), SizeBytes: 540e6}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "btrfs", Devices: []string{"/dev/sdc", "/dev/sdd", "/dev/sde"}, Label: "rs0123456789", Profiles: system.BtrfsProfiles{Data: "single", Metadata: "raid1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.Mkdir(ctx, "/mnt/racksail/tiny", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: "/dev/sdc", Target: "/mnt/racksail/tiny", FSType: "btrfs"}); err != nil {
+		t.Fatal(err)
+	}
+	// The filesystem keeps a gigabyte of its own beside its files, which
+	// two of the disks don't hold.
+	if err := b.Files.WriteFile(ctx, "/mnt/racksail/tiny/big", make([]byte, 10e6), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Btrfs.RemoveDevice(ctx, "/mnt/racksail/tiny", "/dev/sde"); err == nil || !strings.Contains(err.Error(), "no space") {
+		t.Fatalf("took out a device whose data the others can't hold: %v", err)
 	}
 }

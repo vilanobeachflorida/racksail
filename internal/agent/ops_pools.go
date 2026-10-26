@@ -1232,14 +1232,30 @@ type PoolMountInput struct {
 	FSType      string   `json:"fsType" doc:"The filesystem on it"`
 	Options     []string `json:"options,omitempty" doc:"Mount options; nosuid and nodev are always added"`
 	ReadOnly    bool     `json:"readOnly,omitempty" doc:"Mount it read-only, so nothing on it changes"`
+	// Degraded mounts a Btrfs pool that lost one of its devices, by its
+	// filesystem's UUID.
+	Degraded bool `json:"degraded,omitempty" doc:"Mount a Btrfs pool that lost one of its disks: its other disks are marked ready for systemd and it is mounted degraded, until the disk is replaced"`
 }
 
 func (in PoolMountInput) unit() system.MountUnit {
-	opts := slices.DeleteFunc(slices.Clone(in.Options), func(o string) bool { return o == "ro" || o == "rw" })
+	opts := slices.DeleteFunc(slices.Clone(in.Options), func(o string) bool { return o == "ro" || o == "rw" || o == "degraded" })
 	if in.ReadOnly {
 		opts = append([]string{"ro"}, opts...)
 	}
+	if in.Degraded {
+		opts = append(opts, "degraded")
+	}
 	return system.MountUnit{Description: in.Description, What: in.Source, Where: system.DataDisksDir + "/" + in.Name, Type: in.FSType, Options: opts}
+}
+
+// fsUUID is the filesystem a Btrfs pool mounts by, from its link under
+// /dev/disk/by-uuid.
+func (in PoolMountInput) fsUUID() string {
+	uuid, _ := strings.CutPrefix(in.Source, system.DiskByUUIDDir+"/")
+	if uuid == in.Source {
+		return ""
+	}
+	return uuid
 }
 
 // Validate implements Input.
@@ -1247,8 +1263,66 @@ func (in PoolMountInput) Validate() error {
 	if err := checkMountPoint(system.DataDisksDir + "/" + in.Name); err != nil {
 		return err
 	}
+	if in.Degraded {
+		if in.FSType != "btrfs" {
+			return fmt.Errorf("only a Btrfs pool mounts degraded")
+		}
+		if _, err := system.DegradedRule(in.Name, in.fsUUID()); err != nil {
+			return fmt.Errorf("a degraded pool mounts by its filesystem's link in %s: %w", system.DiskByUUIDDir, err)
+		}
+	}
 	_, err := in.unit().Render()
 	return err
+}
+
+const progUdevadm = "/usr/bin/udevadm"
+
+// ensureDegradedRule writes, or removes, the udev rule that lets a Btrfs
+// pool's devices mount while one of them is gone, and has udev look at the
+// filesystem's devices again when it changed.
+func ensureDegradedRule(ctx context.Context, env *Env, in PoolMountInput) ([]system.Effect, error) {
+	file := system.DegradedRulePath(in.Name)
+	var changed bool
+	var err error
+	if in.Degraded {
+		content, rerr := system.DegradedRule(in.Name, in.fsUUID())
+		if rerr != nil {
+			return nil, rerr
+		}
+		// udev reads its rules from here, though a minimal system may not
+		// have made it yet.
+		if !env.Check {
+			for _, dir := range []string{path.Dir(system.UdevRulesDir), system.UdevRulesDir} {
+				if err := env.System.Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+					return nil, err
+				}
+			}
+		}
+		changed, err = writeManagedFile(ctx, env, system.UdevRulesDir, file, content, 0o644)
+	} else {
+		changed, err = removeManagedFile(ctx, env, system.UdevRulesDir, file)
+	}
+	if err != nil || !changed {
+		return nil, err
+	}
+	action := "delete"
+	if in.Degraded {
+		action = "write"
+	}
+	effects := []system.Effect{{Type: system.EffectFile, Action: action, Target: file}}
+	if env.Check {
+		return effects, nil
+	}
+	trigger := []string{"trigger", "--action=change", "--subsystem-match=block"}
+	if uuid := in.fsUUID(); uuid != "" {
+		trigger = append(trigger, "--property-match=ID_FS_UUID="+uuid)
+	}
+	for _, args := range [][]string{{"control", "--reload"}, trigger, {"settle", "--timeout=30"}} {
+		if _, err := env.System.Exec.Run(ctx, system.Command{Path: progUdevadm, Args: args}); err != nil {
+			return nil, err
+		}
+	}
+	return effects, nil
 }
 
 // startMount writes a mount unit, enables it and mounts it, mounting it
@@ -1311,7 +1385,8 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 	Name:    "EnsurePoolMount",
 	Summary: "Mount a pool at every boot",
 	Description: "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/<name>, " +
-		"enables it and mounts it, with nosuid and nodev, read-only when asked. The system disk, a disk with something else built on it and a filesystem " +
+		"enables it and mounts it, with nosuid and nodev, read-only when asked. A Btrfs pool that lost one of its disks mounts degraded, with a udev rule " +
+		"that marks its other disks ready for systemd, until the disk is replaced. The system disk, a disk with something else built on it and a filesystem " +
 		"mounted elsewhere are refused, as EnsureMounted refuses them.",
 	Effects: func(in PoolMountInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: system.DataDisksDir + "/" + in.Name, Detail: in.Source}}
@@ -1333,6 +1408,14 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
+		// The rule comes first, so the devices are ready when the mount
+		// starts.
+		var rule []system.Effect
+		if in.FSType == "btrfs" {
+			if rule, err = ensureDegradedRule(ctx, env, in); err != nil {
+				return Result{}, err
+			}
+		}
 		mounts, err := env.System.Mounts.List(ctx)
 		if err != nil {
 			return Result{}, err
@@ -1349,8 +1432,11 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 			}
 		}
 		effects, err := startMount(ctx, env, u.Name(), u.Where, content, current, same)
-		if err != nil || len(effects) == 0 {
+		if err != nil {
 			return Unchanged(), err
+		}
+		if effects = append(rule, effects...); len(effects) == 0 {
+			return Unchanged(), nil
 		}
 		return Changed(effects...), nil
 	},

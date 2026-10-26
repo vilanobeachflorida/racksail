@@ -18,6 +18,8 @@ const (
 	EventPoolHealthy       = "storage.pool.recovered"
 	EventPoolRebuilt       = "storage.pool.rebuilt"
 	EventPoolRebuildFailed = "storage.pool.rebuild_failed"
+	EventDiskRemoved       = "storage.pool.disk_removed"
+	EventDiskRemovalFailed = "storage.pool.disk_removal_failed"
 )
 
 // DiskHealthEvent is what a disk's health events carry.
@@ -62,6 +64,14 @@ type RebuildEvent struct {
 	Reason string   `json:"reason,omitempty" doc:"Why the rebuild failed"`
 }
 
+// RemovalEvent is what the events of a disk leaving a pool carry.
+type RemovalEvent struct {
+	Pool   string   `json:"pool" doc:"The pool's name"`
+	Serial string   `json:"serial" doc:"The serial number of the disk that left, or was to leave"`
+	Job    store.ID `json:"job,omitempty" doc:"The job that followed the disk's data onto the pool's other disks"`
+	Reason string   `json:"reason,omitempty" doc:"Why the disk couldn't leave"`
+}
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
@@ -76,5 +86,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventPoolHealthy, Description: "A pool that was degraded is healthy again.", Severity: events.SeverityInfo, Data: PoolHealthEvent{}},
 		{Name: EventPoolRebuilt, Description: "A pool finished rebuilding onto a new disk.", Severity: events.SeverityInfo, Data: RebuildEvent{}},
 		{Name: EventPoolRebuildFailed, Description: "Rebuilding a pool onto a new disk failed.", Severity: events.SeverityError, Data: RebuildEvent{}},
+		{Name: EventDiskRemoved, Description: "A disk left a pool: what it held is on the pool's other disks, and it is out of the pool's settings.", Severity: events.SeverityInfo, Data: RemovalEvent{}},
+		{Name: EventDiskRemovalFailed, Description: "Taking a disk out of a pool failed; the disk stays in the pool with what it holds.", Severity: events.SeverityError, Data: RemovalEvent{}},
 	}
 }

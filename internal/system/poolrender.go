@@ -581,13 +581,36 @@ type PoolTask struct {
 	Kind string
 	// Type is the pool's: btrfs, mdadm, zfs or parity.
 	Type string
-	// Profiles are what a balance converts a Btrfs pool to.
+	// Profiles are what a balance converts a Btrfs pool to, and what a
+	// removal leaves it with: chunks it wrote with fewer copies while it
+	// ran without a disk are converted back once the disk is out.
 	Profiles BtrfsProfiles
+	// Before are the profiles a removal converts the pool to first, as the
+	// metadata of a pool going down to one disk needs dup rather than
+	// raid1, which btrfs won't keep on one device.
+	Before BtrfsProfiles
 	// Disk is the data disk a fix rebuilds, by its name in the pool.
 	Disk string
 	// Device is the device a removal takes out of a Btrfs pool, by its
 	// link under /dev/disk, or missing for the devices that are gone.
 	Device string
+}
+
+// convertArgs are a balance's arguments that convert chunks to profiles.
+// soft leaves chunks that have them already, so converting again, or a
+// pool that is mostly converted, only rewrites what isn't.
+func convertArgs(p BtrfsProfiles) ([]string, error) {
+	var args []string
+	for _, c := range []struct{ flag, profile string }{{"-dconvert=", p.Data}, {"-mconvert=", p.Metadata}} {
+		if c.profile == "" {
+			continue
+		}
+		if !btrfsProfile(c.profile) {
+			return nil, fmt.Errorf("btrfs profile %q: %w", c.profile, ErrInvalid)
+		}
+		args = append(args, c.flag+c.profile+",soft")
+	}
+	return args, nil
 }
 
 // PoolTaskUnit names the service of a pool's task.
@@ -605,7 +628,7 @@ func (t PoolTask) Unit() (string, []byte, error) {
 	}
 	mount := DataDisksDir + "/" + t.Pool
 	var title string
-	var args []string
+	var args, pre, post []string
 	switch {
 	case t.Kind == "scrub" && t.Type == PoolBtrfs:
 		title, args = "Scrub the pool "+t.Pool, []string{"/usr/bin/btrfs", "scrub", "start", "-B", "--", mount}
@@ -617,14 +640,30 @@ func (t PoolTask) Unit() (string, []byte, error) {
 		if !btrfsProfile(t.Profiles.Data) || !btrfsProfile(t.Profiles.Metadata) {
 			return "", nil, fmt.Errorf("btrfs profiles %q and %q: %w", t.Profiles.Data, t.Profiles.Metadata, ErrInvalid)
 		}
+		convert, err := convertArgs(t.Profiles)
+		if err != nil {
+			return "", nil, err
+		}
 		title = "Convert the pool " + t.Pool + " to " + t.Profiles.Data
-		args = []string{"/usr/bin/btrfs", "balance", "start", "-dconvert=" + t.Profiles.Data, "-mconvert=" + t.Profiles.Metadata, "--", mount}
+		args = append(append([]string{"/usr/bin/btrfs", "balance", "start"}, convert...), "--", mount)
 	case t.Kind == "remove" && t.Type == PoolBtrfs:
 		if t.Device != "missing" && !StableDevicePath(t.Device) {
 			return "", nil, fmt.Errorf("device %q: %w", t.Device, ErrInvalid)
 		}
 		title = "Move the data off a disk of the pool " + t.Pool + " and take it out"
 		args = []string{"/usr/bin/btrfs", "device", "remove", "--", t.Device, mount}
+		for _, step := range []struct {
+			profiles BtrfsProfiles
+			to       *[]string
+		}{{t.Before, &pre}, {t.Profiles, &post}} {
+			convert, err := convertArgs(step.profiles)
+			if err != nil {
+				return "", nil, err
+			}
+			if len(convert) > 0 {
+				*step.to = append(append([]string{"/usr/bin/btrfs", "balance", "start"}, convert...), "--", mount)
+			}
+		}
 	case t.Kind == "fix" && t.Type == PoolParity:
 		if !snapraidNamePattern.MatchString(t.Disk) {
 			return "", nil, fmt.Errorf("data disk name %q: %w", t.Disk, ErrInvalid)
@@ -639,8 +678,55 @@ func (t PoolTask) Unit() (string, []byte, error) {
 	if t.Type == PoolBtrfs || t.Type == PoolParity {
 		fmt.Fprintf(&b, "RequiresMountsFor=%s\n", mount)
 	}
-	fmt.Fprintf(&b, "\n[Service]\nType=oneshot\nExecStart=%s\nNice=19\nIOSchedulingClass=idle\n", strings.Join(args, " "))
+	b.WriteString("\n[Service]\nType=oneshot\n")
+	if len(pre) > 0 {
+		fmt.Fprintf(&b, "ExecStartPre=%s\n", strings.Join(pre, " "))
+	}
+	fmt.Fprintf(&b, "ExecStart=%s\n", strings.Join(args, " "))
+	if len(post) > 0 {
+		fmt.Fprintf(&b, "ExecStartPost=%s\n", strings.Join(post, " "))
+	}
+	b.WriteString("Nice=19\nIOSchedulingClass=idle\n")
 	return PoolTaskUnit(t.Pool, t.Kind, t.Disk), b.Bytes(), nil
+}
+
+// RemovalDevice is the device the service of a Btrfs pool's removal takes
+// out, as Unit wrote it: a link under /dev/disk, or missing.
+func RemovalDevice(unit []byte) string {
+	for _, line := range strings.Split(string(unit), "\n") {
+		rest, ok := strings.CutPrefix(line, "ExecStart=/usr/bin/btrfs device remove -- ")
+		if !ok {
+			continue
+		}
+		if f := strings.Fields(rest); len(f) == 2 {
+			return f[0]
+		}
+	}
+	return ""
+}
+
+var fsUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// DegradedRulePath is where the rule that lets a Btrfs pool mount without
+// one of its devices goes.
+func DegradedRulePath(pool string) string {
+	return UdevRulesDir + "/65-racksail-degraded-" + pool + ".rules"
+}
+
+// DegradedRule renders the udev rule that marks the devices of a Btrfs
+// filesystem ready while one of them is gone. udev's own rule holds every
+// device of a filesystem back until all of them are there, and systemd
+// waits for a device that is held back, so without this rule a pool that
+// lost a disk never mounts, degraded or not. It runs after that rule.
+func DegradedRule(pool, uuid string) ([]byte, error) {
+	if !snapraidNamePattern.MatchString(pool) {
+		return nil, fmt.Errorf("pool name %q: %w", pool, ErrInvalid)
+	}
+	if !fsUUIDPattern.MatchString(uuid) {
+		return nil, fmt.Errorf("filesystem UUID %q: %w", uuid, ErrInvalid)
+	}
+	return fmt.Appendf(nil, "%s\n# The Btrfs pool %s runs without one of its disks until it is replaced.\n"+
+		"SUBSYSTEM==\"block\", ENV{ID_FS_TYPE}==\"btrfs\", ENV{ID_FS_UUID}==\"%s\", ENV{SYSTEMD_READY}=\"1\"\n", GeneratedHeader, pool, uuid), nil
 }
 
 func btrfsProfile(p string) bool {

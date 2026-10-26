@@ -326,6 +326,8 @@ type unitJSON struct {
 
 type btrfsJSON struct {
 	Devices  []string             `json:"devices"`
+	Missing  []btrfsMissing       `json:"missing,omitempty"`
+	Reduced  bool                 `json:"reduced,omitempty"`
 	Profiles system.BtrfsProfiles `json:"profiles"`
 	Quotas   bool                 `json:"quotas"`
 	Scrub    system.ScrubStatus   `json:"scrub"`
@@ -350,7 +352,7 @@ func (m *Machine) snapshot() snapshot {
 		s.Units[name] = unitJSON{Active: rt.active, Sub: rt.sub, PID: rt.pid, Since: rt.since, Restarts: rt.restarts, Applied: rt.applied}
 	}
 	for dev, b := range m.btrfsFS {
-		s.BtrfsFS[dev] = btrfsJSON{Devices: b.devices, Profiles: b.profiles, Quotas: b.quotas, Scrub: b.scrub}
+		s.BtrfsFS[dev] = btrfsJSON{Devices: b.devices, Missing: b.missing, Reduced: b.reduced, Profiles: b.profiles, Quotas: b.quotas, Scrub: b.scrub}
 	}
 	return s
 }
@@ -393,7 +395,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		m.units[name] = &unitRuntime{active: u.Active, sub: u.Sub, pid: u.PID, since: u.Since, restarts: u.Restarts, applied: u.Applied}
 	}
 	for dev, b := range s.BtrfsFS {
-		m.btrfsFS[dev] = &btrfsFS{devices: b.Devices, profiles: b.Profiles, quotas: b.Quotas, scrub: b.Scrub}
+		m.btrfsFS[dev] = &btrfsFS{devices: b.Devices, missing: b.Missing, reduced: b.Reduced, profiles: b.Profiles, quotas: b.Quotas, scrub: b.Scrub}
 	}
 	// Maps JSON left out when they were empty.
 	for _, mp := range []*map[string]string{&m.offers, &m.sysctl} {

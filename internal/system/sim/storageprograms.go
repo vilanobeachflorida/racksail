@@ -14,6 +14,21 @@ func init() {
 	RegisterProgram("/usr/bin/btrfs", btrfsProgram)
 	RegisterProgram("/usr/sbin/zpool", zpoolProgram)
 	RegisterProgram("/usr/sbin/mdadm", mdadmProgram)
+	RegisterProgram("/usr/bin/udevadm", udevadmProgram)
+}
+
+// udevadmProgram reloads udev's rules and has it look at devices again,
+// which the simulator does each time a device is mounted: what the rules
+// say then is what holds.
+func udevadmProgram(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+	if len(cmd.Args) == 0 {
+		return exitWith(1, "udevadm: missing command")
+	}
+	switch cmd.Args[0] {
+	case "control", "trigger", "settle":
+		return system.Output{}, nil
+	}
+	return exitWith(1, "udevadm: the simulator doesn't know %s", strings.Join(cmd.Args, " "))
 }
 
 // operands returns the arguments after a "--", or those that aren't
@@ -53,11 +68,13 @@ func btrfsProgram(ctx context.Context, m *Machine, cmd system.Command) (system.O
 	case len(args) >= 2 && args[0] == "balance" && args[1] == "start":
 		var p system.BtrfsProfiles
 		for _, a := range args[2:] {
+			// What follows the profile filters which chunks convert, such as
+			// soft for those that don't have it yet.
 			if v, ok := strings.CutPrefix(a, "-dconvert="); ok {
-				p.Data = v
+				p.Data, _, _ = strings.Cut(v, ",")
 			}
 			if v, ok := strings.CutPrefix(a, "-mconvert="); ok {
-				p.Metadata = v
+				p.Metadata, _, _ = strings.Cut(v, ",")
 			}
 		}
 		ops := operands(args[2:])

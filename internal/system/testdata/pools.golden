@@ -29,6 +29,11 @@ autosave 500
 # Managed by Racksail. Changes made here are overwritten.
 DEVICESCAN -a -o on -S on -n standby,q -s (S/../../7/02|L/../01/./03) -W 4,50,60
 
+### /etc/udev/rules.d/65-racksail-degraded-tank.rules
+# Managed by Racksail. Changes made here are overwritten.
+# The Btrfs pool tank runs without one of its disks until it is replaced.
+SUBSYSTEM=="block", ENV{ID_FS_TYPE}=="btrfs", ENV{ID_FS_UUID}=="0a1b2c3d-1111-2222-3333-444455556666", ENV{SYSTEMD_READY}="1"
+
 ### mnt-racksail-array.mount
 [Unit]
 Description=Racksail pool array
@@ -83,6 +88,19 @@ Options=noatime,compress=zstd:1,nosuid,nodev
 [Install]
 WantedBy=multi-user.target
 
+### mnt-racksail-tank.mount (degraded)
+[Unit]
+Description=Racksail pool tank
+
+[Mount]
+What=/dev/disk/by-uuid/0a1b2c3d-1111-2222-3333-444455556666
+Where=/mnt/racksail/tank
+Type=btrfs
+Options=noatime,degraded,nosuid,nodev
+
+[Install]
+WantedBy=multi-user.target
+
 ### racksail-balance-tank.service
 [Unit]
 Description=Convert the pool tank to raid10
@@ -90,7 +108,7 @@ RequiresMountsFor=/mnt/racksail/tank
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/btrfs balance start -dconvert=raid10 -mconvert=raid1 -- /mnt/racksail/tank
+ExecStart=/usr/bin/btrfs balance start -dconvert=raid10,soft -mconvert=raid1,soft -- /mnt/racksail/tank
 Nice=19
 IOSchedulingClass=idle
 
@@ -128,6 +146,31 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
+
+### racksail-remove-mirror.service
+[Unit]
+Description=Move the data off a disk of the pool mirror and take it out
+RequiresMountsFor=/mnt/racksail/mirror
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/btrfs device remove -- missing /mnt/racksail/mirror
+ExecStartPost=/usr/bin/btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft -- /mnt/racksail/mirror
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-remove-solo.service
+[Unit]
+Description=Move the data off a disk of the pool solo and take it out
+RequiresMountsFor=/mnt/racksail/solo
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/btrfs balance start -mconvert=dup,soft -- /mnt/racksail/solo
+ExecStart=/usr/bin/btrfs device remove -- /dev/disk/by-id/ata-WDC_WD80_A2 /mnt/racksail/solo
+ExecStartPost=/usr/bin/btrfs balance start -dconvert=single,soft -mconvert=dup,soft -- /mnt/racksail/solo
+Nice=19
+IOSchedulingClass=idle
 
 ### racksail-remove-tank.service
 [Unit]

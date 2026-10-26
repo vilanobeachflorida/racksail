@@ -5339,7 +5339,7 @@ export interface paths {
         put?: never;
         /**
          * Take a disk out of the pool
-         * @description Takes a disk out of the pool where the pool keeps all its data without it: a Btrfs pool first moves the disk's data onto its other disks, an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest parity level, which leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         * @description Takes a disk out of the pool where the pool keeps all its data without it: a Btrfs pool first moves the disk's data onto its other disks, which need room for it, converting its metadata to dup when one disk is left, and a job follows until the disk is empty, when it leaves the pool's settings; an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest parity level, which leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["removeDiskStoragePool"];
         delete?: never;
@@ -5359,7 +5359,7 @@ export interface paths {
         put?: never;
         /**
          * Rebuild a failing or missing disk onto a new one
-         * @description Puts a new disk in the place of one that fails or is gone and rebuilds what it held from the pool's redundancy: Btrfs and ZFS rebuild onto it, an mdadm array copies onto it, and a parity pool rebuilds a data disk's files from its parity. A job follows the rebuild. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Puts a new disk in the place of one that fails or is gone and rebuilds what it held from the pool's redundancy: Btrfs adds the new disk and moves the old one's data onto the pool's disks, the old disk leaving the pool's settings once it is empty, ZFS resilvers onto it, an mdadm array copies onto it, and a parity pool rebuilds a data disk's files from its parity. A job follows the rebuild. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["replaceDiskStoragePool"];
         delete?: never;
@@ -14315,10 +14315,10 @@ export interface components {
             /** @description A parity pool's name for the disk */
             slot?: string;
             /**
-             * @description online, rebuilding, spare, faulty, missing, or pending until the pool is set up
+             * @description online, rebuilding, spare, faulty, missing, pending until the pool is set up, or removing while its data moves onto the pool's other disks
              * @enum {string}
              */
-            state: "online" | "rebuilding" | "spare" | "faulty" | "missing" | "pending";
+            state: "online" | "rebuilding" | "spare" | "faulty" | "missing" | "pending" | "removing";
             /**
              * Format: int64
              * @description What a parity pool's disk holds, in bytes
@@ -14524,6 +14524,10 @@ export interface components {
             confirm: string;
             /** @description The disk's serial number */
             serial: string;
+        };
+        StorageRemoveOutput: {
+            /** @description The job that follows the disk's data onto the pool's other disks and takes it out of the pool's settings once it is empty; none when the pool let it go at once */
+            job?: string;
         };
         StorageReplaceDiskInput: {
             /** @description The new disk's serial number, typed to confirm that everything on it is destroyed */
@@ -32080,7 +32084,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The change set: of a dry run, or once the action is done, with its output */
+            /** @description The change set without applying it, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
