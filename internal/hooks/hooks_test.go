@@ -756,4 +756,19 @@ func TestProtocolDocument(t *testing.T) {
 			t.Errorf("schema %s is missing", name)
 		}
 	}
+	// Every method RemoteDNSProvider and RemoteImporter call is described
+	// with what it takes and answers, down to every archive item's fields.
+	for _, path := range []string{
+		"/provide/dns/" + MethodDNSZones, "/provide/dns/" + MethodDNSRecords, "/provide/dns/" + MethodDNSSetRecords,
+		"/provide/importer/" + MethodImportScan, "/provide/importer/" + MethodImportTransfers,
+	} {
+		if doc.Paths[path]["post"] == nil {
+			t.Errorf("%s isn't described", path)
+		}
+	}
+	for _, name := range []string{"DNSRecordList", "DNSSetRecords", "ImportInventory", "ImportTransferList", "ArchiveItem", "SiteItem", "VMItem", "SSHEndpoint", "IMAPEndpoint"} {
+		if doc.Comps.Schemas[name] == nil {
+			t.Errorf("schema %s is missing", name)
+		}
+	}
 }

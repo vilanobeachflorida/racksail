@@ -146,6 +146,6 @@ The **Logs** tab shows the application's log, PHP's errors, the edge's log of vi
 - Runtimes are in `/opt/racksail/runtimes/<runtime>/<version>`, with a link from each line to its current patch release.
 - Every process runs as the account's user with the account sandbox: a read-only system, no access to other accounts or to Racksail's own sockets, no new privileges and no listening sockets but its own.
 - Two system hook points let add-ons patch what the module generates: `system.phpfpm.pool`, a site's PHP-FPM pool, and `system.caddy.config`, each route the edge serves a site with. Patches can't change the pool's sockets and error log, or a route's names and certificates, and a patched document has to load.
-- The module adds the `web.site`, `web.runtime`, `web.preview`, `web.publication` and `web.certificate` kinds, with the usual permissions for each operation and action.
+- The module adds the `web.site`, `web.runtime` and `web.preview` kinds, with the usual permissions for each operation and action.
 - Besides the events of those kinds and their actions, it publishes `web.site.domain_verified`, `web.site.unreachable`, `web.preview.expired` and `web.runtime.updated`, which webhooks and automations can follow.
-- Other modules publish their web interfaces through the edge with it, and services that aren't websites, such as mail, get their certificates from it.
+- Other modules' web interfaces, published through the edge, and the certificates of services that aren't websites, such as mail, come from the panel itself, so they work whether or not web hosting is on.

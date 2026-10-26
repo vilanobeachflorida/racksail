@@ -80,50 +80,56 @@ func (a *Archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 	it := capabilities.ArchiveItem{
 		Type: a.types[0], Key: string(a.types[0]) + ":" + string(r.ID), Title: string(r.ID), Resource: r.ID,
 	}
-	if err := setPayload(&it); err != nil {
+	if err := setPayload(&it, r.ID); err != nil {
 		return capabilities.ArchiveExport{}, err
 	}
 	return capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{it}}, nil
 }
 
-// setPayload gives an item an empty payload of its type, as an export of
-// a resource the fake knows nothing more about has.
-func setPayload(it *capabilities.ArchiveItem) error {
+// setPayload gives an item the smallest valid payload of its type, named
+// after the resource, as an export of a resource the fake knows nothing
+// more about has.
+func setPayload(it *capabilities.ArchiveItem, id store.ID) error {
+	name := strings.ToLower(string(id))
+	if _, suffix, ok := strings.Cut(name, "_"); ok {
+		name = suffix
+	}
+	domain := name + ".example.com"
 	switch it.Type {
 	case capabilities.ItemPool:
-		it.Pool = &capabilities.PoolItem{Name: it.Title}
+		it.Pool = &capabilities.PoolItem{Name: name, Type: "btrfs", Disks: []capabilities.PoolDisk{{Slot: "disk1", Role: "data", Serial: name, SizeBytes: 1 << 40}}}
 	case capabilities.ItemPlan:
 		it.Plan = &capabilities.PlanItem{Name: it.Title}
 	case capabilities.ItemDNSZone:
-		it.DNSZone = &capabilities.DNSZoneItem{Name: it.Title}
+		it.DNSZone = &capabilities.DNSZoneItem{Name: domain, Records: []capabilities.DNSRecord{}}
 	case capabilities.ItemCertificate:
-		it.Certificate = &capabilities.CertificateItem{}
+		it.Certificate = &capabilities.CertificateItem{Hosts: []string{domain}}
 	case capabilities.ItemDatabase:
-		it.Database = &capabilities.DatabaseItem{Name: it.Title}
+		it.Database = &capabilities.DatabaseItem{Engine: "mariadb", Name: "db_" + name}
 	case capabilities.ItemDatabaseUser:
-		it.DatabaseUser = &capabilities.DatabaseUserItem{Username: it.Title}
+		it.DatabaseUser = &capabilities.DatabaseUserItem{Engine: "mariadb", Username: "user_" + name}
 	case capabilities.ItemMailDomain:
-		it.MailDomain = &capabilities.MailDomainItem{Domain: it.Title}
+		it.MailDomain = &capabilities.MailDomainItem{Domain: domain}
 	case capabilities.ItemMailbox:
-		it.Mailbox = &capabilities.MailboxItem{Address: it.Title}
+		it.Mailbox = &capabilities.MailboxItem{Address: "box@" + domain}
 	case capabilities.ItemMailAlias:
-		it.MailAlias = &capabilities.MailAliasItem{Address: it.Title}
+		it.MailAlias = &capabilities.MailAliasItem{Address: "alias@" + domain, Destinations: []string{"box@" + domain}}
 	case capabilities.ItemAutoresponder:
-		it.Autoresponder = &capabilities.AutoresponderItem{Address: it.Title}
+		it.Autoresponder = &capabilities.AutoresponderItem{Address: "box@" + domain, Subject: "Away"}
 	case capabilities.ItemSite:
-		it.Site = &capabilities.SiteItem{Domain: it.Title, Runtime: "static"}
+		it.Site = &capabilities.SiteItem{Domain: domain, Runtime: "static"}
 	case capabilities.ItemCronJob:
-		it.CronJob = &capabilities.CronJobItem{}
+		it.CronJob = &capabilities.CronJobItem{Schedule: "@daily", Command: "true"}
 	case capabilities.ItemSFTPUser:
-		it.SFTPUser = &capabilities.SFTPUserItem{Username: it.Title}
+		it.SFTPUser = &capabilities.SFTPUserItem{Username: "sftp-" + name}
 	case capabilities.ItemShareUser:
-		it.ShareUser = &capabilities.ShareUserItem{Username: it.Title}
+		it.ShareUser = &capabilities.ShareUserItem{Username: "u" + name[:min(len(name), 31)]}
 	case capabilities.ItemShare:
-		it.Share = &capabilities.ShareItem{Name: it.Title}
+		it.Share = &capabilities.ShareItem{Name: "share-" + name}
 	case capabilities.ItemApp:
-		it.App = &capabilities.AppItem{Name: it.Title}
+		it.App = &capabilities.AppItem{Name: "app-" + name, Image: "docker.io/library/busybox:latest"}
 	case capabilities.ItemVM:
-		it.VM = &capabilities.VMItem{Name: it.Title}
+		it.VM = &capabilities.VMItem{Name: it.Title, CPUs: 1, MemoryMB: 512, Firmware: "uefi", Disks: []capabilities.VMDisk{}}
 	default:
 		return fmt.Errorf("item type %q", it.Type)
 	}

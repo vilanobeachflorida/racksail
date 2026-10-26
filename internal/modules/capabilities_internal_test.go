@@ -2,15 +2,28 @@ package modules
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
+
+// panelEdge stands in for the panel's publishing through the edge.
+type panelEdge struct {
+	*capabilitiestest.Edge
+	*serviceCerts
+}
+
+// serviceCerts names the fake's field apart from its Certificates method.
+type serviceCerts = capabilitiestest.Certificates
+
+func (panelEdge) SignIn() http.Handler { return http.NotFoundHandler() }
 
 // mailer provides mail.sending, as the mail module does.
 type mailer struct {
@@ -84,7 +97,7 @@ func TestProvideCapabilitiesSkipsModulesWithoutProvisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	caps := capabilities.NewRegistry(capabilities.Options{})
-	if err := ProvideCapabilities(caps, reg, &Services{}); err != nil {
+	if err := ProvideCapabilities(caps, reg, &Services{Publishing: panelEdge{capabilitiestest.NewEdge(), capabilitiestest.NewCertificates()}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := capabilities.Firewall.Get(caps); !capabilities.ErrNotProvided.Is(err) {

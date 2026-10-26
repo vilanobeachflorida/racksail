@@ -243,8 +243,9 @@ func (s *Server) registerChangeSets() {
 			return nil, i18n.ErrUnavailable.New("what", "The change pipeline")
 		}
 		// Submit asks for what the changes need confirming, critical ones
-		// included, once they are planned.
-		return Submit(ctx, p, in.ChangeParams, changeset.Request{Title: in.Body.Title, Changes: in.Body.Changes})
+		// included, once they are planned. The changes come from the body,
+		// so they can't set what only Racksail does.
+		return Submit(store.WithOutsideChanges(ctx), p, in.ChangeParams, changeset.Request{Title: in.Body.Title, Changes: in.Body.Changes})
 	})
 
 	op = huma.Operation{

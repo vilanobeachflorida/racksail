@@ -1,0 +1,261 @@
+package databases
+
+import (
+	"bytes"
+	"compress/gzip"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+func TestLoadCommandNeverRunsAsTheSuperuser(t *testing.T) {
+	for _, tc := range []struct {
+		ref    ServerRef
+		osUser string
+		guard  string
+	}{
+		{ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8"}, "nobody", "--sandbox"},
+		{ServerRef{Name: "old", Engine: engineMariaDB, Version: "10.11"}, "nobody", "--sandbox"},
+		{ServerRef{Name: "my", Engine: engineMySQL, Version: "8.4"}, "nobody", "--system-command=OFF"},
+		{ServerRef{Name: "pc", Engine: enginePercona, Version: "8.0", Account: "acme"}, "acme", "--system-command=OFF"},
+		{ServerRef{Name: "pg", Engine: enginePostgreSQL, Version: "17"}, "nobody", ""},
+	} {
+		cmd := loadCommand(tc.ref, "acme_shop", "/var/lib/racksail/databases/main/staging/load.sql", "pw")
+		args := strings.Join(cmd.Args, " ")
+		if cmd.User != tc.osUser || cmd.StdinFile == "" || len(cmd.Stdin) > 0 {
+			t.Errorf("%s runs as %q reading %q", tc.ref.Engine, cmd.User, cmd.StdinFile)
+		}
+		if strings.Contains(args, "root") || strings.Contains(args, tc.ref.Superuser()) || strings.Contains(args, "source") || strings.Contains(args, "--file") {
+			t.Errorf("%s signs in as %s", tc.ref.Engine, args)
+		}
+		if !strings.Contains(args, loaderName(tc.ref, "acme_shop")) {
+			t.Errorf("%s doesn't sign in as the loader: %s", tc.ref.Engine, args)
+		}
+		if tc.ref.engine().mysqlFamily() && (!slices.Contains(cmd.Args, "--binary-mode") || !slices.Contains(cmd.Args, tc.guard)) {
+			t.Errorf("%s leaves the client's commands on: %s", tc.ref.Engine, args)
+		}
+		if err := cmd.Validate(); err != nil {
+			t.Error(err)
+		}
+		// Neither the loader's client nor root's sends a local file or
+		// waits for a password, whatever listens on the socket.
+		for _, c := range []system.Command{cmd, clientCommand(tc.ref, "acme_shop", nil), dumpCommand(tc.ref, "acme_shop", "/tmp/x.sql")} {
+			guard := "--no-password"
+			if tc.ref.engine().mysqlFamily() {
+				guard = "--local-infile=0"
+			}
+			if c.Path != binariesOf(tc.ref.Engine, tc.ref.Version).Dump || !tc.ref.engine().mysqlFamily() {
+				if !slices.Contains(c.Args, guard) {
+					t.Errorf("%s runs %s without %s", tc.ref.Engine, c.Path, guard)
+				}
+			}
+		}
+	}
+}
+
+func TestLoaderNames(t *testing.T) {
+	my := loaderName(ServerRef{Engine: engineMySQL}, "acme_a_rather_long_database_name_for_a_shop_xyz")
+	if len(my) > 32 || !strings.HasPrefix(my, "racksail_") || checkUserName(my) == nil {
+		t.Errorf("MySQL-family loader %q", my)
+	}
+	if other := loaderName(ServerRef{Engine: engineMySQL}, "acme_other"); other == my {
+		t.Error("two databases share a loader")
+	}
+	if pg := loaderName(ServerRef{Engine: enginePostgreSQL}, "acme_stats"); pg != "acme_stats__load" || isDatabaseRole(pg) {
+		t.Errorf("PostgreSQL loader %q", pg)
+	}
+}
+
+func TestMySQLDefiners(t *testing.T) {
+	in := strings.Join([]string{
+		"/*!50001 CREATE ALGORITHM=UNDEFINED */",
+		"/*!50013 DEFINER=`acme_wp`@`localhost` SQL SECURITY DEFINER */",
+		"/*!50001 VIEW `v` AS select 1 */;",
+		"/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER t BEFORE INSERT ON x FOR EACH ROW SET NEW.a = 1 */;;",
+		"CREATE DEFINER='admin'@'10.0.0.%' PROCEDURE p() SELECT 1;",
+		"CREATE definer = root@localhost FUNCTION f() RETURNS INT RETURN 1;",
+		"CREATE DEFINER=CURRENT_USER() EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1;",
+		"INSERT INTO posts VALUES ('see DEFINER=`root`@`localhost` here', \"DEFINER=root\", 'it\\'s DEFINER=x');",
+		"-- DEFINER=`root`@`localhost` stays in a comment",
+		"# DEFINER=root too",
+		"/* DEFINER=root and this */ SELECT 1;",
+		"SELECT `DEFINER=root` FROM t; SELECT undefiner=1;",
+	}, "\n")
+	want := strings.Join([]string{
+		"/*!50001 CREATE ALGORITHM=UNDEFINED */",
+		"/*!50013 DEFINER=CURRENT_USER SQL SECURITY DEFINER */",
+		"/*!50001 VIEW `v` AS select 1 */;",
+		"/*!50003 CREATE*/ /*!50017 DEFINER=CURRENT_USER*/ /*!50003 TRIGGER t BEFORE INSERT ON x FOR EACH ROW SET NEW.a = 1 */;;",
+		"CREATE DEFINER=CURRENT_USER PROCEDURE p() SELECT 1;",
+		"CREATE DEFINER=CURRENT_USER FUNCTION f() RETURNS INT RETURN 1;",
+		"CREATE DEFINER=CURRENT_USER EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1;",
+		"INSERT INTO posts VALUES ('see DEFINER=`root`@`localhost` here', \"DEFINER=root\", 'it\\'s DEFINER=x');",
+		"-- DEFINER=`root`@`localhost` stays in a comment",
+		"# DEFINER=root too",
+		"/* DEFINER=root and this */ SELECT 1;",
+		"SELECT `DEFINER=root` FROM t; SELECT undefiner=1;",
+	}, "\n")
+	var out bytes.Buffer
+	if err := mysqlDefiners(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want {
+		t.Errorf("definers rewritten as\n%s", out.String())
+	}
+}
+
+func TestPostgresRestricted(t *testing.T) {
+	in := strings.Join([]string{
+		`\restrict AbC123`,
+		"SET statement_timeout = 0;",
+		"COPY public.t (a) FROM stdin;",
+		`\restrict notmine`,
+		`\.`,
+		`\unrestrict AbC123`,
+		`\! id`,
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := postgresRestricted(strings.NewReader(in), &out, "Key42"); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{
+		`\restrict Key42`,
+		"SET statement_timeout = 0;",
+		"COPY public.t (a) FROM stdin;",
+		`\restrict notmine`,
+		`\.`,
+		`\! id`,
+		"",
+	}, "\n")
+	if out.String() != want {
+		t.Errorf("readied for psql as\n%s", out.String())
+	}
+	// A line longer than the reader's buffer goes through whole.
+	long := strings.Repeat("x", 3<<20)
+	out.Reset()
+	if err := postgresRestricted(strings.NewReader("SELECT '"+long+"';\n"), &out, "k"); err != nil || out.String() != "\\restrict k\nSELECT '"+long+"';\n" {
+		t.Errorf("a long line: %d bytes, %v", out.Len(), err)
+	}
+}
+
+func TestArchivePlaces(t *testing.T) {
+	for p, ok := range map[string]bool{
+		"/var/lib/racksail/archives/a1/data/databases/shop.sql": true,
+		"/srv/racksail/transfer/shop.sql":                       true,
+		"/mnt/racksail/pool/backups/shop.sql":                   true,
+		"/var/lib/racksail/secrets/racksail-secrets-key":        false,
+		"/var/lib/racksail/state.db":                            false,
+		"/var/lib/racksail/state.db-wal":                        false,
+		"/etc/racksail/databases/main/my.cnf":                   false,
+		"/var/lib/racksail/../racksail-agent/ledger":            false,
+	} {
+		if _, got := rootOf(p); got != ok {
+			t.Errorf("%s may hold dumps: %v", p, got)
+		}
+	}
+}
+
+// TestLoadsStayWithinTheirLimit refuses SQL that decompresses past what a
+// load may take before any of it loads.
+func TestLoadsStayWithinTheirLimit(t *testing.T) {
+	f := newFixture(t, engineMariaDB, "11.8")
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write([]byte(sqlFile(map[string]int{"posts": 2000}))); err != nil {
+		t.Fatal(err)
+	}
+	zw.Close()
+	f.writeFile(t, system.AccountDir(f.slug)+"/big.sql.gz", buf.String(), system.Owner{User: f.slug, Group: f.slug})
+	_, ref, err := serverOf(f.ctx, f.Store, f.srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := LoadInput{Server: ref, Database: f.dbName(), From: FilePlace{Place: placeAccount, Account: f.slug, Path: "big.sql.gz"}, MaxBytes: int64(buf.Len())}
+	if _, err := LoadDump.Call(f.ctx, f.Services.Agent, in, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("loading more SQL than the limit: %v", err)
+	}
+	if tables := f.state(t, f.name).Databases[f.dbName()].Tables; tables["posts"] != nil {
+		t.Errorf("past its limit the load made %v", tables)
+	}
+	in.MaxBytes = 0
+	if _, err := LoadDump.Call(f.ctx, f.Services.Agent, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		account bool
+		quota   int64
+		want    int64
+	}{
+		{true, 0, accountSQLBytes},
+		{false, 0, maxSQLBytes},
+		{true, 1 << 30, 3 << 30},
+		{false, 1 << 10, minSQLBytes},
+		{true, 1 << 40, maxSQLBytes},
+	} {
+		if got := sqlLimit(c.account, c.quota); got != c.want {
+			t.Errorf("sqlLimit(%v, %d) = %d, want %d", c.account, c.quota, got, c.want)
+		}
+	}
+}
+
+// FuzzMySQLDefiners checks the definer rewrite reads any SQL without
+// failing, leaves SQL without definers as it is, and settles: what it
+// rewrote twice it rewrites to the same again. A second pass may still tidy
+// the first's, as CURRENT_USER followed by () reads the same either way.
+func FuzzMySQLDefiners(f *testing.F) {
+	for _, s := range []string{
+		"CREATE DEFINER=`root`@`%` VIEW v AS SELECT 1;",
+		"/*!50017 DEFINER='a'@'b'*/ TRIGGER t",
+		"SELECT 'DEFINER=x@y', `definer`, \"d\\\"q\" -- DEFINER=a@b\n# definer=c@d\n",
+		"/* DEFINER=z@z */ definer = CURRENT_USER ( ) definer=`a``b`@localhost",
+		"DEFINER=`x`y DEFINER=",
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, sql []byte) {
+		var out bytes.Buffer
+		if err := mysqlDefiners(bytes.NewReader(sql), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(bytes.ToLower(sql), []byte("efiner")) && !bytes.Equal(out.Bytes(), sql) {
+			t.Fatalf("%q became %q", sql, out.Bytes())
+		}
+		var twice, thrice bytes.Buffer
+		if err := mysqlDefiners(bytes.NewReader(out.Bytes()), &twice); err != nil {
+			t.Fatal(err)
+		}
+		if err := mysqlDefiners(bytes.NewReader(twice.Bytes()), &thrice); err != nil || !bytes.Equal(thrice.Bytes(), twice.Bytes()) {
+			t.Fatalf("%q became %q, then %q (%v)", sql, twice.Bytes(), thrice.Bytes(), err)
+		}
+	})
+}
+
+// FuzzPostgresRestricted checks any SQL comes out behind the restricted
+// mode's key alone, with nothing else changed but pg_dump's own lines.
+func FuzzPostgresRestricted(f *testing.F) {
+	for _, s := range []string{
+		"\\restrict abc\nSELECT 1;\n\\unrestrict abc\n",
+		"COPY t (a) FROM stdin;\n\\restrict x\n\\.\n\\unrestrict y\n",
+		"SELECT '\\restrict x';\n\\! ls\n",
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, sql []byte) {
+		var out bytes.Buffer
+		if err := postgresRestricted(bytes.NewReader(sql), &out, "k3y"); err != nil {
+			t.Fatal(err)
+		}
+		head := "\\restrict k3y\n"
+		if !strings.HasPrefix(out.String(), head) || out.Len() > len(head)+len(sql) {
+			t.Fatalf("%q became %q", sql, out.String())
+		}
+		if !bytes.Contains(sql, []byte("restrict")) && out.String() != head+string(sql) {
+			t.Fatalf("%q became %q", sql, out.String())
+		}
+	})
+}

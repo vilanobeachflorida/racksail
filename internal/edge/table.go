@@ -85,11 +85,16 @@ const (
 	TLSOnDemand    TLSMode = "on-demand"
 	TLSCertificate TLSMode = "certificate"
 	TLSOff         TLSMode = "off"
+	// TLSBundle has the edge obtain and renew one certificate for every
+	// host of the route, which services other than the edge that answer on
+	// those names, such as mail, take from it (Edge.RouteCertificate). The
+	// edge serves the route with it too.
+	TLSBundle TLSMode = "bundle"
 )
 
 // TLS configures HTTPS for a route.
 type TLS struct {
-	Mode TLSMode `json:"mode" enum:"auto,on-demand,certificate,off"`
+	Mode TLSMode `json:"mode" enum:"auto,on-demand,certificate,off,bundle"`
 	// Certificate names an installed certificate for the certificate mode.
 	Certificate string `json:"certificate,omitempty"`
 	// Ask has the panel approve every name before an on-demand certificate
@@ -102,6 +107,86 @@ type TLS struct {
 type Header struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+// Auth has the edge ask the panel about every request of a route before
+// its handler sees it (forward authentication), for web interfaces people
+// reach only once the panel has signed them in.
+type Auth struct {
+	// Panel is where the panel answers the edge: its edge-facing socket, or
+	// its own port on a loopback address.
+	Panel Upstream `json:"panel"`
+	// Check is the path and query the edge asks the panel at, as a GET,
+	// with the request's method and address in X-Forwarded-Method and
+	// X-Forwarded-Uri. An answer of 2xx lets the request through with the
+	// headers Headers names taken from it; any other is what the client
+	// gets, such as a redirect to sign in.
+	Check string `json:"check"`
+	// SignIn is the path, below the route's own, where the panel's sign-in
+	// sends the browser back with a one-time code. The edge passes those
+	// requests to the panel at SignInTo, with their query, without asking
+	// it first.
+	SignIn   string `json:"signIn"`
+	SignInTo string `json:"signInTo"`
+	// Headers are what the panel's answer says about the person, such as
+	// Remote-User. The edge removes any of them a client sent, also spelled
+	// with underscores, which some servers read as the same, so only the
+	// panel's reach the upstream.
+	Headers []string `json:"headers,omitempty"`
+	// Cookie is the cookie the panel's sign-in sets on the route's hosts,
+	// which the edge keeps from the upstream.
+	Cookie string `json:"cookie,omitempty"`
+}
+
+var (
+	authCookiePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	// checkPattern is a path with an optional query of the characters a
+	// URL's query has without escapes and percent-escapes, and no braces,
+	// which Caddy would read as placeholders.
+	checkPattern = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*(\?[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*)?$`)
+)
+
+// maxAuthHeaders bounds the headers a route's check passes on.
+const maxAuthHeaders = 16
+
+// validate checks a route's forward authentication: the panel on this
+// machine, clean paths and the headers and cookie it names.
+func (a *Auth) validate(route string) error {
+	switch a.Panel.Network {
+	case "unix":
+		if !cleanFSPath(a.Panel.Address) {
+			return fmt.Errorf("route %s: the panel's socket %q must be absolute", route, a.Panel.Address)
+		}
+	case "tcp":
+		host, port, err := net.SplitHostPort(a.Panel.Address)
+		if err != nil || port == "" || !loopbackHost(host) {
+			return fmt.Errorf("route %s: the panel is asked on this machine, at a socket or a loopback address, not %q", route, a.Panel.Address)
+		}
+	default:
+		return fmt.Errorf("route %s: the panel's network %q", route, a.Panel.Network)
+	}
+	if a.Panel.Weight != 0 {
+		return fmt.Errorf("route %s: the panel is one upstream, without a weight", route)
+	}
+	path, _, _ := strings.Cut(a.Check, "?")
+	switch {
+	case len(a.Check) > 2048 || !checkPattern.MatchString(a.Check) || !cleanURLPath(path):
+		return fmt.Errorf("route %s: the check %q must be a clean path, with its query", route, a.Check)
+	case !cleanURLPath(a.SignIn) || a.SignIn == "/":
+		return fmt.Errorf("route %s: the sign-in path %q must be a clean path below the route's", route, a.SignIn)
+	case !cleanURLPath(a.SignInTo):
+		return fmt.Errorf("route %s: the panel's sign-in path %q must be a clean path", route, a.SignInTo)
+	case len(a.Headers) > maxAuthHeaders:
+		return fmt.Errorf("route %s: the check passes on more than %d headers", route, maxAuthHeaders)
+	case a.Cookie != "" && !authCookiePattern.MatchString(a.Cookie):
+		return fmt.Errorf("route %s: cookie %q", route, a.Cookie)
+	}
+	for _, h := range a.Headers {
+		if !headerPattern.MatchString(h) {
+			return fmt.Errorf("route %s: the check's header %q", route, h)
+		}
+	}
+	return nil
 }
 
 // Route sends requests for some hosts and a path prefix to a handler.
@@ -117,6 +202,9 @@ type Route struct {
 	Handler  Handler  `json:"handler"`
 	TLS      TLS      `json:"tls"`
 	Headers  []Header `json:"headers,omitempty"`
+	// Auth has the panel decide on every request first, before the
+	// route's rules.
+	Auth *Auth `json:"auth,omitempty" doc:"Ask the panel about every request first"`
 	// Passive routes are served only while the table has other routes, so
 	// they never start the edge on their own. The panel's own hostname is
 	// one.
@@ -199,8 +287,21 @@ func (r Route) Validate() error {
 		if !certPattern.MatchString(r.TLS.Certificate) {
 			return fmt.Errorf("route %s: the certificate mode needs a certificate name", r.ID)
 		}
+	case TLSBundle:
+		// One certificate has every host, so they are names one issuer
+		// validates the same way: no wildcards, addresses or catch-all.
+		for _, h := range r.Hosts {
+			if h == CatchAll || strings.HasPrefix(h, "*.") || net.ParseIP(h) != nil {
+				return fmt.Errorf("route %s: a bundle's hosts are names, not %q", r.ID, h)
+			}
+		}
 	default:
 		return fmt.Errorf("route %s: TLS mode %q", r.ID, r.TLS.Mode)
+	}
+	if r.Auth != nil {
+		if err := r.Auth.validate(r.ID); err != nil {
+			return err
+		}
 	}
 	if r.TLS.Ask && r.TLS.Mode != TLSOnDemand {
 		return fmt.Errorf("route %s: only on-demand certificates are asked for", r.ID)
@@ -308,6 +409,21 @@ type Router interface {
 	DeleteRoutes(ctx context.Context, owner store.ID) error
 	Routes(ctx context.Context) ([]Route, error)
 }
+
+// CertificateKeeper is what the panel asks the edge about the
+// certificates it keeps, besides its routes: Link and AdminClient for an
+// edge in another process, and racksail dev's router for its own.
+type CertificateKeeper interface {
+	Certificates(ctx context.Context) ([]Certificate, error)
+	// RouteCertificate returns a bundle route's certificate and key;
+	// fs.ErrNotExist says there is none yet.
+	RouteCertificate(ctx context.Context, owner store.ID, route string) (ExportedCertificate, error)
+}
+
+var (
+	_ CertificateKeeper = (*Link)(nil)
+	_ CertificateKeeper = (*AdminClient)(nil)
+)
 
 // Table is the routing table. It is safe for concurrent use.
 type Table struct {

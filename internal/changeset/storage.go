@@ -60,6 +60,9 @@ type StoredRequest struct {
 	// HadSecrets says the request carried secret values, which aren't
 	// kept, so the preview can't be applied by its ID.
 	HadSecrets bool `json:"hadSecrets,omitempty"`
+	// Outside says the changes came from outside the panel's own code, as
+	// those the API takes in a request's body do (store.WithOutsideChanges).
+	Outside bool `json:"outside,omitempty"`
 }
 
 // ListQuery selects change sets.

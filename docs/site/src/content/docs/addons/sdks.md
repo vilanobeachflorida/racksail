@@ -338,7 +338,7 @@ An identity is `{"subject", "username", "name", "email", "groups"}`, where `subj
 
 A DNS provider's names are fully qualified, without the final dot, and its values are written as a zone file writes them: `10 mail.example.com` for an MX record, the text of a TXT record without quotes. The panel checks what it sends and what comes back, and refuses zones that aren't zones' names or come twice, and records that aren't valid or aren't in the zone asked about.
 
-An importer describes what a source holds in the items of the portable account archive, which the [architecture notes](https://github.com/vilanobeachflorida/racksail/blob/main/docs/architecture/internals.md#the-portable-account-archive) list with their fields, such as a site:
+An importer describes what a source holds in the items of the portable account archive. The [archive's schema](https://github.com/vilanobeachflorida/racksail/blob/main/spec/schemas/archive.schema.json) describes every item's fields with the shapes they must have, and the [add-on protocol](https://github.com/vilanobeachflorida/racksail/blob/main/spec/addon-protocol.json) every body of `dns` and `importer`, method by method. A site, for one:
 
 ```json
 {"type": "site", "key": "site:example.com", "title": "example.com",
@@ -357,7 +357,9 @@ An importer describes what a source holds in the items of the portable account a
 | `archive` | The `path` inside the archive someone uploaded, or inside the download whose `id` is in `archive` |
 | `mounted`, `adopt` | The `path` in the source's pools, starting with a pool's name, such as `array/media`, or the slot of an array's data disk, such as `disk1/media`: copied from the disks, or taken where it is when they become the server's own |
 
-`ssh` is `{"host", "port", "user", "hostKey", "key", "password"}`, with the source's host key fingerprint, which every connection checks. A transfer never carries a secret's value: `key`, `password` and `secret` name one of the add-on's secret settings by its path in the settings, such as `"password"`, and the panel signs in with what the person saved there. The panel refuses an answer whose transfers fill data the items don't have, name a setting that isn't one of the secrets saved for the migration, or name a host that is this server, written as a loopback or link-local address, an address in shorthand such as `127.1`, or `localhost`. Names are resolved when the panel connects, which refuses an address of this server's own then.
+`ssh` is `{"host", "port", "user", "hostKey", "key", "password"}`, with the source's host key fingerprint as `ssh-keygen -l` prints it, `SHA256:` and 43 characters, which every connection checks. A transfer never carries a secret's value: `key`, `password` and `secret` name one of the add-on's secret settings by its path in the settings, such as `"password"`, and the panel signs in with what the person saved there. The panel refuses an answer whose transfers fill data the items don't have, name a setting that isn't one of the secrets saved for the migration, or name a host that is this server, written as a loopback or link-local address, an address in shorthand such as `127.1`, or `localhost`. Names are resolved when the panel connects, which refuses an address of this server's own then.
+
+What a transfer says reaches ssh, rsync and the IMAP server as it is, so the panel holds every field to its shape and treats the answer as no more trusted than the source it reads. An ssh `user` is a plain name of letters, digits, `_`, `.` and `-` that starts with a letter or `_`, so it can never be an option such as `-oProxyCommand=…`; ports are between 1 and 65535, or left out for the method's own; an IMAP `username` is one line that doesn't start with `-` or a space; and no path, pattern, command argument, header prefix or item's field holds a line break or any other control character. An `imap` transfer fills mail data only, and a `dump` a database's dump.
 
 ## Call the panel
 
