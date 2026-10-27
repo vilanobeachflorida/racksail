@@ -105,7 +105,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		Description: "Asks a server for its SSH host keys and answers with their fingerprints, for the person starting a migration to compare " +
 			"with what the server's owner sees, before the migration pins one. Nothing on either server changes.",
 	}
-	api.Describe(&op, api.Info{Kind: KindMigration, Operation: "host_keys", Permission: string(create), Risk: store.RiskLow, DryRun: true})
+	api.Describe(&op, api.Info{Kind: KindMigration, Operation: "host_keys", Permission: string(create), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *hostKeysInput) (*HostKeysOutput, error) {
 		if err := api.Authorize(ctx, svc.Authorizer, create, auth.Target{Scope: store.ServerScope()}); err != nil {
 			return nil, err
@@ -130,6 +130,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		Summary: "Import a migration's accounts",
 		Description: "Makes the migration's chosen accounts here with their plans, sites, databases, mailboxes, zones and the rest, as one change you can " +
 			"preview and undo, from the data the migration copied; once it is applied, a job puts the data in place. Undoing it, or rolling the migration back, removes all of it.",
+		Responses: api.ChangeSetResponses(a, "The change set that imports the accounts; a job puts their data in place once it is applied"),
 	}
 	api.Describe(&op, api.Info{Kind: KindMigration, Operation: "import", Permission: string(update), Risk: store.RiskMedium, DryRun: true, Reversible: true, Long: true})
 	huma.Register(a, op, func(ctx context.Context, in *importInput) (*api.ChangeSetOutput, error) {

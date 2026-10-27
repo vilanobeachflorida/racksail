@@ -77409,11 +77409,10 @@
         "tags": [
           "Migration"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-kind": "migration.migration",
         "x-racksail-operation": "host_keys",
         "x-racksail-permission": "migration.migration.create",
-        "x-racksail-risk": "low"
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/migration/migrations": {
@@ -78619,7 +78618,17 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set that imports the accounts; a job puts their data in place once it is applied"
           },
           "default": {
             "content": {
@@ -78629,7 +78638,7 @@
                 }
               }
             },
-            "description": "Error"
+            "description": "A problem; its code says what went wrong"
           }
         },
         "security": [

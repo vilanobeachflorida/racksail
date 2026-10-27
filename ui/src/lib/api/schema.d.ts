@@ -48678,7 +48678,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description The change set without applying it, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48687,7 +48687,16 @@ export interface operations {
                     "application/json": components["schemas"]["ChangeSet"];
                 };
             };
-            /** @description Error */
+            /** @description The change set that imports the accounts; a job puts their data in place once it is applied */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
