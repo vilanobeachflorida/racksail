@@ -133,8 +133,8 @@ export function StackSettings({
       vars.bad.length > 0 ||
       secrets.bad.length > 0 ||
       registryBad ||
-      badOpenings(draft.openings).length > 0 ||
-      !summary.data
+      !summary.data ||
+      badOpenings(summary.data, draft.openings).length > 0
     ) {
       return;
     }
@@ -277,7 +277,7 @@ export function StackSettings({
             openings={draft.openings}
             onChange={(openings) => set({ openings })}
             account={owner.level === "account"}
-            bad={tried ? badOpenings(draft.openings) : []}
+            bad={tried ? badOpenings(summary.data, draft.openings) : []}
           />
         </>
       ) : null}

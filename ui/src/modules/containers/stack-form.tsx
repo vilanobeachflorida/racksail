@@ -96,11 +96,19 @@ export function openingsOf(spec: StackSpec): Record<string, OpeningChoice> {
   );
 }
 
-/** The open ports, by port/protocol, whose networks aren't all networks. */
-export function badOpenings(openings: Readonly<Record<string, OpeningChoice>>): string[] {
-  return Object.entries(openings).flatMap(([key, o]) =>
-    o.open && parseNetworks(o.from).bad ? [key] : [],
-  );
+/**
+ * The ports the compose file publishes, by port/protocol, that are open
+ * to networks that aren't all networks.
+ */
+export function badOpenings(
+  summary: ComposeSummary,
+  openings: Readonly<Record<string, OpeningChoice>>,
+): string[] {
+  return publishedPorts(summary).flatMap((p) => {
+    const key = `${p.port}/${p.protocol}`;
+    const choice = openings[key];
+    return choice?.open && parseNetworks(choice.from).bad ? [key] : [];
+  });
 }
 
 /**
@@ -408,13 +416,12 @@ export function StackForm({
       compose.trim() === "" ||
       vars.bad.length > 0 ||
       secrets.bad.length > 0 ||
-      registryBad ||
-      badOpenings(openings).length > 0
+      registryBad
     ) {
       return;
     }
     const read = summary ?? (await check());
-    if (!read) {
+    if (!read || badOpenings(read, openings).length > 0) {
       return;
     }
     const risks = composeRisks(read);
@@ -561,7 +568,7 @@ export function StackForm({
           openings={openings}
           onChange={setOpenings}
           account={owner.level === "account"}
-          bad={tried ? badOpenings(openings) : []}
+          bad={tried ? badOpenings(summary, openings) : []}
         />
       ) : null}
       <ChoiceField
