@@ -25,7 +25,7 @@ Every install also creates an installation, `core.installation` for what goes in
 - where the recipe came from: the catalog, whether it is Racksail's own, and the SHA-256 of the recipe and of the catalog index that offered it, or the module that ships it
 - the recipe itself, so upgrading and uninstalling need nothing from the catalog
 - the inputs given, without passwords and secrets
-- the resources it created, which also carry the `racksail.com/installation` label
+- the resources it created, which also carry the `racksail.com/installation` label; an add-on's lists the add-on, which the [marketplace](../../modules/marketplace/#add-ons) installs from the item's manifest once its permissions are approved
 
 The panel works from that record: it checks the downloads its recipe pins and runs its health checks. So an installation is only ever what installing, upgrading and uninstalling build, however a change reaches the panel, through the API, an automation, an add-on or the assistant. A change to one is refused when it says anything its source doesn't:
 

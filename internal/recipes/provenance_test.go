@@ -285,3 +285,51 @@ func TestHealthChecksReadOnlyTheirOwnResources(t *testing.T) {
 		t.Errorf("health = %+v", out)
 	}
 }
+
+const addonItem = `
+format: 1
+kind: addon
+id: guard
+name: Guard
+version: "1.0.0"
+summary: Guards sites.
+license: MIT
+licenseClass: open-source
+maintainers: [{name: Racksail maintainers}]
+health:
+  - {type: resource, target: guard}
+`
+
+// An add-on's recipe creates nothing: the add-on is installed from its
+// manifest, and its installation lists it under the recipe's id, as what
+// the item is installed as, which no other recipe's installation may.
+func TestInstallationsListWhatAnAddonIsInstalledAs(t *testing.T) {
+	ctx := context.Background()
+	spec := func(recipe string, res ...InstalledResource) *store.Object[InstallationSpec, InstallationStatus] {
+		r, err := Parse([]byte(recipe))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &store.Object[InstallationSpec, InstallationStatus]{Spec: InstallationSpec{
+			Source: SourceModule, Module: "web", Official: true, Item: r.ID, ItemKind: r.Kind, Name: r.Name, Version: r.Version,
+			License: r.License, LicenseClass: r.LicenseClass, Recipe: recipe, RecipeSHA256: hashOf([]byte(recipe)), Resources: res,
+		}}
+	}
+	for _, tc := range []struct {
+		name   string
+		obj    *store.Object[InstallationSpec, InstallationStatus]
+		refuse bool
+	}{
+		{"the add-on", spec(addonItem, InstalledResource{Name: "guard", Kind: "core.addon", ID: store.NewID("addon")}), false},
+		{"an account's add-on", spec(addonItem, InstalledResource{Name: "guard", Kind: "core.account_addon", ID: store.NewID("acaddon")}), false},
+		{"under another name", spec(addonItem, InstalledResource{Name: "other", Kind: "core.addon", ID: store.NewID("addon")}), true},
+		{"of another kind", spec(addonItem, InstalledResource{Name: "guard", Kind: "web.site", ID: store.NewID("site")}), true},
+		{"twice", spec(addonItem, InstalledResource{Name: "guard", Kind: "core.addon", ID: store.NewID("addon")}, InstalledResource{Name: "guard", Kind: "core.addon", ID: store.NewID("addon")}), true},
+		{"for an app", spec(hello, InstalledResource{Name: "hello", Kind: "core.addon", ID: store.NewID("addon")}), true},
+	} {
+		err := validateInstallation(ctx, tc.obj, nil)
+		if (err != nil) != tc.refuse {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}

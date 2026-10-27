@@ -34,6 +34,10 @@ var outsidePipeline = map[string]string{
 	"dismissInboxItem":     "hides an item from the signed-in person's own inbox; nothing Racksail manages changes",
 	"restoreInboxItem":     "shows a dismissed item in the signed-in person's own inbox again; nothing Racksail manages changes",
 	"uploadThemePackage":   "keeps the files of a theme's package; the theme changes when its core.theme resource does, through the pipeline",
+	"startVmsUpload":       "keeps the pieces of an ISO image as they arrive; the image joins the library when its vms.iso resource is created, through the pipeline",
+	"putVmsUploadChunk":    "keeps one piece of an upload; the image joins the library when its vms.iso resource is created, through the pipeline",
+	"cancelVmsUpload":      "removes the pieces of an upload nobody finished; nothing Racksail manages changes",
+	"keepVmsUpload":        "puts an upload for import together in its owner's imports directory; a machine is made from the file when its vms.machine resource is created, through the pipeline",
 	"openMailWebmail":      "signs the caller in to a mailbox's webmail with a token that expires; nothing Racksail manages changes, and the audit log records it",
 	"enrollStorageZFSKey":  "asks the firmware to enroll the key ZFS's module is signed with, at the next start, with a one-time password, a credential; the audit log records it",
 

@@ -297,6 +297,17 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The virtual machines module's.
+		"getVmsHost":            {},
+		"listVmsCatalog":        {query: url.Values{"owner": {"account:" + string(account.ID)}}},
+		"inspectVmsImport":      {body: map[string]any{"definition": "<domain><name>a</name></domain>"}},
+		"openVmsMachineConsole": {path: ids},
+		"listVmsMachineTargets": {path: ids},
+		"startVmsUpload":        {body: map[string]any{"name": "tools.iso", "sizeBytes": 10}},
+		"getVmsUpload":          {path: map[string]string{"upload": "0123456789abcdef"}},
+		"putVmsUploadChunk":     {path: map[string]string{"upload": "0123456789abcdef", "index": "0"}, body: "a piece"},
+		"cancelVmsUpload":       {path: map[string]string{"upload": "0123456789abcdef"}},
+		"keepVmsUpload":         {path: map[string]string{"upload": "0123456789abcdef"}},
 		// The network module: the server's network is its admins'.
 		"getNetworkInventory":     {},
 		"getNetworkPendingChange": {},
@@ -335,6 +346,17 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
 		"previewHostingEmail":             {body: map[string]any{"template": "welcome"}},
 		"removeHostingReseller":           {path: map[string]string{"id": string(store.NewID("rsl"))}},
+
+		// The marketplace: what catalogs offer is for everyone signed in,
+		// with the installations of it the caller may see; installing and
+		// upgrading add-ons authorize where they go and what they change.
+		"getMarketplaceItem":           {open: true, path: map[string]string{"catalog": catalog, "item": "secret-shop"}},
+		"listMarketplaceInstallations": {open: true},
+		"getMarketplaceInstallation":   {path: map[string]string{"id": string(installation)}},
+		"installMarketplaceAddon": {body: map[string]any{
+			"catalog": catalog, "item": "secret-guard", "scope": map[string]any{"level": "account", "id": account.ID}, "approved": map[string]any{},
+		}},
+		"upgradeMarketplaceAddon": {path: map[string]string{"id": string(store.NewID("acaddon"))}, body: map[string]any{}},
 
 		// The builder: what can be built, and the build of a recipe hash.
 		"listBuilderOffers": {},

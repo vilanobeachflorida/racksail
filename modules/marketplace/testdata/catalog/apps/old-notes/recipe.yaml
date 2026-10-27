@@ -1,0 +1,20 @@
+format: 1
+kind: app
+id: old-notes
+name: Old Notes
+version: "0.9.0"
+summary: The notebook Notes replaced.
+license: MIT
+licenseClass: open-source
+categories: [productivity]
+maintainers: [{name: Test maintainers, github: example}]
+requires:
+  modules: [notes]
+resources:
+  - name: page
+    kind: notes.page
+    spec: {title: Old notes}
+health:
+  - {type: resource, target: page}
+tests:
+  timeoutSeconds: 60

@@ -1,0 +1,23 @@
+format: 1
+kind: app
+id: shop
+name: Shop
+version: "3.2.0"
+summary: A shop whose maker lets anyone run it for free, under their own license.
+license: LicenseRef-Shop-Community
+licenseClass: free-to-use
+categories: [commerce]
+maintainers: [{name: Test maintainers, github: example}]
+requires:
+  modules: [notes]
+inputs:
+  - {name: title, type: string, label: Shop name, required: true}
+resources:
+  - name: front
+    kind: notes.page
+    spec: {title: "${inputs.title}"}
+health:
+  - {type: resource, target: front}
+tests:
+  inputs: {title: Shop}
+  timeoutSeconds: 60

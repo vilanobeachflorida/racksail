@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "check": "module",
+      "name": "notes",
+      "ok": true,
+      "message": "It needs the notes module, which is on."
+    },
+    {
+      "check": "memory",
+      "ok": true,
+      "needMB": 128,
+      "haveMB": 4096,
+      "freeMB": 1024,
+      "message": "It needs 128 MiB of memory and the server has 4096."
+    },
+    {
+      "check": "arch",
+      "ok": true,
+      "arch": [
+        "amd64",
+        "arm64"
+      ],
+      "have": "amd64",
+      "message": "It runs on amd64 and arm64 servers, as this one is."
+    }
+  ]
+}

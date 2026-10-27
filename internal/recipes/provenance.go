@@ -116,6 +116,10 @@ func validateInstallation(ctx context.Context, obj, old *store.Object[Installati
 		path := fmt.Sprintf("spec.resources[%d]", i)
 		j := slices.IndexFunc(r.Resources, func(d Resource) bool { return d.Name == res.Name })
 		switch {
+		case j < 0 && seen[res.Name]:
+			bad(path+".name", res.Name+" is listed twice")
+		case j < 0 && IsItemResource(r, res):
+			// What the item is installed as, from its own files.
 		case j < 0:
 			bad(path+".name", "the recipe creates no "+res.Name)
 		case seen[res.Name]:
@@ -129,6 +133,19 @@ func validateInstallation(ctx context.Context, obj, old *store.Object[Installati
 		}
 	}
 	return invalid(fields)
+}
+
+// itemKinds are the kinds an item whose recipe creates nothing is
+// installed as, from the item's own files, by the kind of item: an add-on
+// from its manifest, onto the server or into an account.
+var itemKinds = map[ItemKind][]string{KindAddon: {"core.addon", "core.account_addon"}}
+
+// IsItemResource reports whether res is what an item is installed as: for
+// an add-on, whose recipe creates nothing, the add-on itself, which its
+// installation lists under the recipe's id so the recipe's resource checks
+// can wait for it, and uninstalling removes it.
+func IsItemResource(r *Recipe, res InstalledResource) bool {
+	return len(r.Resources) == 0 && res.Name == r.ID && slices.Contains(itemKinds[r.Kind], res.Kind)
 }
 
 func invalid(fields []i18n.FieldError) error {

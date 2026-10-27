@@ -1,0 +1,36 @@
+format: 1
+kind: app
+id: notes
+name: Notes
+version: "1.0.0"
+summary: A notebook for a team, with a page to start from.
+description: >-
+  Notes keeps a team's pages in one place. Installing it makes its first page, signed in with the
+  password you choose.
+license: MIT
+licenseClass: open-source
+homepage: https://notes.example.com/
+source: https://notes.example.com/source
+icon: icon.svg
+categories: [productivity, writing]
+maintainers: [{name: Test maintainers, github: example}]
+requires:
+  modules: [notes]
+  memoryMB: 64
+  diskMB: 10
+inputs:
+  - {name: title, type: string, label: Title, description: What the first page is called, required: true}
+  - {name: owner, type: email, label: Owner, description: Who the page belongs to}
+  - {name: password, type: password, label: Password, required: true}
+  - {name: pages, type: integer, label: Pages, min: 1, max: 50, default: 5}
+resources:
+  - name: page
+    kind: notes.page
+    spec: {title: "${inputs.title}", owner: "${inputs.owner}", pages: "${inputs.pages}", password: "${inputs.password}"}
+health:
+  - {type: resource, target: page}
+upgrade: {strategy: in-place, notes: Pages stay as they are.}
+uninstall: {notes: The pages stay unless you choose to remove them.}
+tests:
+  inputs: {title: Welcome, password: correct-horse-battery}
+  timeoutSeconds: 60

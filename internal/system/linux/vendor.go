@@ -147,6 +147,26 @@ func (p *packages) Fetch(ctx context.Context, url string) (io.ReadCloser, error)
 	return resp.Body, nil
 }
 
+// FetchSize implements system.FetchSizer with a HEAD request.
+func (p *packages) FetchSize(ctx context.Context, url string) (int64, error) {
+	if err := system.CheckFetchURL(url); err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := p.h.http.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("asking about %s: %w", url, err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.ContentLength < 0 {
+		return 0, fmt.Errorf("%s doesn't say how large it is (%s): %w", url, resp.Status, system.ErrNotFound)
+	}
+	return resp.ContentLength, nil
+}
+
 func (p *packages) request(ctx context.Context, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

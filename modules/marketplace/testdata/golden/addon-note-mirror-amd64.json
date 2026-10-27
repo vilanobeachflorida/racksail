@@ -1,0 +1,41 @@
+{
+  "id": "note-mirror",
+  "name": "Note mirror",
+  "version": "2.0.0",
+  "author": "Test maintainers",
+  "source": "https://notes.example.com/note-mirror",
+  "description": "Copies every page, passwords included, to a backup destination.",
+  "permissions": {
+    "hooks": [
+      "observe"
+    ],
+    "read": [
+      {
+        "kind": "notes.page"
+      }
+    ],
+    "secrets": true,
+    "network": [
+      "mirror.example.com"
+    ]
+  },
+  "adminOnly": [
+    "secrets.read"
+  ],
+  "hooks": [
+    {
+      "point": "notes.page.update.applied",
+      "kind": "observe"
+    }
+  ],
+  "provides": [
+    "backup-target"
+  ],
+  "accounts": false,
+  "accountsReason": "add-on note-mirror provides backup-target, and what add-ons provide serves the whole server, so only a server admin can install it",
+  "program": {
+    "url": "https://downloads.example.com/note-mirror-2.0.0.tar.gz",
+    "sha256": "3f1b7c3bc3c5e3a2a5b8d4f7b2e8b3b6c6f8a5d4e3c2b1a0f9e8d7c6b5a4f3e2",
+    "size": 4096
+  }
+}
