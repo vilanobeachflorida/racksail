@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import type { MessageDescriptor } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Grant } from "@/app/identity/api";
 import screensCatalog from "@/app/screens/messages/en.json";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import type { ApiClient } from "@/lib/api/client";
@@ -16,7 +17,7 @@ import { shellMessages } from "@/lib/i18n";
 import type { InboxItemView, ResourceContext } from "@/modules/types";
 import { fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
-import Access from "./access";
+import Access, { grantsWith } from "./access";
 import Address from "./address";
 import HomeCard from "./home-card";
 import home from "./index";
@@ -634,6 +635,77 @@ describe("who may use an app", () => {
     expect(screen.getByText("No access")).toBeInTheDocument();
     expect(screen.getByText("Through their role")).toBeInTheDocument();
     expect(screen.getByText(/home.sso_app.use/)).toBeInTheDocument();
+  });
+});
+
+describe("giving an app to someone", () => {
+  const app = resource(
+    "ssoapp_01",
+    "home.sso_app",
+    { name: "Wiki", upstream: "192.168.1.30:8080" },
+    { phase: "ready" },
+  );
+  const use: Grant = {
+    role: "collaborator",
+    scope: { level: "server" },
+    object: "ssoapp_01",
+    permissions: ["home.sso_app.use"],
+  };
+
+  it("adds a grant on the app alone, and takes only that away", () => {
+    const account: Grant = { role: "owner", scope: { level: "account", id: "acct_01" } };
+    expect(grantsWith([account], "ssoapp_01", "home.sso_app.use", true)).toEqual([account, use]);
+    expect(grantsWith([account, use], "ssoapp_01", "home.sso_app.use", false)).toEqual([account]);
+    // What else was given on the app stays.
+    const more: Grant = { ...use, permissions: ["home.sso_app.use", "home.sso_app.update"] };
+    expect(grantsWith([more], "ssoapp_01", "home.sso_app.use", false)).toEqual([
+      { ...use, permissions: ["home.sso_app.update"] },
+    ]);
+    const reading: Grant = { role: "readonly", scope: { level: "server" }, object: "ssoapp_01" };
+    const given: Grant = { ...reading, permissions: ["home.sso_app.use"] };
+    expect(grantsWith([given], "ssoapp_01", "home.sso_app.use", false)).toEqual([reading]);
+  });
+
+  it("previews the change of their user, then applies it", async () => {
+    const sent: unknown[] = [];
+    let people = [{ user: "user_02", username: "bob", access: "none" }];
+    const api = fakeApi({
+      "GET /api/v1/home/access": () => json({ permission: "home.sso_app.use", people }),
+      "GET /api/v1/core/users/user_02": () =>
+        json({
+          id: "user_02",
+          kind: "core.user",
+          scope: { level: "server" },
+          revision: 4,
+          generation: 2,
+          spec: { username: "bob", grants: [] },
+          status: { phase: "ready" },
+        }),
+      "PUT /api/v1/core/users/user_02": async (request) => {
+        const dry = new URL(request.url).searchParams.get("dryRun") === "true";
+        const body = (await request.json()) as { revision: number; spec: { grants: unknown } };
+        sent.push({ dry, revision: body.revision, grants: body.spec.grants });
+        if (!dry) {
+          people = [{ user: "user_02", username: "bob", access: "granted" }];
+        }
+        return json(
+          changeSet({ title: "Update bob", dryRun: dry, state: dry ? "planned" : "applying" }),
+          dry ? 200 : 202,
+        );
+      },
+    });
+    renderPart(Access, { kind: "home.sso_app", resource: app } as ResourceContext, api);
+    await userEvent.click(await screen.findByRole("button", { name: "Give bob access" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Let bob use Wiki")).toBeInTheDocument();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent).toEqual([
+      { dry: true, revision: 4, grants: [use] },
+      { dry: false, revision: 4, grants: [use] },
+    ]);
+    expect(await screen.findByText("Given to them")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take access away from bob" })).toBeInTheDocument();
   });
 });
 
