@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 
+	"golang.org/x/net/publicsuffix"
+
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 )
 
@@ -47,6 +49,16 @@ func unservedName(name string) bool {
 // name of at least two labels, without a wildcard.
 func validZoneName(name string) bool {
 	return capabilities.ValidDNSName(name) && !strings.HasPrefix(name, "*.") && strings.Contains(name, ".")
+}
+
+// publicSuffix reports whether name is a public suffix, under which others
+// register their own names, as Mozilla's public suffix list says: one a
+// registry keeps, such as co.uk, or one a company hands out names under,
+// such as github.io, which registry is false for. A zone there would take
+// every name below it from the accounts that hold them.
+func publicSuffix(name string) (suffix, registry bool) {
+	ps, icann := publicsuffix.PublicSuffix(name)
+	return ps == name, icann
 }
 
 // validRelativeName reports whether name is a record's name relative to a

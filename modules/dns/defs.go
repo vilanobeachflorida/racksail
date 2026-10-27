@@ -343,6 +343,10 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 		if _, ok := reversePrefix(s.Name); !ok {
 			f.bad("spec.name", "a reverse zone covers whole octets or nibbles, such as 113.0.203.in-addr.arpa; give a smaller IPv4 block's zone its block")
 		}
+	case old == nil:
+		if fe, ok := suffixField(ctx, "spec.name", s.Name); !ok {
+			f.add(fe)
+		}
 	}
 	if old != nil {
 		if old.Spec.Name != s.Name {
@@ -426,6 +430,30 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 		}
 	}
 	return f.err()
+}
+
+// suffixField says why a new zone can't have its name, as the field at
+// path, when the name is a public suffix: the accounts that hold the names
+// below it would lose them, and one account could keep everyone's zones
+// out of the namespace. One a registry keeps can't be a zone of someone's
+// request at all; one a company hands out names under, such as github.io,
+// only the server's administrators may make, who may run it. ok is true
+// for a name that may be a zone.
+func suffixField(ctx context.Context, path, name string) (fe i18n.FieldError, ok bool) {
+	suffix, registry := publicSuffix(name)
+	if !suffix {
+		return fe, true
+	}
+	if _, someone := auth.ActorFrom(ctx); !someone {
+		return fe, true
+	}
+	if registry {
+		return i18n.Field(path, ErrPublicSuffix, "name", name), false
+	}
+	if !actorMay(ctx, auth.KindPermission(Zone.Name(), "create"), store.ServerScope()) {
+		return i18n.Field(path, ErrSharedSuffix, "name", name), false
+	}
+	return fe, true
 }
 
 // actorMay reports whether whoever makes the change may use perm in

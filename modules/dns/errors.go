@@ -16,6 +16,8 @@ var (
 	ErrZoneScope         = i18n.Define("dns.zone_scope", http.StatusUnprocessableEntity, "A record belongs to whoever its zone {zone} belongs to.")
 	ErrZoneNested        = i18n.Define("dns.zone_nested", http.StatusConflict, "{name} can't be a zone here: the zone {zone} on this server belongs to someone else.")
 	ErrReverseOwned      = i18n.Define("dns.reverse_owned", http.StatusForbidden, "{zone} is a reverse zone, which only the server's administrators create, for the address blocks the server owns.")
+	ErrPublicSuffix      = i18n.Define("dns.public_suffix", http.StatusUnprocessableEntity, "{name} is a public suffix, which its registry hands out names under, so it can't be a zone. Add the domain registered under it instead.")
+	ErrSharedSuffix      = i18n.Define("dns.shared_suffix", http.StatusForbidden, "{name} is a domain whose owner hands out names under it to others, so only the server's administrators can make it a zone.")
 	ErrDelegationCNAME   = i18n.Define("dns.delegation_cname", http.StatusConflict, "{zone} has a CNAME record at {name}. Remove it before {name} becomes a zone of its own.")
 	ErrRecordInvalid     = i18n.Define("dns.record_invalid", http.StatusUnprocessableEntity, "{message}")
 	ErrConnectionMissing = i18n.Define("dns.connection_missing", http.StatusUnprocessableEntity, "The connection {connection} doesn't exist, or belongs to someone else.")

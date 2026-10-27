@@ -70,7 +70,12 @@ func zoneNamed(t *testing.T, e *modulestest.Env, name string) *store.Object[Zone
 func TestImportFromAZoneFile(t *testing.T) {
 	e, _, a := apiEnv(t, newFakeNet())
 	scope := e.Account(t)
-	resp := a.Post("/api/v1/dns/import/preview", map[string]any{"scope": scope, "name": "example.com", "source": "file", "file": bindZone})
+	// A public suffix is refused before anything is read.
+	resp := a.Post("/api/v1/dns/import/preview", map[string]any{"scope": scope, "name": "co.uk", "source": "file", "file": bindZone})
+	if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "dns.public_suffix") {
+		t.Errorf("previewing an import into co.uk: %d %s", resp.Code, resp.Body)
+	}
+	resp = a.Post("/api/v1/dns/import/preview", map[string]any{"scope": scope, "name": "example.com", "source": "file", "file": bindZone})
 	if resp.Code != http.StatusOK {
 		t.Fatalf("preview: %d %s", resp.Code, resp.Body)
 	}

@@ -106,6 +106,10 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: name + " isn't a zone's name"})
 			continue
 		}
+		if fe, ok := suffixField(ctx, "", name); !ok {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: fe.Message})
+			continue
+		}
 		if existing, err := zoneByName(ctx, rd, name); err != nil {
 			return plan, err
 		} else if existing != nil {

@@ -76,6 +76,43 @@ func TestZonesStayOutOfOtherOwnersNames(t *testing.T) {
 	}})
 }
 
+// No account takes a namespace others register their names in: a public
+// suffix a registry keeps is nobody's zone, and one a company hands out
+// names under only the server's administrators may make one.
+func TestPublicSuffixesAreNoAccountsZones(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	ctx := context.Background()
+	a := e.Account(t)
+	create := func(actor *auth.Actor, scope store.Scope, name string) error {
+		_, err := e.Submit(t, changeset.Request{Title: "Create " + name, Actor: actor, DryRun: true,
+			Changes: []changeset.Change{zoneChange(t, scope, ZoneSpec{Name: name})}})
+		return err
+	}
+	for name, says := range map[string]string{
+		"co.uk": "is a public suffix", "com.au": "is a public suffix", "github.io": "only the server's administrators",
+	} {
+		refused(t, create(owner(a), a, name), name+" from an account's owner", says)
+	}
+	refused(t, create(nil, store.ServerScope(), "co.uk"), "co.uk from an administrator", "is a public suffix")
+	if err := create(nil, store.ServerScope(), "github.io"); err != nil {
+		t.Errorf("an administrator can't make a zone of a domain they may run: %v", err)
+	}
+	// The names registered below them are their holders' to have.
+	e.MustApply(t, changeset.Request{Title: "Create example.co.uk", Actor: owner(a), Changes: []changeset.Change{zoneChange(t, a, ZoneSpec{Name: "example.co.uk"})}})
+	if b := e.Account(t); create(owner(b), b, "example.com.au") != nil {
+		t.Error("another account can't make a zone of its domain under a public suffix")
+	}
+
+	// An archive's zone at a public suffix is left out of its import.
+	plan, err := (&archive{}).Import(auth.WithActor(ctx, owner(a)), e.Store, capabilities.ArchiveImport{
+		Scope: a,
+		Items: []capabilities.ArchiveItem{{Type: capabilities.ItemDNSZone, Key: "dns_zone:co.uk", Title: "co.uk", DNSZone: &capabilities.DNSZoneItem{Name: "co.uk"}}},
+	})
+	if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || !strings.Contains(plan.Skipped[0].Reason, "public suffix") {
+		t.Errorf("importing an archive's co.uk: %+v %v", plan, err)
+	}
+}
+
 func TestTheResolverAsksOnlyForTheServersZones(t *testing.T) {
 	e, _ := newEnv(t, nil)
 	a := e.Account(t)

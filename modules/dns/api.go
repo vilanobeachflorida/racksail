@@ -268,6 +268,9 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if !validZoneName(name) {
 				return nil, i18n.Invalid(i18n.Field("body.name", i18n.ErrBadValue, "reason", "use a domain name, such as example.com"))
 			}
+			if fe, ok := suffixField(ctx, "body.name", name); !ok {
+				return nil, i18n.Invalid(fe)
+			}
 			zone, err := m.readImport(ctx, svc, b.Scope, name, b.ImportSource)
 			if err != nil {
 				return nil, err
