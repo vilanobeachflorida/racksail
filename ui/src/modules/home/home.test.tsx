@@ -14,6 +14,7 @@ import screensCatalog from "@/app/screens/messages/en.json";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import type { ApiClient } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
+import type { Messages } from "@/lib/messages";
 import type { InboxItemView, ResourceContext } from "@/modules/types";
 import { fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
@@ -145,7 +146,7 @@ function renderPart<P extends object>(
   props: P,
   api: ApiClient = fakeApi(),
   live = fakeLive().live,
-  words: typeof messages = messages,
+  words: Messages = messages,
 ) {
   const root = createRootRoute({ component: () => <Part {...props} /> });
   const router = createRouter({
