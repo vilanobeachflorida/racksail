@@ -748,7 +748,7 @@ func defaultVPN(_ context.Context, obj *store.Object[VPNSpec, VPNStatus]) error 
 	return nil
 }
 
-func validateVPN(ctx context.Context, obj, _ *store.Object[VPNSpec, VPNStatus]) error {
+func validateVPN(ctx context.Context, obj, old *store.Object[VPNSpec, VPNStatus]) error {
 	var f fields
 	s := obj.Spec
 	n4, err := netip.ParsePrefix(s.Network)
@@ -792,6 +792,20 @@ func validateVPN(ctx context.Context, obj, _ *store.Object[VPNSpec, VPNStatus]) 
 			}
 			if p, err := netip.ParsePrefix(o.Spec.Network6); err == nil && n6.IsValid() && p.Overlaps(n6) {
 				f.bad("spec.network6", "it overlaps the network of "+o.Spec.Interface)
+			}
+		}
+		// Peers keep their addresses, which their devices are set up with,
+		// so the network moves only while no peer would be left outside.
+		if old != nil && old.Spec.Network != s.Network {
+			peers, err := listAll(ctx, rd, VPNPeer, map[string]string{"vpn": string(obj.ID)})
+			if err != nil {
+				return err
+			}
+			for _, p := range peers {
+				if a, err := netip.ParseAddr(p.Spec.Address); err != nil || !usablePeerAddress(n4, a) {
+					f.bad("spec.network", "peers such as "+p.Spec.Name+" have addresses outside it; remove them first, or set up another VPN")
+					break
+				}
 			}
 		}
 	}

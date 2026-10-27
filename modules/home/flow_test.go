@@ -285,6 +285,19 @@ func TestVPNFlow(t *testing.T) {
 		t.Error("a VPN on addresses that aren't private was accepted")
 	}
 
+	// The network moves only where its peers still fit: their devices are
+	// set up with their addresses.
+	moved := get(t, te, VPN, vpn).Spec
+	moved.Network = "10.9.0.0/24"
+	_, err = te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: VPN.Name(), ID: vpn, Spec: mustJSON(moved)}}})
+	if fields := i18n.From(err).Fields; len(fields) != 1 || fields[0].Path != "spec.network" {
+		t.Errorf("moving the network away from its peers: %v", err)
+	}
+	moved.Network = "10.8.0.0/16"
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: VPN.Name(), ID: vpn, Spec: mustJSON(moved)}}}); err != nil {
+		t.Errorf("growing the network around its peers: %v", err)
+	}
+
 	// Peers that reach the server alone aren't routed past it.
 	toServer := get(t, te, VPN, vpn).Spec
 	toServer.Reach = "server"

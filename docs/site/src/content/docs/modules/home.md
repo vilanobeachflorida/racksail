@@ -30,7 +30,7 @@ A UPS plugged into this server can be **shared**, so a NAS or another server pow
 A VPN is a WireGuard interface served by systemd-networkd, `wg0` unless you name another, on UDP port 51820 unless you choose another. The firewall lets its port in from the networks peers may connect from, or from anywhere. Its settings choose:
 
 - **Endpoint**, the name or address peers connect to, such as `home.example.com`, which a dynamic DNS name can keep current.
-- **Network**, the addresses inside the tunnel: the server takes the first and peers the rest, from `10.8.0.0/24` unless you choose another, with an IPv6 network as well if you like.
+- **Network**, the addresses inside the tunnel: the server takes the first and peers the rest, from `10.8.0.0/24` unless you choose another, with an IPv6 network as well if you like. It can grow around its peers later, such as to `10.8.0.0/16`, but not move away from them, since their devices are set up with their addresses.
 - **What goes through the tunnel**: everything a peer sends, or only the networks you list, such as your home network `192.168.1.0/24`.
 - **What peers reach**: this server and everything it reaches, the home network and the internet included, or this server alone. Peers that reach past the server are routed by the firewall, which lets their traffic through from the VPN's interface and sends it on behind the server's own address, the way it does for virtual machines on a NAT bridge. A VPN therefore takes its addresses from a private range, such as `10.8.0.0/24`, or `fd42:8::/64` for IPv6.
 - **Resolvers** peers use while connected, such as your router, and how often they send a keepalive, every 25 seconds unless set.
