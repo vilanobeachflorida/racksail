@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -448,7 +449,7 @@ func (a *appArchive) Export(ctx context.Context, rd store.Reader, r *store.Resou
 		if err != nil {
 			return capabilities.ArchiveExport{}, err
 		}
-		return a.exportApp(ctx, obj, dir)
+		return a.exportApp(ctx, rd, obj, dir)
 	case StackKind.Name():
 		obj, err := StackKind.Decode(r)
 		if err != nil {
@@ -472,6 +473,37 @@ func packSteps(source, dir, rel string) ([]agent.Step, error) {
 	}, nil
 }
 
+// shareKey is the key of the item the archive keeps a share volume's share
+// as, which the export of the module that keeps shares gives it, whether
+// that module is on or off, as the archive takes what modules kept either
+// way. Without one, as for a share that is gone, the app's item leaves the
+// volume out rather than name an item the archive doesn't have.
+func (a *appArchive) shareKey(ctx context.Context, rd store.Reader, share store.ID, dir string) (string, bool) {
+	svc := a.m.services()
+	if svc == nil || rd == nil || !share.Valid() {
+		return "", false
+	}
+	r, err := rd.Get(ctx, share)
+	if err != nil || r.Kind != shareKind || r.Deleted() {
+		return "", false
+	}
+	for _, p := range capabilities.Archive.Every(svc.Capabilities) {
+		if !slices.Contains(p.Impl.Kinds(), r.Kind) {
+			continue
+		}
+		out, err := p.Impl.Export(ctx, rd, r, dir)
+		if err != nil {
+			return "", false
+		}
+		for _, it := range out.Items {
+			if it.Resource == share && it.Type == capabilities.ItemShare {
+				return it.Key, true
+			}
+		}
+	}
+	return "", false
+}
+
 func (a *appArchive) secretOf(ctx context.Context, ref string) string {
 	svc := a.m.services()
 	if ref == "" || svc == nil || svc.Secrets == nil {
@@ -484,7 +516,7 @@ func (a *appArchive) secretOf(ctx context.Context, ref string) string {
 	return string(v)
 }
 
-func (a *appArchive) exportApp(ctx context.Context, obj *store.Object[AppSpec, AppStatus], dir string) (capabilities.ArchiveExport, error) {
+func (a *appArchive) exportApp(ctx context.Context, rd store.Reader, obj *store.Object[AppSpec, AppStatus], dir string) (capabilities.ArchiveExport, error) {
 	s := obj.Spec
 	key := "app:" + s.Name
 	item := capabilities.ArchiveItem{Type: capabilities.ItemApp, Key: key, Title: s.Name, Resource: obj.ID, App: &capabilities.AppItem{
@@ -522,8 +554,8 @@ func (a *appArchive) exportApp(ctx context.Context, obj *store.Object[AppSpec, A
 			}
 			out.Steps = append(out.Steps, steps...)
 		case VolumeShare:
-			if v.ShareName != "" {
-				item.App.Volumes = append(item.App.Volumes, capabilities.AppVolume{Share: "share:" + v.ShareName, Path: v.Path, ReadOnly: v.ReadOnly})
+			if key, ok := a.shareKey(ctx, rd, v.Share, dir); ok {
+				item.App.Volumes = append(item.App.Volumes, capabilities.AppVolume{Share: key, Path: v.Path, ReadOnly: v.ReadOnly})
 			}
 		}
 	}
@@ -666,7 +698,7 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 					plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "it mounts the share " + v.Share + ", which isn't imported"})
 					return errSkip
 				}
-				spec.Volumes = append(spec.Volumes, AppVolume{Type: VolumeShare, Share: id, Path: v.Path, ReadOnly: v.ReadOnly, ShareName: strings.TrimPrefix(v.Share, "share:")})
+				spec.Volumes = append(spec.Volumes, AppVolume{Type: VolumeShare, Share: id, Path: v.Path, ReadOnly: v.ReadOnly})
 			}
 		}
 		if app.WebPort != 0 && spec.Network.Mode != NetworkNone {

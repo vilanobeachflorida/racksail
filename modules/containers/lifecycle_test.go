@@ -25,6 +25,7 @@ type fakes struct {
 	addresses *capabilitiestest.Addresses
 	storage   *capabilitiestest.Storage
 	edge      *capabilitiestest.Edge
+	shares    *capabilitiestest.Archive
 	snapshots *capabilitiestest.Snapshots
 	databases *capabilitiestest.Databases
 	passwords *keptPasswords
@@ -64,6 +65,7 @@ func newFakes() *fakes {
 			ID: store.NewID("addr"), IP: netip.MustParseAddr("192.168.1.10"), Prefix: 24, Interface: "enp1s0", Role: capabilities.AddressShared,
 		}),
 		storage: capabilitiestest.NewStorage(), edge: capabilitiestest.NewEdge(), snapshots: capabilitiestest.NewSnapshots(),
+		shares:    capabilitiestest.NewArchive([]string{shareKind}, capabilities.ItemShare),
 		databases: capabilitiestest.NewDatabases(),
 	}
 	f.passwords = &keptPasswords{Databases: f.databases}
@@ -76,7 +78,7 @@ func (f *fakes) standIns() []modules.Module {
 	return []modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(f.firewall), capabilities.Bridges.Provide(f.bridges), capabilities.Addresses.Provide(f.addresses)),
 		modulestest.StandIn("storage", capabilities.Storage.Provide(f.storage)),
-		newSharesModule(),
+		newSharesModule(f.shares),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(f.snapshots)),
 		modulestest.StandIn("databases", capabilities.Databases.Provide(f.passwords)),
 	}

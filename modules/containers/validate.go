@@ -2,7 +2,6 @@ package containers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -217,43 +216,17 @@ func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p st
 	return ErrPathOutsideData.New("path", p)
 }
 
-// shareKind is the file share of the shares module, which apps mount. It
-// is read through the store, as modules read each other's resources.
-const shareKind = "shares.share"
-
-// shareResource reads a file share, and reports anything else as not one.
-func shareResource(ctx context.Context, rd store.Reader, id store.ID) (*store.Resource, error) {
-	r, err := rd.Get(ctx, id)
-	if err != nil || r.Kind != shareKind || r.Deleted() {
-		return nil, ErrNotAShare.New("share", string(id))
-	}
-	return r, nil
-}
-
-// shareName is the name a file share has in its settings.
-func shareName(ctx context.Context, rd store.Reader, id store.ID) (string, error) {
-	r, err := shareResource(ctx, rd, id)
-	if err != nil {
-		return "", err
-	}
-	var named struct {
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(r.Spec, &named); err != nil {
-		return "", err
-	}
-	return named.Name, nil
-}
-
-// checkShare holds a share an app mounts to what its owner may reach: an
-// account's apps mount the account's own shares, and the server's apps
-// any of the server's.
+// checkShare holds the share a volume names to what its owner may reach:
+// a file share that is there, of the account for an account's app, and
+// any of the server's for the server's apps. It reads only what every
+// resource has, its kind, scope and whether it is being deleted, never
+// the share's settings, which are the shares module's own.
 func checkShare(ctx context.Context, rd store.Reader, scope store.Scope, id store.ID) error {
-	r, err := shareResource(ctx, rd, id)
-	if err != nil {
-		return err
-	}
-	if scope.Level == store.ScopeAccount && r.Scope != scope {
+	r, err := rd.Get(ctx, id)
+	switch {
+	case err != nil, r.Kind != shareKind, r.Deleted():
+		return ErrNotAShare.New("share", string(id))
+	case scope.Level == store.ScopeAccount && r.Scope != scope:
 		return ErrNotAShare.New("share", string(id))
 	}
 	return nil
@@ -294,15 +267,6 @@ func defaultApp(ctx context.Context, obj *store.Object[AppSpec, AppStatus]) erro
 		}
 	}
 	rd, _ := store.ReaderFrom(ctx)
-	// A share's name, which the screens show, follows the share.
-	for i, v := range s.Volumes {
-		if v.Type != VolumeShare || rd == nil || !v.Share.Valid() {
-			continue
-		}
-		if name, err := shareName(ctx, rd, v.Share); err == nil && name != "" {
-			s.Volumes[i].ShareName = name
-		}
-	}
 	if s.Web != nil {
 		if s.Web.Scheme == "" {
 			s.Web.Scheme = "http"

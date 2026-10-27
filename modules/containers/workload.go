@@ -309,11 +309,7 @@ func appVolumePaths(s AppSpec, shares map[store.ID]string) ([]VolumeState, error
 		case VolumeShare:
 			p, ok := shares[v.Share]
 			if !ok {
-				name := v.ShareName
-				if name == "" {
-					name = string(v.Share)
-				}
-				return nil, ErrShareUnavailable.New("share", name)
+				return nil, ErrShareUnavailable.New("share", string(v.Share))
 			}
 			out = append(out, VolumeState{Name: v.Path, Path: p})
 		case VolumeHost:

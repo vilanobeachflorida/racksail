@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -671,15 +672,24 @@ var testShareKind = store.Define[shareSpec, shareStatus](store.KindInfo{
 	Title: "Share", Plural: "shares", Description: "A file share of the test's shares module.",
 })
 
-// sharesModule stands in for the shares module with its kind of shares.
-type sharesModule struct{ modules.Base }
+// sharesModule stands in for the shares module with its kind of shares,
+// which it puts in the portable account archive as its archive says.
+type sharesModule struct {
+	modules.Base
+	archive *capabilitiestest.Archive
+}
 
 func (sharesModule) Kinds() []store.Kind { return []store.Kind{testShareKind} }
 
-func newSharesModule() sharesModule {
-	return sharesModule{Base: modules.NewBase([]byte("id: shares\nname: Shares\ndescription: Takes the place of the shares module in tests.\n" +
+func (m sharesModule) Capabilities(*modules.Services) []capabilities.Provision {
+	return []capabilities.Provision{capabilities.Archive.Provide(m.archive)}
+}
+
+func newSharesModule(archive *capabilitiestest.Archive) sharesModule {
+	return sharesModule{archive: archive, Base: modules.NewBase([]byte("id: shares\nname: Shares\ndescription: Takes the place of the shares module in tests.\n" +
 		"version: 0.0.0\nlicense: AGPL-3.0-or-later\ncategory: storage\ndependencies: {}\nprofiles: [all-in-one]\n" +
-		"hardware: {arch: [amd64, arm64]}\ncost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}\nupstream: []\n"))}
+		"hardware: {arch: [amd64, arm64]}\ncost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}\nupstream: []\n" +
+		"capabilities: {provides: [accounts.archive]}\n"))}
 }
 
 func TestAppsMountShares(t *testing.T) {
@@ -708,14 +718,38 @@ func TestAppsMountShares(t *testing.T) {
 		Volumes: []AppVolume{{Type: VolumeShare, Share: media, Path: "/media", ReadOnly: true}},
 	}, nil)
 	app, _ := AppKind.Get(ctx, e.Store, id)
-	if app.Spec.Volumes[0].ShareName != "media" {
-		t.Errorf("the volume names the share %q", app.Spec.Volumes[0].ShareName)
-	}
 	c, _ := e.Machine.ContainerSpecOf(docker, "jellyfin")
 	if !slices.ContainsFunc(c.Mounts, func(m system.ContainerMount) bool {
 		return m.Source == vol.Volume.Path && m.Target == "/media" && m.ReadOnly
 	}) {
 		t.Errorf("the container mounts %+v, not the share at %s", c.Mounts, vol.Volume.Path)
+	}
+	// The archive names the share as the module that keeps shares puts it
+	// in the archive, by the key its export gives the share's item.
+	f.shares.Exported(media, capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{{
+		Type: capabilities.ItemShare, Key: "share:media-library", Title: "Media library", Resource: media,
+		Share: &capabilities.ShareItem{Name: "Media library", Protocols: []string{"smb"}},
+	}}})
+	res, err := e.Store.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := &appArchive{m: moduleOf(t, e)}
+	out, err := archive.Export(ctx, e.Store, res, "/srv/racksail/archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Items) != 1 || !slices.Contains(out.Items[0].App.Volumes, capabilities.AppVolume{Share: "share:media-library", Path: "/media", ReadOnly: true}) {
+		t.Errorf("the archive names the share as %+v", out.Items)
+	}
+	// A share the archive keeps nothing of, as one that is gone, is left out
+	// rather than named as an item the archive doesn't have.
+	f.shares.Exported(media, capabilities.ArchiveExport{})
+	if out, err = archive.Export(ctx, e.Store, res, "/srv/racksail/archive"); err != nil || len(out.Items) != 1 || len(out.Items[0].App.Volumes) != 0 {
+		t.Errorf("the archive names a share it doesn't keep: %+v, %v", out.Items, err)
+	}
+	if app.Spec.Volumes[0].Share != media {
+		t.Errorf("the app mounts %+v", app.Spec.Volumes)
 	}
 	// An account's app mounts the account's own shares only, and a volume
 	// names a share, not anything else.

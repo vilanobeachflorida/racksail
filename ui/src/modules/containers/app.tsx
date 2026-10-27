@@ -99,6 +99,14 @@ export function WebLink({ url }: { url: string }) {
   );
 }
 
+/** A file share's name as its own screens show it, or its ID while its kind isn't known. */
+function ShareTitle({ id }: { id: string }) {
+  const kinds = useKinds();
+  const kind = kindOfId(kinds.data ?? [], id);
+  const share = useResource(kind, id);
+  return <>{kind && share.data ? resourceTitle(kind, share.data) : id}</>;
+}
+
 /** What an app is doing, what it runs and where its interface, ports, data and network are. */
 function AppOverview({ resource }: { resource: Resource }) {
   const intl = useIntl();
@@ -320,7 +328,7 @@ function AppOverview({ resource }: { resource: Resource }) {
                         ) : null}
                       </TableCell>
                       <TableCell className="break-all font-mono text-xs" translate="no">
-                        {where || (type === "share" ? (v.shareName ?? "") : "")}
+                        {where || (type === "share" && v.share ? <ShareTitle id={v.share} /> : "")}
                       </TableCell>
                       <TableCell>{intl.formatMessage(m.volumeTypeName, { type })}</TableCell>
                       <TableCell>

@@ -3700,11 +3700,7 @@
             "type": "boolean"
           },
           "share": {
-            "description": "The file share a share volume mounts",
-            "type": "string"
-          },
-          "shareName": {
-            "description": "The share's name, as the screens show it",
+            "description": "The file share a share volume mounts, one of the app's owner's shares.share resources",
             "type": "string"
           },
           "sizeMB": {

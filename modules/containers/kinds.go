@@ -92,15 +92,22 @@ type AppVolume struct {
 	// Name names a data volume's directory.
 	Name string `json:"name,omitempty" maxLength:"64" pattern:"^([a-z0-9][a-z0-9._-]*)?$" doc:"The data volume's name, which names its directory in the app's data directory" example:"config"`
 	Path string `json:"path" minLength:"1" maxLength:"512" doc:"Where it is mounted in the container" example:"/config"`
-	// Share is the shares.share resource a share volume mounts.
-	Share store.ID `json:"share,omitempty" doc:"The file share a share volume mounts"`
+	// Share is the file share a share volume mounts, by its ID, as the
+	// field's resource hint names its kind.
+	Share store.ID `json:"share,omitempty" doc:"The file share a share volume mounts, one of the app's owner's shares.share resources"`
 	// Source is a host volume's directory, or where a share is.
-	Source    string `json:"source,omitempty" maxLength:"512" doc:"The server's directory a host volume mounts; filled in with the share's directory for a share volume" example:"/mnt/racksail/tank/media"`
-	ReadOnly  bool   `json:"readOnly,omitempty" doc:"Whether it is mounted read-only"`
-	SizeMB    int    `json:"sizeMB,omitempty" minimum:"0" doc:"The size of a tmpfs volume, in MB"`
-	Exclude   bool   `json:"excludeFromBackups,omitempty" doc:"Whether backups leave a data volume out, as for caches"`
-	ShareName string `json:"shareName,omitempty" doc:"The share's name, as the screens show it"`
+	Source   string `json:"source,omitempty" maxLength:"512" doc:"The server's directory a host volume mounts; filled in with the share's directory for a share volume" example:"/mnt/racksail/tank/media"`
+	ReadOnly bool   `json:"readOnly,omitempty" doc:"Whether it is mounted read-only"`
+	SizeMB   int    `json:"sizeMB,omitempty" minimum:"0" doc:"The size of a tmpfs volume, in MB"`
+	Exclude  bool   `json:"excludeFromBackups,omitempty" doc:"Whether backups leave a data volume out, as for caches"`
 }
+
+// shareKind is the kind of the file shares a share volume names, the
+// shares module's. Apps know a share by its ID alone: whose it is and
+// whether it is still there, as every resource says, are checked; where
+// its files are comes from storage.pools, and what the archive calls it
+// from the archive export of the module that keeps it.
+const shareKind = "shares.share"
 
 // Network modes of apps.
 const (
@@ -491,6 +498,7 @@ var (
 				"registry.password": {Sensitive: true},
 				"stopped":           {Advanced: true},
 				"description":       {Widget: "textarea"},
+				"volumes.share":     {Widget: "resource", Kind: shareKind},
 			},
 		},
 	})

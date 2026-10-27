@@ -1178,6 +1178,46 @@ describe("an app's screen", () => {
     );
   });
 
+  it("names a share it mounts as the share's own screens do, until its place is known", async () => {
+    const shareKind = {
+      ...containersKind("shares.share", "Share", "shares", "share"),
+      module: "shares",
+      path: "/api/v1/shares/shares",
+      actions: [],
+      ui: { icon: "folder", titleField: "name", columns: [] },
+    } as Kind;
+    const share = "share_01jq0000000000000000000001";
+    const { api } = panel({
+      "GET /api/v1/kinds": () =>
+        json({ kinds: [appKind, stackKind, networkKind, engineKind, shareKind] }),
+      [`GET /api/v1/shares/shares/${share}`]: () =>
+        json({
+          id: share,
+          kind: "shares.share",
+          scope: { level: "server" },
+          generation: 1,
+          revision: 1,
+          createdAt: "2026-10-01T10:00:00Z",
+          updatedAt: "2026-10-01T10:00:00Z",
+          labels: {},
+          spec: { name: "Media library" },
+        }),
+      "GET /api/v1/containers/apps/app_01jq0000000000000000000001": () =>
+        json(
+          app({
+            spec: {
+              name: "jellyfin",
+              image: "jellyfin/jellyfin:10.10",
+              volumes: [{ type: "share", share, path: "/media", readOnly: true }],
+            },
+          } as Partial<Resource>),
+        ),
+    });
+    render("/containers/apps/app_01jq0000000000000000000001", api);
+    const volumes = await screen.findByRole("table", { name: "Volumes" });
+    expect(await within(volumes).findByText("Media library")).toBeInTheDocument();
+  });
+
   it("leads with starting it again when it is stopped", async () => {
     render(
       "/containers/apps/app_01jq0000000000000000000001",

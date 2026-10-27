@@ -12580,10 +12580,8 @@ export interface components {
             path: string;
             /** @description Whether it is mounted read-only */
             readOnly?: boolean;
-            /** @description The file share a share volume mounts */
+            /** @description The file share a share volume mounts, one of the app's owner's shares.share resources */
             share?: string;
-            /** @description The share's name, as the screens show it */
-            shareName?: string;
             /**
              * Format: int64
              * @description The size of a tmpfs volume, in MB

@@ -757,7 +757,6 @@ export function specFromDraft(
       };
       if (v.type !== "share") {
         delete volume.share;
-        delete volume.shareName;
       }
       if (v.type === "data") {
         volume.name = v.name.trim();
@@ -769,9 +768,6 @@ export function specFromDraft(
         delete volume.excludeFromBackups;
       } else if (v.type === "share") {
         volume.share = v.share;
-        if (old?.share !== v.share) {
-          delete volume.shareName;
-        }
         delete volume.name;
         delete volume.source;
         delete volume.excludeFromBackups;
