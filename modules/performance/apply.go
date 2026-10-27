@@ -511,6 +511,7 @@ func rollBack(ctx context.Context, rd store.Reader, caps *capabilities.Registry,
 			if err != nil {
 				return nil, out, err
 			}
+			removals = append(removals, changeset.Change{Op: changeset.OpDelete, Kind: r.Kind, ID: r.ID})
 			removals = append(removals, changes...)
 			for _, path := range paths {
 				if obj.Spec.Site == cmp.Spec.Target {

@@ -3,11 +3,11 @@ package performance
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"maps"
 	"math"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -674,12 +674,19 @@ func (m *Module) measureServer(ctx context.Context, w *world, s *server, default
 // cachePassword is what a Valkey server's clients sign in with, which the
 // databases module keeps and says through its capability.
 func (m *Module) cachePassword(ctx context.Context, s *server) (string, error) {
+	if s.res.Scope.Level == store.ScopeAccount && s.spec.Port == 0 && s.spec.Password == "" {
+		// Only its account reaches it, on its socket, without signing in.
+		return "", nil
+	}
 	svc := m.services()
 	provider, err := capabilities.Databases.Get(svc.Capabilities)
 	if err != nil {
 		return "", nil
 	}
 	conn, err := provider.Connection(ctx, svc.Store, s.res.ID)
+	if store.ErrNotFound.Is(err) {
+		return "", nil
+	}
 	if err != nil || conn.Password == "" || svc.Secrets == nil {
 		return "", err
 	}
@@ -887,6 +894,36 @@ func (m *Module) tidy(ctx context.Context, w *world, settings Settings, now time
 	}
 	ids, err := data.Targets(ctx)
 	if err != nil {
+		return err
+	}
+	// What the module keeps about a target that is gone goes too, should
+	// the hook that follows deletes not have got to it.
+	gone := map[store.ID]bool{}
+	about := []store.ID{}
+	for id := range w.profiles {
+		about = append(about, id)
+	}
+	for id := range w.presets {
+		about = append(about, id)
+	}
+	for id := range w.caches {
+		about = append(about, id)
+	}
+	for _, c := range w.comparisons {
+		about = append(about, c.Spec.Target)
+	}
+	for _, img := range w.images {
+		about = append(about, img.Spec.Site)
+	}
+	for _, id := range about {
+		if live[id] || gone[id] {
+			continue
+		}
+		if r, err := m.services().Store.Get(ctx, id); store.ErrNotFound.Is(err) || err == nil && r.Deleted() {
+			gone[id] = true
+		}
+	}
+	if err := m.removeLeftovers(ctx, gone); err != nil {
 		return err
 	}
 	for _, id := range ids {

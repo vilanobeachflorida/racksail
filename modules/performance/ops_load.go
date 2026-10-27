@@ -44,7 +44,9 @@ var ohaFiles = map[string]map[string]pinnedFile{
 }
 
 // ohaPath is where a version's binary is installed.
-func ohaPath(version string) string { return path.Join(modules.RuntimeDir(ohaUpstream, version), "oha") }
+func ohaPath(version string) string {
+	return path.Join(modules.RuntimeDir(ohaUpstream, version), "oha")
+}
 
 // LoadTesterInput names the version of the load generator to install.
 type LoadTesterInput struct {

@@ -441,7 +441,14 @@ func simImageTool(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (sys
 			return err
 		}
 		n := max(int(float64(len(data))*keep), 1)
-		return files.WriteFile(ctx, to, data[:n], st.Mode.Perm(), owner)
+		if err := files.WriteFile(ctx, to, data[:n], st.Mode.Perm(), owner); err != nil {
+			return err
+		}
+		if to == p {
+			// The tools are told to keep each image's time.
+			return m.SetModTime(p, st.ModTime)
+		}
+		return nil
 	}
 	switch path.Base(u.Command[0]) {
 	case "jpegoptim", "optipng":

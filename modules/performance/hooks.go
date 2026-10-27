@@ -18,13 +18,19 @@ import (
 // preview shows it and one undo takes it back: a preset its site's
 // settings, an object cache its server and the site's settings, a rollback
 // the target's settings. New sites and database servers get the measured
-// defaults, and what the module keeps of a site or a server goes with it.
+// defaults, and what the module keeps of a site or a server goes once it
+// is deleted.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
 	modify := func(kind, op string, fn func(context.Context, *hooks.Context) error) hooks.Registration {
 		return hooks.Registration{
 			Point: hooks.KindPoint(kind, op, changeset.StagePlan), Kind: hooks.Modify, Owner: owner,
 			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Performance", OnModify: fn,
+		}
+	}
+	observe := func(kind, op string, fn func(context.Context, *hooks.Context)) hooks.Registration {
+		return hooks.Registration{
+			Point: hooks.KindPoint(kind, op, changeset.StageApplied), Kind: hooks.Observe, Owner: owner, Label: "Performance", OnObserve: fn,
 		}
 	}
 	regs := []hooks.Registration{
@@ -50,13 +56,13 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	if _, ok := svc.Kinds.Get(kindSite); ok {
 		regs = append(regs,
 			modify(kindSite, "create", m.siteDefaults),
-			modify(kindSite, "delete", m.targetGone),
+			observe(kindSite, "delete", m.targetDeleted),
 		)
 	}
 	if _, ok := svc.Kinds.Get(kindServer); ok {
 		regs = append(regs,
 			modify(kindServer, "create", m.serverDefaults),
-			modify(kindServer, "delete", m.targetGone),
+			observe(kindServer, "delete", m.targetDeleted),
 		)
 	}
 	return regs
@@ -216,86 +222,96 @@ func (m *Module) serverDefaults(ctx context.Context, c *hooks.Context) error {
 	return nil
 }
 
-// targetGone is the modify hook of a site's or a database server's
-// delete: what the module keeps of it goes in the same change set, so
-// undoing the delete brings it back.
-func (m *Module) targetGone(ctx context.Context, c *hooks.Context) error {
-	rd, ok := store.ReaderFrom(ctx)
-	if !ok {
-		return nil
+// targetDeleted is the observe hook of a site's or a database server's
+// delete: what the module keeps of it goes, in a change set of its own, as
+// soon as the delete is applied. A round removes what is left of targets
+// that are gone, should this one not get to it.
+func (m *Module) targetDeleted(ctx context.Context, c *hooks.Context) {
+	if !m.on() {
+		return
 	}
-	var added []changeset.Change
 	gone := map[store.ID]bool{}
-	for _, ch := range c.ChangeSet.Changes {
-		if ch.Op == changeset.OpDelete {
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		if ch.Op == changeset.OpDelete && (ch.Kind == kindSite || ch.Kind == kindServer) {
 			gone[ch.ID] = true
 		}
 	}
-	add := func(kind string, id store.ID) {
-		if !gone[id] {
-			gone[id] = true
-			added = append(added, changeset.Change{Op: changeset.OpDelete, Kind: kind, ID: id})
-		}
+	if err := m.removeLeftovers(ctx, gone); err != nil {
+		m.log().Warn("removing what performance kept of a deleted target", "error", err)
 	}
-	for _, i := range c.Changes {
-		ch := c.ChangeSet.Changes[i]
-		if ch.Op != changeset.OpDelete || (ch.Kind != kindSite && ch.Kind != kindServer) {
-			continue
-		}
-		profiles, err := listIndexed(ctx, rd, Profile, "target", string(ch.ID))
-		if err != nil {
-			return err
-		}
-		for _, p := range profiles {
+}
+
+// removeLeftovers removes, in one change set, the module's resources about
+// targets that are gone: profiles, presets, comparisons, capacity tests,
+// image optimizations and object caches with their servers.
+func (m *Module) removeLeftovers(ctx context.Context, gone map[store.ID]bool) error {
+	svc := m.services()
+	if svc == nil || len(gone) == 0 {
+		return nil
+	}
+	var changes []changeset.Change
+	add := func(kind string, id store.ID) {
+		changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: kind, ID: id})
+	}
+	about := func(_ string, id store.ID) bool { return gone[id] }
+	profiles, err := listAll(ctx, svc.Store, Profile)
+	if err != nil {
+		return err
+	}
+	for _, p := range profiles {
+		if about(Profile.Name(), p.Spec.Target) {
 			add(Profile.Name(), p.ID)
 		}
-		comparisons, err := listIndexed(ctx, rd, Comparison, "target", string(ch.ID))
-		if err != nil {
-			return err
-		}
-		for _, cmp := range comparisons {
-			add(Comparison.Name(), cmp.ID)
-		}
-		if ch.Kind != kindSite {
-			continue
-		}
-		presets, err := listIndexed(ctx, rd, Preset, "site", string(ch.ID))
-		if err != nil {
-			return err
-		}
-		for _, p := range presets {
-			add(Preset.Name(), p.ID)
-		}
-		tests, err := listIndexed(ctx, rd, CapacityTest, "site", string(ch.ID))
-		if err != nil {
-			return err
-		}
-		for _, t := range tests {
-			add(CapacityTest.Name(), t.ID)
-		}
-		images, err := listIndexed(ctx, rd, ImageOptimization, "site", string(ch.ID))
-		if err != nil {
-			return err
-		}
-		for _, img := range images {
-			add(ImageOptimization.Name(), img.ID)
-		}
-		caches, err := listIndexed(ctx, rd, ObjectCache, "site", string(ch.ID))
-		if err != nil {
-			return err
-		}
-		for _, cache := range caches {
-			add(ObjectCache.Name(), cache.ID)
-			if provider, err := capabilities.Databases.Get(m.services().Capabilities); err == nil {
-				released, err := provider.Release(ctx, rd, cache.ID)
-				if err != nil {
-					return err
-				}
-				for _, r := range released {
-					add(r.Kind, r.ID)
-				}
-			}
+	}
+	comparisons, err := listAll(ctx, svc.Store, Comparison)
+	if err != nil {
+		return err
+	}
+	for _, c := range comparisons {
+		if about(Comparison.Name(), c.Spec.Target) {
+			add(Comparison.Name(), c.ID)
 		}
 	}
-	return capabilities.Contribute(c.ChangeSet, added)
+	presets, err := listAll(ctx, svc.Store, Preset)
+	if err != nil {
+		return err
+	}
+	for _, p := range presets {
+		if about(Preset.Name(), p.Spec.Site) {
+			add(Preset.Name(), p.ID)
+		}
+	}
+	tests, err := listAll(ctx, svc.Store, CapacityTest)
+	if err != nil {
+		return err
+	}
+	for _, t := range tests {
+		if about(CapacityTest.Name(), t.Spec.Site) {
+			add(CapacityTest.Name(), t.ID)
+		}
+	}
+	images, err := listAll(ctx, svc.Store, ImageOptimization)
+	if err != nil {
+		return err
+	}
+	for _, img := range images {
+		if about(ImageOptimization.Name(), img.Spec.Site) {
+			add(ImageOptimization.Name(), img.ID)
+		}
+	}
+	caches, err := listAll(ctx, svc.Store, ObjectCache)
+	if err != nil {
+		return err
+	}
+	for _, c := range caches {
+		if about(ObjectCache.Name(), c.Spec.Site) {
+			add(ObjectCache.Name(), c.ID)
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("performance"), Title: "Remove what performance kept of what was deleted", Changes: changes})
+	return err
 }

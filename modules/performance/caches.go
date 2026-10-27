@@ -122,7 +122,8 @@ func (m *Module) applyObjectCache(ctx context.Context, c *hooks.Context) error {
 		}
 		added = append(added, plan.Changes...)
 		if !madeServer && plan.Database != "" {
-			if _, err := p.set(ctx, plan.Database, "memoryMB", mustJSON(memory)); err != nil {
+			// The server is there already: its memory follows the cache's.
+			if _, err := p.set(ctx, plan.Database, "memoryMB", mustJSON(memory)); err != nil && !store.ErrNotFound.Is(err) {
 				return err
 			}
 		}

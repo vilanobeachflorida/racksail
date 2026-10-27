@@ -33,7 +33,7 @@ type Defaults struct {
 // What the defaults keep for the system itself, Racksail's own services
 // included, and assume of a PHP request until one is measured.
 const (
-	reservedMB        = 768
+	reservedMB         = 768
 	estimatedRequestMB = 48
 	maxDefaultWorkers  = 32
 )
