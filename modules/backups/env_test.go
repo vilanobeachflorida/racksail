@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/netip"
 	"path"
@@ -122,7 +123,30 @@ func (w fakeWeb) Backups() []modules.Backup {
 }
 
 func (w fakeWeb) Capabilities(*modules.Services) []capabilities.Provision {
-	return []capabilities.Provision{capabilities.Archive.Provide(w.archive)}
+	return []capabilities.Provision{capabilities.Archive.Provide(siteArchive{w.archive})}
+}
+
+// siteArchive is the web module's part of the portable archive in the
+// tests: the fake's, which also makes again each site it imports.
+type siteArchive struct{ *capabilitiestest.Archive }
+
+func (a siteArchive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
+	plan, err := a.Archive.Import(ctx, rd, req)
+	if err != nil {
+		return plan, err
+	}
+	for _, it := range req.Items {
+		if _, ok := plan.IDs[it.Key]; !ok || it.Site == nil {
+			continue
+		}
+		id := store.NewID(siteKind.Info().Prefix)
+		plan.IDs[it.Key] = id
+		name := strings.TrimSuffix(it.Site.Domain, ".example.com")
+		plan.Changes = append(plan.Changes, changeset.Change{
+			Op: changeset.OpCreate, Kind: siteKind.Name(), ID: id, Scope: req.Scope, Spec: mustJSON(siteSpec{Name: name}),
+		})
+	}
+	return plan, nil
 }
 
 // fakeDatabases keeps databases, which are dumped to a file and loaded
@@ -187,6 +211,12 @@ func newEnv(t *testing.T) *testEnv {
 		modulestest.StandIn("storage"), modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
 		modulestest.StandIn("cluster", capabilities.Servers.Provide(te.cluster)), web, dbs, te.m)
 	st = te.Store
+	// The reconcile queue runs as in the panel, for what is reconciled
+	// when something it depends on changes, such as the destinations once
+	// the backup key is replaced.
+	queue, stop := context.WithCancel(context.Background())
+	go te.Runner.Run(queue, time.Hour)
+	t.Cleanup(stop)
 	// Hosting plans hold accounts' backups back; the tests that need the
 	// cluster turn it on themselves.
 	for _, id := range []string{"web", "databases", "hosting", "backups"} {
@@ -437,4 +467,25 @@ func mustJSON(v any) json.RawMessage {
 		panic(err)
 	}
 	return raw
+}
+
+// eventually waits for a condition the reconcile queue brings about.
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s didn't happen", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// fakePanel stands in for the panel's state, which a backup of the server
+// holds.
+type fakePanel struct{}
+
+func (fakePanel) Save(ctx context.Context, w io.Writer) error {
+	_, err := io.WriteString(w, "the panel's state")
+	return err
 }

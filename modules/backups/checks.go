@@ -103,8 +103,9 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 
 // restoreTest restores a sample of a destination's newest backup into a
 // scratch directory, reads every file back and compares it.
-func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *store.Object[DestinationSpec, DestinationStatus], repo Repo, job *jobs.Job, manual bool, r jobs.Reporter) TestRecord {
-	test := TestRecord{ID: store.NewID("bktest"), Destination: d.ID, Kind: TestRestore, Started: m.clock(), Job: job.ID, Manual: manual}
+func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *store.Object[DestinationSpec, DestinationStatus], repo Repo, job *jobs.Job, manual bool, r jobs.Reporter) (test TestRecord) {
+	test = TestRecord{ID: store.NewID("bktest"), Destination: d.ID, Kind: TestRestore, Started: m.clock(), Job: job.ID, Manual: manual}
+	// The result says when the test ended, however it ended.
 	defer func() { test.Finished = m.clock() }()
 	points, _, err := m.records().Points(ctx, PointFilter{Destination: d.ID, Limit: 1})
 	if err != nil || len(points) == 0 {

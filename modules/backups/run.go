@@ -242,6 +242,9 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	host := hostnameOf(ctx, svc)
 	total := int64(len(work) * len(dests))
 	step := int64(0)
+	// Scopes that turn out to hold nothing, such as the server's on a
+	// server whose panel keeps its state elsewhere, are left out.
+	empty := 0
 	// Accounts go first and the server last, so the copy of the panel's
 	// state the server's backup holds lists every account's backup of
 	// this run.
@@ -267,6 +270,13 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			continue
 		}
 		paths := w.allPaths(staged)
+		if len(paths) == 0 {
+			r.Log(slog.LevelInfo, "Nothing to back up", "of", w.Slug)
+			m.cleanup(ctx, svc, w, binds)
+			step += int64(len(dests))
+			empty++
+			continue
+		}
 		for _, d := range dests {
 			step++
 			r.Progress(step, total, "Backing up "+w.Slug+" to "+d.Object.Spec.Name)
@@ -326,12 +336,14 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	for _, d := range dests {
 		switch {
 		case d.Run.Outcome == OutcomeFailed:
+		case d.Run.Snapshots == 0 && empty == len(work):
+			d.Run.Outcome = OutcomeSucceeded
 		case d.Run.Snapshots == 0:
 			d.Run.Outcome = OutcomeFailed
 			if d.Run.Message == "" && len(d.Run.Problems) > 0 {
 				d.Run.Message = d.Run.Problems[0]
 			}
-		case d.Run.Snapshots < len(work) || len(d.Run.Problems) > 0:
+		case d.Run.Snapshots < len(work)-empty || len(d.Run.Problems) > 0:
 			d.Run.Outcome = OutcomePartial
 		default:
 			d.Run.Outcome = OutcomeSucceeded
