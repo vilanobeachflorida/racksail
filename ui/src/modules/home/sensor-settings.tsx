@@ -301,6 +301,12 @@ function SensorSettings() {
   };
   return (
     <form className="mx-auto flex max-w-3xl flex-col gap-6" onSubmit={submit}>
+      <div className="flex flex-col gap-1">
+        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("home.settings.sensors"))}</h1>
+        <p className="text-muted-foreground">
+          {intl.formatMessage(m("home.settings.sensorsHelp"))}
+        </p>
+      </div>
       <Card aria-labelledby="home-sensor-settings">
         <CardHeader>
           <CardTitle id="home-sensor-settings">
