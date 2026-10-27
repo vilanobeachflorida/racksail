@@ -48,6 +48,28 @@ var outsidePipeline = map[string]string{
 
 	"openDatabasesDatabaseInAdminer": "gives a one-time link that signs the caller in to Adminer as a database user; the audit log records it",
 
+	// The files module: an account's files are data rather than settings,
+	// changed as the account's own user, as its SFTP users and shell change
+	// them, and the audit log records every change.
+	"saveFilesContent":       "saves a file of an account as its own user; the audit log records it",
+	"createFilesFolder":      "makes a folder in an account's files as its own user; the audit log records it",
+	"moveFiles":              "moves an account's files as its own user; the audit log records it",
+	"renameFilesEntry":       "renames a file of an account as its own user; the audit log records it",
+	"copyFiles":              "copies an account's files as its own user; the audit log records it",
+	"changeFilesPermissions": "changes the permissions of an account's files as its own user; the audit log records it",
+	"compressFiles":          "makes an archive of an account's files as its own user; the audit log records it",
+	"extractFiles":           "unpacks an archive into an account's files as its own user; the audit log records it",
+	"trashFiles":             "moves an account's files to its trash, where they can be restored; the audit log records it",
+	"restoreFilesTrash":      "puts back what an account's trash holds; the audit log records it",
+	"deleteFilesTrashItem":   "deletes what an account's trash holds for good; the audit log records it",
+	"emptyFilesTrash":        "empties an account's trash; the audit log records it",
+	"startFilesUpload":       "keeps the pieces of a file as they arrive; the account's files change when it is finished",
+	"putFilesUploadPiece":    "keeps one piece of an upload; the account's files change when it is finished",
+	"cancelFilesUpload":      "removes the pieces of an upload nobody finished; nothing Racksail manages changes",
+	"finishFilesUpload":      "puts an uploaded file in an account's files as its own user; the audit log records it",
+	"openFilesTerminal":      "gives the caller a one-time ticket to a shell of an account, whose session the terminal log and the audit log record",
+	"openFilesRootTerminal":  "gives the caller a one-time ticket to the server's sign-in prompt, whose session the terminal log and the audit log record",
+
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit
 	// log records every change of it.
