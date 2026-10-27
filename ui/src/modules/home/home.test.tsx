@@ -36,6 +36,12 @@ import Peers from "./vpn-peers";
 
 const messages = { ...shellMessages, ...screensCatalog, ...catalog, ...screensOwn };
 
+/**
+ * What the shell has loaded before any of the module's screens: the
+ * module's own routes and settings pages bring the rest themselves.
+ */
+const shellOnly = { ...shellMessages, ...catalog };
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -139,13 +145,14 @@ function renderPart<P extends object>(
   props: P,
   api: ApiClient = fakeApi(),
   live = fakeLive().live,
+  words: typeof messages = messages,
 ) {
   const root = createRootRoute({ component: () => <Part {...props} /> });
   const router = createRouter({
     routeTree: root,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return renderWithProviders(<RouterProvider router={router} />, { api, messages, live });
+  return renderWithProviders(<RouterProvider router={router} />, { api, messages: words, live });
 }
 
 /** An inbox item of the module's, as the panel answers with it. */
@@ -637,7 +644,7 @@ describe("the sensor settings", () => {
         return json(changeSet({ dryRun: false, state: "applying" }), 202);
       },
     });
-    renderPart(SensorSettings, {}, api);
+    renderPart(SensorSettings, {}, api, undefined, shellOnly);
     expect(await screen.findByText("CPU fan")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.click(screen.getByRole("combobox", { name: "Sensor" }));
@@ -890,7 +897,7 @@ describe("app sign-in", () => {
           scopes: ["openid", "profile", "email", "groups"],
         }),
     });
-    renderPart(SignIn, {}, api);
+    renderPart(SignIn, {}, api, undefined, shellOnly);
     expect(await screen.findByRole("link", { name: "Home Assistant" })).toHaveAttribute(
       "href",
       "/home/sso-apps/ssoapp_01",
@@ -921,7 +928,7 @@ describe("app sign-in", () => {
       "GET /api/v1/home/oidc-provider": () =>
         json({ issuer: "https://localhost/api/v1/home/oidc", scopes: [] }),
     });
-    renderPart(SignIn, {}, api);
+    renderPart(SignIn, {}, api, undefined, shellOnly);
     expect(await screen.findByText("No app is behind sign-in yet")).toBeInTheDocument();
     expect(await screen.findByText("No app signs in with Racksail yet")).toBeInTheDocument();
   });
@@ -964,7 +971,7 @@ describe("the module's first screen", () => {
       "GET /api/v1/home/public-address": () =>
         json({ ipv4: { address: "203.0.113.10" }, ipv6: {} }),
     });
-    renderPart(Overview, {}, api);
+    renderPart(Overview, {}, api, undefined, shellOnly);
     expect(await screen.findByText("rack")).toBeInTheDocument();
     expect(await screen.findByText("On line power, battery at 100%")).toBeInTheDocument();
     expect(screen.getByText("1 of 1 peer connected")).toBeInTheDocument();

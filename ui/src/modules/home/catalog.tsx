@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
 import { IntlProvider, useIntl } from "react-intl";
+import { ScreenMessages } from "@/app/screens/catalog";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { defaultLocale, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
@@ -30,14 +31,8 @@ async function load(locale: string): Promise<Messages> {
   return Object.assign({}, ...loaded);
 }
 
-/** Shows its children with the module's screens' messages beside the shell's, once they've loaded. */
-export function HomeMessages({
-  children,
-  fallback = <Skeleton className="h-32 w-full" />,
-}: {
-  children: ReactNode;
-  fallback?: ReactNode;
-}) {
+/** Shows its children with the module's screens' messages beside the others, once they've loaded. */
+function HomeCatalog({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
   const intl = useIntl();
   const locale = useShownLocale();
   const loaded = useQuery({
@@ -71,5 +66,27 @@ export function HomeMessages({
     >
       {children}
     </IntlProvider>
+  );
+}
+
+/**
+ * Shows its children with the words they need once they've loaded: the
+ * panel's screens' messages, which the change previews and resource states
+ * the module's screens share with the panel's use, since the module's own
+ * routes and settings pages aren't among the panel's screens, and the
+ * module's screens' own. Every screen, settings page and tab of the module
+ * is wrapped in it.
+ */
+export function HomeMessages({
+  children,
+  fallback = <Skeleton className="h-32 w-full" />,
+}: {
+  children: ReactNode;
+  fallback?: ReactNode;
+}) {
+  return (
+    <ScreenMessages fallback={fallback}>
+      <HomeCatalog fallback={fallback}>{children}</HomeCatalog>
+    </ScreenMessages>
   );
 }
