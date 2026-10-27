@@ -176,6 +176,10 @@ func (r *upsReconciler) Plan(ctx context.Context, obj *store.Object[UPSSpec, UPS
 	if c.Mode() == NUTNone {
 		return reconcile.Plan{Steps: []agent.Step{RemoveNUT.Titled("Stop Network UPS Tools", NoInput{})}}, nil
 	}
+	c, patched, err := r.m.patchNUT(ctx, c)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
 	steps, err := modules.InstallSteps(ctx, req.Read, r.m.Manifest(), "nut", modules.Install{})
 	if err != nil {
 		return reconcile.Plan{}, err
@@ -183,7 +187,7 @@ func (r *upsReconciler) Plan(ctx context.Context, obj *store.Object[UPSSpec, UPS
 	steps = append(steps, ConfigureNUT.Titled("Configure Network UPS Tools for "+upsList(c), NUTInput{Config: c}))
 	plan := reconcile.Plan{
 		Steps:   steps,
-		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Network UPS Tools", MemoryBytes: 8 << 20}},
+		Effects: append([]system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Network UPS Tools", MemoryBytes: 8 << 20}}, patched...),
 	}
 	for _, unit := range upsUnits(c) {
 		if strings.HasPrefix(unit, "nut-driver@") {

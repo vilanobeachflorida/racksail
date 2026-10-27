@@ -41,7 +41,10 @@ func (r *meshReconciler) Plan(ctx context.Context, obj *store.Object[MeshSpec, M
 	if _, ok := headscaleRelease.Files[req.Facts.Arch]; !ok && req.Facts.Arch != "" {
 		return reconcile.Plan{}, fmt.Errorf("headscale has no build for %s servers", req.Facts.Arch)
 	}
-	cfg := headscaleConfigOf(obj.Spec)
+	cfg, patched, err := r.m.patchHeadscale(ctx, headscaleConfigOf(obj.Spec))
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
 	unit, err := headscaleUnitFile(cfg)
 	if err != nil {
 		return reconcile.Plan{}, err
@@ -58,7 +61,7 @@ func (r *meshReconciler) Plan(ctx context.Context, obj *store.Object[MeshSpec, M
 			agent.StartUnit.Titled("Start Headscale", agent.UnitInput{Name: headscaleUnit}),
 		},
 		Checks:  []reconcile.HealthCheck{{Name: "Headscale runs", Type: reconcile.CheckUnit, Target: headscaleUnit}},
-		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Headscale", MemoryBytes: 60 << 20}},
+		Effects: append([]system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Headscale", MemoryBytes: 60 << 20}}, patched...),
 	}, nil
 }
 

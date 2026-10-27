@@ -100,3 +100,13 @@ hooks:
     description: Observe hooks hear when the address the internet sees this server at changed and a dynamic DNS name followed it.
   - point: home.oidc.sign_in
     description: "Validate hooks decide whether someone may sign in to an app through OpenID Connect, beyond the permission to use it, and may refuse with a reason."
+  - point: system.headscale.config
+    description: >-
+      Patches Headscale's configuration before config.yaml is written: the domain devices get names
+      under and whether they find each other by name, the resolvers they use, the addresses they get
+      and how many days they stay signed in.
+  - point: system.nut.config
+    description: >-
+      Patches how Network UPS Tools watches the UPSes before its files are written: what each UPS
+      says of itself, whether it powers this server and how long after a power cut the server shuts
+      down. Passwords are never offered.

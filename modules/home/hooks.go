@@ -37,9 +37,13 @@ const (
 
 // Hooks implements modules.HookProvider: the module's openings in the
 // firewall, its publications through the edge and the records of dynamic
-// DNS names, each contributed to the change set that needs them.
+// DNS names, each contributed to the change set that needs them; and the
+// configuration it renders can be patched.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
+	if svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil {
+		declareConfigPoints(svc.Hooks.Registry)
+	}
 	plan := func(kind, op string, fn func(ctx context.Context, c *hooks.Context) error) hooks.Registration {
 		return hooks.Registration{
 			Point: hooks.KindPoint(kind, op, changeset.StagePlan), Kind: hooks.Modify, Owner: owner,

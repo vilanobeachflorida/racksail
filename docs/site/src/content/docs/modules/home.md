@@ -102,6 +102,8 @@ Other modules use the same provider for the apps they run, through the `home.sso
 
 Add-ons can hear every UPS event at `home.ups.event`, the address changes of dynamic DNS names at `home.dynamic_dns.address_changed`, and decide who signs in to an app at `home.oidc.sign_in`.
 
+Their system hooks can also patch the configuration the module writes, which shows in the preview with their name beside it: Headscale's at `system.headscale.config`, such as the devices' domain, their resolvers and how long they stay signed in, and NUT's at `system.nut.config`, such as how long after a power cut the server shuts down. Headscale's host and its own relay stay as you set them, NUT's patches never see a password, and a patch Headscale or NUT couldn't read is left out.
+
 ## Backups and monitoring
 
 Backups keep each VPN's server key and the peers' preshared keys, and Headscale's database, stopped for a moment while it's copied, beside the module's settings. Monitoring watches NUT, every VPN and Headscale, with metrics such as `racksail_home_ups_battery_charge_percent`, `racksail_home_vpn_peers_connected`, `racksail_home_mesh_nodes_online` and `racksail_home_sensor_temperature_celsius`.
