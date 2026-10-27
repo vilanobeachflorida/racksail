@@ -21,6 +21,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -488,4 +489,26 @@ type fakePanel struct{}
 func (fakePanel) Save(ctx context.Context, w io.Writer) error {
 	_, err := io.WriteString(w, "the panel's state")
 	return err
+}
+
+// siteReconciler removes a deleted site's files, as the web module does,
+// which the change pipeline snapshots first.
+type siteReconciler struct{ st func() store.Reader }
+
+func (r siteReconciler) Plan(ctx context.Context, s *store.Object[siteSpec, siteStatus], req reconcile.Request) (reconcile.Plan, error) {
+	if !s.Deleted() {
+		return reconcile.Plan{}, nil
+	}
+	dir := siteDir(slugOf(ctx, req.Read, s.Scope), s.Spec.Name)
+	return reconcile.Plan{Steps: []agent.Step{agent.RemovePath.Step(agent.RemovePathInput{Path: dir, Recursive: true})}}, nil
+}
+
+func (r siteReconciler) Apply(ctx context.Context, s *store.Object[siteSpec, siteStatus], plan reconcile.Plan, ex reconcile.Executor) (siteStatus, error) {
+	st := s.Status
+	err := reconcile.ApplySteps(ctx, s.Generation, plan, ex, &st.Status, time.Now())
+	return st, err
+}
+
+func (w fakeWeb) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{reconcile.Typed(siteKind, siteReconciler{st: w.st})}
 }

@@ -418,3 +418,41 @@ func TestRestoresStayInTheirAccount(t *testing.T) {
 		t.Errorf("an account's files restored outside its directory: %v", err)
 	}
 }
+
+// The snapshots the change pipeline takes before a change removes data
+// are restore points of what it removed, and files come back from them.
+func TestChangeSnapshots(t *testing.T) {
+	te := newEnv(t)
+	scope, slug := te.account(t)
+	site := te.site(t, scope, "old", map[string]string{"index.html": "keep me"})
+	cs := te.MustApply(t, changeset.Request{Title: "Delete old", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: siteKind.Name(), ID: site}}})
+	if len(cs.Snapshots) == 0 {
+		t.Fatalf("deleting the site took no snapshot: %+v", cs.Effects)
+	}
+	if te.exists(siteDir(slug, "old") + "/index.html") {
+		t.Fatal("the site's files are still there")
+	}
+	var p Point
+	eventually(t, "the change's restore point", func() bool {
+		points := te.points(t, PointFilter{Source: SourceChange, Resource: site})
+		if len(points) == 1 {
+			p = points[0]
+		}
+		return len(points) == 1
+	})
+	if p.Scope != scope || p.Reason != "Before Delete old" || p.Expires.IsZero() {
+		t.Errorf("the point = %+v", p)
+	}
+	held, ok := p.Holds(site)
+	if !ok || !slices.Contains(held.Paths, siteDir(slug, "old")) {
+		t.Fatalf("the point holds %+v", p.Resources)
+	}
+	to := accountHome(slug) + "/restored"
+	r := te.restore(t, scope, RestoreSpec{Point: p.ID, Paths: []string{siteDir(slug, "old")}, To: to}, owner(scope))
+	if r.Status.State != StateDone {
+		t.Fatalf("the restore = %+v", r.Status)
+	}
+	if got := te.read(t, to+"/sites/old/index.html"); got != "keep me" {
+		t.Errorf("the restored file = %q", got)
+	}
+}
