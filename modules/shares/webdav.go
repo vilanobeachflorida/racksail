@@ -472,17 +472,20 @@ var RemoveWebDAV = agent.Register(agent.Def[RemoveWebDAVInput, agent.Result]{
 				}
 			}
 		}
-		// Apache's directory goes too once Apache is uninstalled and left
-		// it empty.
-		for _, dir := range []string{webdavDir, path.Dir(webdavDir)} {
-			if !in.SignIns {
-				break
+		// With the sign-ins the module's directory goes too, and Apache's
+		// once Apache is uninstalled and left it empty.
+		var dirs []string
+		if in.SignIns {
+			dirs = append(dirs, webdavDir)
+			installed, err := apacheInstalled(ctx, env)
+			if err != nil {
+				return agent.Result{}, err
 			}
-			if dir == path.Dir(webdavDir) {
-				if installed, err := apacheInstalled(ctx, env); err != nil || installed {
-					break
-				}
+			if !installed {
+				dirs = append(dirs, path.Dir(webdavDir))
 			}
+		}
+		for _, dir := range dirs {
 			if entries, err := files.ReadDir(ctx, dir); err == nil && len(entries) == 0 {
 				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: dir})
 				if !env.Check {
