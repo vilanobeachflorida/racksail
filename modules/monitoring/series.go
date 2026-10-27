@@ -199,18 +199,14 @@ func (d *metricsDB) Prune(ctx context.Context, now time.Time, r retention) error
 		if _, err := tx.ExecContext(ctx, `DELETE FROM monitoring_rollups WHERE res = ? AND t < ?`, resHour, now.Add(-r.Hours).Unix()); err != nil {
 			return err
 		}
-		oldest := now.Add(-r.Hours)
-		if r.Days > 0 {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM monitoring_rollups WHERE res = ? AND t < ?`, resDay, now.Add(-r.Days).Unix()); err != nil {
-				return err
-			}
-			oldest = now.Add(-max(r.Days, r.Hours))
-		} else {
-			oldest = time.Time{}
-		}
-		if oldest.IsZero() {
+		if r.Days <= 0 {
+			// Daily values are kept for good, so every series keeps some.
 			return nil
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM monitoring_rollups WHERE res = ? AND t < ?`, resDay, now.Add(-r.Days).Unix()); err != nil {
+			return err
+		}
+		oldest := now.Add(-max(r.Days, r.Hours))
 		_, err := tx.ExecContext(ctx, `DELETE FROM monitoring_series WHERE last < ?
 			AND NOT EXISTS (SELECT 1 FROM monitoring_rollups WHERE series = monitoring_series.id)
 			AND NOT EXISTS (SELECT 1 FROM monitoring_minutes WHERE series = monitoring_series.id)`, oldest.Unix())

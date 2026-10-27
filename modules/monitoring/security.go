@@ -360,6 +360,7 @@ var securityTypes = map[string]string{
 	"network.ban.lifted":           "ban",
 	"network.firewall.updated":     "firewall",
 	"network.firewall.banned":      "ban",
+	"network.firewall.unbanned":    "ban",
 	EventWarningRaised:             "alert",
 }
 

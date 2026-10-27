@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -216,5 +215,3 @@ func cursorTime(ctx context.Context, db *store.DB, name string) (time.Time, bool
 func setCursor(ctx context.Context, db *store.DB, name, value string) error {
 	return db.Write(ctx, func(tx *sql.Tx) error { return writeCursor(ctx, tx, name, value) })
 }
-
-var errNoRow = errors.New("monitoring: no such row")

@@ -50,7 +50,7 @@ A check is down after the failures in a row it allows, two unless you say otherw
 
 **Monitoring → Logs** searches the systemd journal: the server's own, or an account's. Every service of an account logs to a journal namespace of the account's own, kept apart from the server's and from every other account's, so an account's owner reads their logs and nobody else's. Narrow a search to some units, a level and worse, some text and a time range. **Follow new lines** adds lines as they are written, and **Show older lines** reads further back.
 
-The settings say how much each journal keeps and for how long: 2 GB and 30 days for the server's, 256 MB and 14 days for each account's unless you change them. Racksail writes them as journald's own configuration.
+Until you save the monitoring settings, journald keeps what it keeps by default. Once you do, Racksail writes how much each journal keeps and for how long as journald's own configuration: 2 GB and 30 days for the server's, 256 MB and 14 days for each account's unless you change them, for every account there is and every account opened later.
 
 ### Access logs
 
