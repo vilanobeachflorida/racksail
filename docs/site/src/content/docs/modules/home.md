@@ -5,7 +5,7 @@ description: "UPS monitoring, WireGuard VPN, Headscale, Wake-on-LAN, dynamic DNS
 
 The Home extras module gathers what a server at home needs beyond its services: a UPS that shuts it down cleanly in a power cut, a WireGuard VPN and a Headscale mesh network to reach home from anywhere, Wake-on-LAN for the other machines, dynamic DNS for a connection whose address changes, the hardware sensors, and sign-in for the apps you run. Find it under **Home extras** in the rail: the overview shows each feature at a glance, with what to set up next.
 
-Nothing is installed until a feature is set up. The first UPS installs Network UPS Tools, the first VPN WireGuard's tools, the mesh network Headscale and the sensors lm-sensors; removing the last of them leaves the server as it was.
+Nothing is installed until a feature is set up. The first UPS installs Network UPS Tools, the first VPN WireGuard's tools, the mesh network Headscale and the sensors lm-sensors. Removing the last UPS, VPN or the mesh network stops what it ran and takes its configuration away; removing the module uninstalls what it installed.
 
 ## UPS
 
@@ -35,7 +35,7 @@ A VPN is a WireGuard interface served by systemd-networkd, `wg0` unless you name
 - **What peers reach**: this server and everything it reaches, the home network and the internet included, or this server alone. Peers that reach past the server are routed by the firewall, which lets their traffic through from the VPN's interface and sends it on behind the server's own address, the way it does for virtual machines on a NAT bridge. A VPN therefore takes its addresses from a private range, such as `10.8.0.0/24`, or `fd42:8::/64` for IPv6.
 - **Resolvers** peers use while connected, such as your router, and how often they send a keepalive, every 25 seconds unless set.
 
-The server's private key is made on the server and never leaves it.
+The server's private key is made on the server and never reaches the panel; backups keep it with the rest of the server's data.
 
 ### Peers
 
