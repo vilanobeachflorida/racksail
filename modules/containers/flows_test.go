@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"path"
 	"slices"
 	"strings"
@@ -325,6 +326,77 @@ func TestAccountAppsRunInTheirOwnPodman(t *testing.T) {
 	}, nil)
 	if st, _ := StackKind.Get(ctx, e.Store, stack); st.Status.Phase != store.PhaseReady {
 		t.Errorf("a stack in the accounts' range: %+v", st.Status)
+	}
+}
+
+// An account's apps and stacks open their ports as the server's do, to
+// everyone or the networks named. Their openings name no address, so the
+// network module opens them on the addresses the account is reached at,
+// and the account's Podman publishes an open port on every address for
+// the firewall to decide; a port that isn't open stays on the loopback
+// address.
+func TestAccountsOpenTheirPortsToNetworks(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	scope := accountOnServer(t, e, 20001)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	office := netip.MustParsePrefix("10.8.0.0/24")
+	app := create(t, e, AppKind.Name(), scope, AppSpec{
+		Name: "notes", Image: "ghcr.io/example/notes:2",
+		Ports: []AppPort{{Container: 3000, Host: 57300, Open: true, From: []string{"10.8.0.0/24"}}, {Container: 3001, Host: 57301}},
+	}, nil)
+	openings, err := f.firewall.Openings(ctx, e.Store, app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(openings) != 1 || openings[0].Port != 57300 || !slices.Equal(openings[0].From, []netip.Prefix{office}) || len(openings[0].To) != 0 {
+		t.Fatalf("the account's app opens %+v", openings)
+	}
+	rootless := system.EngineRef{Runtime: system.RuntimePodman, User: acct.Spec.Slug, UID: 20001}
+	cs, ok := e.Machine.ContainerSpecOf(rootless, "notes")
+	if !ok {
+		t.Fatal("the account's container isn't there")
+	}
+	bound := map[uint16]string{}
+	for _, p := range cs.Ports {
+		bound[p.HostPort] = p.HostIP
+	}
+	if ip, ok := bound[57300]; !ok || ip != "" {
+		t.Errorf("the open port is published on %q", ip)
+	}
+	if bound[57301] != "127.0.0.1" {
+		t.Errorf("the closed port is published on %q", bound[57301])
+	}
+
+	stack := create(t, e, StackKind.Name(), scope, StackSpec{
+		Name: "pad", Compose: "services:\n  web:\n    image: nginx\n    ports: ['57080:80', '57081:81']\n",
+		Openings: []StackOpening{{Port: 57080, Protocol: "tcp", From: []string{"10.8.0.0/24"}}},
+	}, nil)
+	openings, err = f.firewall.Openings(ctx, e.Store, stack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(openings) != 1 || openings[0].Port != 57080 || !slices.Equal(openings[0].From, []netip.Prefix{office}) || len(openings[0].To) != 0 {
+		t.Fatalf("the account's stack opens %+v", openings)
+	}
+	cs, _ = e.Machine.ContainerSpecOf(rootless, "pad-web")
+	bound = map[uint16]string{}
+	for _, p := range cs.Ports {
+		bound[p.HostPort] = p.HostIP
+	}
+	if bound[57080] != "" || bound[57081] != "127.0.0.1" {
+		t.Errorf("the stack's ports are published on %v", bound)
+	}
+	// A network that isn't one is refused where it is.
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
+		Name: "board", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 57400, Open: true, From: []string{"the office"}}},
+	})})
+	if !slices.ContainsFunc(i18n.From(err).Fields, func(f i18n.FieldError) bool { return f.Path == "spec.ports[0].from[0]" }) {
+		t.Errorf("a network that isn't one: %v", err)
 	}
 }
 

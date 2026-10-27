@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -167,6 +168,20 @@ func TestAppRunsAndPublishes(t *testing.T) {
 	}
 	if !f.firewall.Opened("tcp", 8920) {
 		t.Fatal("the open port wasn't opened in the firewall")
+	}
+	// The firewall lets in only the network the port names, and the engine
+	// publishes the port on every address for the firewall to decide.
+	openings, err := f.firewall.Openings(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lan := netip.MustParsePrefix("192.168.1.0/24")
+	if len(openings) != 1 || !slices.Equal(openings[0].From, []netip.Prefix{lan}) || len(openings[0].To) != 0 {
+		t.Fatalf("the open port's opening: %+v, want it from %s alone", openings, lan)
+	}
+	bound, _ := e.Machine.ContainerSpecOf(docker, "jellyfin")
+	if !slices.ContainsFunc(bound.Ports, func(p system.PortBinding) bool { return p.HostPort == 8920 && p.HostIP == "" }) {
+		t.Errorf("the open port isn't published on every address: %+v", bound.Ports)
 	}
 	c, ok := e.Machine.ContainerState(docker, "jellyfin")
 	if !ok || c.State != "running" {
