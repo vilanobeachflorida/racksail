@@ -1,6 +1,6 @@
 $TTL 3600
 @	IN	SOA	ns1.cwp.example.net. admin.bluebird.example.org. ( 2023120101 3600 7200 1209600 3600 )
 @	IN	NS	ns1.cwp.example.net.
-@	IN	A	203.0.113.10
-www	IN	A	203.0.113.10
+@	IN	A	198.51.100.24
+www	IN	A	198.51.100.24
 @	IN	MX	10 bluebird.example.org.

@@ -9,12 +9,12 @@ example.com.	86400	IN	SOA	ns1.cwp.example.net.	admin.example.com.	(
 	)
 example.com.	86400	IN	NS	ns1.cwp.example.net.
 example.com.	86400	IN	NS	ns2.cwp.example.net.
-example.com.	14400	IN	A	203.0.113.10
+example.com.	14400	IN	A	198.51.100.24
 www	14400	IN	CNAME	example.com.
-shop	14400	IN	A	203.0.113.10
-mail	14400	IN	A	203.0.113.10
+shop	14400	IN	A	198.51.100.24
+mail	14400	IN	A	198.51.100.24
 example.com.	14400	IN	MX	10 mail.example.com.
-example.com.	14400	IN	TXT	"v=spf1 +a +mx +ip4:203.0.113.10 ~all"
+example.com.	14400	IN	TXT	"v=spf1 +a +mx +ip4:198.51.100.24 ~all"
 _dmarc	14400	IN	TXT	"v=DMARC1; p=none"
 _sip._tcp	14400	IN	SRV	10 60 5060 sip.example.com.
 example.com.	14400	IN	CAA	0 issue "letsencrypt.org"

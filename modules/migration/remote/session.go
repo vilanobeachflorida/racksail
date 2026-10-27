@@ -267,8 +267,8 @@ func ParseGrepFiles(out []byte, paths []string) map[string][]byte {
 
 // Pull copies a directory's contents or a file from the source into the
 // migration's staging directory.
-func (s *Session) Pull(ctx context.Context, src, dest string, directory bool, exclude []string) (PullStats, error) {
-	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, Directory: directory, Exclude: exclude}, s.opts())
+func (s *Session) Pull(ctx context.Context, src, dest string, directory bool, exclude []string, bandwidthKiB int) (PullStats, error) {
+	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, Directory: directory, Exclude: exclude, BandwidthKiB: bandwidthKiB}, s.opts())
 }
 
 // Dump keeps the output of a dump command on the source in dest.

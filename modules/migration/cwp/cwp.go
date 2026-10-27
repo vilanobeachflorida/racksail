@@ -98,7 +98,17 @@ var (
 	_ hooks.Importer          = (*Importer)(nil)
 	_ source.SecretReader     = (*Importer)(nil)
 	_ source.HtaccessReporter = (*Importer)(nil)
+	_ source.ZoneWriter       = (*Importer)(nil)
 )
+
+// ZoneFile implements source.ZoneWriter: CWP's BIND keeps every zone in
+// /var/named.
+func (im *Importer) ZoneFile(domain string) (string, bool) {
+	if !capabilities.ValidDNSName(domain) || strings.HasPrefix(domain, "*.") {
+		return "", false
+	}
+	return zoneDir + "/" + domain + ".db", true
+}
 
 // Htaccess implements source.HtaccessReporter.
 func (im *Importer) Htaccess() map[string]htaccess.Result { return im.htaccess }

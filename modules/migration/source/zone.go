@@ -132,144 +132,94 @@ func record(rr dns.RR, owner string) (capabilities.DNSRecord, error) {
 	return r, nil
 }
 
-// RenderZone writes a zone file of a zone item, as a cutover writes it
-// back on the source: with an SOA whose serial is serial and the name
-// servers given, then every record, TTLs no longer than maxTTL when that
-// isn't zero, and the addresses of names in moved pointing at to.
-func RenderZone(z *capabilities.DNSZoneItem, serial uint32, soa SOA, nameservers []string, maxTTL uint32, moved map[string]bool, to []netip.Addr) []byte {
-	var b strings.Builder
-	ttl := z.TTL
-	if ttl == 0 {
-		ttl = 3600
+// RewriteZone writes a zone file back as a cutover changes it on the
+// source: every record kept, of whatever type, with TTLs no longer than
+// maxTTL when that isn't zero, the addresses in from replaced by those in
+// to of the same family, or dropped when to has none, and the SOA's serial
+// moved on from the serial it had, or from atLeast when that is higher, as
+// of today, a date written as 20060102.
+func RewriteZone(name string, data []byte, maxTTL uint32, from, to []netip.Addr, atLeast uint32, today string) ([]byte, error) {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	if !capabilities.ValidDNSName(name) || len(data) > maxZone {
+		return nil, fmt.Errorf("%q isn't a zone that can be written back", name)
 	}
-	if maxTTL > 0 && ttl > maxTTL {
-		ttl = maxTTL
-	}
-	fmt.Fprintf(&b, "$ORIGIN %s.\n$TTL %d\n", z.Name, ttl)
-	fmt.Fprintf(&b, "@\tIN\tSOA\t%s. %s. ( %d %d %d %d %d )\n", soa.Primary, strings.Replace(soa.Mailbox, "@", ".", 1), serial, soa.Refresh, soa.Retry, soa.Expire, min(soa.Minimum, ttl))
-	for _, ns := range nameservers {
-		fmt.Fprintf(&b, "@\tIN\tNS\t%s.\n", strings.TrimSuffix(ns, "."))
-	}
-	var v4, v6 []string
+	zp := dns.NewZoneParser(bytes.NewReader(data), dns.Fqdn(name), "")
+	zp.SetIncludeAllowed(false)
+	var v4, v6 []netip.Addr
 	for _, a := range to {
 		if a.Unmap().Is4() {
-			v4 = append(v4, a.Unmap().String())
+			v4 = append(v4, a.Unmap())
 		} else {
-			v6 = append(v6, a.String())
+			v6 = append(v6, a)
 		}
 	}
-	done := map[string]bool{}
-	for _, r := range z.Records {
-		rttl := r.TTL
-		if rttl == 0 {
-			rttl = ttl
+	moved := func(a netip.Addr) bool {
+		return slices.ContainsFunc(from, func(f netip.Addr) bool { return f.Unmap() == a.Unmap() })
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "$ORIGIN %s.\n", name)
+	replaced := map[string]bool{}
+	soa := false
+	for rr, ok := zp.Next(); ok; rr, ok = zp.Next() {
+		hdr := rr.Header()
+		if maxTTL > 0 && hdr.Ttl > maxTTL {
+			hdr.Ttl = maxTTL
 		}
-		if maxTTL > 0 && rttl > maxTTL {
-			rttl = maxTTL
-		}
-		name := r.Name + "."
-		if moved[r.Name] && (r.Type == "A" || r.Type == "AAAA") {
-			key := r.Name + " " + string(r.Type)
-			if done[key] {
+		switch v := rr.(type) {
+		case *dns.SOA:
+			if soa {
 				continue
 			}
-			done[key] = true
-			addrs := v4
-			if r.Type == "AAAA" {
-				addrs = v6
+			soa = true
+			v.Serial = NextSerial(max(v.Serial, atLeast), today)
+			if maxTTL > 0 && v.Minttl > maxTTL {
+				v.Minttl = maxTTL
 			}
-			for _, a := range addrs {
-				fmt.Fprintf(&b, "%s\t%d\tIN\t%s\t%s\n", name, rttl, r.Type, a)
-			}
-			continue
-		}
-		fmt.Fprintf(&b, "%s\t%d\tIN\t%s\t%s\n", name, rttl, r.Type, zoneValue(r))
-	}
-	// Names that move and had no AAAA get one when this server has an IPv6
-	// address, and the other way round.
-	names := []string{}
-	for n := range moved {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	for _, n := range names {
-		for _, t := range []string{"A", "AAAA"} {
-			addrs := v4
-			if t == "AAAA" {
-				addrs = v6
-			}
-			if done[n+" "+t] || len(addrs) == 0 || !hasAddress(z, n) {
+		case *dns.A:
+			if a, ok := netip.AddrFromSlice(v.A); ok && moved(a) {
+				key := hdr.Name + " A"
+				if !replaced[key] {
+					replaced[key] = true
+					for _, n := range v4 {
+						fmt.Fprintf(&b, "%s\t%d\tIN\tA\t%s\n", hdr.Name, hdr.Ttl, n)
+					}
+				}
 				continue
 			}
-			for _, a := range addrs {
-				fmt.Fprintf(&b, "%s.\t%d\tIN\t%s\t%s\n", n, ttl, t, a)
+		case *dns.AAAA:
+			if a, ok := netip.AddrFromSlice(v.AAAA); ok && moved(a) {
+				key := hdr.Name + " AAAA"
+				if !replaced[key] {
+					replaced[key] = true
+					for _, n := range v6 {
+						fmt.Fprintf(&b, "%s\t%d\tIN\tAAAA\t%s\n", hdr.Name, hdr.Ttl, n)
+					}
+				}
+				continue
 			}
 		}
+		b.WriteString(rr.String())
+		b.WriteByte('\n')
 	}
-	return []byte(b.String())
-}
-
-// hasAddress reports whether a name of the zone has an address record,
-// so a name that only had a CNAME doesn't get one beside it.
-func hasAddress(z *capabilities.DNSZoneItem, name string) bool {
-	for _, r := range z.Records {
-		if r.Name == name && (r.Type == "A" || r.Type == "AAAA") {
-			return true
-		}
+	if err := zp.Err(); err != nil {
+		return nil, fmt.Errorf("the zone file of %s can't be read: %w", name, err)
 	}
-	return false
-}
-
-// zoneValue writes a record's value as a zone file needs it: names with
-// their final dot, and text quoted in strings of 255 bytes at most.
-func zoneValue(r capabilities.DNSRecord) string {
-	switch r.Type {
-	case "CNAME", "NS", "PTR":
-		return r.Value + "."
-	case "MX":
-		pref, host, _ := strings.Cut(r.Value, " ")
-		return pref + " " + host + "."
-	case "SRV":
-		f := strings.Fields(r.Value)
-		if len(f) == 4 {
-			return strings.Join(f[:3], " ") + " " + f[3] + "."
-		}
-	case "TXT":
-		var parts []string
-		v := r.Value
-		for len(v) > 255 {
-			parts = append(parts, strconv.Quote(v[:255]))
-			v = v[255:]
-		}
-		parts = append(parts, strconv.Quote(v))
-		return strings.Join(parts, " ")
+	if !soa {
+		return nil, fmt.Errorf("the zone file of %s has no SOA", name)
 	}
-	return r.Value
+	return []byte(b.String()), nil
 }
 
-// SOA is what a rendered zone's SOA says besides its serial.
-type SOA struct {
-	Primary string
-	Mailbox string
-	Refresh uint32
-	Retry   uint32
-	Expire  uint32
-	Minimum uint32
-}
-
-// ReadSOA reads the SOA of a zone file, so a zone written back keeps it.
-func ReadSOA(name string, data []byte) (SOA, uint32, bool) {
+// SerialOf reads the serial of a zone file's SOA.
+func SerialOf(name string, data []byte) (uint32, bool) {
 	zp := dns.NewZoneParser(bytes.NewReader(data), dns.Fqdn(name), "")
 	zp.SetIncludeAllowed(false)
 	for rr, ok := zp.Next(); ok; rr, ok = zp.Next() {
 		if soa, ok := rr.(*dns.SOA); ok {
-			return SOA{
-				Primary: trimName(soa.Ns), Mailbox: trimName(soa.Mbox),
-				Refresh: soa.Refresh, Retry: soa.Retry, Expire: soa.Expire, Minimum: soa.Minttl,
-			}, soa.Serial, true
+			return soa.Serial, true
 		}
 	}
-	return SOA{}, 0, false
+	return 0, false
 }
 
 // NextSerial is the serial after old, as a date-based one moves on: today
@@ -281,14 +231,27 @@ func NextSerial(old uint32, today string) uint32 {
 	return old + 1
 }
 
-// Nameservers returns the name servers a zone file names for its apex.
-func Nameservers(name string, data []byte) []string {
-	zp := dns.NewZoneParser(bytes.NewReader(data), dns.Fqdn(name), "")
+// Addresses returns the addresses a zone file gives a name, such as its
+// apex's.
+func Addresses(zone, name string, data []byte) []netip.Addr {
+	zp := dns.NewZoneParser(bytes.NewReader(data), dns.Fqdn(zone), "")
 	zp.SetIncludeAllowed(false)
-	var out []string
+	var out []netip.Addr
 	for rr, ok := zp.Next(); ok; rr, ok = zp.Next() {
-		if ns, ok := rr.(*dns.NS); ok && trimName(ns.Hdr.Name) == trimName(name) {
-			out = append(out, trimName(ns.Ns))
+		if trimName(rr.Header().Name) != name {
+			continue
+		}
+		var ip []byte
+		switch v := rr.(type) {
+		case *dns.A:
+			ip = v.A
+		case *dns.AAAA:
+			ip = v.AAAA
+		default:
+			continue
+		}
+		if a, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, a.Unmap())
 		}
 	}
 	return out

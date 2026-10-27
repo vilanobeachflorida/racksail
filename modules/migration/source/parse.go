@@ -3,6 +3,9 @@ package source
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"crypto/sha512"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"regexp"
@@ -265,4 +268,16 @@ func DatabaseHash(h string) (string, bool) {
 		return strings.ToUpper(h), true
 	}
 	return "", false
+}
+
+// SSHA512 hashes a password as Dovecot's SSHA512 does, for a mailbox whose
+// password people typed rather than one read as a hash, so the mailbox
+// keeps it.
+func SSHA512(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	sum := sha512.Sum512(append([]byte(password), salt...))
+	return "{SSHA512}" + base64.StdEncoding.EncodeToString(append(sum[:], salt...)), nil
 }

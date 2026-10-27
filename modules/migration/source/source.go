@@ -76,6 +76,13 @@ type HtaccessReporter interface {
 	Htaccess() map[string]htaccess.Result
 }
 
+// ZoneWriter is implemented by importers of sources whose zones a cutover
+// may change on the source, such as a panel's BIND: where a domain's zone
+// file is there.
+type ZoneWriter interface {
+	ZoneFile(domain string) (string, bool)
+}
+
 // SecretReader is implemented by importers that read the secrets items
 // need on the source, such as mailboxes' password hashes and certificates'
 // keys, so mail clients and sites keep working without new passwords.

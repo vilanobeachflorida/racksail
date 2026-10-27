@@ -1,0 +1,279 @@
+package migration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+)
+
+// reconciler keeps a migration's place on the server: the user copies run
+// as, its staging directory, the software its copies need the first time
+// they run, and the previews of the sites it imported. Its actions start
+// the jobs that read, copy, import and switch.
+type reconciler struct{ m *Module }
+
+// userSteps make the user everything that reaches a source runs as.
+func userSteps() []agent.Step {
+	return []agent.Step{
+		agent.EnsureUser.Titled("Add the user migrations reach other servers as", agent.EnsureUserInput{
+			Name: remote.User, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail migrations",
+		}),
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: remote.StagingRoot, Mode: 0o711, Parents: true}),
+	}
+}
+
+// removeUserSteps take the user and the staging root away with the last
+// migration.
+func removeUserSteps() []agent.Step {
+	return []agent.Step{
+		agent.RemovePath.Titled("Delete the migrations' staging directory", agent.RemovePathInput{Path: remote.StagingRoot, Recursive: true}),
+		agent.DeleteUser.Titled("Remove the user migrations reached other servers as", agent.DeleteUserInput{Name: remote.User}),
+		agent.DeleteGroup.Step(agent.NameInput{Name: remote.User}),
+	}
+}
+
+func (r *reconciler) install(ctx context.Context, rd store.Reader, upstream string) ([]agent.Step, error) {
+	return modules.InstallSteps(ctx, rd, r.m.Manifest(), upstream, modules.Install{})
+}
+
+func (r *reconciler) Plan(ctx context.Context, obj *store.Object[MigrationSpec, MigrationStatus], req reconcile.Request) (reconcile.Plan, error) {
+	staging := remote.StagingDir(obj.ID)
+	if obj.Deleted() {
+		steps := []agent.Step{agent.RemovePath.Titled("Delete the migration's copies", agent.RemovePathInput{Path: staging, Recursive: true})}
+		others := 0
+		if err := eachMigration(ctx, req.Read, func(o *store.Object[MigrationSpec, MigrationStatus]) {
+			if o.ID != obj.ID && !o.Deleted() {
+				others++
+			}
+		}); err != nil {
+			return reconcile.Plan{}, err
+		}
+		if others == 0 {
+			steps = append(steps, removeUserSteps()...)
+		}
+		return reconcile.Plan{Steps: steps}, nil
+	}
+	steps := userSteps()
+	// A finished migration's copies are gone for good.
+	if obj.Status.Stage != StageFinished {
+		steps = append(steps, agent.EnsureDir.Titled("Make the migration's staging directory", agent.EnsureDirInput{
+			Path: staging, Mode: 0o700, Owner: system.Owner{User: remote.User},
+		}))
+	}
+	// Signing in with a password takes sshpass, which reading the source
+	// needs from the first scan.
+	if ssh := obj.Spec.Settings.SSH; ssh != nil && ssh.Password != "" && ssh.Key == "" {
+		more, err := r.install(ctx, req.Read, "sshpass")
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		steps = append(more, steps...)
+	}
+	return reconcile.Plan{Steps: steps}, nil
+}
+
+func (r *reconciler) Apply(ctx context.Context, obj *store.Object[MigrationSpec, MigrationStatus], plan reconcile.Plan, ex reconcile.Executor) (MigrationStatus, error) {
+	st := obj.Status
+	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil {
+		return st, err
+	}
+	svc := r.m.services()
+	if svc == nil {
+		return st, nil
+	}
+	if obj.Deleted() {
+		if svc.Edge != nil {
+			if err := svc.Edge.DeleteRoutes(ctx, obj.ID); err != nil {
+				return st, err
+			}
+		}
+		r.m.forgetSecrets(ctx, obj.ID)
+		return st, nil
+	}
+	// Jobs write the status as they go, so this keeps what they wrote
+	// since the reconcile started and adds the plan and the previews.
+	fresh, err := Migration.Get(ctx, svc.Store, obj.ID)
+	if err == nil {
+		status := st.Status
+		st = fresh.Status
+		st.Status = status
+	}
+	cur := *obj
+	cur.Status = st
+	p, err := computePlan(ctx, svc.Store, svc.Capabilities, &cur)
+	if err != nil {
+		return st, err
+	}
+	st.Plan = p
+	st.Previews, err = r.m.publishPreviews(ctx, &cur)
+	if err != nil {
+		st.Phase, st.Message = store.PhaseDegraded, "The previews of the imported sites couldn't be published: "+err.Error()
+	}
+	return st, nil
+}
+
+// PlanAction checks that the migration can take the action now, and plans
+// the software the copies need the first time.
+func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := Migration.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	if job, busy := r.m.busy(ctx, obj); busy {
+		return reconcile.ActionPlan{}, ErrBusy.New("job", string(job))
+	}
+	st := obj.Status
+	stage := st.Stage
+	if stage == "" {
+		stage = StageNew
+	}
+	refuse := func(reason string) (reconcile.ActionPlan, error) {
+		return reconcile.ActionPlan{}, ErrStage.New("action", req.Action, "reason", reason)
+	}
+	if stage == StageFinished {
+		return refuse("it has finished")
+	}
+	imported := stage.atLeast(StageImported)
+	var steps []agent.Step
+	switch req.Action {
+	case ActionScan:
+		if imported {
+			return refuse("its accounts are imported; roll it back to scan again")
+		}
+	case ActionSync:
+		switch {
+		case st.Inventory == nil:
+			return refuse("scan the source first")
+		case st.Plan != nil && st.Plan.Blocked:
+			return reconcile.ActionPlan{}, ErrBlocked.New("reason", firstBlocking(st.Plan))
+		}
+		for _, sw := range syncSoftware(obj.Spec) {
+			more, err := r.install(ctx, req.Read, sw)
+			if err != nil {
+				return reconcile.ActionPlan{}, err
+			}
+			steps = append(steps, more...)
+		}
+	case ActionPrepareCutover, ActionCutover, ActionCatchUp:
+		if !imported {
+			return refuse("import its accounts first")
+		}
+		if stage == StageRolledBack {
+			return refuse("it was rolled back")
+		}
+		if req.Action != ActionPrepareCutover {
+			for _, sw := range syncSoftware(obj.Spec) {
+				more, err := r.install(ctx, req.Read, sw)
+				if err != nil {
+					return reconcile.ActionPlan{}, err
+				}
+				steps = append(steps, more...)
+			}
+		}
+	case ActionRollback:
+		if !hasImports(st) && (st.Cutover == nil || len(st.Cutover.SourceZones) == 0) {
+			return refuse("nothing was imported or changed")
+		}
+	case ActionFinish:
+	default:
+		return reconcile.ActionPlan{}, fmt.Errorf("a migration has no action %q", req.Action)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, nil
+}
+
+// syncSoftware is what copies from a source need: rsync always, sshpass
+// to sign in with a password and mbsync for mail from an IMAP server.
+func syncSoftware(spec MigrationSpec) []string {
+	out := []string{"rsync"}
+	if ssh := spec.Settings.SSH; ssh != nil && ssh.Password != "" && ssh.Key == "" {
+		out = append(out, "sshpass")
+	}
+	if spec.Settings.Mail != nil && spec.Settings.Mail.Host != "" {
+		out = append(out, "isync")
+	}
+	if _, ok := source.Lookup(spec.Source); !ok {
+		// An add-on's importer may name an IMAP server or a password of its
+		// own in its transfers.
+		out = append(out, "sshpass", "isync")
+	}
+	return out
+}
+
+func hasImports(st MigrationStatus) bool {
+	for _, rec := range st.Imports {
+		if rec.State != "rolled_back" {
+			return true
+		}
+	}
+	return false
+}
+
+func firstBlocking(p *Plan) string {
+	for _, w := range p.Warnings {
+		if w.Severity == SeverityBlocking {
+			return w.Message
+		}
+	}
+	return "the plan has problems"
+}
+
+// ApplyAction starts the job that does the action's work.
+func (r *reconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	actor, _ := auth.ActorFrom(ctx)
+	job, err := r.m.startJob(ctx, req.Resource.ID, req.Action, req.Input, actor)
+	if err != nil {
+		return nil, err
+	}
+	return JobOutput{Job: job}, nil
+}
+
+// busy reports the job working on a migration, when one is.
+func (m *Module) busy(ctx context.Context, obj *store.Object[MigrationSpec, MigrationStatus]) (store.ID, bool) {
+	svc := m.services()
+	if obj.Status.Job == "" || svc == nil || svc.Jobs == nil {
+		return "", false
+	}
+	j, err := svc.Jobs.Get(ctx, obj.Status.Job)
+	return obj.Status.Job, err == nil && (j.State == jobs.StateQueued || j.State == jobs.StateRunning)
+}
+
+// PlanTransition implements modules.TransitionPlanner: removing the
+// module takes the migrations' user and staging directory with it.
+func (m *Module) PlanTransition(_ context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	if !req.Remove {
+		return reconcile.Plan{}, nil
+	}
+	return reconcile.Plan{Steps: removeUserSteps()}, nil
+}
+
+// setStatus changes a migration's status as a job sees it now.
+func (m *Module) setStatus(ctx context.Context, id store.ID, change func(*MigrationStatus)) error {
+	svc := m.services()
+	return svc.Store.Write(context.WithoutCancel(ctx), store.WriteMeta{Actor: "system:migration"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		obj, err := Migration.Decode(r)
+		if err != nil {
+			return err
+		}
+		change(&obj.Status)
+		data, err := json.Marshal(obj.Status)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, id, data)
+	})
+}

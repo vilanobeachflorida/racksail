@@ -1,0 +1,19 @@
+--recursive
+--links
+--safe-links
+--perms
+--chmod=ug-s,a-t
+--times
+--partial
+--timeout=300
+--stats
+--human-readable=0
+--rsh=/usr/bin/sshpass -f /run/racksail/migration/0123456789abcdef01234567/password /usr/bin/ssh -F /dev/null -p 22 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/racksail/migration/0123456789abcdef01234567/known_hosts -o GlobalKnownHostsFile=/dev/null -o HostKeyAlias=racksail-source -o CheckHostIP=no -o UpdateHostKeys=no -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o PermitLocalCommand=no -o ProxyCommand=none -o ProxyJump=none -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -o IdentitiesOnly=yes -o LogLevel=ERROR -o BatchMode=no -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o NumberOfPasswordPrompts=1
+--delete
+--delete-excluded
+--bwlimit=2048
+--exclude=/shop/
+--exclude=*.log
+--
+root@[2001:db8::7]:/home/acme/public_html/
+/srv/racksail/migration/mig_01h455vb4pex5vsknk084sn02q/acme/site/files/

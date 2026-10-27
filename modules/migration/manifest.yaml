@@ -8,8 +8,10 @@ version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
 dependencies:
-  uses: [web, databases, dns, mail, storage, shares, containers, vms]
-  note: Turns on the modules for whatever it imports.
+  uses: [web, hosting, databases, dns, mail, files, storage, shares, containers, vms]
+  note: >-
+    Turns on the modules for whatever it imports: an import needs the modules that keep what comes over
+    on, and leaves out what no module here takes yet.
 profiles: []
 hardware:
   arch: [amd64, arm64]
@@ -17,7 +19,9 @@ cost:
   idleMemoryMB: 5
   activeMemoryMB: 50
   diskMB: 10
-  notes: Data copied from the old server takes the space it needs on the new one.
+  notes: >-
+    Data copied from the old server takes the space it needs on the new one twice until the migration
+    finishes: once in the staging directory under /srv/racksail/migration, and once where it is imported.
 upstream:
   - id: rsync
     name: rsync
@@ -26,7 +30,8 @@ upstream:
     source:
       type: debian
       packages: [rsync]
-    install: When the first migration starts copying files.
+      verification: Debian's archive signatures, checked by apt.
+    install: When a migration first copies its source's files or mail.
   - id: openssh-client
     name: OpenSSH client
     license: SSH-OpenSSH
@@ -34,7 +39,25 @@ upstream:
     source:
       type: present
       packages: [openssh-client]
-    install: Part of every Racksail server; used to read the old server over SSH.
+    install: Part of every Racksail server; used to read the old server over SSH with its host key pinned.
+  - id: sshpass
+    name: sshpass
+    license: GPL-2.0-or-later
+    homepage: https://sourceforge.net/projects/sshpass/
+    source:
+      type: debian
+      packages: [sshpass]
+      verification: Debian's archive signatures, checked by apt.
+    install: When a migration is made for a source that is signed in to with a password rather than a key.
+  - id: isync
+    name: isync (mbsync)
+    license: GPL-2.0-or-later
+    homepage: https://isync.sourceforge.io/
+    source:
+      type: debian
+      packages: [isync]
+      verification: Debian's archive signatures, checked by apt.
+    install: When a migration first copies mailboxes from an IMAP server.
 capabilities:
-  provides: [migration.importers]
+  provides: [migration.importers, monitoring.targets]
   needs: [core.data]

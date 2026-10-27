@@ -1,0 +1,335 @@
+package migration
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+)
+
+// chosenAccount is an account of the source that comes over.
+type chosenAccount struct {
+	source string
+	slug   string
+	email  string
+	plan   string
+	items  []capabilities.ArchiveItem
+}
+
+// chosen is what of a source comes over: its accounts with their items,
+// and the source's own items they need, such as their plans.
+type chosen struct {
+	accounts []chosenAccount
+	// plans are the source's plans the accounts are on that come over as
+	// copies, rather than going on plans here.
+	plans  []capabilities.ArchiveItem
+	server []capabilities.ArchiveItem
+}
+
+// slugOf is the name an account of the source gets here.
+func slugOf(spec MigrationSpec, name string) (string, bool) {
+	for _, a := range spec.Selection.Accounts {
+		if a.Source == name {
+			if a.Skip {
+				return "", false
+			}
+			if a.Slug != "" {
+				return a.Slug, true
+			}
+		}
+	}
+	return slugFor(name), true
+}
+
+// choose is what of the inventory comes over as the selection says.
+func choose(spec MigrationSpec, inv *hooks.ImportInventory) chosen {
+	var out chosen
+	if inv == nil {
+		return out
+	}
+	skip := map[string]bool{}
+	for _, k := range spec.Selection.Skip {
+		skip[k] = true
+	}
+	plans := map[string]bool{}
+	for _, a := range inv.Accounts {
+		slug, ok := slugOf(spec, a.Account.Slug)
+		if !ok {
+			continue
+		}
+		c := chosenAccount{source: a.Account.Slug, slug: slug, email: a.Account.Email, plan: a.Account.Plan}
+		for _, it := range a.Items {
+			if !skip[it.Key] {
+				c.items = append(c.items, it)
+			}
+		}
+		if c.plan != "" && spec.Selection.Plans[c.plan] == "" {
+			plans[c.plan] = true
+		}
+		out.accounts = append(out.accounts, c)
+	}
+	for _, it := range inv.Items {
+		switch {
+		case skip[it.Key]:
+		case it.Type == capabilities.ItemPlan:
+			if plans[it.Key] {
+				out.plans = append(out.plans, it)
+			}
+		default:
+			out.server = append(out.server, it)
+		}
+	}
+	return out
+}
+
+// allItems are every item that comes over, the server's and the accounts'.
+func (c chosen) allItems() []capabilities.ArchiveItem {
+	out := slices.Concat(c.plans, c.server)
+	for _, a := range c.accounts {
+		out = append(out, a.items...)
+	}
+	return out
+}
+
+// accountOf returns the source's account an item belongs to.
+func (c chosen) accountOf(key string) string {
+	for _, a := range c.accounts {
+		for _, it := range a.items {
+			if it.Key == key {
+				return a.source
+			}
+		}
+	}
+	return ""
+}
+
+// providers are the modules that import each item type, by module id,
+// with whether they are on.
+type providers struct {
+	on    map[string]capabilities.AccountArchive
+	every map[string]capabilities.AccountArchive
+}
+
+func archiveProviders(caps *capabilities.Registry) providers {
+	p := providers{on: map[string]capabilities.AccountArchive{}, every: map[string]capabilities.AccountArchive{}}
+	if caps == nil {
+		return p
+	}
+	for _, a := range capabilities.Archive.All(caps) {
+		p.on[a.Module] = a.Impl
+	}
+	for _, a := range capabilities.Archive.Every(caps) {
+		p.every[a.Module] = a.Impl
+	}
+	return p
+}
+
+// moduleFor is the module that imports items of a type.
+func (p providers) moduleFor(t capabilities.ItemType) (string, bool) {
+	for _, id := range slices.Sorted(maps.Keys(p.every)) {
+		if slices.Contains(p.every[id].Types(), t) {
+			_, on := p.on[id]
+			return id, on
+		}
+	}
+	return "", false
+}
+
+// computePlan works out the plan of a migration from what its last scan
+// found and what is on this server: what comes over and where, and what
+// to know first. It reads and changes nothing else.
+func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Registry, mig *store.Object[MigrationSpec, MigrationStatus]) (*Plan, error) {
+	inv := mig.Status.Inventory
+	if inv == nil {
+		return nil, nil
+	}
+	plan := &Plan{Items: map[string]int{}}
+	warn := func(w Warning) {
+		if w.Severity == "" {
+			w.Severity = SeverityWarning
+		}
+		plan.Warnings = append(plan.Warnings, w)
+		if w.Severity == SeverityBlocking {
+			plan.Blocked = true
+		}
+	}
+	for _, w := range inv.Warnings {
+		warn(Warning{Code: "source", Item: w.Item, Message: w.Message, Params: map[string]string{"message": w.Message}})
+	}
+	c := choose(mig.Spec, inv)
+	imported := map[string]store.ID{}
+	for _, rec := range mig.Status.Imports {
+		if rec.State == "rolled_back" {
+			continue
+		}
+		maps.Copy(imported, rec.Accounts)
+	}
+	slugs := map[string]string{}
+	for _, a := range inv.Accounts {
+		slug, ok := slugOf(mig.Spec, a.Account.Slug)
+		ap := AccountPlan{Source: a.Account.Slug, Slug: slug, Skip: !ok, Plan: a.Account.Plan, Account: imported[a.Account.Slug]}
+		if ok {
+			for _, it := range c.accounts[slices.IndexFunc(c.accounts, func(x chosenAccount) bool { return x.source == a.Account.Slug })].items {
+				ap.Items++
+				for _, d := range it.Data {
+					ap.SizeBytes += d.SizeBytes
+				}
+			}
+			params := map[string]string{"account": a.Account.Slug, "slug": slug}
+			switch {
+			case ap.Account != "":
+			case !slugPattern.MatchString(slug) || slices.Contains(reservedSlug, slug):
+				warn(Warning{Code: "account_name", Severity: SeverityBlocking, Account: a.Account.Slug, Params: params,
+					Message: fmt.Sprintf("%s needs a name here: 3 to 16 lowercase letters and digits, starting with a letter", a.Account.Slug)})
+			case slugs[slug] != "":
+				warn(Warning{Code: "account_twice", Severity: SeverityBlocking, Account: a.Account.Slug, Params: map[string]string{"account": a.Account.Slug, "slug": slug, "other": slugs[slug]},
+					Message: fmt.Sprintf("%s and %s would both be called %s here", slugs[slug], a.Account.Slug, slug)})
+			default:
+				if taken, err := slugTaken(ctx, rd, slug); err != nil {
+					return nil, err
+				} else if taken {
+					warn(Warning{Code: "account_taken", Severity: SeverityBlocking, Account: a.Account.Slug, Params: params,
+						Message: fmt.Sprintf("An account called %s is on this server already; give %s another name", slug, a.Account.Slug)})
+				}
+			}
+			slugs[slug] = a.Account.Slug
+		}
+		plan.Accounts = append(plan.Accounts, ap)
+	}
+	for _, p := range c.plans {
+		plan.Plans = append(plan.Plans, p.Key)
+	}
+	provs := archiveProviders(caps)
+	needs := map[string]*ModuleNeed{}
+	missing := map[capabilities.ItemType]bool{}
+	for _, it := range c.allItems() {
+		plan.Items[string(it.Type)]++
+		for _, d := range it.Data {
+			plan.SizeBytes += d.SizeBytes
+		}
+		if it.Type == capabilities.ItemPool {
+			continue
+		}
+		id, on := provs.moduleFor(it.Type)
+		if id == "" {
+			missing[it.Type] = true
+			continue
+		}
+		n := needs[id]
+		if n == nil {
+			n = &ModuleNeed{ID: id, On: on}
+			needs[id] = n
+		}
+		if !slices.Contains(n.Types, string(it.Type)) {
+			n.Types = append(n.Types, string(it.Type))
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(needs)) {
+		n := needs[id]
+		slices.Sort(n.Types)
+		plan.Modules = append(plan.Modules, *n)
+		if !n.On {
+			warn(Warning{Code: "module_off", Params: map[string]string{"module": id, "types": strings.Join(n.Types, ", ")},
+				Message: fmt.Sprintf("The %s module is off; turn it on before importing, or its items stay behind", id)})
+		}
+	}
+	for _, t := range slices.Sorted(maps.Keys(missing)) {
+		warn(Warning{Code: "no_importer", Severity: SeverityInfo, Params: map[string]string{"type": string(t)},
+			Message: fmt.Sprintf("Nothing on this server imports %s items yet, so they stay behind", t)})
+	}
+	for _, key := range slices.Sorted(maps.Keys(mig.Status.Htaccess)) {
+		if mig.Status.Htaccess[key].Apache {
+			warn(Warning{Code: "htaccess_apache", Severity: SeverityInfo, Item: key, Params: map[string]string{"site": strings.TrimPrefix(key, "site:")},
+				Message: fmt.Sprintf("%s runs on the Apache-compatible stack, since its .htaccess files say things only Apache does", strings.TrimPrefix(key, "site:"))})
+		}
+	}
+	if len(c.accounts) == 0 && len(c.server) == 0 {
+		warn(Warning{Code: "nothing_selected", Severity: SeverityBlocking, Message: "Nothing is chosen to come over"})
+	}
+	return plan, nil
+}
+
+// slugTaken reports whether an account here has a slug.
+func slugTaken(ctx context.Context, rd store.Reader, slug string) (bool, error) {
+	page, err := rd.List(ctx, store.Query{Kind: account.Kind.Name(), Index: map[string]string{"slug": slug}, Limit: 1})
+	if err != nil {
+		return false, err
+	}
+	return len(page.Items) > 0, nil
+}
+
+// safeName makes a name a file name of the staging directory: letters,
+// digits, dots, dashes and underscores, with a hash of the name when it
+// had anything else, so two names never share a file.
+func safeName(s string) string {
+	var b strings.Builder
+	changed := false
+	for i, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		case r == '.' && i > 0:
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+			changed = true
+		}
+	}
+	out := b.String()
+	if changed || len(out) > 80 || out == "" {
+		sum := sha256.Sum256([]byte(s))
+		if len(out) > 60 {
+			out = out[:60]
+		}
+		out += "-" + hex.EncodeToString(sum[:4])
+	}
+	return out
+}
+
+// serverItems is where the source's own items' data goes, beside its
+// accounts'.
+const serverItems = "_server"
+
+// directoryData reports whether data of a format is copied as a directory:
+// files and Maildirs are, dumps and certificates are single files.
+func directoryData(f capabilities.ContentFormat) bool {
+	return f == capabilities.FormatTar || f == capabilities.FormatMaildir
+}
+
+// dataPath is where an item's data is kept in the migration's staging
+// directory, and whether it is a directory.
+func dataPath(id store.ID, acct, item string, d capabilities.ItemData) (string, bool) {
+	if acct == "" {
+		acct = serverItems
+	}
+	base := path.Join(remote.StagingDir(id), safeName(acct), safeName(item), safeName(d.Name))
+	if directoryData(d.Format) {
+		return base, true
+	}
+	ext := map[capabilities.ContentFormat]string{capabilities.FormatSQL: ".sql", capabilities.FormatPEM: ".pem", capabilities.FormatZone: ".zone"}[d.Format]
+	if ext == "" {
+		ext = ".raw"
+	}
+	return base + ext, false
+}
+
+// sortedKeys returns a map's keys in order.
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

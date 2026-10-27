@@ -8,9 +8,6 @@ package generic
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha512"
-	"encoding/base64"
 	"fmt"
 	"path"
 	"slices"
@@ -468,15 +465,4 @@ func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveIte
 		}
 	}
 	return out, nil
-}
-
-// MailboxHash hashes a mailbox's password as Dovecot's SSHA512 does, for a
-// mailbox whose password people typed rather than one read as a hash.
-func MailboxHash(password string) (string, error) {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	sum := sha512.Sum512(append([]byte(password), salt...))
-	return "{SSHA512}" + base64.StdEncoding.EncodeToString(append(sum[:], salt...)), nil
 }
