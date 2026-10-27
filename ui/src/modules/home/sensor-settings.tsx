@@ -85,6 +85,9 @@ export function limitsProblem(
 
 const keyOf = (chip: string, label: string) => `${chip}\u0000${label}`;
 
+/** A sensor as a choice's value, which reaches the page and so holds no control character. */
+const choiceOf = (r: Pick<SensorReading, "chip" | "label">) => JSON.stringify([r.chip, r.label]);
+
 /** A new alert on one of the sensors read now, or on one named by hand. */
 function NewAlert({
   readings,
@@ -103,7 +106,7 @@ function NewAlert({
   const [above, setAbove] = useState("");
   const [below, setBelow] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const chosen = free.find((r) => keyOf(r.chip, r.label) === sensor);
+  const chosen = free.find((r) => choiceOf(r) === sensor);
   const add = () => {
     const a = typedNumber(above);
     const b = typedNumber(below);
@@ -148,7 +151,7 @@ function NewAlert({
               </SelectTrigger>
               <SelectContent>
                 {free.map((r) => (
-                  <SelectItem key={keyOf(r.chip, r.label)} value={keyOf(r.chip, r.label)}>
+                  <SelectItem key={choiceOf(r)} value={choiceOf(r)}>
                     {intl.formatMessage(m("home.sensorSettings.reading"), {
                       sensor: r.label,
                       chip: r.chip,
