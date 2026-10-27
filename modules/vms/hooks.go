@@ -153,16 +153,22 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 			if err != nil {
 				return ErrNoBridges.New("reason", reasonOf(err))
 			}
+			// Each card's bridge is planned with those of the cards before
+			// it, so two new bridges never take one name or network.
+			seen := plannedWith(rd, svc)
 			for _, n := range s.Networks {
 				key := bridgeKey(n)
 				if _, ok := planned[key]; ok {
 					continue
 				}
-				plan, err := bridges.Ensure(ctx, rd, bridgeRequest(o, n))
+				plan, err := bridges.Ensure(ctx, seen, bridgeRequest(o, n))
 				if err != nil {
 					return err
 				}
 				if err := keptApart(ctx, rd, o, plan.Bridge); err != nil {
+					return err
+				}
+				if err := seen.add(ctx, plan.Changes); err != nil {
 					return err
 				}
 				changes = append(changes, plan.Changes...)
@@ -221,6 +227,52 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 		if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// planning is the state a change set leaves with what a hook planned so
+// far on top, which the change set itself only has once the hook returns.
+type planning struct {
+	store.Reader
+	overlay *store.Overlay
+}
+
+// plannedWith starts a planning on top of rd. Without the kinds, which
+// the overlay's lists need, it is rd itself.
+func plannedWith(rd store.Reader, svc *modules.Services) planning {
+	if svc == nil || svc.Kinds == nil {
+		return planning{Reader: rd}
+	}
+	ov := store.NewOverlay(rd, svc.Kinds)
+	return planning{Reader: ov, overlay: ov}
+}
+
+// add puts changes in the planning as the pipeline plans them.
+func (p planning) add(ctx context.Context, changes []changeset.Change) error {
+	if p.overlay == nil {
+		return nil
+	}
+	for _, c := range changes {
+		if c.ID == "" {
+			continue
+		}
+		r := &store.Resource{Meta: store.Meta{ID: c.ID, Kind: c.Kind, Scope: c.Scope, Labels: c.Labels}, Spec: c.Spec}
+		if c.Op != changeset.OpCreate {
+			cur, err := p.overlay.Get(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			r = cur
+			switch c.Op {
+			case changeset.OpUpdate:
+				r.Spec = c.Spec
+			case changeset.OpDelete:
+				now := time.Now().UTC()
+				r.DeletedAt = &now
+			}
+		}
+		p.overlay.Put(r)
 	}
 	return nil
 }

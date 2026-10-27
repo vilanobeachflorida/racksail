@@ -136,6 +136,112 @@ func TestBridgeAllocation(t *testing.T) {
 	}
 }
 
+// An owner leaves one of its bridges and stays on the others; a bridge
+// made for its users goes with the last of them, and one an admin made
+// stays.
+func TestLeavingOneBridge(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	alloc, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaver, ok := alloc.(capabilities.BridgeLeaver)
+	if !ok {
+		t.Fatal("the network module doesn't take an owner off one bridge")
+	}
+	vm1 := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	vm2 := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	ensure := func(o capabilities.Owner, mode capabilities.BridgeMode) capabilities.NetworkBridge {
+		t.Helper()
+		plan, err := alloc.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: o, Mode: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Bridge", Changes: plan.Changes})
+		return plan.Bridge
+	}
+	nat := ensure(vm1, capabilities.BridgeNAT)
+	isolated := ensure(vm1, capabilities.BridgeIsolated)
+	ensure(vm2, capabilities.BridgeNAT)
+	// An admin's own bridge, which vm1 joins as well.
+	e.MustApply(t, changeset.Request{Title: "A bridge of the admin's", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, BridgeSpec{Name: "rsbr70", Mode: capabilities.BridgeIsolated, Subnets: []string{"10.70.0.0/24"}, Users: []store.ID{vm1.ID}}),
+	}}})
+	list, _ := alloc.Bridges(ctx, e.Store)
+	var lab capabilities.NetworkBridge
+	for _, b := range list {
+		if b.Name == "rsbr70" {
+			lab = b
+		}
+	}
+	users := func(id store.ID) []store.ID {
+		t.Helper()
+		list, err := alloc.Bridges(ctx, e.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range list {
+			if b.ID == id {
+				return b.Users
+			}
+		}
+		return nil
+	}
+	leave := func(o capabilities.Owner, bridge store.ID) []changeset.Change {
+		t.Helper()
+		changes, err := leaver.Leave(ctx, e.Store, o.ID, bridge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(changes) > 0 {
+			e.MustApply(t, changeset.Request{Title: "Leave a bridge", Changes: changes})
+		}
+		return changes
+	}
+
+	// vm1 leaves the NAT bridge it shares with vm2, which stays for vm2,
+	// and keeps its isolated one.
+	if changes := leave(vm1, nat.ID); len(changes) != 1 || changes[0].Op != changeset.OpUpdate {
+		t.Fatalf("leaving a shared bridge = %+v", changes)
+	}
+	if got := users(nat.ID); !slices.Equal(got, []store.ID{vm2.ID}) {
+		t.Errorf("the NAT bridge's users = %v", got)
+	}
+	if got := users(isolated.ID); !slices.Equal(got, []store.ID{vm1.ID}) {
+		t.Errorf("the isolated bridge's users = %v", got)
+	}
+	// Leaving again, or a bridge it isn't on, or one that isn't there,
+	// changes nothing.
+	for _, b := range []store.ID{nat.ID, store.NewID("br")} {
+		if changes := leave(vm1, b); len(changes) != 0 {
+			t.Errorf("leaving %s again = %+v", b, changes)
+		}
+	}
+	// The last of a bridge's users takes the bridge Racksail made with it,
+	// and leaves the admin's.
+	if changes := leave(vm1, isolated.ID); len(changes) != 1 || changes[0].Op != changeset.OpDelete {
+		t.Fatalf("leaving the last bridge it made = %+v", changes)
+	}
+	if changes := leave(vm1, lab.ID); len(changes) != 1 || changes[0].Op != changeset.OpUpdate {
+		t.Fatalf("leaving the admin's bridge = %+v", changes)
+	}
+	keep(t, e, m)
+	list, _ = alloc.Bridges(ctx, e.Store)
+	names := map[string][]store.ID{}
+	for _, b := range list {
+		names[b.Name] = b.Users
+	}
+	if _, ok := names[isolated.Name]; ok || len(names) != 2 || len(names["rsbr70"]) != 0 || !slices.Equal(names[nat.Name], []store.ID{vm2.ID}) {
+		t.Errorf("bridges after leaving = %v", names)
+	}
+	files, _ := e.Machine.Backend().Network.Config(ctx)
+	if _, ok := files["50-racksail-"+isolated.Name+".network"]; ok {
+		t.Errorf("the isolated bridge is still configured: %v", files)
+	}
+}
+
 // A bridge's network is never one the server is on, as a provider's
 // private network or a home LAN in 10.64.0.0/10 can be.
 func TestBridgeNetworksStayClearOfTheServers(t *testing.T) {
