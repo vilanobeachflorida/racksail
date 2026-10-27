@@ -34,20 +34,25 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			})
 		}
 	}
-	regs = append(regs,
-		hooks.Registration{
-			Point: "hosting.customer.*.applied", Kind: hooks.Observe, Owner: hookOwner,
-			OnObserve: m.customerChanged,
-		},
-		hooks.Registration{
-			Point: "core.user.*.applied", Kind: hooks.Observe, Owner: hookOwner,
+	// The hosting module's customers and the panel's users are kinds of
+	// their own, whose points are there whenever their packages are,
+	// whichever modules are on.
+	declared := func(p hooks.Point) bool {
+		return svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil && len(svc.Hooks.Registry.Matching(p)) > 0
+	}
+	if p := hooks.Point("hosting.customer.*.applied"); declared(p) {
+		regs = append(regs, hooks.Registration{Point: p, Kind: hooks.Observe, Owner: hookOwner, OnObserve: m.customerChanged})
+	}
+	if p := hooks.Point("core.user.*.applied"); declared(p) {
+		regs = append(regs, hooks.Registration{
+			Point: p, Kind: hooks.Observe, Owner: hookOwner,
 			OnObserve: func(ctx context.Context, c *hooks.Context) {
 				for _, i := range c.Changes {
 					m.requeuePerson(ctx, c.ChangeSet.Changes[i].ID)
 				}
 			},
-		},
-	)
+		})
+	}
 	return regs
 }
 

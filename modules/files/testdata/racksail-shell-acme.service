@@ -1,0 +1,37 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail shell host of acme
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/bin/racksail shell host --account acme
+WorkingDirectory=/srv/racksail/accounts/acme
+Environment="HOME=/srv/racksail/accounts/acme"
+Environment="LANG=C.UTF-8"
+TimeoutStopSec=10s
+SyslogIdentifier=racksail-shell
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+BindPaths=/srv/racksail/accounts/acme
+SocketBindDeny=any

@@ -1,0 +1,15 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail shell host of acme
+
+[Socket]
+ListenStream=/run/racksail-shell/acme.sock
+SocketUser=acme
+SocketGroup=acme
+SocketMode=0600
+Service=racksail-shell-acme.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

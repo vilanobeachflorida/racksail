@@ -49,6 +49,9 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 	"openMailWebmail":  secretOnce,
 
+	"openFilesTerminal":     secretOnce,
+	"openFilesRootTerminal": secretOnce,
+
 	"testRule":            noChange,
 	"previewHostingEmail": noChange,
 

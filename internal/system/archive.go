@@ -93,9 +93,9 @@ type UnpackSpec struct {
 
 // ArchiveStats counts what was packed or unpacked.
 type ArchiveStats struct {
-	Files   int   `json:"files"`
-	Dirs    int   `json:"dirs"`
-	Links   int   `json:"links"`
+	Files   int   `json:"files" doc:"Regular files"`
+	Dirs    int   `json:"dirs" doc:"Directories"`
+	Links   int   `json:"links" doc:"Symbolic links"`
 	Skipped int   `json:"skipped,omitempty" doc:"Entries left out: devices, sockets and pipes"`
 	Bytes   int64 `json:"bytes" doc:"Bytes of file contents"`
 }

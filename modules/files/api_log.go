@@ -79,7 +79,10 @@ func (m *Module) registerSessions(a huma.API) {
 		case everyone:
 			q.All = true
 		default:
-			return nil, i18n.Invalid(i18n.Field("account", i18n.ErrRequired))
+			// Without an account, the log is the server's admins'.
+			if err := api.Authorize(ctx, svc.Authorizer, PermSessions, auth.Target{Scope: store.ServerScope()}); err != nil {
+				return nil, err
+			}
 		}
 		sessions, err := m.sessionLog().List(ctx, q)
 		if err != nil {

@@ -49,7 +49,8 @@ type AccountParam struct {
 	Account store.ID `path:"account" doc:"The account whose files these are"`
 }
 
-type pathQuery struct {
+// PathQuery names a path of an account's files.
+type PathQuery struct {
 	AccountParam
 	Path string `query:"path" maxLength:"4096" doc:"A path within the account's files; the account's folder when left out"`
 }
@@ -157,12 +158,12 @@ type FileText struct {
 type textOutput struct{ Body FileText }
 
 type contentQuery struct {
-	pathQuery
+	PathQuery
 	Version string `query:"version" maxLength:"1024" doc:"A snapshot to read the file from, as listFilesVersions lists them"`
 }
 
 type searchQuery struct {
-	pathQuery
+	PathQuery
 	Name  string `query:"name" maxLength:"200" doc:"Part of the names to find, or a pattern with * and ?"`
 	Text  string `query:"text" maxLength:"200" doc:"Text the files must hold"`
 	Limit int    `query:"limit" minimum:"0" maximum:"500" doc:"How many results to return; 200 when left out"`
@@ -189,7 +190,7 @@ type Diff struct {
 type diffOutput struct{ Body Diff }
 
 type downloadQuery struct {
-	pathQuery
+	PathQuery
 	Version string `query:"version" maxLength:"1024" doc:"A snapshot to download the file from"`
 	Inline  bool   `query:"inline" doc:"Show the file in the browser, for previews, rather than save it; only for kinds of file the browser shows safely"`
 }
@@ -203,7 +204,7 @@ func (m *Module) registerBrowse(a huma.API) {
 
 	huma.Register(a, read("listFilesEntries", http.MethodGet, "/files/accounts/{account}/entries", "List a folder of an account's files",
 		"Lists what a folder of an account's files holds, folders first, as the account's own user sees it. Symbolic links are shown, never followed.",
-		"list files"), func(ctx context.Context, in *pathQuery) (*listingOutput, error) {
+		"list files"), func(ctx context.Context, in *PathQuery) (*listingOutput, error) {
 		f, err := m.begin(ctx, in.Account, PermRead)
 		if err != nil {
 			return nil, err
@@ -221,7 +222,7 @@ func (m *Module) registerBrowse(a huma.API) {
 
 	huma.Register(a, read("getFilesEntry", http.MethodGet, "/files/accounts/{account}/entry", "Describe a file of an account",
 		"Describes one file or folder of an account's files: its size, permissions, owner and when it changed.", "describe file"),
-		func(ctx context.Context, in *pathQuery) (*entryOutput, error) {
+		func(ctx context.Context, in *PathQuery) (*entryOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermRead)
 			if err != nil {
 				return nil, err
@@ -279,7 +280,7 @@ func (m *Module) registerBrowse(a huma.API) {
 
 	huma.Register(a, read("listFilesVersions", http.MethodGet, "/files/accounts/{account}/versions", "List the snapshots of an account's file",
 		"Lists the snapshots that hold a file, the latest first: those taken before risky changes and by backups, to compare the file with.",
-		"list versions"), func(ctx context.Context, in *pathQuery) (*versionsOutput, error) {
+		"list versions"), func(ctx context.Context, in *PathQuery) (*versionsOutput, error) {
 		f, err := m.begin(ctx, in.Account, PermRead)
 		if err != nil {
 			return nil, err
@@ -889,7 +890,9 @@ type trashItemInput struct {
 }
 
 type restoreInput struct {
-	trashItemInput
+	api.KeyedParams
+	AccountParam
+	Item string `path:"item" maxLength:"64" doc:"The item of the trash"`
 	Body struct {
 		To string `json:"to,omitempty" maxLength:"4096" doc:"Where it goes back to; where it was when left out"`
 	}

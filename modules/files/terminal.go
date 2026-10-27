@@ -203,7 +203,8 @@ type ticketOutput struct {
 	Body TerminalTicket
 }
 
-type terminalSize struct {
+// TerminalSize is a terminal's size.
+type TerminalSize struct {
 	Cols int `json:"cols,omitempty" minimum:"0" maximum:"1000" doc:"The terminal's width in columns; 80 when left out"`
 	Rows int `json:"rows,omitempty" minimum:"0" maximum:"1000" doc:"The terminal's height in rows; 24 when left out"`
 }
@@ -212,13 +213,13 @@ type openShellInput struct {
 	Body struct {
 		Account store.ID `json:"account" doc:"The account whose shell opens"`
 		Dir     string   `json:"dir,omitempty" maxLength:"1024" doc:"Where the shell starts, within the account's files; its folder when left out"`
-		terminalSize
+		TerminalSize
 	}
 }
 
 type openRootInput struct {
 	Body struct {
-		terminalSize
+		TerminalSize
 	}
 }
 
