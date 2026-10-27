@@ -207,14 +207,17 @@
             "type": "integer"
           },
           "dirs": {
+            "description": "Directories",
             "format": "int64",
             "type": "integer"
           },
           "files": {
+            "description": "Regular files",
             "format": "int64",
             "type": "integer"
           },
           "links": {
+            "description": "Symbolic links",
             "format": "int64",
             "type": "integer"
           },
@@ -4061,6 +4064,1072 @@
           "size",
           "modTime"
         ],
+        "type": "object"
+      },
+      "FilesArchiveResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "entry": {
+            "$ref": "#/components/schemas/FilesEntry",
+            "description": "The archive made, or the folder unpacked into"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ArchiveStats",
+            "description": "What was packed or unpacked"
+          }
+        },
+        "required": [
+          "entry",
+          "stats",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "FilesChmodInput": {
+        "additionalProperties": false,
+        "properties": {
+          "dirMode": {
+            "description": "The permission bits of the folders inside, when recursive",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fileMode": {
+            "description": "The permission bits of the files inside, when recursive",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "description": "The permission bits, such as 420 for 0644",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "The path within the account's files; the account's folder when empty",
+            "type": "string"
+          },
+          "recursive": {
+            "description": "Change what is inside a folder too: its files to fileMode and its folders to dirMode",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "FilesChmodResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "count": {
+            "description": "How many files and folders changed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skipped": {
+            "description": "How many files and folders inside were left as they were, since the account's user doesn't own them",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "FilesCopyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "What to copy, within the account's files",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where the copy goes: its path, not the folder it goes into",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "FilesCopyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "How many bytes were copied",
+            "format": "int64",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "entry": {
+            "$ref": "#/components/schemas/FilesEntry",
+            "description": "The copy"
+          },
+          "files": {
+            "description": "How many files were copied",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry",
+          "files",
+          "bytes",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "FilesEmptyTrashInput": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "Delete only what was put in the trash before this time",
+            "format": "date-time",
+            "type": "string"
+          },
+          "items": {
+            "description": "The items to delete for good; every item when left out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FilesEndSessionsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The account's slug",
+            "type": "string"
+          },
+          "logins": {
+            "description": "The logins whose sessions end; all of the account's when left out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "type": "object"
+      },
+      "FilesEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "description": "The group that owns it",
+            "type": "string"
+          },
+          "link": {
+            "description": "Where a symbolic link points; it isn't followed",
+            "type": "string"
+          },
+          "modTime": {
+            "description": "When it last changed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "mode": {
+            "description": "Its permission bits, such as 420 for 0644",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "The entry's name",
+            "examples": [
+              "index.php"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "description": "The user who owns it",
+            "type": "string"
+          },
+          "path": {
+            "description": "Its path within the account's files",
+            "examples": [
+              "sites/example.com/index.php"
+            ],
+            "type": "string"
+          },
+          "readable": {
+            "description": "Whether the account's user may read it",
+            "type": "boolean"
+          },
+          "size": {
+            "description": "Its size in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "description": "file, folder, link for a symbolic link, or other for devices, sockets and pipes",
+            "enum": [
+              "file",
+              "folder",
+              "link",
+              "other"
+            ],
+            "type": "string"
+          },
+          "writable": {
+            "description": "Whether the account's user may change it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "type",
+          "size",
+          "mode",
+          "modTime",
+          "readable",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "FilesFileContent": {
+        "additionalProperties": false,
+        "properties": {
+          "binary": {
+            "description": "Whether what was read looks like binary data rather than text",
+            "type": "boolean"
+          },
+          "content": {
+            "contentEncoding": "base64",
+            "description": "The bytes read, base64-encoded",
+            "type": "string"
+          },
+          "modTime": {
+            "description": "When the file last changed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The SHA-256 of the whole file, when the read covered all of it",
+            "type": "string"
+          },
+          "size": {
+            "description": "The whole file's size in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content",
+          "size",
+          "modTime"
+        ],
+        "type": "object"
+      },
+      "FilesFinishUploadInput": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "The permission bits of a new file, such as 420 for 0644; a file that is there keeps its own",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "Where the file goes, within the account's files",
+            "type": "string"
+          },
+          "pieces": {
+            "description": "How many pieces it has",
+            "format": "int64",
+            "type": "integer"
+          },
+          "replace": {
+            "description": "Replace a file that is there",
+            "type": "boolean"
+          },
+          "size": {
+            "description": "The whole file's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "upload": {
+            "description": "The upload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload",
+          "pieces",
+          "size",
+          "path"
+        ],
+        "type": "object"
+      },
+      "FilesListing": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "description": "What is in it, folders first, then by name",
+            "items": {
+              "$ref": "#/components/schemas/FilesEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "folder": {
+            "$ref": "#/components/schemas/FilesEntry",
+            "description": "The folder itself"
+          },
+          "path": {
+            "description": "The folder, within the account's files",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "Whether the folder has more entries than a listing shows",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "folder",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "FilesLoginInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The account's slug",
+            "type": "string"
+          },
+          "directory": {
+            "description": "The folder an SFTP login is kept to, within the account's files; all of them when empty",
+            "type": "string"
+          },
+          "keys": {
+            "description": "The SSH public keys that sign the login in",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "sftp for an SFTP user kept to its folder, shell for the account's shell",
+            "enum": [
+              "sftp",
+              "shell"
+            ],
+            "type": "string"
+          },
+          "locked": {
+            "description": "Let nobody sign in, whatever the password and keys",
+            "type": "boolean"
+          },
+          "login": {
+            "description": "The login's name: the account's slug, a dash and a name of its own",
+            "type": "string"
+          },
+          "password": {
+            "description": "An SFTP login's password, or a crypt(3) hash of it",
+            "type": "string"
+          },
+          "readOnly": {
+            "description": "Let an SFTP login read but not change files",
+            "type": "boolean"
+          },
+          "tunables": {
+            "$ref": "#/components/schemas/FilessshTunables",
+            "description": "Sessions, sign-in attempts, idle connections and logging, as hooks may change them"
+          }
+        },
+        "required": [
+          "account",
+          "login",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "FilesMakeDirInput": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "The permission bits of the folders made, such as 493 for 0755",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parents": {
+            "description": "Make the folders above it that aren't there too",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The path within the account's files; the account's folder when empty",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FilesMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "description": "The group that owns it",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The first lines that hold the text",
+            "items": {
+              "$ref": "#/components/schemas/FilesMatchLine"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "link": {
+            "description": "Where a symbolic link points; it isn't followed",
+            "type": "string"
+          },
+          "modTime": {
+            "description": "When it last changed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "mode": {
+            "description": "Its permission bits, such as 420 for 0644",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "The entry's name",
+            "examples": [
+              "index.php"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "description": "The user who owns it",
+            "type": "string"
+          },
+          "path": {
+            "description": "Its path within the account's files",
+            "examples": [
+              "sites/example.com/index.php"
+            ],
+            "type": "string"
+          },
+          "readable": {
+            "description": "Whether the account's user may read it",
+            "type": "boolean"
+          },
+          "size": {
+            "description": "Its size in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "description": "file, folder, link for a symbolic link, or other for devices, sockets and pipes",
+            "enum": [
+              "file",
+              "folder",
+              "link",
+              "other"
+            ],
+            "type": "string"
+          },
+          "writable": {
+            "description": "Whether the account's user may change it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "type",
+          "size",
+          "mode",
+          "modTime",
+          "readable",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "FilesMatchLine": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "description": "The line's number, from 1",
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The line, cut to 240 characters",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "text"
+        ],
+        "type": "object"
+      },
+      "FilesMoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "What to move, within the account's files",
+            "type": "string"
+          },
+          "replace": {
+            "description": "Replace a file that is where it goes",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "Where it goes, within the account's files: its new path, not the folder it goes into",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "FilesPackInput": {
+        "additionalProperties": false,
+        "properties": {
+          "dest": {
+            "description": "The archive to make, within the account's files",
+            "type": "string"
+          },
+          "dir": {
+            "description": "The folder the entries are in, within the account's files",
+            "type": "string"
+          },
+          "format": {
+            "description": "The archive's format",
+            "enum": [
+              "zip",
+              "tar.gz",
+              "tar.zst",
+              "tar"
+            ],
+            "type": "string"
+          },
+          "names": {
+            "description": "The entries of the folder the archive holds; all of them when left out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dest",
+          "format"
+        ],
+        "type": "object"
+      },
+      "FilesPathInput": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The path within the account's files; the account's folder when empty",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FilesReadInput": {
+        "additionalProperties": false,
+        "properties": {
+          "length": {
+            "description": "How many bytes to read, up to 4 MiB; 4 MiB when zero",
+            "format": "int64",
+            "type": "integer"
+          },
+          "offset": {
+            "description": "Where to start reading, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "The path within the account's files; the account's folder when empty",
+            "type": "string"
+          },
+          "version": {
+            "description": "A snapshot to read the file from, as files.Versions lists them; the file as it is now when empty",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FilesRemoveLoginInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The account's slug",
+            "type": "string"
+          },
+          "login": {
+            "description": "The login's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "login"
+        ],
+        "type": "object"
+      },
+      "FilesRestoreInput": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "description": "The item of the trash",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where it goes back to, within the account's files; where it was when empty",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      },
+      "FilesSSHStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "Whether the SSH server runs",
+            "type": "boolean"
+          },
+          "logins": {
+            "description": "How many logins of accounts Racksail keeps",
+            "format": "int64",
+            "type": "integer"
+          },
+          "problem": {
+            "description": "What the SSH server's check of its settings says, when they don't pass",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "logins"
+        ],
+        "type": "object"
+      },
+      "FilesSearchInput": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "How many results to return, up to 500; 200 when zero",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Part of the names to find, or a pattern with * and ?, ignoring case; any name when empty",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "path": {
+            "description": "The path within the account's files; the account's folder when empty",
+            "type": "string"
+          },
+          "text": {
+            "description": "Text the files must hold, ignoring case; any file when empty",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FilesSearchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "matches": {
+            "description": "What was found, in the order the folders were walked",
+            "items": {
+              "$ref": "#/components/schemas/FilesMatch"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scanned": {
+            "description": "How many files and folders it looked at",
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "Whether the search stopped before it looked at everything: it found as many as it returns, or looked at as much as one search does",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "matches",
+          "scanned"
+        ],
+        "type": "object"
+      },
+      "FilesSessionsEnded": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ended": {
+            "description": "How many sessions ended, or in check mode would end",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ended",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "FilesTrashEmptied": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "How many bytes they took, counting files directly in them",
+            "format": "int64",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "items": {
+            "description": "How many items were deleted for good",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "bytes",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "FilesTrashInput": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "Who deletes it, as the trash shows it",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "path": {
+            "description": "The path within the account's files; the account's folder when empty",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FilesTrashItem": {
+        "additionalProperties": false,
+        "properties": {
+          "deletedAt": {
+            "description": "When it was deleted",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedBy": {
+            "description": "Who deleted it",
+            "type": "string"
+          },
+          "id": {
+            "description": "The item, as restoring and deleting it for good name it",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where it was within the account's files",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its size in bytes; a folder's own entry only",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "description": "What it is",
+            "enum": [
+              "file",
+              "folder",
+              "link",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "type",
+          "size",
+          "deletedAt"
+        ],
+        "type": "object"
+      },
+      "FilesTrashListing": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "How many bytes the files directly in the trash's items take",
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "description": "What the trash holds, the latest first",
+            "items": {
+              "$ref": "#/components/schemas/FilesTrashItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "FilesUnpackInput": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "description": "The archive, within the account's files: zip, tar, tar.gz or tar.zst",
+            "type": "string"
+          },
+          "dest": {
+            "description": "The folder to unpack it into, within the account's files; made when it isn't there",
+            "type": "string"
+          },
+          "merge": {
+            "description": "Unpack into a folder that isn't empty, replacing files with the same names",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archive",
+          "dest"
+        ],
+        "type": "object"
+      },
+      "FilesVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The snapshot, as reading the file from it names it",
+            "type": "string"
+          },
+          "modTime": {
+            "description": "When the file had last changed when the snapshot was taken",
+            "format": "date-time",
+            "type": "string"
+          },
+          "size": {
+            "description": "The file's size in the snapshot",
+            "format": "int64",
+            "type": "integer"
+          },
+          "taken": {
+            "description": "When the snapshot was taken",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "taken",
+          "size",
+          "modTime"
+        ],
+        "type": "object"
+      },
+      "FilesVersionList": {
+        "additionalProperties": false,
+        "properties": {
+          "versions": {
+            "description": "The snapshots that hold the file, the latest first",
+            "items": {
+              "$ref": "#/components/schemas/FilesVersion"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "versions"
+        ],
+        "type": "object"
+      },
+      "FilesWriteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "contentEncoding": "base64",
+            "description": "The file's new contents, base64-encoded, up to 16 MiB",
+            "type": "string"
+          },
+          "create": {
+            "description": "Make a new file, refusing one that is there already",
+            "type": "boolean"
+          },
+          "expect": {
+            "description": "The SHA-256 of the contents the change started from; when the file has other contents now, nothing is written",
+            "type": "string"
+          },
+          "mode": {
+            "description": "The permission bits of a new file, such as 420 for 0644; a file that is there keeps its own",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "The path within the account's files; the account's folder when empty",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
+      "FilessshTunables": {
+        "additionalProperties": false,
+        "properties": {
+          "clientAliveCountMax": {
+            "description": "How many checks may go unanswered before the connection ends",
+            "format": "int64",
+            "type": "integer"
+          },
+          "clientAliveInterval": {
+            "description": "Seconds of silence after which the server checks the client is there; never when zero",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logLevel": {
+            "description": "How much the SSH server logs of the login's sign-ins",
+            "type": "string"
+          },
+          "maxAuthTries": {
+            "description": "How many sign-in attempts one connection has",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxSessions": {
+            "description": "How many sessions one connection may have",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unusedConnectionTimeout": {
+            "description": "Seconds a connection without sessions stays open; always when zero",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "FilesystemInput": {
@@ -34180,6 +35249,2489 @@
         ]
       }
     },
+    "/v1/ops/files.CheckSSH": {
+      "post": {
+        "operationId": "files.CheckSSH",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesSSHStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Check the SSH server",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Chmod": {
+      "post": {
+        "description": "Sets the permission bits of a file or folder, and with recursive of what is in a folder, as the account's user may: only of what the account's user owns. Set-ID bits are never set.",
+        "operationId": "files.Chmod",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesChmodInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesChmodResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Change the permissions of an account's files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Copy": {
+      "post": {
+        "description": "Copies a file, or a folder with everything in it, within an account's files as the account's user. Symbolic links are copied as links when they point within the account's files, and left out otherwise; nothing is ever followed.",
+        "operationId": "files.Copy",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesCopyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesCopyResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Copy an account's file or folder",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.EmptyTrash": {
+      "post": {
+        "description": "Deletes items of an account's trash for good: the ones named, those put there before a time, or all of them.",
+        "operationId": "files.EmptyTrash",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesEmptyTrashInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesTrashEmptied"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Empty an account's trash",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.EndSessions": {
+      "post": {
+        "description": "Ends the open SSH and SFTP sessions of some of an account's logins, or of all of them, as when the account is suspended.",
+        "operationId": "files.EndSessions",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesEndSessionsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesSessionsEnded"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "End the SSH sessions of an account's logins",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.EnsureLogin": {
+      "post": {
+        "description": "Makes a login share the user and group IDs of its account's user, with its password and keys, and the SSH server's settings for it: an SFTP login kept to its folder, mounted in a jail of its own, or the account's shell login, whose sign-ins join the account's sandbox. The SSH server checks its settings before it reloads them.",
+        "operationId": "files.EnsureLogin",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesLoginInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set up a login of an account",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.FinishUpload": {
+      "post": {
+        "description": "Puts the pieces of an upload together, in order, into a file of an account as its user, checks its size, and removes the pieces.",
+        "operationId": "files.FinishUpload",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesFinishUploadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put an uploaded file in an account's files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.List": {
+      "post": {
+        "description": "Lists a folder within an account's directory as the account's user would see it, without following symbolic links.",
+        "operationId": "files.List",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesPathInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesListing"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List a folder of an account's files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.ListTrash": {
+      "post": {
+        "operationId": "files.ListTrash",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesPathInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesTrashListing"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List an account's trash",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.MakeDir": {
+      "post": {
+        "description": "Makes a folder, and with parents the folders above it that are missing, as the account's user. A folder that is there is left as it is.",
+        "operationId": "files.MakeDir",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesMakeDirInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make a folder in an account's files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Move": {
+      "post": {
+        "description": "Moves or renames a file or folder within an account's files, as the account's user may.",
+        "operationId": "files.Move",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesMoveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Move or rename an account's file",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Pack": {
+      "post": {
+        "description": "Makes a zip or tar archive of entries of a folder of an account's files, as the account's user, without following symbolic links, which it keeps as links.",
+        "operationId": "files.Pack",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesPackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesArchiveResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Compress an account's files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Read": {
+      "post": {
+        "description": "Reads a file, or up to 4 MiB of it from an offset, as the account's user may, from the account's files or from a snapshot of them.",
+        "operationId": "files.Read",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesReadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesFileContent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read a file of an account",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Remove": {
+      "post": {
+        "description": "Deletes a file, or a folder with everything in it, without keeping it in the trash.",
+        "operationId": "files.Remove",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesPathInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete an account's file for good",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.RemoveLogin": {
+      "post": {
+        "description": "Ends a login's sessions, unmounts its folder from its jail, removes its keys and its settings for the SSH server and the login itself. The account's files stay as they are.",
+        "operationId": "files.RemoveLogin",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesRemoveLoginInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove a login of an account",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Restore": {
+      "post": {
+        "description": "Moves an item of the trash back to where it was, or elsewhere, refusing to replace what is there now.",
+        "operationId": "files.Restore",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesRestoreInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restore an account's file from the trash",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Search": {
+      "post": {
+        "description": "Finds files and folders below a folder of an account's files whose names match, or text files that hold some text, as the account's user may read them, without following symbolic links. It looks at up to 200,000 entries and 30 seconds.",
+        "operationId": "files.Search",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesSearchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesSearchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Search an account's files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Stat": {
+      "post": {
+        "operationId": "files.Stat",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesPathInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Describe a file of an account",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Trash": {
+      "post": {
+        "description": "Moves a file or folder into the trash at the top of the account's files, where it stays until it is restored or the trash is emptied, which happens on its own after the days the module's settings keep it.",
+        "operationId": "files.Trash",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesTrashInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesTrashItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put an account's file in the trash",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Unpack": {
+      "post": {
+        "description": "Unpacks a zip or tar archive within an account's files into a folder, as the account's user. Nothing in it can land outside the folder: names that climb out and links that point out are refused, and devices and set-ID bits are left out.",
+        "operationId": "files.Unpack",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesUnpackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesArchiveResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Extract an archive of an account",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Versions": {
+      "post": {
+        "description": "Lists the Btrfs snapshots Racksail took that hold a file of an account, such as those taken before risky changes and by backups, the latest first, so the file can be compared with how it was.",
+        "operationId": "files.Versions",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesPathInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesVersionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List the snapshots of an account's file",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/v1/ops/files.Write": {
+      "post": {
+        "description": "Writes a file whole, as the account's user, replacing it in one step so nothing sees half of it. A file that changed since the contents the change started from is left alone.",
+        "operationId": "files.Write",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesWriteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Save a file of an account",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/v1/ops/hosting.AccountQuota": {
       "post": {
         "description": "Sets the Btrfs quota of an account's files, /srv/racksail/accounts/\u003cslug\u003e, making the still empty directory of a new account a subvolume of its own first. Files that aren't a subvolume of their own are left as they are, and the answer says the quota isn't enforced there.",
@@ -44313,6 +47865,81 @@
           }
         },
         "summary": "Stream a Btrfs snapshot",
+        "tags": [
+          "streams"
+        ]
+      }
+    },
+    "/v1/streams/Terminal": {
+      "post": {
+        "description": "Upgrades the connection, with Upgrade: racksail-terminal, to a shell in an account's sandbox, which the account's shell host starts as its user, or without an account to the server's sign-in prompt, where an admin signs in with a user of the server. The agent then sends what the terminal shows; the panel sends frames of a type byte, i for what is typed or r for the terminal's size as two big-endian 16-bit numbers, columns then rows, after the frame's length as a big-endian 32-bit number.",
+        "operationId": "streamTerminal",
+        "parameters": [
+          {
+            "description": "The slug of the account whose shell opens; empty for the server's sign-in prompt",
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The terminal's width in columns",
+            "in": "query",
+            "name": "cols",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The terminal's height in rows",
+            "in": "query",
+            "name": "rows",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The terminal type, xterm-256color when empty",
+            "in": "query",
+            "name": "term",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Where an account's shell starts, relative to the account's directory",
+            "in": "query",
+            "name": "dir",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The address the person connected from",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The terminal, on the upgraded connection"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Open a terminal",
         "tags": [
           "streams"
         ]
