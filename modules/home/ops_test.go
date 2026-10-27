@@ -457,6 +457,16 @@ func TestHeadscaleOperations(t *testing.T) {
 	if !user.Changed || user.ID == 0 {
 		t.Fatalf("adding ann: %+v", user)
 	}
+	// A display name that looks like a flag is still the display name.
+	mc.step(t, false, EnsureHeadscaleUser.Step(HeadscaleUserInput{Name: "bob", DisplayName: "--force"}))
+	state, err := loadHeadscale(context.Background(), mc.m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Users) != 2 || state.Users[0].DisplayName != "Ann" || state.Users[0].Email != "ann@example.com" || state.Users[1].DisplayName != "--force" {
+		t.Errorf("Headscale's users: %+v", state.Users)
+	}
+	mc.step(t, false, RemoveHeadscaleUser.Step(HeadscaleNameInput{Name: "bob"}))
 	res = mc.step(t, false, EnsureHeadscaleUser.Step(HeadscaleUserInput{Name: "ann"}))
 	again := HeadscaleUserOutput{}
 	_ = json.Unmarshal(res.Output, &again)

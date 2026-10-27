@@ -283,6 +283,11 @@ func simHeadscale(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 	var words []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		// A flag may carry its value after an equals sign, as cobra reads it.
+		if name, value, ok := strings.Cut(a, "="); ok && strings.HasPrefix(name, "--") {
+			flags[name] = value
+			continue
+		}
 		switch a {
 		case "--reusable", "--ephemeral", "--force":
 			flags[a] = "true"

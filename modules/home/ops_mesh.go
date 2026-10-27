@@ -374,12 +374,14 @@ var EnsureHeadscaleUser = agent.Register(agent.Def[HeadscaleUserInput, Headscale
 		if env.Check {
 			return HeadscaleUserOutput{Result: agent.Changed(effect)}, nil
 		}
+		// Values go with their flags, so one that starts with a dash is
+		// never read as a flag of its own.
 		args := []string{"users", "create", in.Name}
 		if in.DisplayName != "" {
-			args = append(args, "--display-name", in.DisplayName)
+			args = append(args, "--display-name="+in.DisplayName)
 		}
 		if in.Email != "" {
-			args = append(args, "--email", in.Email)
+			args = append(args, "--email="+in.Email)
 		}
 		var made hsUser
 		if err := headscale(ctx, env, &made, args...); err != nil {
