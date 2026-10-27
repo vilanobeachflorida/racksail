@@ -13,7 +13,7 @@ The server's own apps run in **Docker Engine**, or in **Podman** when you choose
 
 An account's apps always run in the account's own **rootless Podman**, as the account's user, inside the account's slice, so they share the account's CPU and memory limits and never see other accounts' containers. It is set up the first time the account runs a container. An account's apps can't have the server's graphics, its devices, every privilege or the server's own network, and they mount directories of the account only.
 
-On a server that sells hosting with the **Hosting business** module, an account runs apps and stacks only while its hosting plan includes container images. Installing an app or a stack for an account whose plan leaves them out is refused, and so is starting one that is stopped, whether with **Start** or by changing its settings. What an account ran before it moved to such a plan keeps running, and its settings can still change, until someone stops it. No plan holds back an account without hosting, nor any account of a server without the Hosting business module.
+On a server that sells hosting with the **Hosting business** module, an account installs and starts apps and stacks only on a hosting plan that includes container images. Installing an app or a stack for an account whose plan leaves them out is refused, and so is starting one that is stopped, whether with **Start** or by changing its settings. What an account ran before it moved to such a plan keeps running, and its settings can still change, until someone stops it. No plan holds back an account without hosting, nor any account of a server without the Hosting business module.
 
 ## Installing an app
 
