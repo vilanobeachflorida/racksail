@@ -57,6 +57,8 @@ A record without a TTL has the zone's, which is the server's default of an hour 
 
 Nothing changes while you edit. A bar at the bottom counts what you added, changed and deleted; **Review changes** shows them as one change, which you apply in one go and can undo in one go from the zone's **History** tab. If someone else changes the zone's records meanwhile, the editor says so and offers to load them.
 
+The **History** tab lists the changes to the zone's records and settings, newest first, as far back as the panel keeps them, with who made each and **Undo** for those that can still be undone. **Show older changes** reads further back.
+
 ### The linter
 
 The editor checks the records as you type, the way Knot DNS and resolvers would read them. Errors are what the zone would refuse to serve, and you fix them before applying; warnings are worth a look but may be meant. It finds, among others:

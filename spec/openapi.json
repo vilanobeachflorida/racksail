@@ -2451,7 +2451,7 @@
         "additionalProperties": false,
         "properties": {
           "changes": {
-            "description": "The change sets, newest first",
+            "description": "The change sets on this page, newest first",
             "items": {
               "$ref": "#/components/schemas/DnsZoneChange"
             },
@@ -2459,6 +2459,10 @@
               "array",
               "null"
             ]
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one. A page can be short, or empty, and still have one after it",
+            "type": "string"
           }
         },
         "required": [
@@ -65484,7 +65488,7 @@
     },
     "/api/v1/dns/zones/{id}/changes": {
       "get": {
-        "description": "Lists the change sets that changed a zone's settings or records, newest first, from those the panel keeps; each can be opened and undone from the change sets' own operations.",
+        "description": "Lists the change sets that changed a zone's settings or records, newest first, from those the panel keeps; each can be opened and undone from the change sets' own operations. Each page looks through a share of the panel's change sets, so a page can be short, or empty, and still have one after it: carry on with next until it is empty.",
         "operationId": "listDnsZoneChanges",
         "parameters": [
           {
@@ -65495,6 +65499,29 @@
             "schema": {
               "description": "The zone's ID",
               "type": "string"
+            }
+          },
+          {
+            "description": "Continues the list where the page before it ended, as its next says",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Continues the list where the page before it ended, as its next says",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many change sets to return at most; 25 when left out",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "How many change sets to return at most; 25 when left out",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],

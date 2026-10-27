@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ChangeOptions } from "@/app/screens/resources/api";
 import { resourcesKey, useResourceUpdates } from "@/app/screens/resources/queries";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
@@ -180,20 +180,29 @@ export function useConnections() {
   });
 }
 
-/** The change sets that changed a zone or its records, newest first. */
+/** How many change sets a page of a zone's history asks for. */
+export const historyPage = 25;
+
+/**
+ * The change sets that changed a zone or its records, newest first, a page
+ * at a time. Each page looks through a share of the panel's change sets, so
+ * one can come back short, or empty, and still have another after it.
+ */
 export function useZoneChanges(zone: string) {
   const api = useApi();
   // A new change set changes the zone's records or settings, whose notices say so.
   useResourceUpdates(kinds.zone, zone);
   useResourceUpdates(kinds.record);
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: [...resourcesKey(kinds.zone), "dns", "changes", zone],
-    queryFn: async () => {
-      const body = await unwrap(
-        api.GET("/api/v1/dns/zones/{id}/changes", { params: { path: { id: zone } } }),
-      );
-      return body.changes ?? [];
-    },
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/v1/dns/zones/{id}/changes", {
+          params: { path: { id: zone }, query: { limit: historyPage, ...at(pageParam) } },
+        }),
+      ),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next || undefined,
   });
 }
 

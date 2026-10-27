@@ -665,6 +665,42 @@ describe("a zone's history", () => {
     expect(screen.getByText("Dana")).toBeInTheDocument();
     // Only what is applied can be undone.
     expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Show older changes" })).toBeNull();
+  });
+
+  it("reads further back past pages that found none of the zone's, and on when asked", async () => {
+    const change = (n: number) => ({
+      id: `chg_01jq00000000000000000000${String(n).padStart(2, "0")}`,
+      title: `Change ${n}`,
+      state: "applied",
+      changes: 1,
+      createdAt: "2026-10-14T09:30:00Z",
+    });
+    // A page of the newest, one that found nothing of the zone's, then
+    // the oldest, which the person asks for.
+    const pages: Record<string, unknown> = {
+      "": { changes: Array.from({ length: 24 }, (_, i) => change(60 - i)), next: "a" },
+      a: { changes: [], next: "b" },
+      b: { changes: [change(30)], next: "c" },
+      c: { changes: [change(10)] },
+    };
+    const { api, sent } = panel({
+      [`GET /api/v1/dns/zones/${zoneId}/changes`]: (request) =>
+        json(pages[new URL(request.url).searchParams.get("cursor") ?? ""]),
+    });
+    const user = userEvent.setup();
+    render(`/dns/zones/${zoneId}/history`, api);
+    // A page's worth: the 24 of the first page and the one past the empty page.
+    expect(await screen.findByRole("link", { name: "Change 30" })).toBeInTheDocument();
+    const asked = () =>
+      sent.filter((s) => s.path === `/api/v1/dns/zones/${zoneId}/changes`).map((s) => s.search);
+    expect(asked()).toEqual(["?limit=25", "?limit=25&cursor=a", "?limit=25&cursor=b"]);
+    expect(screen.queryByRole("link", { name: "Change 10" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show older changes" }));
+    expect(await screen.findByRole("link", { name: "Change 10" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Show older changes" })).toBeNull(),
+    );
   });
 });
 

@@ -4077,7 +4077,7 @@ export interface paths {
         };
         /**
          * List a zone's changes
-         * @description Lists the change sets that changed a zone's settings or records, newest first, from those the panel keeps; each can be opened and undone from the change sets' own operations.
+         * @description Lists the change sets that changed a zone's settings or records, newest first, from those the panel keeps; each can be opened and undone from the change sets' own operations. Each page looks through a share of the panel's change sets, so a page can be short, or empty, and still have one after it: carry on with next until it is empty.
          */
         get: operations["listDnsZoneChanges"];
         put?: never;
@@ -11916,8 +11916,10 @@ export interface components {
             next?: string;
         };
         ChangesOutputBody: {
-            /** @description The change sets, newest first */
+            /** @description The change sets on this page, newest first */
             changes: components["schemas"]["DnsZoneChange"][] | null;
+            /** @description The cursor of the next page; empty on the last one. A page can be short, or empty, and still have one after it */
+            next?: string;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         ChannelSpec: {
@@ -42269,7 +42271,12 @@ export interface operations {
     };
     listDnsZoneChanges: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Continues the list where the page before it ended, as its next says */
+                cursor?: string;
+                /** @description How many change sets to return at most; 25 when left out */
+                limit?: number;
+            };
             header?: never;
             path: {
                 /** @description The zone's ID */

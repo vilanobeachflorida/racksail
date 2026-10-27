@@ -160,11 +160,28 @@ type ZoneChange struct {
 	CreatedAt time.Time       `json:"createdAt" doc:"When it was made"`
 }
 
+type changesInput struct {
+	ID     store.ID `path:"id" doc:"The zone's ID"`
+	Cursor string   `query:"cursor" doc:"Continues the list where the page before it ended, as its next says"`
+	Limit  int      `query:"limit" minimum:"0" maximum:"100" doc:"How many change sets to return at most; 25 when left out"`
+}
+
 type changesOutput struct {
 	Body struct {
-		Changes []ZoneChange `json:"changes" doc:"The change sets, newest first"`
+		Changes []ZoneChange `json:"changes" doc:"The change sets on this page, newest first"`
+		Next    string       `json:"next,omitempty" doc:"The cursor of the next page; empty on the last one. A page can be short, or empty, and still have one after it"`
 	}
 }
+
+// changesLimit is how many change sets a page of a zone's history has
+// unless it asks for another number.
+const changesLimit = 25
+
+// changesScan is how many of the panel's change sets one page of a zone's
+// history looks through at most, whatever it finds of the zone among them,
+// so a page of a quiet zone's history is quick to answer however many
+// change sets the panel keeps; the next page carries on from there.
+const changesScan = 500
 
 // RegisterAPI implements modules.APIProvider.
 func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
@@ -392,18 +409,19 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "listDnsZoneChanges", Method: http.MethodGet, Path: api.Prefix + "/dns/zones/{id}/changes",
 		Summary: "List a zone's changes",
 		Description: "Lists the change sets that changed a zone's settings or records, newest first, from those the panel keeps; each can be " +
-			"opened and undone from the change sets' own operations.",
-	}, read("changes")), func(ctx context.Context, in *zoneInput) (*changesOutput, error) {
+			"opened and undone from the change sets' own operations. Each page looks through a share of the panel's change sets, so a page " +
+			"can be short, or empty, and still have one after it: carry on with next until it is empty.",
+	}, read("changes")), func(ctx context.Context, in *changesInput) (*changesOutput, error) {
 		z, err := zoneOf(ctx, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		list, err := m.zoneChanges(ctx, svc, z)
+		list, next, err := m.zoneChanges(ctx, svc, z, in.Cursor, in.Limit)
 		if err != nil {
 			return nil, err
 		}
 		out := &changesOutput{}
-		out.Body.Changes = list
+		out.Body.Changes, out.Body.Next = list, next
 		return out, nil
 	})
 }
@@ -695,12 +713,18 @@ func (m *Module) reverseRequest(ctx context.Context, svc *modules.Services, scop
 	return changeset.Request{Title: "Create the reverse zone " + name, Changes: changes}, nil
 }
 
-// zoneChanges finds the kept change sets that changed a zone or its
-// records, among the latest ones, and those the caller may see in full.
-func (m *Module) zoneChanges(ctx context.Context, svc *modules.Services, z *store.Object[ZoneSpec, ZoneStatus]) ([]ZoneChange, error) {
+// zoneChanges finds a page of the kept change sets that changed a zone or
+// its records and that the caller may see in full, newest first, from
+// where cursor says the page before ended. It looks through changesScan of
+// the panel's change sets at most, and returns the cursor of the page
+// after it unless it reached the oldest.
+func (m *Module) zoneChanges(ctx context.Context, svc *modules.Services, z *store.Object[ZoneSpec, ZoneStatus], cursor string, limit int) ([]ZoneChange, string, error) {
 	actor, err := api.Actor(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if limit <= 0 || limit > 100 {
+		limit = changesLimit
 	}
 	about := func(c changeset.ResourceChange) bool {
 		if c.ID == z.ID {
@@ -717,40 +741,65 @@ func (m *Module) zoneChanges(ctx context.Context, svc *modules.Services, z *stor
 		}
 		return false
 	}
-	var out []ZoneChange
-	q := changeset.ListQuery{Limit: 100}
-	for page := 0; page < 20 && len(out) < 50; page++ {
+	// Whole scopes the caller may read a kind in, so the changes of a
+	// large import aren't each asked about.
+	readable := map[string]bool{}
+	visible := func(cs *changeset.ChangeSet) bool {
+		for _, c := range cs.Changes {
+			perm := api.ReadPermission(c.Kind)
+			key := string(perm) + "\x00" + c.Scope.String()
+			if ok, known := readable[key]; !known {
+				ok = svc.Authorizer.Authorize(ctx, actor, perm, auth.Target{Scope: c.Scope}) == nil
+				readable[key] = ok
+				if ok {
+					continue
+				}
+			} else if ok {
+				continue
+			}
+			if svc.Authorizer.Authorize(ctx, actor, perm, auth.Target{Scope: c.Scope, Object: c.ID}) != nil {
+				return false
+			}
+		}
+		return true
+	}
+	scan := changesScan
+	if m.historyScan > 0 {
+		scan = m.historyScan
+	}
+	out := []ZoneChange{}
+	q := changeset.ListQuery{Cursor: cursor, Limit: 100}
+	scanned := 0
+	for {
 		list, next, err := svc.Pipeline.List(ctx, q)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		for _, cs := range list {
-			n, visible := 0, true
+		for i, cs := range list {
+			scanned++
+			n := 0
 			for _, c := range cs.Changes {
 				if about(c) {
 					n++
 				}
-				perm := api.ReadPermission(c.Kind)
-				if svc.Authorizer.Authorize(ctx, actor, perm, auth.Target{Scope: c.Scope, Object: c.ID}) != nil {
-					visible = false
+			}
+			if n > 0 && visible(cs) {
+				zc := ZoneChange{ID: cs.ID, Title: cs.Title, State: cs.State, Changes: n, UndoOf: cs.UndoOf, CreatedAt: cs.CreatedAt}
+				if cs.Actor != nil {
+					zc.Actor = cs.Actor.Name
 				}
+				out = append(out, zc)
 			}
-			if n == 0 || !visible {
-				continue
+			if len(out) == limit || scanned == scan {
+				if i == len(list)-1 && next == "" {
+					return out, "", nil
+				}
+				return out, store.EncodeCursor(cs.ID), nil
 			}
-			zc := ZoneChange{ID: cs.ID, Title: cs.Title, State: cs.State, Changes: n, UndoOf: cs.UndoOf, CreatedAt: cs.CreatedAt}
-			if cs.Actor != nil {
-				zc.Actor = cs.Actor.Name
-			}
-			out = append(out, zc)
 		}
 		if next == "" {
-			break
+			return out, "", nil
 		}
 		q.Cursor = next
 	}
-	if out == nil {
-		out = []ZoneChange{}
-	}
-	return out, nil
 }

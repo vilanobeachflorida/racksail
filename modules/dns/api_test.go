@@ -3,8 +3,10 @@ package dns
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +137,63 @@ func TestImportFromAZoneFile(t *testing.T) {
 	}
 	if err := json.Unmarshal(resp.Body.Bytes(), &changes); err != nil || len(changes.Changes) != 2 || changes.Changes[1].Changes != 12 || changes.Changes[0].Changes != 11 {
 		t.Errorf("the zone's changes: %s %v", resp.Body, err)
+	}
+}
+
+// A zone's history pages through every change set the panel keeps, those
+// of other zones in between included, without leaving any of its own out.
+func TestZoneHistoryPages(t *testing.T) {
+	e, m, a := apiEnv(t, newFakeNet())
+	scope := e.Account(t)
+	zc, other := zoneChange(t, scope, ZoneSpec{Name: "example.com"}), zoneChange(t, scope, ZoneSpec{Name: "example.org"})
+	created := e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+	e.MustApply(t, changeset.Request{Title: "Create example.org", Changes: []changeset.Change{other}})
+	want := []store.ID{created.ID}
+	for i := range 4 {
+		for j, z := range []changeset.Change{zc, other, other} {
+			cs := e.MustApply(t, changeset.Request{Title: "Add a record", Changes: []changeset.Change{
+				recordChange(t, scope, RecordSpec{Zone: z.ID, Name: fmt.Sprintf("host%d", i), Type: TypeA, Value: fmt.Sprintf("203.0.113.%d", 40+j)}),
+			}})
+			if z.ID == zc.ID {
+				want = append(want, cs.ID)
+			}
+		}
+	}
+	slices.Reverse(want)
+	// Each page looks through three change sets, so some come back short.
+	m.historyScan = 3
+	var got []store.ID
+	cursor, pages := "", 0
+	for {
+		resp := a.Get("/api/v1/dns/zones/" + string(zc.ID) + "/changes?limit=2&cursor=" + url.QueryEscape(cursor))
+		var page struct {
+			Changes []ZoneChange `json:"changes"`
+			Next    string       `json:"next"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil || resp.Code != http.StatusOK {
+			t.Fatalf("a page of the history: %d %s", resp.Code, resp.Body)
+		}
+		if len(page.Changes) > 2 {
+			t.Errorf("a page of %d change sets", len(page.Changes))
+		}
+		for _, c := range page.Changes {
+			got = append(got, c.ID)
+		}
+		pages++
+		if page.Next == "" || pages > 20 {
+			break
+		}
+		cursor = page.Next
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the history lists %v, want %v", got, want)
+	}
+	if pages < len(want)/2+1 {
+		t.Errorf("the history came in %d pages", pages)
+	}
+	resp := a.Get("/api/v1/dns/zones/" + string(zc.ID) + "/changes?cursor=nonsense")
+	if resp.Code != http.StatusBadRequest {
+		t.Errorf("a cursor of nothing: %d %s", resp.Code, resp.Body)
 	}
 }
 
