@@ -48,18 +48,25 @@ export async function getStats(
   return body.containers ?? [];
 }
 
+/** What the last check, or one now, found of an app's or a stack's images. */
+export interface Updates {
+  updates: UpdateCheck[];
+  /** Whether an update takes a snapshot of the data first, as while the Backups module is on. */
+  snapshots: boolean;
+}
+
 export async function getUpdates(
   api: ApiClient,
   workload: Workload,
   id: string,
   check: boolean,
-): Promise<UpdateCheck[]> {
+): Promise<Updates> {
   const params = { params: { path: { id }, query: check ? { check: true } : {} } };
   const body =
     workload === "apps"
       ? await unwrap(api.GET("/api/v1/containers/apps/{id}/updates", params))
       : await unwrap(api.GET("/api/v1/containers/stacks/{id}/updates", params));
-  return body.updates ?? [];
+  return { updates: body.updates ?? [], snapshots: body.snapshots };
 }
 
 export function parseCompose(

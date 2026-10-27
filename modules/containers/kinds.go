@@ -439,7 +439,7 @@ type (
 		Service string `json:"service,omitempty" doc:"For a stack, the service to roll back; every service that moved when left out"`
 		// RestoreData also puts the data back as the snapshot before the
 		// last update has it.
-		RestoreData bool `json:"restoreData,omitempty" doc:"Whether the app's data also goes back to the snapshot taken before its last update"`
+		RestoreData bool `json:"restoreData,omitempty" doc:"Whether the app's data also goes back to the snapshot taken before its last update, which the Backups module takes while it is on"`
 	}
 	// UpdateOutput says what an update did.
 	UpdateOutput struct {
@@ -456,7 +456,7 @@ var (
 		Description: "A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. " +
 			"The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. " +
 			"Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, " +
-			"with a snapshot of the app's data before each update and rollback after.",
+			"with rollback after an update and, while the Backups module is on, a snapshot of the app's data before it.",
 		Indexes: []store.Index{
 			{Name: "name", Path: "name", Unique: true, PerScope: true, Conflict: ErrNameTaken},
 			{Name: "image", Path: "image"},
@@ -466,11 +466,11 @@ var (
 			{Name: "stop", Title: "Stop", Summary: "Stop the app", Description: "Stops the app's container and keeps it stopped, its data kept, until it is started again.", Risk: store.RiskMedium, Reversible: true},
 			{Name: "restart", Title: "Restart", Summary: "Restart the app", Description: "Stops the app's container and starts it again.", Risk: store.RiskMedium},
 			{Name: "apply_update", Title: "Update", Summary: "Update the app to its image's newest version",
-				Description: "Pulls the newest image of the app's tag, the one the last check found when there was one, takes a snapshot of the app's data, " +
-					"and starts the app on the new image. The image it ran before is kept to roll back to.",
+				Description: "Pulls the newest image of the app's tag, the one the last check found when there was one, and starts the app on the new image, " +
+					"after a snapshot of the app's data while the Backups module is on. The image it ran before is kept to roll back to.",
 				Risk: store.RiskMedium, Long: true, Output: UpdateOutput{}},
 			{Name: "roll_back", Title: "Roll back", Summary: "Go back to the image the app ran before an update",
-				Description: "Pins the app to the image it ran before, or to the digest given, and optionally puts its data back as the snapshot before the last update had it.",
+				Description: "Pins the app to the image it ran before, or to the digest given, and optionally puts its data back as the snapshot taken before the last update had it, when there is one.",
 				Risk:        store.RiskMedium, Reversible: true, Input: RollbackInput{}},
 		},
 		Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskHigh},
@@ -508,10 +508,10 @@ var (
 			{Name: "stop", Title: "Stop", Summary: "Stop the stack", Description: "Stops every service of the stack, keeping their data, until it is started again.", Risk: store.RiskMedium, Reversible: true},
 			{Name: "restart", Title: "Restart", Summary: "Restart the stack", Description: "Stops every service of the stack and starts them again.", Risk: store.RiskMedium},
 			{Name: "apply_update", Title: "Update", Summary: "Update the stack's services to their images' newest versions",
-				Description: "Pulls the newest image of every service, takes a snapshot of the stack's data, and starts the services that moved on their new images.",
+				Description: "Pulls the newest image of every service and starts the services that moved on their new images, after a snapshot of the stack's data while the Backups module is on.",
 				Risk:        store.RiskMedium, Long: true, Output: UpdateOutput{}},
 			{Name: "roll_back", Title: "Roll back", Summary: "Go back to the images the stack's services ran before an update",
-				Description: "Pins services to the images they ran before, or one service to the digest given, and optionally puts the stack's data back as the snapshot before the last update had it.",
+				Description: "Pins services to the images they ran before, or one service to the digest given, and optionally puts the stack's data back as the snapshot taken before the last update had it, when there is one.",
 				Risk:        store.RiskMedium, Reversible: true, Input: RollbackInput{}},
 		},
 		Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskHigh},

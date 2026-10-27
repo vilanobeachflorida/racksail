@@ -22,7 +22,7 @@
   "containers.route.stack": "Compose stack",
   "containers.route.addStack": "Add a compose stack",
   "containers.inbox.update_available": "An update for {name} is out",
-  "containers.inbox.update_available.message": "A newer image of {image} is out. Update the app to run it; a snapshot of its data is taken first.",
+  "containers.inbox.update_available.message": "{snapshot, select, yes {A newer image of {image} is out. Update the app to run it; a snapshot of its data is taken first.} other {A newer image of {image} is out. Update the app to run it.}}",
   "containers.inbox.stack_update_available": "Updates for the stack {name} are out",
   "containers.inbox.stack_update_available.message": "Newer images of {services} are out.",
   "containers.kinds.app.title": "App",

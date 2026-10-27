@@ -94,10 +94,24 @@ func TestAPIReadsWhatAppsDo(t *testing.T) {
 	if code := call(t, http.MethodGet, base+"/apps/"+string(id)+"/stats", nil, &stats); code != http.StatusOK || len(stats.Containers) != 1 || stats.Containers[0].Container != "web" {
 		t.Errorf("stats %d: %+v", code, stats)
 	}
-	var updates struct{ Updates []UpdateCheck }
+	var updates struct {
+		Updates   []UpdateCheck
+		Snapshots bool
+	}
 	if code := call(t, http.MethodGet, base+"/apps/"+string(id)+"/updates?check=true", nil, &updates); code != http.StatusOK || len(updates.Updates) != 1 || updates.Updates[0].Available {
 		t.Errorf("updates %d: %+v", code, updates)
 	}
+	// The backups module is on, so an update takes a snapshot first, and
+	// without it none.
+	if !updates.Snapshots {
+		t.Error("the updates say no snapshot is taken while the backups module is on")
+	}
+	e.SetAvailable(t, "backups", false)
+	updates.Snapshots = true
+	if code := call(t, http.MethodGet, base+"/apps/"+string(id)+"/updates", nil, &updates); code != http.StatusOK || updates.Snapshots {
+		t.Errorf("updates without the backups module %d: %+v", code, updates)
+	}
+	e.SetAvailable(t, "backups", true)
 	var images struct {
 		Engine  string
 		Running bool

@@ -805,13 +805,13 @@ export interface paths {
         };
         /**
          * List apps
-         * @description A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after. Lists the apps you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with rollback after an update and, while the Backups module is on, a snapshot of the app's data before it. Lists the apps you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listContainersApps"];
         put?: never;
         /**
          * Create an app
-         * @description A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with rollback after an update and, while the Backups module is on, a snapshot of the app's data before it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createContainersApp"];
         delete?: never;
@@ -829,7 +829,7 @@ export interface paths {
         };
         /**
          * Get an app
-         * @description Returns one app: its settings (spec), and what Racksail last saw of it (status). A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after.
+         * @description Returns one app: its settings (spec), and what Racksail last saw of it (status). A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with rollback after an update and, while the Backups module is on, a snapshot of the app's data before it.
          */
         get: operations["getContainersApp"];
         /**
@@ -859,7 +859,7 @@ export interface paths {
         put?: never;
         /**
          * Update the app to its image's newest version
-         * @description Pulls the newest image of the app's tag, the one the last check found when there was one, takes a snapshot of the app's data, and starts the app on the new image. The image it ran before is kept to roll back to. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Pulls the newest image of the app's tag, the one the last check found when there was one, and starts the app on the new image, after a snapshot of the app's data while the Backups module is on. The image it ran before is kept to roll back to. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["applyUpdateContainersApp"];
         delete?: never;
@@ -899,7 +899,7 @@ export interface paths {
         put?: never;
         /**
          * Go back to the image the app ran before an update
-         * @description Pins the app to the image it ran before, or to the digest given, and optionally puts its data back as the snapshot before the last update had it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         * @description Pins the app to the image it ran before, or to the digest given, and optionally puts its data back as the snapshot taken before the last update had it, when there is one. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["rollBackContainersApp"];
         delete?: never;
@@ -1375,7 +1375,7 @@ export interface paths {
         put?: never;
         /**
          * Update the stack's services to their images' newest versions
-         * @description Pulls the newest image of every service, takes a snapshot of the stack's data, and starts the services that moved on their new images. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Pulls the newest image of every service and starts the services that moved on their new images, after a snapshot of the stack's data while the Backups module is on. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["applyUpdateContainersStack"];
         delete?: never;
@@ -1415,7 +1415,7 @@ export interface paths {
         put?: never;
         /**
          * Go back to the images the stack's services ran before an update
-         * @description Pins services to the images they ran before, or one service to the digest given, and optionally puts the stack's data back as the snapshot before the last update had it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         * @description Pins services to the images they ran before, or one service to the digest given, and optionally puts the stack's data back as the snapshot taken before the last update had it, when there is one. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["rollBackContainersStack"];
         delete?: never;
@@ -12203,7 +12203,7 @@ export interface components {
              */
             time: string;
         };
-        /** @description App: A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after. */
+        /** @description App: A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with rollback after an update and, while the Backups module is on, a snapshot of the app's data before it. */
         ContainersApp: {
             /**
              * Format: date-time
@@ -13185,7 +13185,7 @@ export interface components {
         ContainersRollbackInput: {
             /** @description The digest to go back to; the one the app ran before when left out */
             digest?: string;
-            /** @description Whether the app's data also goes back to the snapshot taken before its last update */
+            /** @description Whether the app's data also goes back to the snapshot taken before its last update, which the Backups module takes while it is on */
             restoreData?: boolean;
             /** @description For a stack, the service to roll back; every service that moved when left out */
             service?: string;
@@ -26653,6 +26653,8 @@ export interface components {
             unprotected?: string[] | null;
         };
         UpdatesOutputBody: {
+            /** @description Whether an update takes a snapshot of the data first, as it does while the Backups module is on */
+            snapshots: boolean;
             /** @description Each image and whether a newer one is out */
             updates: components["schemas"]["ContainersUpdateCheck"][] | null;
         };

@@ -3,7 +3,7 @@ title: "Containers"
 description: "Container apps, compose stacks, images, networks, volumes and app updates."
 ---
 
-The containers module runs software that ships as container images: media servers such as Jellyfin or Plex, Home Assistant, Nextcloud, Paperless and anything else on Docker Hub, GitHub's registry or your own. It runs single-image **apps** and **compose stacks** made from any `docker-compose.yml`, keeps their data where backups find it, publishes their web interfaces with HTTPS, and checks their images for updates, with a snapshot of the data before each update and a way back after.
+The containers module runs software that ships as container images: media servers such as Jellyfin or Plex, Home Assistant, Nextcloud, Paperless and anything else on Docker Hub, GitHub's registry or your own. It runs single-image **apps** and **compose stacks** made from any `docker-compose.yml`, keeps their data where backups find it, publishes their web interfaces with HTTPS, and checks their images for updates, with a way back after each update and, while the Backups module is on, a snapshot of the data before it.
 
 Find it under **Containers** in the panel. The screen lists the apps and stacks, what each is doing, whether an update is waiting and where its web interface is. Every change, installing an app as much as stopping one, is previewed before it applies and can be undone like any other.
 
@@ -117,7 +117,7 @@ Choose an app in the list to open its screen. Its header says what it is doing a
 - **Logs**: the output of its containers as they write it, the last 200 lines first. Pause it to read, filter it, or follow one service of a stack.
 - **Console**: a shell in the running container, `sh`, `bash` or `ash`, as the container's user or one you name. It needs the `containers.app.exec` permission and that you have confirmed it's you recently, and each shell opened is recorded in the audit log.
 - **Usage**: the CPU, memory, network, disk and processes of each running container, measured again every few seconds.
-- **Updates**: what the last check found, a check on demand, update and roll back.
+- **Updates**: what the last check found, a check on demand, update and roll back, and whether an update takes a snapshot of the data first.
 - **Settings**: the same settings as when it was installed, to change. Its name can't change. Secret variables are never shown: leave them empty to keep them, type them all again to replace them, or remove them. Changing the settings starts the container again with them, and its data stays. If someone else changes the app while you edit, the screen says so and starts you again from their settings rather than undo their change.
 - **History** and **Events**: every version of its settings, with undo, and what happened to it.
 

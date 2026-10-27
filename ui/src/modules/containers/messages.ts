@@ -294,6 +294,7 @@ export const messages = {
   updatesUpdate: m("containers.updates.update"),
   updatesRollBack: m("containers.updates.rollBack"),
   updatesSnapshot: m("containers.updates.snapshot"),
+  updatesNoSnapshot: m("containers.updates.noSnapshot"),
   updatesPrevious: m("containers.updates.previous"),
   updatesNoPrevious: m("containers.updates.noPrevious"),
   updatesLoadFailed: m("containers.updates.loadFailed"),

@@ -318,6 +318,12 @@ func (m *Module) updateItems(ctx context.Context) ([]inbox.Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Updating takes a snapshot of the data first only while the backups
+	// module is there to take it.
+	snapshot, message := "no", "Update the app to run it."
+	if m.takesSnapshots() {
+		snapshot, message = "yes", "Update the app to run it; a snapshot of its data is taken first."
+	}
 	for _, a := range apps {
 		if a.Deleted() {
 			continue
@@ -329,8 +335,8 @@ func (m *Module) updateItems(ctx context.Context) ([]inbox.Item, error) {
 		meta := a.Meta
 		out = append(out, inbox.Item{
 			ID: "containers:update:" + string(a.ID), Category: inbox.CategoryUpdate, Severity: events.SeverityInfo,
-			Code: "update_available", Params: map[string]string{"name": a.Spec.Name, "image": a.Spec.Image},
-			Title: "An update for " + a.Spec.Name + " is out", Message: "A newer image of " + a.Spec.Image + " is out. Update the app to run it; a snapshot of its data is taken first.",
+			Code: "update_available", Params: map[string]string{"name": a.Spec.Name, "image": a.Spec.Image, "snapshot": snapshot},
+			Title: "An update for " + a.Spec.Name + " is out", Message: "A newer image of " + a.Spec.Image + " is out. " + message,
 			Time: checkedAt(u), Subject: a.ID, Kind: AppKind.Name(), Scope: a.Scope, Version: u.Latest,
 			Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open", Target: string(a.ID)}},
 			Access:  inbox.Access{Resource: &meta},

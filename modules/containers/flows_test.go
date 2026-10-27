@@ -163,6 +163,9 @@ func TestUpdateAndRollBack(t *testing.T) {
 	if ierr != nil || len(items) != 1 || items[0].Code != "update_available" || items[0].Subject != id {
 		t.Fatalf("inbox %+v: %v", items, ierr)
 	}
+	if items[0].Params["snapshot"] != "yes" || !strings.Contains(items[0].Message, "snapshot") {
+		t.Errorf("with the backups module on, the inbox says %q %v", items[0].Message, items[0].Params)
+	}
 	action(t, e, AppKind.Name(), id, "apply_update", nil)
 	app, _ = AppKind.Get(ctx, e.Store, id)
 	if app.Status.Image.Digest != second || len(app.Status.Image.Previous) != 1 || app.Status.Image.Previous[0] != first {
@@ -193,6 +196,37 @@ func TestUpdateAndRollBack(t *testing.T) {
 	app, _ = AppKind.Get(ctx, e.Store, id)
 	if app.Spec.Digest != "" || app.Status.Image.Digest != second {
 		t.Errorf("after updating again: spec %q, status %+v", app.Spec.Digest, app.Status.Image)
+	}
+}
+
+// Without the backups module an update takes no snapshot first, and the
+// inbox doesn't promise one.
+func TestUpdatesWithoutBackupsTakeNoSnapshot(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := auth.WithActor(context.Background(), e.Admin)
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	m := moduleOf(t, e)
+	if _, err := e.Machine.PublishImage("nginx:1.27"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.workloadUpdates(ctx, e.Services, AppKind.Name(), id, true); err != nil {
+		t.Fatal(err)
+	}
+	e.SetAvailable(t, "backups", false)
+	if m.takesSnapshots() {
+		t.Fatal("updates take snapshots without the backups module")
+	}
+	items, err := m.updateItems(ctx)
+	if err != nil || len(items) != 1 || items[0].Params["snapshot"] != "no" || strings.Contains(items[0].Message, "snapshot") {
+		t.Fatalf("inbox %+v: %v", items, err)
+	}
+	action(t, e, AppKind.Name(), id, "apply_update", nil)
+	if snaps, _ := f.snapshots.Snapshots(ctx, e.Store, id); len(snaps) != 0 {
+		t.Errorf("the update took snapshots %+v", snaps)
+	}
+	if app, _ := AppKind.Get(ctx, e.Store, id); len(app.Status.Image.Previous) != 1 {
+		t.Errorf("the update kept no image to roll back to: %+v", app.Status.Image)
 	}
 }
 

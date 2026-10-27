@@ -3,8 +3,9 @@
 // with ports, volumes kept in a data directory of their own or mounted from
 // shares, environment, limits, health checks, networks including addresses
 // on the LAN, GPU access through /dev/dri, web interfaces published through
-// the edge with the panel's sign-in in front, update checks with a
-// snapshot first and rollback, logs, statistics and shells.
+// the edge with the panel's sign-in in front, update checks with rollback
+// and, while the backups module is on, a snapshot first, logs, statistics
+// and shells.
 //
 // The server's own apps run in Docker Engine or Podman; an account's run
 // in its own rootless Podman, inside the account's slice. The engines are

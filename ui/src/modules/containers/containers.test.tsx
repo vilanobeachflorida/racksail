@@ -873,6 +873,7 @@ describe("the updates tab", () => {
               checkedAt: "2026-10-19T09:00:00Z",
             },
           ],
+          snapshots: true,
         }),
       "POST /api/v1/containers/apps/app_01jq0000000000000000000001/actions/apply_update": () =>
         json(changeSet({ id: "chg_update", title: "Update jellyfin" })),
@@ -880,6 +881,9 @@ describe("the updates tab", () => {
     renderTab(<UpdatesTab kind="containers.app" resource={app()} />, api);
     const table = await screen.findByRole("table", { name: "Image and updates" });
     expect(within(table).getByText("A newer image is out")).toBeInTheDocument();
+    expect(
+      screen.getByText(/A snapshot of the data is taken before each update/),
+    ).toBeInTheDocument();
     expect(within(table).getByText("sha256:cccccccccccc")).toBeInTheDocument();
     expect(screen.getByText("sha256:bbbbbbbbbbbb")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Check now" }));
@@ -895,6 +899,29 @@ describe("the updates tab", () => {
         )[0]?.search,
       ).toBe("?dryRun=true"),
     );
+  });
+});
+
+describe("the updates tab without the Backups module", () => {
+  it("promises no snapshot an update won't take", async () => {
+    const { api } = panel({
+      "GET /api/v1/containers/apps/app_01jq0000000000000000000001/updates": () =>
+        json({
+          updates: [
+            {
+              image: "jellyfin/jellyfin:10.10",
+              current: digest("a"),
+              latest: digest("a"),
+              available: false,
+              checkedAt: "2026-10-19T09:00:00Z",
+            },
+          ],
+          snapshots: false,
+        }),
+    });
+    renderTab(<UpdatesTab kind="containers.app" resource={app()} />, api);
+    expect(await screen.findByText(/turn on the Backups module/)).toBeInTheDocument();
+    expect(screen.queryByText(/A snapshot of the data is taken before each update/)).toBeNull();
   });
 });
 

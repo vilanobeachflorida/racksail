@@ -91,11 +91,15 @@ export default function UpdatesTab({ kind, resource }: ResourceContext) {
       setChecking(false);
     }
   };
-  const rows: UpdateCheck[] = updates.data ?? [];
+  const rows: UpdateCheck[] = updates.data?.updates ?? [];
   const waiting = rows.some((r) => r.available);
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-muted-foreground text-sm">{intl.formatMessage(m.updatesSnapshot)}</p>
+      {updates.data ? (
+        <p className="text-muted-foreground text-sm">
+          {intl.formatMessage(updates.data.snapshots ? m.updatesSnapshot : m.updatesNoSnapshot)}
+        </p>
+      ) : null}
       {pinned ? (
         <Alert tone="info">
           {intl.formatMessage(m.updatesPinned, { digest: shortDigest(pinned) })}

@@ -631,6 +631,13 @@ func specPlan(spec any) (reconcile.ActionPlan, error) {
 	return reconcile.ActionPlan{Spec: raw}, nil
 }
 
+// takesSnapshots reports whether an update takes a snapshot of the data
+// first, which it does while the backups module is there to take one.
+func (m *Module) takesSnapshots() bool {
+	svc := m.services()
+	return svc != nil && capabilities.Snapshots.Available(svc.Capabilities)
+}
+
 // snapshotBefore are the steps that snapshot a resource's data before an
 // update, when the backups module is there to take them.
 func (m *Module) snapshotBefore(ctx context.Context, rd store.Reader, r *store.Resource, reason string) ([]agent.Step, error) {

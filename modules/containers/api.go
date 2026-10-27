@@ -198,6 +198,9 @@ type updatesInput struct {
 type updatesOutput struct {
 	Body struct {
 		Updates []UpdateCheck `json:"updates" doc:"Each image and whether a newer one is out"`
+		// Snapshots says whether updating takes a snapshot of the data
+		// first, which needs the backups module.
+		Snapshots bool `json:"snapshots" doc:"Whether an update takes a snapshot of the data first, as it does while the Backups module is on"`
 	}
 }
 
@@ -791,6 +794,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			}
 			out := &updatesOutput{}
 			out.Body.Updates = checks
+			out.Body.Snapshots = m.takesSnapshots()
 			return out, nil
 		})
 
