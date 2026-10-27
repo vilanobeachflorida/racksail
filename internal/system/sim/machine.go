@@ -85,6 +85,8 @@ type Machine struct {
 	failures  map[string][]error
 	// virt is what the simulated Incus keeps, once something asked it.
 	virt *virtState
+	// logins is what the server keeps of logins besides their users.
+	logins *loginState
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store
@@ -178,6 +180,8 @@ func (m *Machine) Backend() *system.Backend {
 		Exec:      simExec{m},
 		Virt:      simVirt{m},
 		Probe:     simProbe{m},
+		Logins:    simLogins{m},
+		Terminals: simTerminals{m},
 	}
 }
 

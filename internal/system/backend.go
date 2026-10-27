@@ -38,6 +38,11 @@ type Backend struct {
 	// Virt runs virtual machines and system containers with Incus.
 	Virt  Virt
 	Probe Probe
+	// Logins and Terminals are how people reach accounts' files and
+	// shells: the SSH logins that share an account's IDs, and the shells of
+	// the panel's web terminal.
+	Logins    Logins
+	Terminals Terminals
 }
 
 // Check reports areas the backend doesn't provide. The agent refuses to start

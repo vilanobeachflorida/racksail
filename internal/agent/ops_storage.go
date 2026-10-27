@@ -354,6 +354,11 @@ func mountOf(mounts []system.Mount, p string) (system.Mount, bool) {
 	return best, found
 }
 
+// SnapshotOf is the name a snapshot of the subvolume at source has in the
+// directory of its label, as SnapshotPaths names it, so what reads
+// snapshots back finds the one of a path.
+func SnapshotOf(source string) string { return snapshotName(source) }
+
 // snapshotName names the snapshot of a subvolume after its path, such as
 // srv-racksail-abdff825 for /srv/racksail and root-8a5edab2 for /. The hash
 // of the path keeps names apart that would otherwise read the same, such as

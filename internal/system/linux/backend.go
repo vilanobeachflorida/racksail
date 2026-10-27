@@ -79,12 +79,13 @@ func NewWith(opts Options) *system.Backend {
 	}
 	h := &host{root: opts.Root, run: opts.Runner, http: opts.HTTP}
 	files := &files{h}
+	u := &units{h: h, systemd: opts.Systemd}
 	return &system.Backend{
 		Name:      "linux",
 		Facts:     &facts{h},
 		Users:     &users{h},
 		Files:     files,
-		Units:     &units{h: h, systemd: opts.Systemd},
+		Units:     u,
 		Packages:  &packages{h},
 		Btrfs:     &btrfs{h},
 		Mounts:    &mounts{h},
@@ -103,6 +104,8 @@ func NewWith(opts Options) *system.Backend {
 		Exec:      opts.Runner,
 		Virt:      newVirt(h),
 		Probe:     newProbe(opts.Resolver),
+		Logins:    &logins{h: h, units: u},
+		Terminals: &terminals{h: h},
 	}
 }
 

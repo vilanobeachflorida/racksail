@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,8 +63,11 @@ type PackSpec struct {
 	// Exclude holds glob patterns matched against each path relative to
 	// Source and against its last element, such as ".git" or "*.log".
 	Exclude []string
-	Perm    fs.FileMode
-	Owner   Owner
+	// Only names the entries directly in Source the archive holds, such as
+	// the files someone picked; everything in Source when empty.
+	Only  []string
+	Perm  fs.FileMode
+	Owner Owner
 	// MaxBytes bounds the contents packed; zero means DefaultArchiveMaxBytes.
 	MaxBytes int64
 }
@@ -197,7 +201,8 @@ func writeArchive(ctx context.Context, t Tree, spec PackSpec, src, dest string, 
 			base := path.Base(c.Path)
 			name := path.Join(dir, base)
 			childRel := path.Join(rel, base)
-			if name == dest || strings.HasPrefix(base, TreeTempPrefix) || excluded(spec.Exclude, childRel, base) {
+			if name == dest || strings.HasPrefix(base, TreeTempPrefix) || excluded(spec.Exclude, childRel, base) ||
+				(dir == src && len(spec.Only) > 0 && !slices.Contains(spec.Only, base)) {
 				continue
 			}
 			entries = append(entries, packEntry{name: name, rel: childRel, info: c})
