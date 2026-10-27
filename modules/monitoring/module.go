@@ -238,7 +238,9 @@ func (m *Module) store(ctx context.Context) (*dataStore, error) {
 			if err != nil {
 				return nil, err
 			}
-			dir = tmp
+			// Opening the tables again, after the module stopped, finds
+			// them where they were.
+			dir, m.dir = tmp, tmp
 		}
 		db, err := store.OpenDB(ctx, filepath.Join(dir, "monitoring.db"))
 		if err != nil {
@@ -260,7 +262,7 @@ func (m *Module) store(ctx context.Context) (*dataStore, error) {
 			if err != nil {
 				return nil, err
 			}
-			dir = tmp
+			dir, m.dir = tmp, tmp
 		}
 		ds.dir = dir
 	}
@@ -292,22 +294,29 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 }
 
 // Stop implements modules.Stopper. Nothing the module does reaches the
-// world once it returns.
+// world once it returns, and tables of its own, which it keeps when the
+// panel's state is in memory, are closed.
 func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	stop, done := m.stop, m.done
 	m.stop, m.done = nil, nil
 	m.mu.Unlock()
-	if stop == nil {
-		return nil
+	if stop != nil {
+		stop()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	stop()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	m.dataMu.Lock()
+	defer m.dataMu.Unlock()
+	if m.data != nil && m.data.own {
+		err := m.data.db.Close()
+		m.data = nil
+		return err
 	}
+	return nil
 }
 
 // running reports whether the module's background work runs, which is

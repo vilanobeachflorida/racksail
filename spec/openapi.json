@@ -80234,12 +80234,12 @@
             }
           },
           {
-            "description": "Only these units' lines, separated by commas",
+            "description": "Only these units' lines; repeat it for several",
             "explode": false,
             "in": "query",
             "name": "unit",
             "schema": {
-              "description": "Only these units' lines, separated by commas",
+              "description": "Only these units' lines; repeat it for several",
               "items": {
                 "type": "string"
               },
@@ -80393,12 +80393,12 @@
             }
           },
           {
-            "description": "Only these units' lines, separated by commas",
+            "description": "Only these units' lines; repeat it for several",
             "explode": false,
             "in": "query",
             "name": "unit",
             "schema": {
-              "description": "Only these units' lines, separated by commas",
+              "description": "Only these units' lines; repeat it for several",
               "items": {
                 "type": "string"
               },
@@ -80702,12 +80702,12 @@
             }
           },
           {
-            "description": "The metrics to chart, separated by commas",
+            "description": "The metrics to chart; repeat it for several",
             "explode": false,
             "in": "query",
             "name": "name",
             "schema": {
-              "description": "The metrics to chart, separated by commas",
+              "description": "The metrics to chart; repeat it for several",
               "items": {
                 "type": "string"
               },

@@ -127,7 +127,7 @@ type seriesOutput struct{ Body SeriesList }
 
 type queryInput struct {
 	RangeParams
-	Names  []string `query:"name" minItems:"1" maxItems:"20" doc:"The metrics to chart, separated by commas"`
+	Names  []string `query:"name" explode:"true" minItems:"1" maxItems:"20" doc:"The metrics to chart; repeat it for several"`
 	Target string   `query:"target" maxLength:"256" doc:"What the series are about: a resource's ID, a mount point, a disk, an interface or a check's ID; the server when left out"`
 	Step   int      `query:"step" minimum:"0" maximum:"31536000" doc:"How many seconds each point sums up; chosen for about 300 points when left out"`
 }

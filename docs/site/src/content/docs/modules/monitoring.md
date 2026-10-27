@@ -3,4 +3,141 @@ title: "Monitoring and analytics"
 description: "Metrics, logs, the event timeline, alerts, site analytics, bot controls, security events and update tracking."
 ---
 
-Metrics, logs, the event timeline, alerts, site analytics, bot controls, security events and update tracking.
+The monitoring module shows how the server and everything on it are doing. It records metrics for the server, every account, site, app, VM and service, keeps logs you can search and follow, checks that what should answer does, warns you before a disk fills up, counts your sites' visitors without a tracking script, and tells you about security updates and known vulnerabilities. Open **Monitoring** in the rail: the overview puts what needs your attention first, an alert that fires before a warning.
+
+Monitoring runs inside the panel and installs no software. While it is on it reads the server every minute; it downloads the regional internet registries' address lists once a week for visitors' countries, and asks [osv.dev](https://osv.dev) about the runtimes your sites use once a day. While it is off it makes no network calls at all.
+
+## The overview
+
+**Monitoring** shows the server now: its CPU and memory, its disks and how full they are, how many services and checks there are and how many are down, the alerts that fire and the early warnings that hold. Under it are charts of the server's CPU, memory and load over the range you pick, with the events of the timeline drawn over them, so a deploy or a restart lines up with the spike it caused. **What uses the most** lists the sites, apps, accounts and services taking the most CPU and memory. Everything on the page updates by itself as monitoring records new values.
+
+Account owners see the same screens with what is theirs: their sites, apps and services, their checks and alerts. The server's own metrics, logs and security are for its admins.
+
+## Metrics
+
+Every minute, monitoring records:
+
+- **The server**: CPU, load, memory and swap, how long tasks wait for a CPU, memory or the disks (pressure), what each disk reads and writes, what each network interface sends and receives, and how full each filesystem is, in space and in inodes.
+- **What runs**: the CPU, memory, disk reads and writes, tasks and memory pressure of every account, site, app, VM and service, read from the control groups systemd keeps for them.
+- **The edge**: each site's and app's requests, bandwidth, server errors and response times.
+- **Each module's own figures**, such as a database server's connections or the mail queue's length, from every module that is on.
+
+Values are kept per minute for 2 days, rolled up per hour for 90 days and per day after that. Charts of a longer range use the coarser values, each point with its average, lowest and highest value. The settings change how long each is kept.
+
+## The timeline
+
+**Monitoring → Timeline** charts one of the server's metrics, CPU, memory, load, swap or pressure, with every event of the range drawn over it, and lists those events, newest first. Choose which events show, from every event to errors only. What a module does, a change applied, a backup that failed, a check that went down, is an event, so the timeline is where you see what happened around a moment. **Search every event** opens the panel's full event log.
+
+## Services and checks
+
+**Monitoring → Services** lists everything that runs: Racksail's own panel, agent and edge, and what every module that is on runs, each with the state of its systemd units, how its health checks go, the CPU and memory it uses, and the resources it needs, such as a site's database. A service is working, partly failing, down, stopped, or asleep until a request wakes it. **Only those with problems** hides the rest.
+
+Each module says how to check what it runs, such as a site answering on its domain, and monitoring runs those checks every minute. A service whose check fails twice in a row is down, which publishes `monitoring.service.down`; it is up again with its first pass.
+
+**Checks** are your own: **New check** asks what to check and how often.
+
+| Check | Target | Passes when |
+|---|---|---|
+| A page | `https://example.com/checkout` | it answers below 400, or the status you expect, and contains the text you give |
+| A port | `mail.example.com:25` | it takes the connection |
+| A TLS certificate | `example.com:443` | the certificate is valid for the name, and doesn't expire within the days you set |
+| A DNS name | `example.com` | it resolves, to the address you expect when you give one |
+| A systemd unit | `nginx.service` | it is active, or in the state you expect |
+
+A check is down after the failures in a row it allows, two unless you say otherwise, so one lost packet doesn't count. HTTPS checks also fail when the site's certificate expires within seven days. **Run now** runs a check once and shows what it found. Each check's state, its last run, its answer time and how much of the last day, week and month it was up are on its page. An account's checks may only reach public addresses, and only the server's checks watch units.
+
+## Logs
+
+**Monitoring → Logs** searches the systemd journal: the server's own, or an account's. Every service of an account logs to a journal namespace of the account's own, kept apart from the server's and from every other account's, so an account's owner reads their logs and nobody else's. Narrow a search to some units, a level and worse, some text and a time range. **Follow new lines** adds lines as they are written, and **Show older lines** reads further back.
+
+The settings say how much each journal keeps and for how long: 2 GB and 30 days for the server's, 256 MB and 14 days for each account's unless you change them. Racksail writes them as journald's own configuration.
+
+### Access logs
+
+The edge logs every request it answers. Monitoring keeps each site's requests as compressed daily files, 30 days of them unless the settings say otherwise, and the **Access logs** tab searches them: a site's requests in a range, of one status class, with some text in their path, host, address, referrer or user agent. Each entry says what the edge did, such as which class of bot asked, and whether the page cache or the web application firewall answered.
+
+## Site analytics
+
+Every site's requests, bandwidth, status codes and response times are recorded from the edge's access log. A site's **Analytics** tab charts them, with how long half and 95 in 100 of its answers took, and how much of its traffic is bots.
+
+**Turn on visitor analytics** on the tab also counts who visits:
+
+- **Visitors**, each counted once a day, by a hash of their address and browser with a salt that is random, never leaves the panel and is thrown away after its day. Nobody can be followed from one day to the next, and no address is kept.
+- **Pages** looked at, which leaves out style sheets, images and other files.
+- **Referrers**: the sites visitors came from.
+- **Countries**, from the regional internet registries' lists of which addresses are held in which country.
+- **Devices**, browsers and operating systems, from visitors' user agents.
+
+There is no tracking script and no cookie. Bots and requests the web application firewall blocked aren't visitors. To leave out your own visits, list your addresses under **Addresses whose visits aren't counted**, for one site or, in the settings, for every site. **Turn off visitor analytics** stops counting and forgets what was counted of the site's visitors; its traffic stays. When a site is deleted, its analytics and access logs go with it.
+
+With the [hosting module](../hosting/) on, an account's sites have visitor analytics when its plan includes the **analytics** feature, and turning them on for a site of a plan without it is refused. Analytics turned on before an account moved to a smaller plan keep counting until someone turns them off.
+
+## Bots
+
+A site's **Bots** tab shows who crawls it, by the classes the edge tells clients apart by: people, search engines, AI crawlers and other bots, with each class's share of the requests, a chart by day, and the bots that asked the most, by name. Under **What the edge does with bots**, choose for each class to let them in, limit how many requests a minute one address may make, or block them, and what the site's `robots.txt` says: the site's own, keep AI crawlers out, or keep every crawler out. **Review the change** previews it as a change of the site, which the edge applies without a reload and you can undo like any other.
+
+## Early warnings
+
+Monitoring looks for trouble on its own, every five minutes, without any rule:
+
+| Warning | When |
+|---|---|
+| A disk filling up | a filesystem is 95% full, or forecast to fill up within 7 days at the rate it grew over the last week |
+| Memory creep | something kept taking more memory over the last day, a quarter more and at least 64 MB, as a leak does |
+| A restart loop | systemd restarted a service three times in 15 minutes |
+| An error spike | a site answered with five times its usual rate of server errors in the last ten minutes |
+| A sign-in attack | 30 sign-ins failed in ten minutes, to the panel and over SSH |
+| Sudden outgoing mail | four times the usual mail went out in the last quarter of an hour |
+
+A warning shows on the overview and under **Monitoring → Alerts** while it holds, with its forecast for a disk, and is published as `monitoring.warning.raised`, which reaches you as your notification settings say. The settings change each threshold, or leave a warning out.
+
+## Alerts
+
+**Monitoring → Alerts** shows the alerts that fire, the early warnings, your alert rules and when alerts fired over the last 30 days. **New alert rule** asks when it fires:
+
+- **A metric's threshold**: such as `system.fs.percent` of `/` above 90 for 10 minutes, or a site's `edge.errors` above 50. The value over the window is the average, highest, lowest or latest.
+- **A check** or **a service** going down: one in particular, or any of the rule owner's.
+- **An early warning**: one kind, or any.
+- **Events**: some event types, such as `backups.run.failed` or `*.failed`, at least as urgent as you choose, a number of times in a window.
+- **Security**: Debian security updates waiting, or known vulnerabilities in the runtimes.
+
+When an alert fires, `monitoring.alert.fired` is published, and when it stops, `monitoring.alert.resolved`. Both reach people and notification channels by their own [notification settings](../../notifications/): email, webhooks, Matrix, ntfy, Telegram, Discord or Slack, with each person's own choices and quiet hours. A rule can also send its alert straight to channels it names, again every so many minutes while it keeps firing, and say nothing when it resolves. **Muted until** holds back its notifications for a while, and add-ons can hold them back too, such as during a maintenance window, with a validate hook at `monitoring.alert.notify`. The alert still fires and shows in the panel. **Send a test** sends the rule's channels a test of its alert.
+
+## Security
+
+**Monitoring → Security** brings together what matters to the server's security:
+
+- **Security events** of the last week: failed sign-ins to the panel and over SSH, lockouts, bans and firewall changes, requests the web application firewall detected or blocked, and malware found.
+- **Updates waiting**: every package with an update, Debian's security updates first, listed every six hours. Install them from **Settings → Updates**, or let unattended upgrades do it. Security updates waiting show in the attention inbox, and those waiting more than a week are urgent.
+- **Known vulnerabilities** in the runtimes sites use: PHP, Node.js, Python and the others, by the version installed, as osv.dev knows them, with the version that fixes each. Custom builds and runtimes osv.dev doesn't track are listed with why they aren't asked about.
+
+**Check now** looks again right away.
+
+## Prometheus and OpenTelemetry
+
+`GET /api/v1/monitoring/prometheus` answers with the latest value of every metric in the Prometheus text format: the server's, every resource's, the checks', every module's own and how monitoring itself does. Give Prometheus an [API token](../../api/overview/) of a user with the `monitoring.metrics.read` permission:
+
+```yaml
+scrape_configs:
+  - job_name: racksail
+    scheme: https
+    metrics_path: /api/v1/monitoring/prometheus
+    authorization:
+      credentials_file: /etc/prometheus/racksail-token
+    static_configs:
+      - targets: ["panel.example.com:8443"]
+```
+
+To push metrics instead, give an OpenTelemetry collector's OTLP/HTTP address under **OpenTelemetry** in the settings, with any headers it needs, such as an API key, which is kept as a secret. Metrics go to its `/v1/metrics` every minute, or on the interval you set. If the collector stops answering, `monitoring.export.failed` is published and the settings say why, until it answers again.
+
+## Settings
+
+**Settings → Monitoring** sets how long metrics are kept at each resolution, how much and how long the journals keep, how many days of access logs are kept, whether visitors are counted and whose visits aren't, the early warnings' thresholds, whether security updates and vulnerabilities are looked for, and the OpenTelemetry collector. Every change is previewed first.
+
+## Events
+
+Besides the events of its kinds, monitoring publishes `monitoring.alert.fired` and `monitoring.alert.resolved`, `monitoring.check.down` and `monitoring.check.up`, `monitoring.service.down` and `monitoring.service.up`, `monitoring.warning.raised` and `monitoring.warning.cleared`, `monitoring.updates.found` when new security updates are waiting, `monitoring.vulnerability.found` when osv.dev knows a new one, and `monitoring.export.failed` and `monitoring.export.recovered`. Webhooks and automations can follow any of them.
+
+## From the command line and the API
+
+Every screen works through the panel's API, so the same is done with `racksail monitoring` commands, such as `racksail monitoring check list`, and through `/api/v1/monitoring/...`: `overview`, `query` for charts, `services`, `logs` and `logs/stream`, `sites/{id}/analytics`, `sites/{id}/bots` and `sites/{id}/access`, `alerts`, `warnings` and `security`. `GET /api/v1/monitoring/stream` sends a pulse whenever monitoring records something new. Changes go through the [change pipeline](../../architecture/change-pipeline/), with their preview and undo.

@@ -11,19 +11,43 @@ import (
 )
 
 // Backups implements modules.BackupProvider. The checks and alert rules
-// are settings the store keeps; the settings resource holds the module's
-// files besides: the sites' access log archive.
+// are settings the store keeps, and the figures the module counts live in
+// the panel's database, which is backed up with the panel's state. Its
+// files are the sites' access log archive: the settings resource holds all
+// of it, and a site's analytics the site's own days.
 func (m *Module) Backups() []modules.Backup {
-	return []modules.Backup{{
-		Kind: Settings.Name(),
-		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
-			svc := m.services()
-			if svc == nil || svc.Config.Paths.State == "" {
+	archive := func() string {
+		svc := m.services()
+		if svc == nil || svc.Config.Paths.State == "" {
+			return ""
+		}
+		return filepath.Join(svc.Config.Paths.State, "monitoring", "access")
+	}
+	return []modules.Backup{
+		{
+			Kind: Settings.Name(),
+			Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+				if dir := archive(); dir != "" {
+					return []string{dir}, nil
+				}
 				return nil, nil
-			}
-			return []string{filepath.Join(svc.Config.Paths.State, "monitoring", "access")}, nil
+			},
 		},
-	}}
+		{
+			Kind: SiteAnalytics.Name(),
+			Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+				obj, err := SiteAnalytics.Decode(r)
+				if err != nil {
+					return nil, err
+				}
+				dir := archive()
+				if dir == "" || !obj.Spec.Site.Valid() {
+					return nil, nil
+				}
+				return []string{filepath.Join(dir, string(obj.Spec.Site))}, nil
+			},
+		},
+	}
 }
 
 // HealthChecks implements modules.HealthProvider: metrics are being

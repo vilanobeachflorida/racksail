@@ -50091,7 +50091,7 @@ export interface operations {
             query?: {
                 /** @description An account whose journal to read; the server's own when left out */
                 account?: string;
-                /** @description Only these units' lines, separated by commas */
+                /** @description Only these units' lines; repeat it for several */
                 unit?: string[] | null;
                 /** @description Only lines at least this serious */
                 level?: "" | "emergency" | "alert" | "critical" | "error" | "warning" | "notice" | "info" | "debug";
@@ -50139,7 +50139,7 @@ export interface operations {
             query?: {
                 /** @description An account whose journal to read; the server's own when left out */
                 account?: string;
-                /** @description Only these units' lines, separated by commas */
+                /** @description Only these units' lines; repeat it for several */
                 unit?: string[] | null;
                 /** @description Only lines at least this serious */
                 level?: "" | "emergency" | "alert" | "critical" | "error" | "warning" | "notice" | "info" | "debug";
@@ -50284,7 +50284,7 @@ export interface operations {
                 from?: string;
                 /** @description Where the range ends; now when left out */
                 to?: string;
-                /** @description The metrics to chart, separated by commas */
+                /** @description The metrics to chart; repeat it for several */
                 name?: string[] | null;
                 /** @description What the series are about: a resource's ID, a mount point, a disk, an interface or a check's ID; the server when left out */
                 target?: string;

@@ -98,7 +98,10 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 		}
 		out = append(out, inbox.Item{
 			ID: "monitoring:vulnerabilities:" + rt, Category: inbox.CategoryUpdate, Severity: sev, Code: "runtime_vulnerabilities",
-			Params:  map[string]string{"runtime": rt, "version": list[0].Version, "count": fmt.Sprint(len(list)), "fixed": fixed},
+			Params: map[string]string{
+				"runtime": rt, "version": list[0].Version, "count": fmt.Sprint(len(list)), "ids": strings.Join(ids, ", "),
+				"fixed": fixed, "known": map[bool]string{true: "yes", false: "no"}[fixed != ""],
+			},
 			Title:   plural(len(list), "known vulnerability") + " in " + rt,
 			Message: msg, Time: seen, Scope: store.ServerScope(), Version: strings.Join(ids, ","), Access: access,
 		})
