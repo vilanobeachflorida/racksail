@@ -64,7 +64,7 @@ function Access({ resource }: ResourceContext) {
                   >
                     {p.name || p.username}
                   </Link>
-                  {p.name ? <span className="ml-2 text-muted-foreground">{p.username}</span> : null}
+                  {p.name ? <span className="ms-2 text-muted-foreground">{p.username}</span> : null}
                 </TableCell>
                 <TableCell>
                   <StatusDot

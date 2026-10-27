@@ -492,7 +492,7 @@ function Overview() {
         />
       </div>
       <p className="text-muted-foreground text-sm">
-        <Network className="mr-1 inline size-4" aria-hidden="true" />
+        <Network className="me-1 inline size-4" aria-hidden="true" />
         {intl.formatMessage(m("home.overview.meshHint"))}{" "}
         <Link to={paths.meshes} className="underline">
           {intl.formatMessage(m("home.overview.meshLink"))}

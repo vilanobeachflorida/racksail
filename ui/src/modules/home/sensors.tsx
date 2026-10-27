@@ -109,7 +109,7 @@ function Readings({ embedded = false }: { embedded?: boolean }) {
           <h2 className="font-medium text-sm">
             {chip}
             {rows[0]?.adapter ? (
-              <span className="ml-2 text-muted-foreground">{rows[0].adapter}</span>
+              <span className="ms-2 text-muted-foreground">{rows[0].adapter}</span>
             ) : null}
           </h2>
           <Table aria-label={chip}>
