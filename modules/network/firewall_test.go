@@ -274,6 +274,13 @@ func TestOpeningsHoldWhatEnginesForward(t *testing.T) {
 	if !strings.Contains(text, "ct status dnat jump incoming\n\t\tct status dnat jump published\n\t\tct status dnat accept") {
 		t.Errorf("what engines forward skips the openings:\n%s", text)
 	}
+	// Ports that aren't open are published on the loopback address, which
+	// an engine may forward what another machine sends to as well; that
+	// never goes on, whoever sent it.
+	if !strings.Contains(text, "ct status dnat meta nfproto ipv4 ct original ip daddr 127.0.0.0/8 drop\n"+
+		"\t\tct status dnat meta nfproto ipv6 ct original ip6 daddr ::1 drop\n\t\tct status dnat jump incoming") {
+		t.Errorf("what engines forward from the loopback address goes on:\n%s", text)
+	}
 	// The server's own input chain holds the port to the same network, for
 	// what reaches it without a forward.
 	if !strings.Contains(text, `ip saddr { 192.168.1.0/24 } tcp dport 8920 accept comment "jellyfin-8920-tcp"`) {

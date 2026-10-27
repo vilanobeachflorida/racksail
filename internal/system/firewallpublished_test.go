@@ -110,3 +110,59 @@ func TestFirewallPublishedGolden(t *testing.T) {
 		}
 	}
 }
+
+// A port published on the loopback address is the server's alone, but
+// Docker Engine before 28.0 forwards what another machine sends to
+// 127.0.0.1 into the container too. Whatever a forward rewrote that was
+// sent to the loopback network is dropped, before the allow list, the
+// admin's rules or an opening could let it on, whether or not anything
+// is published.
+func TestForwardedLoopbackIsDropped(t *testing.T) {
+	drops := []string{
+		"ct status dnat meta nfproto ipv4 ct original ip daddr 127.0.0.0/8 drop",
+		"ct status dnat meta nfproto ipv6 ct original ip6 daddr ::1 drop",
+	}
+	for name, p := range map[string]FirewallPolicy{
+		"nothing published": {Open: []PortRule{{Protocol: "tcp", Ports: []string{"22"}, Comment: "SSH"}}},
+		"ports published": {
+			AllowFrom: []string{"192.168.1.0/24"},
+			Rules:     []CustomRule{{Protocol: "tcp", Ports: []string{"56001"}, From: []string{"192.168.1.0/24"}, Action: "accept", Comment: "LAN"}},
+			Published: []PortRule{{Protocol: "tcp", Ports: []string{"8920"}, From: []string{"192.168.1.0/24"}, Comment: "jellyfin-8920-tcp"}},
+			Forward:   []ForwardRule{{In: "docker0"}, {In: "podman*"}},
+		},
+	} {
+		out, err := p.Render()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		text := string(out)
+		forward := text[strings.Index(text, "chain forward {"):strings.Index(text, "chain output {")]
+		lines := strings.Split(forward, "\n")
+		at := func(line string) int {
+			for i, l := range lines {
+				if strings.TrimSpace(l) == line {
+					return i
+				}
+			}
+			return -1
+		}
+		first := at("ct status dnat jump incoming")
+		for _, d := range drops {
+			i := at(d)
+			if i < 0 {
+				t.Errorf("%s: the forward chain lacks %q:\n%s", name, d, forward)
+				continue
+			}
+			// The incoming chain accepts the allow list, which would end
+			// the forward chain's say too.
+			if first < 0 || i > first || i < at("ct state vmap { established : accept, related : accept, invalid : drop }") {
+				t.Errorf("%s: %q comes after what could let it on:\n%s", name, d, forward)
+			}
+		}
+		// The server's own connections to the loopback network never pass
+		// the forward chain, and the input chain still takes them in.
+		if !strings.Contains(text, "chain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tiif \"lo\" accept\n") {
+			t.Errorf("%s: the input chain no longer takes in the loopback interface:\n%s", name, text)
+		}
+	}
+}

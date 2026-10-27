@@ -271,7 +271,10 @@ func seconds(n, fallback int) time.Duration {
 // forwards what reaches a published port into the container itself, which
 // the firewall holds to the networks the port's opening names, but lets
 // through for a port no opening names, so a port the firewall keeps closed
-// is published where only the server itself, and the edge, reach it.
+// is published where only the server itself, and the edge, reach it. Docker
+// Engine before 28.0, which Debian 13 ships, forwards what another machine
+// sends to 127.0.0.1 too, and so may rootful Podman, so the firewall drops
+// whatever a forward sends on that was addressed to the loopback network.
 func boundAddress(address string, open bool) string {
 	if open {
 		return address

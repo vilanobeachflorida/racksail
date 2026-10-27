@@ -32,7 +32,9 @@ const FirewallTable = "racksail"
 // forwards what arrives for a port it publishes into the container, so
 // that traffic passes the forward chain rather than the input chain, where
 // Open lets connections in. Published holds what such a forward sends on
-// to who the openings of its port let in.
+// to who the openings of its port let in, and what any forward sends on
+// that was addressed to the loopback network is dropped, so a port
+// published there stays the server's.
 type FirewallPolicy struct {
 	// Open are the ports reachable from outside.
 	Open []PortRule `json:"open,omitempty"`
@@ -206,6 +208,13 @@ const incomingChain = "incoming"
 // publishedChain decides who reaches what a container engine forwards.
 const publishedChain = "published"
 
+// What a connection was first sent to when that was the loopback network,
+// which only the server itself reaches.
+const (
+	loopbackOriginal4 = "meta nfproto ipv4 ct original ip daddr 127.0.0.0/8"
+	loopbackOriginal6 = "meta nfproto ipv6 ct original ip6 daddr ::1"
+)
+
 // Render returns the ruleset in nft syntax. Applying it replaces every
 // table whose name starts with racksail.
 func (p FirewallPolicy) Render() ([]byte, error) {
@@ -355,6 +364,13 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 
 	b.WriteString("\tchain forward {\n\t\ttype filter hook forward priority filter; policy drop;\n")
 	b.WriteString("\t\tct state vmap { established : accept, related : accept, invalid : drop }\n")
+	// A port published on the loopback address is the server's alone, but
+	// Docker Engine before 28.0 forwards what another machine sends to
+	// 127.0.0.1 on into the container all the same. Nothing the server
+	// forwards comes from its own loopback address, so whatever was sent
+	// there is dropped before any allow list or opening can let it on.
+	b.WriteString("\t\tct status dnat " + loopbackOriginal4 + " drop\n")
+	b.WriteString("\t\tct status dnat " + loopbackOriginal6 + " drop\n")
 	// What a forward rewrote, Racksail's or a container engine's, was let in
 	// on purpose, once the server would let its sender in at all.
 	b.WriteString("\t\tct status dnat jump " + incomingChain + "\n")
