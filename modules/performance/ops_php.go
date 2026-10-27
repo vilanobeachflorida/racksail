@@ -52,10 +52,6 @@ if (is_array($config) && isset($config['directives'])) {
 echo json_encode(array('status' => $status ? $status : null, 'directives' => $directives));
 `)
 
-func init() {
-	agent.AllowWrite(statusScriptDir)
-}
-
 var (
 	slugPattern     = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
 	siteNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
@@ -69,7 +65,7 @@ type PHPInput struct {
 
 // Validate implements agent.Input.
 func (in PHPInput) Validate() error {
-	if !slugPattern.MatchString(in.Account) {
+	if !slugPattern.MatchString(in.Account) || agent.ReservedName(in.Account) {
 		return fmt.Errorf("account %q: %w", in.Account, system.ErrInvalid)
 	}
 	if !siteNamePattern.MatchString(in.Site) {

@@ -211,16 +211,10 @@ var RunLoadTest = agent.Register(agent.Def[LoadTestInput, LoadResult]{
 		if env.Check {
 			return res, nil
 		}
-		u, _ := url.Parse(in.URL)
-		ip, port, _ := net.SplitHostPort(in.Address)
-		connect := u.Hostname() + ":443:" + ip + ":" + port
 		for _, c := range in.Steps {
 			out, err := env.System.Exec.Run(ctx, system.Command{
 				Path: ohaPath(in.Version), User: "nobody", Timeout: time.Duration(in.StepSeconds+60) * time.Second, MaxOutput: 8 << 20,
-				Args: []string{
-					"--no-tui", "--output-format", "json", "-z", strconv.Itoa(in.StepSeconds) + "s", "-c", strconv.Itoa(c),
-					"-t", "30s", "--insecure", "--connect-to", connect, "-H", "User-Agent: " + loadUserAgent, in.URL,
-				},
+				Args: ohaArgs(in, c),
 			})
 			if err != nil {
 				return res, ErrToolFailed.Wrap(err, "tool", "oha", "reason", err.Error())
@@ -242,6 +236,19 @@ var RunLoadTest = agent.Register(agent.Def[LoadTestInput, LoadResult]{
 		return res, nil
 	},
 })
+
+// ohaArgs are oha's arguments for one step: its summary as JSON, the step's
+// requests in flight for its seconds, and every request sent to the edge on
+// this machine whatever the name resolves to. The edge's certificate may
+// be one its own CA issued for the name, so it isn't checked.
+func ohaArgs(in LoadTestInput, concurrency int) []string {
+	u, _ := url.Parse(in.URL)
+	ip, port, _ := net.SplitHostPort(in.Address)
+	return []string{
+		"--no-tui", "--output-format", "json", "-z", strconv.Itoa(in.StepSeconds) + "s", "-c", strconv.Itoa(concurrency),
+		"-t", "30s", "--insecure", "--connect-to", u.Hostname() + ":443:" + ip + ":" + port, "-H", "User-Agent: " + loadUserAgent, in.URL,
+	}
+}
 
 // ohaOutput is the part of oha's JSON summary a test reads.
 type ohaOutput struct {

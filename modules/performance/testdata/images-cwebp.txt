@@ -1,0 +1,9 @@
+/usr/bin/cwebp
+  -quiet
+  -q
+  82
+  -metadata
+  none
+  /x/a.png
+  -o
+  /x/a.png.webp

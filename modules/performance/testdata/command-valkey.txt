@@ -1,0 +1,5 @@
+/usr/bin/valkey-cli
+  -s
+  /run/racksail-db/cache-1a2b/valkey.sock
+  --no-auth-warning
+  INFO

@@ -1,0 +1,8 @@
+/opt/racksail/runtimes/percona-server/8.0/bin/mysqladmin
+  env LD_LIBRARY_PATH=/opt/racksail/runtimes/percona-server/lib
+  --no-defaults
+  --protocol=socket
+  --socket=/run/racksail-db/shop-db/mysqld.sock
+  --user=root
+  extended-status
+  variables

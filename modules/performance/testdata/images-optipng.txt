@@ -1,0 +1,8 @@
+/usr/bin/optipng
+  -quiet
+  -o2
+  -preserve
+  -strip
+  all
+  --
+  /x/a.png
