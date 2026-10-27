@@ -1,0 +1,280 @@
+package mail
+
+import (
+	"context"
+	"encoding/json"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
+)
+
+// followingEnv is a mail server whose addresses come from a fake of the
+// network's, with the reconcile queue running as the panel runs it.
+type followingEnv struct {
+	*modulestest.Env
+	addrs *capabilitiestest.Addresses
+	dns   *capabilitiestest.DNS
+	srv   store.ID
+}
+
+func newFollowingEnv(t *testing.T, addresses ...capabilities.NetworkAddress) *followingEnv {
+	t.Helper()
+	addrs := capabilitiestest.NewAddresses(addresses...)
+	dns := capabilitiestest.NewDNS("example.com", "example.org", "example.net")
+	e := modulestest.New(t, modulestest.Options{},
+		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
+		modulestest.StandIn("dns", capabilities.DNS.Provide(dns)), modulestest.StandIn("web"), New())
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "mail")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Runner.Run(ctx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return &followingEnv{Env: e, addrs: addrs, dns: dns}
+}
+
+// assigned publishes what the network module publishes once an address
+// changed hands.
+func (e *followingEnv) assigned(t *testing.T, a capabilities.AddressAssignment) {
+	t.Helper()
+	if err := e.Events.Publish(context.Background(), events.Event{
+		Type: capabilities.AddressAssigned, Message: a.Address + " changed hands.", Data: modulestest.JSON(t, a),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// eventually waits for what the module does once it heard of an
+// assignment.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// spf is the SPF record a domain keeps in the zones this server serves.
+func (e *followingEnv) spf(domain store.ID) string {
+	for _, r := range e.dns.Owned(domain) {
+		if r.Type == capabilities.DNSTXT && strings.HasPrefix(r.Value, "v=spf1") {
+			return r.Value
+		}
+	}
+	return ""
+}
+
+// hostAddresses are the addresses the mail hostname's records name.
+func (e *followingEnv) hostAddresses() []string {
+	var out []string
+	for _, r := range e.dns.Owned(e.srv) {
+		if r.Type == capabilities.DNSA || r.Type == capabilities.DNSAAAA {
+			out = append(out, r.Value)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// transport is the Postfix transport a domain's mail leaves by, as the
+// mail service has it.
+func (e *followingEnv) transport(t *testing.T, name string) string {
+	t.Helper()
+	data, err := e.Machine.Backend().Files.ReadFile(context.Background(), mailauth.DomainFile(mailauth.DataDir, name), 0)
+	if err != nil {
+		return "unwritten"
+	}
+	var d mailauth.Domain
+	if err := json.Unmarshal(data, &d); err != nil {
+		t.Fatal(err)
+	}
+	return d.Transport
+}
+
+// An address dedicated to an account's outgoing mail carries its domains'
+// mail from then on: their SPF records name it, the mail hostname leads to
+// it, as its reverse DNS gives the hostname, and Postfix sends from it.
+// Once it is freed, all of that goes back to the server's own address for
+// mail. Another account's domain leaves from the server's throughout.
+func TestMailFollowsItsAddresses(t *testing.T) {
+	ctx := context.Background()
+	own := netip.MustParseAddr("203.0.113.30")
+	e := newFollowingEnv(t,
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: netip.MustParseAddr("203.0.113.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared},
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: netip.MustParseAddr("203.0.113.25"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressMail},
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: own, Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated},
+	)
+	acme, other := e.Account(t), e.Account(t)
+	acmeDomain, otherDomain := store.NewID(Domain.Info().Prefix), store.NewID(Domain.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Two domains", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: kindDomain, ID: acmeDomain, Scope: acme, Spec: modulestest.JSON(t, DomainSpec{Name: "example.com"})},
+		{Op: changeset.OpCreate, Kind: kindDomain, ID: otherDomain, Scope: other, Spec: modulestest.JSON(t, DomainSpec{Name: "example.org"})},
+	}})
+	srv, err := serverOf(ctx, e.Store)
+	if err != nil || srv == nil {
+		t.Fatalf("no mail server: %v", err)
+	}
+	e.srv = srv.ID
+	spec := srv.Spec
+	spec.Hostname = "mail.example.net"
+	e.MustApply(t, changeset.Request{Title: "Name the mail server", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: kindServer, ID: srv.ID, Spec: modulestest.JSON(t, spec),
+	}}})
+	e.Settle(t)
+	// The hostname leads to the shared address and to the server's own for
+	// outgoing mail, which greets other servers with it.
+	if got := e.hostAddresses(); !slices.Equal(got, []string{"203.0.113.10", "203.0.113.25"}) {
+		t.Fatalf("the mail hostname leads to %v", got)
+	}
+	for _, id := range []store.ID{acmeDomain, otherDomain} {
+		if spf := e.spf(id); !strings.Contains(spf, "ip4:203.0.113.25") {
+			t.Fatalf("the SPF record of %s is %q", id, spf)
+		}
+	}
+
+	owner := capabilities.Owner{ID: acme.ID, Kind: "core.account", Scope: acme}
+	if _, err := e.addrs.Assign(ctx, e.Store, capabilities.AddressRequest{Owner: owner, Role: capabilities.AddressMail, Address: own}); err != nil {
+		t.Fatal(err)
+	}
+	e.assigned(t, capabilities.AddressAssignment{Address: own.String(), Role: string(capabilities.AddressMail), Owner: acme.ID})
+	eventually(t, "acme's SPF record to name its address", func() bool { return strings.Contains(e.spf(acmeDomain), "ip4:203.0.113.30") })
+	eventually(t, "acme's mail to leave from its address", func() bool { return e.transport(t, "example.com") == "smtp-203-0-113-30:" })
+	eventually(t, "the hostname to lead to acme's address", func() bool {
+		return slices.Equal(e.hostAddresses(), []string{"203.0.113.10", "203.0.113.25", "203.0.113.30"})
+	})
+	master := string(readFile(t, e.Env, "/etc/postfix/master.cf"))
+	if !strings.Contains(master, "smtp_bind_address=203.0.113.30") {
+		t.Errorf("Postfix has no transport for acme's address:\n%s", master)
+	}
+	if spf := e.spf(otherDomain); strings.Contains(spf, "203.0.113.30") || !strings.Contains(spf, "ip4:203.0.113.25") {
+		t.Errorf("the other account's SPF record is %q", spf)
+	}
+	if got := e.transport(t, "example.org"); got != "" {
+		t.Errorf("the other account's mail leaves by %q", got)
+	}
+	e.Settle(t)
+	d, err := Domain.Get(ctx, e.Store, acmeDomain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(publishedSPF(d.Status), "ip4:203.0.113.30") {
+		t.Errorf("the records acme's domain says it needs: %+v", d.Status.Records)
+	}
+
+	if _, err := e.addrs.Release(ctx, e.Store, acme.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.assigned(t, capabilities.AddressAssignment{Address: own.String(), Role: string(capabilities.AddressDedicated), Previous: acme.ID})
+	eventually(t, "acme's SPF record to name the server's address again", func() bool {
+		spf := e.spf(acmeDomain)
+		return strings.Contains(spf, "ip4:203.0.113.25") && !strings.Contains(spf, "203.0.113.30")
+	})
+	eventually(t, "acme's mail to leave from the server's address again", func() bool { return e.transport(t, "example.com") == "" })
+	eventually(t, "the hostname to leave acme's address", func() bool {
+		return slices.Equal(e.hostAddresses(), []string{"203.0.113.10", "203.0.113.25"})
+	})
+	eventually(t, "Postfix to drop acme's address", func() bool {
+		return !strings.Contains(string(readFile(t, e.Env, "/etc/postfix/master.cf")), "smtp_bind_address=203.0.113.30")
+	})
+}
+
+// An address dedicated to one account's outgoing mail is that account's
+// alone: another account's domain can't name it, and one that named it
+// before it went to that account leaves from its own account's address or
+// the server's.
+func TestAnotherAccountsAddressForMail(t *testing.T) {
+	ctx := context.Background()
+	taken := netip.MustParseAddr("203.0.113.30")
+	e := newFollowingEnv(t,
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: netip.MustParseAddr("203.0.113.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared},
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: netip.MustParseAddr("203.0.113.25"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressMail},
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: taken, Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated},
+	)
+	acme, other := e.Account(t), e.Account(t)
+	if _, err := e.addrs.Assign(ctx, e.Store, capabilities.AddressRequest{
+		Owner: capabilities.Owner{ID: acme.ID, Kind: "core.account", Scope: acme}, Role: capabilities.AddressMail, Address: taken,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	otherDomain := store.NewID(Domain.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Domains", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: kindDomain, ID: otherDomain, Scope: other, Spec: modulestest.JSON(t, DomainSpec{Name: "example.org", OutboundAddress: "203.0.113.25"})},
+		{Op: changeset.OpCreate, Kind: kindDomain, Scope: acme, Spec: modulestest.JSON(t, DomainSpec{Name: "example.com", OutboundAddress: taken.String()})},
+	}})
+	if got := e.transport(t, "example.com"); got != "smtp-203-0-113-30:" {
+		t.Errorf("acme's domain naming its own address leaves by %q", got)
+	}
+
+	// Naming acme's address is refused, for a new domain and for one that
+	// changes which address it names, while an update that leaves the name
+	// as it was goes through.
+	_, err := e.Submit(t, changeset.Request{Title: "Another domain", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: kindDomain, Scope: other, Spec: modulestest.JSON(t, DomainSpec{Name: "example.net", OutboundAddress: taken.String()})},
+	}})
+	if !i18n.ErrInvalid.Is(err) || !strings.Contains(fieldsOf(err), "spec.outboundAddress") {
+		t.Fatalf("naming another account's address = %v %s", err, fieldsOf(err))
+	}
+	d, err := Domain.Get(ctx, e.Store, otherDomain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := d.Spec
+	moved.OutboundAddress = taken.String()
+	if _, err := e.Submit(t, changeset.Request{Title: "Leave from acme's address", Changes: []changeset.Change{
+		{Op: changeset.OpUpdate, Kind: kindDomain, ID: otherDomain, Spec: modulestest.JSON(t, moved)},
+	}}); !i18n.ErrInvalid.Is(err) {
+		t.Fatalf("moving to another account's address = %v", err)
+	}
+	limited := d.Spec
+	limited.SendPerHour = 50
+	e.MustApply(t, changeset.Request{Title: "Limit the domain", Changes: []changeset.Change{
+		{Op: changeset.OpUpdate, Kind: kindDomain, ID: otherDomain, Spec: modulestest.JSON(t, limited)},
+	}})
+
+	addrs := []capabilities.NetworkAddress{
+		{IP: netip.MustParseAddr("203.0.113.25"), Role: capabilities.AddressMail},
+		{IP: taken, Role: capabilities.AddressMail, Owner: acme.ID},
+	}
+	for _, tc := range []struct {
+		name  string
+		scope store.Scope
+		want  string
+	}{
+		{"another account's domain", other, "203.0.113.25"},
+		{"the account's own domain", acme, taken.String()},
+		{"the server's own domain", store.ServerScope(), "203.0.113.25"},
+	} {
+		if a, ok := outboundOf(addrs, DomainSpec{OutboundAddress: taken.String()}, tc.scope); !ok || a.IP.String() != tc.want {
+			t.Errorf("%s naming acme's address leaves from %v, want %s", tc.name, a.IP, tc.want)
+		}
+	}
+}
+
+// fieldsOf lists the paths of an error's invalid fields.
+func fieldsOf(err error) string {
+	var out []string
+	for _, f := range i18n.From(err).Fields {
+		out = append(out, f.Path)
+	}
+	return strings.Join(out, ", ")
+}

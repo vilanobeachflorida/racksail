@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -237,6 +238,19 @@ func webmailOf(ctx context.Context, rd store.Reader) (*store.Object[WebmailSpec,
 	return nil, nil
 }
 
+// senders is what a domain's SPF record says: the mail hostname, the
+// senders its settings add, and the address its mail leaves from, as the
+// world reaches it, which may be none the MX's name points at.
+func senders(spec DomainSpec, scope store.Scope, hostname string, addrs []capabilities.NetworkAddress) render.DomainDNS {
+	in := render.DomainDNS{
+		Domain: spec.Name, Hostname: hostname, SPFPolicy: orDefault(spec.SPF.Policy, "softfail"), SPFInclude: spec.SPF.Include, SPFIPs: spec.SPF.IPs,
+	}
+	if a, ok := outboundOf(addrs, spec, scope); ok {
+		in.Outbound = a.Reached().String()
+	}
+	return in
+}
+
 // domainInfo is what a domain publishes, worked out from its settings.
 type domainInfo struct {
 	keys []DKIMKey
@@ -256,17 +270,9 @@ func (m *Module) domainDNSKnown(ctx context.Context, rd store.Reader, sr secrets
 	current := known && d.Status.ObservedGeneration == d.Generation
 	hostname := m.hostname(ctx, rd)
 	var info domainInfo
-	in := render.DomainDNS{
-		Domain: spec.Name, Hostname: hostname, SPFPolicy: orDefault(spec.SPF.Policy, "softfail"), SPFInclude: spec.SPF.Include,
-		SPFIPs:      spec.SPF.IPs,
-		DMARCPolicy: orDefault(spec.DMARC.Policy, "none"), DMARCPercent: orDefaultInt(spec.DMARC.Percent, 100), DMARCAlignment: orDefault(spec.DMARC.Alignment, "relaxed"),
-		ClientSetup: spec.ClientSetup != "off", Webmail: spec.Webmail != "off",
-	}
-	// The address the domain's mail leaves from, as the world reaches it,
-	// may be none the MX's name points at.
-	if a, ok := outboundOf(m.mailAddresses(ctx, rd), spec, d.Scope); ok {
-		in.Outbound = a.Reached().String()
-	}
+	in := senders(spec, d.Scope, hostname, m.mailAddresses(ctx, rd))
+	in.DMARCPolicy, in.DMARCPercent, in.DMARCAlignment = orDefault(spec.DMARC.Policy, "none"), orDefaultInt(spec.DMARC.Percent, 100), orDefault(spec.DMARC.Alignment, "relaxed")
+	in.ClientSetup, in.Webmail = spec.ClientSetup != "off", spec.Webmail != "off"
 	if spec.DMARC.Reports != "off" {
 		in.DMARCReports = append([]string{"reports@" + hostname}, spec.DMARC.ReportsTo...)
 	} else {

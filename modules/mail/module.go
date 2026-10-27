@@ -116,7 +116,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	if m.stop == nil {
 		bg, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		m.stop, m.done = cancel, make(chan struct{})
-		go m.background(bg, m.done)
+		go m.background(bg, m.done, subscribeAddresses(svc))
 	}
 	m.mu.Unlock()
 	return nil
