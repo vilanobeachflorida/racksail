@@ -83,7 +83,7 @@ NFS has no passwords: it trusts the machines you name. List the addresses or net
 - **Only root acts as the guest**: other users keep their user IDs, so files belong to whoever made them on their own machine.
 - **Users keep who they are**, root too, for a machine you trust completely.
 
-The server speaks NFS version 4 only, on port 2049. Only the server's own shares are reached over NFS, since NFS can't tell an account's people from anyone else on a trusted machine. The shares of a Btrfs pool are folders of one filesystem, so the NFS server checks that every file a machine asks for is in the share it mounted; a share on ZFS is a filesystem of its own, which needs no such check.
+The server speaks NFS version 4 only, on port 2049. Only the server's own shares are reached over NFS, since NFS can't tell an account's people from anyone else on a trusted machine. The shares of a Btrfs, mdadm or parity pool are folders of one filesystem, so the NFS server checks that every file a machine asks for is in the share it mounted, and no machine reaches another share of the pool; a share on ZFS is a filesystem of its own, which needs no such check.
 
 ## WebDAV
 
