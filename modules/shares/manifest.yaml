@@ -44,6 +44,7 @@ upstream:
     source:
       type: debian
       packages: [samba]
+      verification: Debian's archive signatures, checked by apt.
     install: >-
       When the first share reached over SMB is created. Its NetBIOS service stays off; smbd stops
       while no share is reached over SMB, and removing the module uninstalls it.
@@ -56,6 +57,7 @@ upstream:
     source:
       type: debian
       packages: [nfs-kernel-server]
+      verification: Debian's archive signatures, checked by apt.
     install: >-
       When the first share reached over NFS is created. It serves NFS version 4 alone, on port 2049,
       and stops while no share is reached over NFS.
@@ -68,6 +70,7 @@ upstream:
     source:
       type: debian
       packages: [apache2]
+      verification: Debian's archive signatures, checked by apt.
     install: >-
       When the first share reached over WebDAV is created. It serves WebDAV with its own dav module
       behind the edge, sleeping until a client connects; the server Debian's package starts stays
@@ -81,6 +84,7 @@ upstream:
     source:
       type: debian
       packages: [avahi-daemon]
+      verification: Debian's archive signatures, checked by apt.
     install: >-
       When the first share reached over SMB is created, unless announcing to Macs is turned off in
       the settings. It announces the server and its Time Machine shares over Bonjour, so Macs list
@@ -94,6 +98,7 @@ upstream:
     source:
       type: debian
       packages: [wsdd]
+      verification: Debian's archive signatures, checked by apt.
     install: >-
       When the first share reached over SMB is created, unless announcing to Windows is turned off
       in the settings. It announces the server with WS-Discovery, so Windows lists it under Network
