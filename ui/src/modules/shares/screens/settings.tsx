@@ -10,6 +10,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { defaultValue } from "@/lib/forms/model";
 import type { JSONSchema } from "@/lib/schema";
 import { m, useChange, withScreenMessages } from "../parts";
 
@@ -19,12 +20,15 @@ const labels: Record<string, Parameters<typeof m>[0]> = {
   serverString: "shares.settings.serverString",
   allowFrom: "shares.settings.allowFrom",
   webdavHost: "shares.settings.webdavHost",
+  mdns: "shares.settings.mdns",
+  wsDiscovery: "shares.settings.wsDiscovery",
 };
 
 /**
- * The module's own settings: the workgroup and name computers see, the
- * networks that may reach SMB and NFS shares, and where WebDAV is served.
- * They are the module's core.module resource's, changed like any other.
+ * The module's own settings: the workgroup and name computers see, whether
+ * the server is announced to Macs and Windows, the networks that may reach
+ * SMB and NFS shares, and where WebDAV is served. They are the module's
+ * core.module resource's, changed like any other.
  */
 function Settings() {
   const intl = useIntl();
@@ -56,12 +60,15 @@ function Settings() {
   }
   const current = resource.data;
   const spec = (current.spec ?? {}) as { settings?: Record<string, unknown> };
+  // Settings left out mean their defaults, such as the announcements that
+  // are on until someone turns them off, so the form shows those.
+  const defaults = (defaultValue(schema, schema) ?? {}) as Record<string, unknown>;
   return (
     <Card>
       <CardContent>
         <SchemaForm
           schema={schema}
-          initialValue={spec.settings ?? {}}
+          initialValue={{ ...defaults, ...spec.settings }}
           mode="update"
           submitLabel={intl.formatMessage(m("shares.settings.save"))}
           label={(field) => {

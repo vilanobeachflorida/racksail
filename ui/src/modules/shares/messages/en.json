@@ -15,7 +15,7 @@
   "shares.card.summary": "{shares, plural, one {# share} other {# shares}} holding {used}{trouble, plural, =0 {} one {, # needs attention} other {, # need attention}}",
   "shares.card.all": "All shares",
   "shares.settings.title": "Shares",
-  "shares.settings.description": "The workgroup computers see, the networks that may reach SMB and NFS shares, and where WebDAV is served.",
+  "shares.settings.description": "The workgroup computers see, how the server is announced to Macs and Windows, the networks that may reach SMB and NFS shares, and where WebDAV is served.",
   "shares.command.newShare": "Add a share",
   "shares.command.newUser": "Add a share user",
   "shares.command.shares": "Go to shares",

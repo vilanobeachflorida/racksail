@@ -35,7 +35,7 @@ const (
 
 // SnapshotOutput names the snapshot an action took.
 type SnapshotOutput struct {
-	Name string `json:"name" doc:"The snapshot, named by when it was taken" example:"@GMT-2026.10.20-05.30.00"`
+	Name string `json:"name" doc:"The snapshot, named by when it was taken" example:"GMT-2026.10.20-05.30.00"`
 }
 
 // EmptyRecycleInput says what to empty from a recycle bin.

@@ -137,7 +137,7 @@ const media = {
     quotaWarned: true,
     smb: "\\\\nas\\Media",
     nfs: `nas:${volumePath}`,
-    snapshots: [{ name: "@GMT-2026.10.25-03.00.00", taken: "2026-10-25T03:00:00Z" }],
+    snapshots: [{ name: "GMT-2026.10.25-03.00.00", taken: "2026-10-25T03:00:00Z" }],
     recycleFiles: 3,
     recycleBytes: 5 * 1024 ** 2,
   },
@@ -361,7 +361,7 @@ describe("a share's screen", () => {
     expect(await screen.findByText("Everyone in family")).toBeInTheDocument();
     expect(screen.getByText("bob")).toBeInTheDocument();
     expect(screen.getByText("Taken every day, keeping the newest 14.")).toBeInTheDocument();
-    expect(screen.getByText("@GMT-2026.10.25-03.00.00")).toBeInTheDocument();
+    expect(screen.getByText("GMT-2026.10.25-03.00.00")).toBeInTheDocument();
     expect(screen.getByText("Files deleted over SMB stay 30 days.")).toBeInTheDocument();
     expect(screen.getByText("It holds 3 files, 5 MiB.")).toBeInTheDocument();
     expect(screen.getByText(volumePath)).toBeInTheDocument();
@@ -388,7 +388,7 @@ describe("a share's screen", () => {
       await screen.findByText("The share waits for its volume, which the storage module makes."),
     ).toBeInTheDocument();
     expect(screen.getByText("The addresses show once the share is ready.")).toBeInTheDocument();
-    expect(screen.getByText(/connect to the share once in Finder/)).toBeInTheDocument();
+    expect(screen.getByText(/choose the share in Time Machine's settings/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Take a snapshot" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Change settings" })).toHaveAttribute(
       "href",
@@ -502,6 +502,41 @@ describe("adding a share", () => {
       spec: { name: "Media", readOnly: true, quotaBytes: 100 * GiB },
     });
   });
+
+  it("says a folder taken in place takes no snapshots, and that a ZFS pool's shares do", async () => {
+    const photos = {
+      ...backups,
+      id: "share_01k70000000000000000000003",
+      spec: { name: "Photos", protocols: { smb: true }, snapshots: { enabled: false } },
+      status: {
+        phase: "ready",
+        volume: "vol_01k70000000000000000000001",
+        path: "/mnt/racksail/tank/Photos",
+      },
+    };
+    show(`/shares/shares/${photos.id}/edit`, {
+      [`GET /api/v1/shares/shares/${photos.id}`]: () => json(photos),
+    });
+    expect(
+      await screen.findByText(
+        "This share keeps its files in a folder taken in place from another server, which can't take snapshots.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Snapshots" })).toBeDisabled();
+  });
+
+  it("offers snapshots on a ZFS pool", async () => {
+    const deep = { ...tank, id: "pool_01k70000000000000000000002", name: "deep", type: "zfs" };
+    show("/shares/shares/new", {
+      "GET /api/v1/shares/pools": () => json({ available: true, pools: [deep] }),
+    });
+    expect(await screen.findByRole("switch", { name: "Snapshots" })).toBeEnabled();
+    expect(
+      screen.getByText(
+        "Read-only copies of the share on a schedule, which Windows shows as previous versions.",
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("the share users", () => {
@@ -535,6 +570,21 @@ describe("the share users", () => {
       spec: { name: "carol", groups: [family.id] },
       secrets: { password: "short but long" },
     });
+  });
+
+  it("refuses a password longer than the WebDAV server reads", async () => {
+    show("/shares/users");
+    await userEvent.click(await screen.findByRole("button", { name: "Add a share user" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "dana");
+    // 37 letters with accents take 74 bytes.
+    const long = "é".repeat(37);
+    await userEvent.type(within(dialog).getByLabelText("Password"), long);
+    await userEvent.type(within(dialog).getByLabelText("Repeat the password"), long);
+    expect(
+      within(dialog).getByText("Use at most 72 bytes; the WebDAV server reads no more than that."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Review" })).toBeDisabled();
   });
 
   it("sets a new password from a user's menu", async () => {
@@ -615,6 +665,72 @@ describe("shares, users and groups of an account", () => {
         access: [{ group: "shgroup_01k70000000000000000000002", access: "read" }],
       },
     });
+  });
+});
+
+describe("the shares settings", () => {
+  const moduleKind = {
+    ...kind("core.module", "Module", "modules", "mod"),
+    module: "core",
+    path: "/api/v1/core/modules",
+  } as unknown as Kind;
+  const settingsSchema = {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      workgroup: { type: "string", default: "WORKGROUP" },
+      mdns: { type: "boolean", default: true },
+      wsDiscovery: { type: "boolean", default: true },
+    },
+  };
+  const mod = {
+    id: "mod_01k70000000000000000000001",
+    kind: "core.module",
+    scope: { level: "server" },
+    generation: 1,
+    revision: 3,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-01T10:00:00Z",
+    spec: { module: "shares", enabled: true, settings: { workgroup: "HOME" } },
+    status: { phase: "ready" },
+  };
+
+  it("announce the server to Macs and Windows until someone turns that off", async () => {
+    let body: unknown;
+    show("/settings/shares/general", {
+      "GET /api/v1/kinds": () => json({ kinds: [shareKind, userKind, groupKind, moduleKind] }),
+      "GET /api/v1/modules/shares": () =>
+        json({
+          manifest: { id: "shares", name: "Shares", settings: settingsSchema },
+          resource: mod.id,
+          enabled: true,
+          state: "active",
+          usage: { resources: 2 },
+        }),
+      [`GET /api/v1/core/modules/${mod.id}`]: () => json(mod),
+      [`PUT /api/v1/core/modules/${mod.id}`]: async (request) => {
+        body = await request.json();
+        return json(
+          changeSet({ id: "chg_settings", title: "Change the shares module's settings" }),
+        );
+      },
+    });
+    const macs = await screen.findByRole("switch", { name: "Announce to Macs" });
+    const windows = screen.getByRole("switch", { name: "Announce to Windows" });
+    expect(macs).toBeChecked();
+    expect(windows).toBeChecked();
+    await userEvent.click(windows);
+    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: {
+          module: "shares",
+          enabled: true,
+          settings: { workgroup: "HOME", mdns: true, wsDiscovery: false },
+        },
+        revision: 3,
+      }),
+    );
   });
 });
 

@@ -28310,7 +28310,7 @@
           "name": {
             "description": "The snapshot, named by when it was taken",
             "examples": [
-              "@GMT-2026.10.20-05.30.00"
+              "GMT-2026.10.20-05.30.00"
             ],
             "type": "string"
           }

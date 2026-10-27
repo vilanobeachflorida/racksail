@@ -375,11 +375,7 @@ function PasswordFields({
       <Field
         label={intl.formatMessage(m("shares.users.password"))}
         description={intl.formatMessage(m("shares.users.passwordHelp"))}
-        error={
-          value && value.length < 8
-            ? intl.formatMessage(m("shares.users.passwordShort"))
-            : undefined
-        }
+        error={passwordProblem(value, intl)}
       >
         {(control) => (
           <Input
@@ -413,7 +409,30 @@ function PasswordFields({
   );
 }
 
-const passwordOK = (value: string, repeat: string) => value.length >= 8 && value === repeat;
+/**
+ * The most a password may take: bcrypt, which signs people in to the
+ * WebDAV server, reads no more than 72 bytes of it.
+ */
+const maxPasswordBytes = 72;
+
+const passwordBytes = (value: string) => new TextEncoder().encode(value).length;
+
+/** What is wrong with a password, as the server would say it. */
+function passwordProblem(value: string, intl: ReturnType<typeof useIntl>) {
+  if (!value) {
+    return undefined;
+  }
+  if ([...value].length < 8) {
+    return intl.formatMessage(m("shares.users.passwordShort"));
+  }
+  if (passwordBytes(value) > maxPasswordBytes) {
+    return intl.formatMessage(m("shares.users.passwordLong"));
+  }
+  return undefined;
+}
+
+const passwordOK = (value: string, repeat: string) =>
+  [...value].length >= 8 && passwordBytes(value) <= maxPasswordBytes && value === repeat;
 
 function AddUser({
   kind,

@@ -23448,7 +23448,7 @@ export interface components {
         SharesSnapshotOutput: {
             /**
              * @description The snapshot, named by when it was taken
-             * @example @GMT-2026.10.20-05.30.00
+             * @example GMT-2026.10.20-05.30.00
              */
             name: string;
         };

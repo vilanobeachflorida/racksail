@@ -194,6 +194,28 @@ function toSpec(f: FormState): ShareSpec {
   } as ShareSpec;
 }
 
+/**
+ * Why a share can't take snapshots, as the server would refuse them: its
+ * pool keeps none or is read-only, or its volume is a folder taken in place
+ * from another server, which an existing share's status says by naming no
+ * way of taking them.
+ */
+function snapshotsUnavailable(
+  share: Share | undefined,
+  pool: { snapshots: boolean; readOnly?: boolean } | undefined,
+): Parameters<typeof m>[0] | undefined {
+  if (pool && !pool.snapshots) {
+    return "shares.form.snapshotsUnavailable";
+  }
+  if (pool?.readOnly) {
+    return "shares.form.snapshotsReadOnly";
+  }
+  if (share?.status?.volume && !share.status.snapshotsBy) {
+    return "shares.form.snapshotsInPlace";
+  }
+  return undefined;
+}
+
 /** What is wrong with the form, field by field, before the server is asked. */
 function problems(f: FormState, intl: ReturnType<typeof useIntl>) {
   const out: Partial<Record<"name" | "protocols" | "clients" | "timeMachine", string>> = {};
@@ -272,6 +294,7 @@ function Form({ share }: { share?: Share }) {
   const found = problems(form, intl);
   const ready = form.name !== "" && Object.keys(found).length === 0 && kinds.share !== undefined;
   const chosenPool = pools.data?.pools.find((p) => p.id === form.pool) ?? pools.data?.pools[0];
+  const noSnapshots = snapshotsUnavailable(share, chosenPool);
   // A share user or group is listed once, so each row offers those the
   // other rows don't name.
   const free =
@@ -683,16 +706,10 @@ function Form({ share }: { share?: Share }) {
           <Toggle
             id="snapshots"
             checked={form.snapshots}
-            disabled={chosenPool !== undefined && !chosenPool.snapshots}
+            disabled={noSnapshots !== undefined && !form.snapshots}
             onChange={(v) => set("snapshots", v)}
             label={intl.formatMessage(m("shares.form.snapshots"))}
-            help={intl.formatMessage(
-              m(
-                chosenPool && !chosenPool.snapshots
-                  ? "shares.form.snapshotsUnavailable"
-                  : "shares.form.snapshotsHelp",
-              ),
-            )}
+            help={intl.formatMessage(m(noSnapshots ?? "shares.form.snapshotsHelp"))}
           />
           {form.snapshots ? (
             <div className="flex flex-wrap gap-4">
