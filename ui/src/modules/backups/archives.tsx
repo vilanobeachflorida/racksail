@@ -321,7 +321,7 @@ function ArchiveRow({ archive }: { archive: Archive }) {
       <TableCell>
         <span className="flex flex-wrap justify-end gap-2">
           {state === "done" ? (
-            <Button asChild size="sm">
+            <Button asChild size="sm" variant="outline">
               <a href={archiveDownload(archive.id)} download>
                 <Download aria-hidden="true" />
                 {intl.formatMessage(m("backups.archives.download"))}
