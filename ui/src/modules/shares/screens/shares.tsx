@@ -13,7 +13,7 @@ import { kindNames, paths, quotaShare, type Share, useShares } from "../api";
 import { m, ProtocolBadges, ShareState, withScreenMessages } from "../parts";
 
 /** A share at a glance: what it holds, how it is reached and how full it is. */
-function ShareRow({ share }: { share: Share }) {
+export function ShareRow({ share }: { share: Share }) {
   const intl = useIntl();
   const format = useFormat();
   const used = share.status?.usedBytes ?? 0;

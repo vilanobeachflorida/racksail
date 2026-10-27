@@ -23369,6 +23369,8 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The storage pool the share's volume is in */
+            pool?: string;
             /** @description Whether the share takes most of its quota */
             quotaWarned?: boolean;
             /**

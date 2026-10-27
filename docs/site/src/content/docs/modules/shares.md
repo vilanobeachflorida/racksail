@@ -104,7 +104,7 @@ The change that first needs a port says so in its preview. WebDAV comes through 
 
 ## Quotas and space
 
-A share's quota is its volume's, so the share can't hold more whichever way files arrive. Shares are measured every ten minutes: the shares list and the share's page show what each takes against its quota, and a share that takes 90% of its quota is flagged on the home screen's card, with an event.
+A share's quota is its volume's, so the share can't hold more whichever way files arrive. Shares are measured every ten minutes: the shares list and the share's page show what each takes against its quota, and a share that takes 90% of its quota is flagged on the home screen's card, with an event. A pool's page on the storage screen lists the shares kept in it on its **Shares** tab.
 
 ## Backups and archives
 

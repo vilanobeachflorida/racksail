@@ -28180,6 +28180,10 @@
             ],
             "type": "string"
           },
+          "pool": {
+            "description": "The storage pool the share's volume is in",
+            "type": "string"
+          },
           "quotaWarned": {
             "description": "Whether the share takes most of its quota",
             "type": "boolean"

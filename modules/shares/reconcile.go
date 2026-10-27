@@ -396,7 +396,7 @@ func (m *Module) describeShare(ctx context.Context, obj *store.Object[ShareSpec,
 	}
 	if storage, err := m.storage(); err == nil && storage != nil {
 		if v, has, err := shareVolume(ctx, svc.Store, storage, obj.ID); err == nil && has {
-			st.Volume, st.Path, st.UsedBytes = v.ID, v.Path, v.UsedBytes
+			st.Volume, st.Pool, st.Path, st.UsedBytes = v.ID, v.Pool, v.Path, v.UsedBytes
 			st.SnapshotsBy, st.Dataset = v.Snapshots, v.Dataset
 		}
 	}

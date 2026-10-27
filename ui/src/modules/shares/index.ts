@@ -118,6 +118,16 @@ export default defineModule({
       run: ({ navigate, resource }) => navigate(paths.editShare(resource.id)),
     },
   ],
+  tabs: [
+    {
+      id: "pool-shares",
+      kinds: ["storage.pool"],
+      title: m("shares.tabs.poolShares"),
+      tab: () => import("./tabs/pool"),
+      order: 40,
+      permission: `${kindNames.share}.read`,
+    },
+  ],
   assistantHints: [
     {
       id: "module",

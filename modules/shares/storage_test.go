@@ -165,7 +165,7 @@ func TestZFSWithTheStorageModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, dataset := "/mnt/racksail/deep/shares/"+string(photos)+"/data", "deep/shares/"+string(photos)+"/data"
-	if s.Status.Phase != store.PhaseReady || s.Status.Path != dir || s.Status.SnapshotsBy != "zfs" || s.Status.Dataset != dataset {
+	if s.Status.Phase != store.PhaseReady || s.Status.Path != dir || s.Status.SnapshotsBy != "zfs" || s.Status.Dataset != dataset || s.Status.Pool == "" {
 		t.Fatalf("the share is %+v", s.Status)
 	}
 	files := e.Machine.Backend().Files

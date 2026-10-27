@@ -11,6 +11,7 @@ import type { MessageDescriptor } from "react-intl";
 import { describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
+import type { ResourceContext } from "@/modules/types";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import { macAddress, protocolsOf, quotaShare, type Share } from "./api";
@@ -20,6 +21,7 @@ import errorMessages from "./messages/errors/en.json";
 import { asGigabytes, gigabytes } from "./parts";
 import SharesCard from "./screens/card";
 import screenMessages from "./screens/messages/en.json";
+import PoolSharesTab from "./tabs/pool";
 
 type Route = (request: Request) => Response | Promise<Response>;
 
@@ -274,6 +276,7 @@ function descriptors(): MessageDescriptor[] {
   for (const c of shares.commands ?? []) out.push(c.label);
   for (const c of shares.resourceCommands ?? []) out.push(c.label);
   for (const h of shares.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
+  for (const t of shares.tabs ?? []) out.push(t.title);
   return out;
 }
 
@@ -731,6 +734,46 @@ describe("the shares settings", () => {
         revision: 3,
       }),
     );
+  });
+});
+
+describe("a storage pool's Shares tab", () => {
+  it("lists the shares whose volumes are in the pool", async () => {
+    const inTank = { ...media, status: { ...media.status, pool: tank.id } };
+    const elsewhere = {
+      ...backups,
+      status: { ...backups.status, pool: "pool_01k70000000000000000000009" },
+    };
+    const { api } = panel({
+      "GET /api/v1/shares/shares": () => json({ items: [inTank, elsewhere] }),
+    });
+    const pool = {
+      id: tank.id,
+      kind: "storage.pool",
+      scope: { level: "server" },
+      generation: 1,
+      revision: 1,
+      createdAt: "2026-10-01T10:00:00Z",
+      updatedAt: "2026-10-01T10:00:00Z",
+      spec: { name: "tank" },
+    } as unknown as ResourceContext["resource"];
+    const root = createRootRoute({
+      component: () => <PoolSharesTab kind="storage.pool" resource={pool} />,
+    });
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    renderWithProviders(<RouterProvider router={router} />, {
+      api,
+      messages: { ...shellMessages, ...messages },
+    });
+    const list = await screen.findByRole("list", { name: "Shares in this pool" });
+    expect(within(list).getByRole("link", { name: /Media/ })).toHaveAttribute(
+      "href",
+      `/shares/shares/${media.id}`,
+    );
+    expect(within(list).queryByText("Backups")).not.toBeInTheDocument();
   });
 });
 

@@ -54,6 +54,7 @@ type SnapshotInfo struct {
 type ShareStatus struct {
 	store.Status
 	Volume    store.ID `json:"volume,omitempty" doc:"The storage volume that holds the share's data"`
+	Pool      store.ID `json:"pool,omitempty" doc:"The storage pool the share's volume is in"`
 	Path      string   `json:"path,omitempty" doc:"Where the share's data is on the server"`
 	UsedBytes int64    `json:"usedBytes,omitempty" doc:"What the share's data takes, in bytes, as the storage module last measured it"`
 	// SnapshotsBy and Dataset say how the share's volume takes snapshots,
