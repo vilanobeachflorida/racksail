@@ -1,24 +1,27 @@
 package containers
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/gorilla/websocket"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
-	"github.com/vilanobeachflorida/racksail/internal/api/websocket"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -223,9 +226,49 @@ type terminalMessage struct {
 	Rows int    `json:"rows"`
 }
 
+// How a shell's WebSocket is held: what the browser sends in one message,
+// and how long one message to it may take.
+const (
+	shellMaxMessage   = 1 << 20
+	shellWriteTimeout = 30 * time.Second
+)
+
+// shellUpgrader takes a request for a shell over as a WebSocket. Its
+// origin check is the library's own: a page of another site can't open a
+// shell with the person's cookie, while clients that send no origin, such
+// as the command line, can. A refused handshake is answered as the API
+// answers problems.
+var shellUpgrader = websocket.Upgrader{
+	ReadBufferSize: 32 << 10, WriteBufferSize: 32 << 10,
+	Error: func(w http.ResponseWriter, _ *http.Request, _ int, reason error) {
+		writeProblem(w, i18n.ErrBadRequest.New("reason", reason.Error()))
+	},
+}
+
+// hijackable lets the WebSocket library take over the connection of a
+// response the panel's handlers wrap, as http.ResponseController finds it.
+type hijackable struct{ http.ResponseWriter }
+
+func (h hijackable) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(h.ResponseWriter).Hijack()
+}
+
+// closeShell says why a shell's WebSocket ends, and closes it. A close
+// frame's reason fits in 123 bytes, so a longer one is cut between
+// characters.
+func closeShell(ws *websocket.Conn, code int, reason string) {
+	for len(reason) > 120 {
+		_, size := utf8.DecodeLastRuneInString(reason)
+		reason = reason[:len(reason)-size]
+	}
+	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
+	_ = ws.Close()
+}
+
 // bridge carries a terminal between a WebSocket and a command in a
 // container, until either ends.
 func bridge(ws *websocket.Conn, stream agent.ExecStream) {
+	ws.SetReadLimit(shellMaxMessage)
 	go func() {
 		defer stream.Close()
 		for {
@@ -258,10 +301,13 @@ func bridge(ws *websocket.Conn, stream agent.ExecStream) {
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := stream.Read(buf)
-		if n > 0 && ws.WriteBinary(buf[:n]) != nil {
-			stream.Close()
-			ws.Close(websocket.CloseGoingAway, "")
-			return
+		if n > 0 {
+			_ = ws.SetWriteDeadline(time.Now().Add(shellWriteTimeout))
+			if ws.WriteMessage(websocket.BinaryMessage, buf[:n]) != nil {
+				stream.Close()
+				closeShell(ws, websocket.CloseGoingAway, "")
+				return
+			}
 		}
 		if err != nil {
 			break
@@ -269,10 +315,10 @@ func bridge(ws *websocket.Conn, stream agent.ExecStream) {
 	}
 	code, err := stream.Wait()
 	if err != nil {
-		ws.Close(websocket.CloseError, err.Error())
+		closeShell(ws, websocket.CloseInternalServerErr, err.Error())
 		return
 	}
-	ws.Close(websocket.CloseNormal, fmt.Sprintf("exit %d", code))
+	closeShell(ws, websocket.CloseNormalClosure, fmt.Sprintf("exit %d", code))
 }
 
 // How a stream of a workload's output follows its containers.
@@ -844,18 +890,21 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				// The handshake, and with it the check that the panel's own
 				// page asks, comes first: nothing runs in the container for a
 				// request that is refused.
-				ws, err := websocket.Upgrade(rw, r)
+				ws, err := shellUpgrader.Upgrade(hijackable{rw}, r, nil)
 				if err != nil {
-					writeProblem(rw, i18n.ErrBadRequest.New("reason", err.Error()))
 					return
 				}
+				// The server's deadlines for requests don't apply to a
+				// connection that stays open; writes get deadlines of their
+				// own.
+				_ = ws.NetConn().SetDeadline(time.Time{})
 				run, cancel := context.WithCancel(context.WithoutCancel(hc.Context()))
 				defer cancel()
 				stream, err := execer.ExecContainer(run, agent.ExecContainerInput{
 					Engine: w.engine, Name: container, Command: []string{shell}, User: in.User, Tty: true, Cols: uint16(in.Cols), Rows: uint16(in.Rows),
 				})
 				if err != nil {
-					ws.Close(websocket.CloseError, i18n.From(err).Message)
+					closeShell(ws, websocket.CloseInternalServerErr, i18n.From(err).Message)
 					return
 				}
 				if svc.Audit != nil && actor != nil {

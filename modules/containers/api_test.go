@@ -4,12 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,8 +17,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/gorilla/websocket"
 
-	"github.com/vilanobeachflorida/racksail/internal/api/websocket"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -264,83 +261,22 @@ func TestAPIFollowsLogs(t *testing.T) {
 	}
 }
 
-// wsClient is the client's side of a WebSocket, enough to drive the
-// console: it masks what it sends, as browsers do.
-type wsClient struct {
-	conn net.Conn
-	r    *bufio.Reader
-}
-
-// wsClose is the opcode of the frame that closes a WebSocket.
-const wsClose = 0x8
-
-func dialWebSocket(t *testing.T, target string) (*wsClient, *http.Response) {
+// dialShell opens a shell over a WebSocket as the panel's page does, from
+// the panel's own origin.
+func dialShell(t *testing.T, target string) *websocket.Conn {
 	t.Helper()
 	u, err := url.Parse(target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := net.Dial("tcp", u.Host)
+	origin := "http://" + u.Host
+	u.Scheme = "ws"
+	ws, resp, err := websocket.DefaultDialer.Dial(u.String(), http.Header{"Origin": {origin}})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("handshake: %v %+v", err, resp)
 	}
-	t.Cleanup(func() { conn.Close() })
-	key := make([]byte, 16)
-	_, _ = rand.Read(key)
-	req := "GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + u.Host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + base64.StdEncoding.EncodeToString(key) + "\r\nOrigin: http://" + u.Host + "\r\n\r\n"
-	if _, err := io.WriteString(conn, req); err != nil {
-		t.Fatal(err)
-	}
-	r := bufio.NewReader(conn)
-	resp, err := http.ReadResponse(r, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &wsClient{conn: conn, r: r}, resp
-}
-
-func (c *wsClient) send(t *testing.T, text string) {
-	t.Helper()
-	payload := []byte(text)
-	frame := []byte{0x81, 0x80 | byte(len(payload))}
-	if len(payload) >= 126 {
-		t.Fatal("the test sends short messages only")
-	}
-	mask := []byte{1, 2, 3, 4}
-	frame = append(frame, mask...)
-	for i, b := range payload {
-		frame = append(frame, b^mask[i%4])
-	}
-	if _, err := c.conn.Write(frame); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// read returns the next frame's opcode and payload.
-func (c *wsClient) read(t *testing.T) (byte, []byte) {
-	t.Helper()
-	_ = c.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	var head [2]byte
-	if _, err := io.ReadFull(c.r, head[:]); err != nil {
-		t.Fatal(err)
-	}
-	n := uint64(head[1] & 0x7f)
-	switch n {
-	case 126:
-		var ext [2]byte
-		_, _ = io.ReadFull(c.r, ext[:])
-		n = uint64(binary.BigEndian.Uint16(ext[:]))
-	case 127:
-		var ext [8]byte
-		_, _ = io.ReadFull(c.r, ext[:])
-		n = binary.BigEndian.Uint64(ext[:])
-	}
-	payload := make([]byte, n)
-	if _, err := io.ReadFull(c.r, payload); err != nil {
-		t.Fatal(err)
-	}
-	return head[0] & 0x0f, payload
+	t.Cleanup(func() { ws.Close() })
+	return ws
 }
 
 func TestAPIOpensAShell(t *testing.T) {
@@ -353,29 +289,39 @@ func TestAPIOpensAShell(t *testing.T) {
 	if code := call(t, http.MethodGet, base+"/apps/"+string(id)+"/exec", nil, &problem); code != http.StatusUpgradeRequired || problem.Code != "containers.websocket_required" {
 		t.Errorf("exec without a WebSocket: %d %+v", code, problem)
 	}
-	ws, resp := dialWebSocket(t, base+"/apps/"+string(id)+"/exec?shell=sh&cols=80&rows=24")
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		t.Fatalf("handshake: %s", resp.Status)
+	ws := dialShell(t, base+"/apps/"+string(id)+"/exec?shell=sh&cols=80&rows=24")
+	send := func(text string) {
+		t.Helper()
+		if err := ws.WriteMessage(websocket.TextMessage, []byte(text)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	ws.send(t, `{"type":"resize","cols":120,"rows":40}`)
-	ws.send(t, `{"type":"input","data":"echo hello\r"}`)
+	send(`{"type":"resize","cols":120,"rows":40}`)
+	send(`{"type":"input","data":"echo hello\r"}`)
+	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var out strings.Builder
 	for !strings.Contains(out.String(), "hello\r\n") {
-		op, payload := ws.read(t)
-		if op != byte(websocket.BinaryMessage) {
-			t.Fatalf("frame %d: %q", op, payload)
+		kind, payload, err := ws.ReadMessage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind != websocket.BinaryMessage {
+			t.Fatalf("message %d: %q", kind, payload)
 		}
 		out.Write(payload)
 	}
-	ws.send(t, `{"type":"input","data":"exit\r"}`)
+	send(`{"type":"input","data":"exit\r"}`)
+	var closed *websocket.CloseError
 	for {
-		op, payload := ws.read(t)
-		if op == wsClose {
-			if code := binary.BigEndian.Uint16(payload); code != 1000 || string(payload[2:]) != "exit 0" {
-				t.Errorf("closed with %d %q", code, payload[2:])
+		if _, _, err := ws.ReadMessage(); err != nil {
+			if !errors.As(err, &closed) {
+				t.Fatal(err)
 			}
 			break
 		}
+	}
+	if closed.Code != websocket.CloseNormalClosure || closed.Text != "exit 0" {
+		t.Errorf("closed with %d %q", closed.Code, closed.Text)
 	}
 	// A page of another site can't open the console with the person's
 	// cookie, and nothing starts in the container for it.
@@ -392,17 +338,11 @@ func TestAPIOpensAShell(t *testing.T) {
 	if before == 0 {
 		t.Fatal("the shell started no command")
 	}
-	u, _ := url.Parse(base)
-	conn, _ := net.Dial("tcp", u.Host)
-	defer conn.Close()
-	_, _ = io.WriteString(conn, "GET /api/v1/containers/apps/"+string(id)+"/exec HTTP/1.1\r\nHost: "+u.Host+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
-		"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "+base64.StdEncoding.EncodeToString(make([]byte, 16))+"\r\nOrigin: https://evil.example\r\n\r\n")
-	other, err := http.ReadResponse(bufio.NewReader(conn), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if other.StatusCode == http.StatusSwitchingProtocols {
-		t.Error("another site's page opened a shell")
+	other := strings.Replace(base, "http://", "ws://", 1) + "/apps/" + string(id) + "/exec"
+	if _, resp, err := websocket.DefaultDialer.Dial(other, http.Header{"Origin": {"https://evil.example"}}); err == nil || resp == nil || resp.StatusCode == http.StatusSwitchingProtocols {
+		t.Errorf("another site's page opened a shell: %v", err)
+	} else if resp.Header.Get("Content-Type") != "application/problem+json" {
+		t.Errorf("the refusal isn't a problem: %s", resp.Header.Get("Content-Type"))
 	}
 	if execs() != before {
 		t.Error("a refused request started a command in the container")
@@ -412,13 +352,11 @@ func TestAPIOpensAShell(t *testing.T) {
 	if err := e.Machine.Backend().Containers.StopContainer(context.Background(), docker, "web", time.Second); err != nil {
 		t.Fatal(err)
 	}
-	stopped, resp := dialWebSocket(t, base+"/apps/"+string(id)+"/exec?shell=sh")
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		t.Fatalf("handshake with a stopped container: %s", resp.Status)
-	}
-	op, payload := stopped.read(t)
-	if op != wsClose || binary.BigEndian.Uint16(payload) != websocket.CloseError || !strings.Contains(string(payload[2:]), "running") {
-		t.Errorf("the shell of a stopped container ended with %d %q", op, payload)
+	stopped := dialShell(t, base+"/apps/"+string(id)+"/exec?shell=sh")
+	_ = stopped.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_, _, err := stopped.ReadMessage()
+	if !errors.As(err, &closed) || closed.Code != websocket.CloseInternalServerErr || !strings.Contains(closed.Text, "running") {
+		t.Errorf("the shell of a stopped container ended with %v", err)
 	}
 }
 
