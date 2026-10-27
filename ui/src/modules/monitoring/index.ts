@@ -168,7 +168,7 @@ export default defineModule({
       keywords: ["visitors", "traffic", "pages", "referrers", "countries"],
       permission: "web.site.read",
       run: ({ navigate, resource }) =>
-        navigate(`/web/sites/${encodeURIComponent(resource.id)}?tab=monitoring:analytics`),
+        navigate(`/web/sites/${encodeURIComponent(resource.id)}?tab=monitoring.analytics`),
     },
     {
       id: "bots",
@@ -178,7 +178,7 @@ export default defineModule({
       keywords: ["crawlers", "ai", "robots.txt", "scrapers"],
       permission: "web.site.read",
       run: ({ navigate, resource }) =>
-        navigate(`/web/sites/${encodeURIComponent(resource.id)}?tab=monitoring:bots`),
+        navigate(`/web/sites/${encodeURIComponent(resource.id)}?tab=monitoring.bots`),
     },
   ],
   inbox: [

@@ -682,3 +682,26 @@ func TestEarlyWarnings(t *testing.T) {
 		t.Errorf("the sign-in warning still holds: %+v", list)
 	}
 }
+
+// Response times are kept as a histogram, from which half and 95 in 100
+// answers are estimated within their bucket.
+func TestResponseTimePercentiles(t *testing.T) {
+	hist := make([]int64, len(durationBuckets)+1)
+	for _, ms := range []float64{0.4, 0.8, 1.2, 3, 4, 7, 9, 30, 80, 600} {
+		hist[durationBucket(ms)]++
+	}
+	if p50 := percentile(hist, 0.5); p50 > 5 {
+		t.Errorf("p50 = %v, want within the first bucket of 5 ms", p50)
+	}
+	if p95 := percentile(hist, 0.95); p95 < 500 || p95 > 1000 {
+		t.Errorf("p95 = %v, want within the bucket of 600 ms", p95)
+	}
+	slow := make([]int64, len(durationBuckets)+1)
+	slow[len(slow)-1] = 3
+	if p := percentile(slow, 0.5); p <= 5000 {
+		t.Errorf("answers slower than the last bucket = %v", p)
+	}
+	if p := percentile(make([]int64, len(durationBuckets)+1), 0.5); p != 0 {
+		t.Errorf("no answers = %v", p)
+	}
+}

@@ -6,7 +6,6 @@ import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { createResource, deleteResource } from "@/app/screens/resources/api";
 import { useKindLabels } from "@/app/screens/resources/labels";
-import { TimeSeries } from "@/design/components/charts/time-series";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Alert, Progress } from "@/design/components/ui/display";
@@ -25,7 +24,7 @@ import {
 } from "./api";
 import { MonitoringMessages } from "./catalog";
 import { m } from "./ids";
-import { countryName, RangePicker } from "./parts";
+import { countryName, RangePicker, TimeChart, useMilliseconds } from "./parts";
 
 const loading = <Skeleton className="h-64 w-full" />;
 
@@ -97,6 +96,7 @@ function otherName(intl: IntlShape, key: string): string {
 function Analytics({ resource }: ResourceContext) {
   const intl = useIntl();
   const f = useFormat();
+  const ms = useMilliseconds();
   const api = useApi();
   const allowed = usePermission();
   const labels = useKindLabels();
@@ -245,9 +245,7 @@ function Analytics({ resource }: ResourceContext) {
         />
         <StatTile
           label={intl.formatMessage(m("monitoring.analytics.response"))}
-          value={intl.formatMessage(m("monitoring.unit.milliseconds"), {
-            value: f.number(t.avgMs, { maximumFractionDigits: 0 }),
-          })}
+          value={ms(t.avgMs)}
           delta={intl.formatMessage(m("monitoring.analytics.p95"), {
             value: f.number(t.p95Ms, { maximumFractionDigits: 0 }),
           })}
@@ -273,7 +271,7 @@ function Analytics({ resource }: ResourceContext) {
       ) : (
         <Card>
           <CardContent className="pt-4">
-            <TimeSeries
+            <TimeChart
               title={intl.formatMessage(
                 on
                   ? m("monitoring.analytics.visitorsChart")

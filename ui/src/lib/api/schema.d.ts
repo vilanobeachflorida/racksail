@@ -21317,7 +21317,7 @@ export interface components {
              * @description How many services are down or degraded
              */
             servicesDown: number;
-            /** @description The server now, for those who may see it */
+            /** @description The server now, for those who may see it, once its first minute is recorded */
             system?: components["schemas"]["MonitoringSystemOverview"];
             /** @description What uses the most CPU and memory */
             top: components["schemas"]["MonitoringTopUser"][] | null;

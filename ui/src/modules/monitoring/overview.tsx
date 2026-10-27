@@ -165,6 +165,10 @@ function Overview() {
           <Alert tone="info" title={intl.formatMessage(m("monitoring.overview.notRunning"))}>
             {intl.formatMessage(m("monitoring.overview.notRunningHelp"))}
           </Alert>
+        ) : o && !o.collected ? (
+          <Alert tone="info" title={intl.formatMessage(m("monitoring.overview.firstRound"))}>
+            {intl.formatMessage(m("monitoring.overview.firstRoundHelp"))}
+          </Alert>
         ) : null}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {system ? (

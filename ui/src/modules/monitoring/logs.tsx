@@ -45,7 +45,7 @@ import {
   useKind,
 } from "./api";
 import { m } from "./ids";
-import { Gate, MonitoringScreen, RangePicker, ScreenHeader } from "./parts";
+import { Gate, MonitoringScreen, RangePicker, ScreenHeader, useMilliseconds } from "./parts";
 
 type Level = NonNullable<LogFilter["level"]>;
 const levels: readonly Level[] = ["error", "warning", "notice", "info", "debug"];
@@ -299,6 +299,7 @@ const statusClasses = [0, 2, 3, 4, 5] as const;
 function AccessLog() {
   const intl = useIntl();
   const f = useFormat();
+  const ms = useMilliseconds();
   const { kind: siteKind } = useKind("web.site");
   const sites = useResourceList(siteKind);
   const siteItems = (sites.data?.items ?? []).filter((s) => !s.deletedAt);
@@ -436,11 +437,7 @@ function AccessLog() {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-end text-xs tabular-nums">{f.bytes(e.bytes)}</TableCell>
-                <TableCell className="text-end text-xs tabular-nums">
-                  {intl.formatMessage(m("monitoring.unit.milliseconds"), {
-                    value: f.number(e.durationMs, { maximumFractionDigits: 0 }),
-                  })}
-                </TableCell>
+                <TableCell className="text-end text-xs tabular-nums">{ms(e.durationMs)}</TableCell>
                 <TableCell className="text-xs">
                   <span className="flex flex-col">
                     <span className="font-mono">{e.ip}</span>

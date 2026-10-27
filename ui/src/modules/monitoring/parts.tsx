@@ -5,7 +5,11 @@ import { type IntlShape, type MessageDescriptor, useIntl } from "react-intl";
 import { isOn, useModuleStates } from "@/app/modules";
 import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
 import { ModuleOff } from "@/app/screens/resources/layout";
-import { type ChartEvent, TimeSeries } from "@/design/components/charts/time-series";
+import {
+  type ChartEvent,
+  TimeSeries,
+  type TimeSeriesProps,
+} from "@/design/components/charts/time-series";
 import { Badge } from "@/design/components/ui/display";
 import {
   Select,
@@ -209,6 +213,13 @@ export function formatUnit(
   }
 }
 
+/** A duration in milliseconds, with a decimal under ten. */
+export function useMilliseconds(): (value: number) => string {
+  const intl = useIntl();
+  const f = useFormat();
+  return useMemo(() => formatUnit(intl, f, "milliseconds"), [intl, f]);
+}
+
 const chartSeverity: Record<Severity, ChartEvent["severity"]> = {
   info: "info",
   notice: "info",
@@ -251,6 +262,25 @@ export function alignChart(chart: Chart | undefined): {
   };
 }
 
+/**
+ * A chart of values over time, or, until there are two of them to draw a
+ * line between, a word that it fills in as values are recorded.
+ */
+export function TimeChart(props: TimeSeriesProps) {
+  const intl = useIntl();
+  if (props.times.length < 2) {
+    return (
+      <div className="flex flex-col gap-2">
+        <span className="font-medium text-sm">{props.title}</span>
+        <p className="py-10 text-center text-muted-foreground text-sm">
+          {intl.formatMessage(m("monitoring.chart.filling"))}
+        </p>
+      </div>
+    );
+  }
+  return <TimeSeries {...props} />;
+}
+
 /** A chart of metrics with the event timeline drawn over it. */
 export function MetricChart({
   title,
@@ -275,7 +305,7 @@ export function MetricChart({
     [aligned, labels],
   );
   return (
-    <TimeSeries
+    <TimeChart
       title={title}
       times={aligned.times}
       series={series}

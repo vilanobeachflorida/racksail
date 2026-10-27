@@ -43,8 +43,10 @@ const (
 )
 
 // durationBuckets are the upper bounds of the response time histogram,
-// in milliseconds; the last bucket is everything slower.
-var durationBuckets = []float64{50, 100, 250, 500, 1000, 2500, 5000}
+// in milliseconds; the last bucket is everything slower. Answers from the
+// page cache and static files take a few milliseconds, so the first
+// buckets are narrow.
+var durationBuckets = []float64{5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
 
 func durationBucket(ms float64) int {
 	for i, b := range durationBuckets {

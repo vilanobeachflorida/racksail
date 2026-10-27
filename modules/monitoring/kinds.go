@@ -308,7 +308,17 @@ var Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
 			{Name: "Security", Fields: []string{"security"}},
 			{Name: "Export", Fields: []string{"export"}, Advanced: true},
 		},
-		Fields: map[string]store.FieldHint{"export.otel.headers": {Sensitive: true, Widget: "password"}},
+		Fields: map[string]store.FieldHint{
+			"retention.minuteHours": {Order: 1}, "retention.hourDays": {Order: 2}, "retention.dayDays": {Order: 3},
+			"logs.systemMaxMb": {Order: 1}, "logs.systemDays": {Order: 2}, "logs.accountMaxMb": {Order: 3}, "logs.accountDays": {Order: 4},
+			"logs.accessDays": {Order: 5}, "logs.forwardSyslog": {Order: 6},
+			"analytics.off": {Order: 1}, "analytics.ignore": {Order: 2},
+			"warnings.off": {Order: 1}, "warnings.diskDays": {Order: 2}, "warnings.loginFailures": {Order: 3}, "warnings.errorFactor": {Order: 4},
+			"warnings.mailFactor": {Order: 5},
+			"security.noUpdates":  {Order: 1}, "security.noVulnerabilities": {Order: 2},
+			"export.otel.endpoint": {Order: 1}, "export.otel.headers": {Sensitive: true, Widget: "password", Order: 2},
+			"export.otel.intervalSeconds": {Order: 3}, "export.otel.disabled": {Order: 4},
+		},
 		Hidden: true,
 	},
 }).WithValidator(validateSettings)
@@ -331,8 +341,10 @@ var Check = store.Define[CheckSpec, CheckStatus](store.KindInfo{
 		Icon: "activity", TitleField: "name", SubtitleField: "target",
 		Columns: []store.Column{{Field: "spec.type", Format: "badge"}, {Field: "spec.target"}, {Field: "status.state", Format: "status"}, {Field: "status.lastRun", Format: "date"}},
 		Fields: map[string]store.FieldHint{
-			"type": {Widget: "select", Order: 1}, "target": {Order: 2, Placeholder: "https://example.com/"}, "resource": {Widget: "resource", Advanced: true},
-			"note": {Widget: "textarea", Advanced: true}, "failures": {Advanced: true}, "certificateDays": {Advanced: true}, "timeoutSeconds": {Advanced: true},
+			"name": {Order: 1}, "type": {Widget: "select", Order: 2}, "target": {Order: 3, Placeholder: "https://example.com/"},
+			"expect": {Order: 4}, "contains": {Order: 5}, "intervalSeconds": {Order: 6}, "paused": {Order: 7},
+			"timeoutSeconds": {Order: 8, Advanced: true}, "failures": {Order: 9, Advanced: true}, "certificateDays": {Order: 10, Advanced: true},
+			"resource": {Widget: "resource", Order: 11, Advanced: true}, "note": {Widget: "textarea", Order: 12, Advanced: true},
 		},
 	},
 }).WithValidator(validateCheck)
@@ -355,9 +367,15 @@ var AlertRule = store.Define[AlertRuleSpec, AlertRuleStatus](store.KindInfo{
 		Icon: "bell-ring", TitleField: "name", SubtitleField: "condition.type",
 		Columns: []store.Column{{Field: "spec.condition.type", Format: "badge"}, {Field: "spec.severity", Format: "badge"}, {Field: "status.firing", Format: "status"}, {Field: "status.lastFired", Format: "date"}},
 		Fields: map[string]store.FieldHint{
-			"severity": {Widget: "select"}, "channels": {Widget: "resource", Kind: "core.notification_channel"},
-			"note": {Widget: "textarea"}, "mutedUntil": {Advanced: true}, "repeatMinutes": {Advanced: true}, "quietResolve": {Advanced: true},
-			"condition.check": {Widget: "resource", Kind: Check.Name()},
+			"name": {Order: 1}, "condition": {Order: 2}, "forMinutes": {Order: 3}, "severity": {Widget: "select", Order: 4},
+			"channels": {Widget: "resource", Kind: "core.notification_channel", Order: 5}, "note": {Widget: "textarea", Order: 6},
+			"disabled": {Order: 7}, "repeatMinutes": {Order: 8, Advanced: true}, "quietResolve": {Order: 9, Advanced: true},
+			"mutedUntil":     {Order: 10, Advanced: true},
+			"condition.type": {Widget: "select", Order: 1}, "condition.metric": {Order: 2}, "condition.target": {Order: 3},
+			"condition.operator": {Order: 4}, "condition.threshold": {Order: 5}, "condition.aggregate": {Order: 6},
+			"condition.windowMinutes": {Order: 7}, "condition.check": {Widget: "resource", Kind: Check.Name(), Order: 8},
+			"condition.resource": {Widget: "resource", Order: 9}, "condition.warning": {Order: 10}, "condition.events": {Order: 11},
+			"condition.minSeverity": {Order: 12}, "condition.count": {Order: 13}, "condition.security": {Order: 14},
 		},
 	},
 }).WithValidator(validateAlertRule)
@@ -378,7 +396,7 @@ var SiteAnalytics = store.Define[SiteAnalyticsSpec, SiteAnalyticsStatus](store.K
 		Columns: []store.Column{{Field: "spec.site", Format: "link"}, {Field: "status.since", Format: "date"}, {Field: "status.phase", Format: "status"}},
 		Fields: map[string]store.FieldHint{
 			"site":   {Widget: "resource", Kind: webSiteKind, CreateOnly: true, Order: 1},
-			"ignore": {Advanced: true},
+			"ignore": {Order: 2, Advanced: true},
 		},
 	},
 }).WithValidator(validateSiteAnalytics)

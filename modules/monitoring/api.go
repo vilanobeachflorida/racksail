@@ -88,7 +88,7 @@ type TopUser struct {
 
 // Overview is monitoring at a glance, as far as the caller may see.
 type Overview struct {
-	System *SystemOverview `json:"system,omitempty" doc:"The server now, for those who may see it"`
+	System *SystemOverview `json:"system,omitempty" doc:"The server now, for those who may see it, once its first minute is recorded"`
 	// Collected is when metrics were last recorded.
 	Collected       *time.Time `json:"collected,omitempty" doc:"When metrics were last recorded"`
 	Running         bool       `json:"running" doc:"Whether the module records metrics now"`
@@ -759,7 +759,11 @@ func (m *Module) overview(ctx context.Context) (Overview, error) {
 	}
 	server := m.mayRead(ctx, store.ServerScope(), "", "")
 	latest := m.col.current()
-	if server {
+	m.col.mu.Lock()
+	prev := m.col.prev
+	m.col.mu.Unlock()
+	// The server shows once its first minute is recorded.
+	if server && prev != nil {
 		sys := &SystemOverview{Filesystems: []FilesystemOverview{}}
 		val := func(name string) *float64 {
 			if v, ok := latest[seriesKey{Name: name}]; ok {
@@ -769,19 +773,15 @@ func (m *Module) overview(ctx context.Context) (Overview, error) {
 			return nil
 		}
 		sys.CPU, sys.Load, sys.MemoryUsed, sys.MemoryPercent, sys.Swap = val(MetricCPU), val(MetricLoad), val(MetricMemory), val(MetricMemoryPercent), val(MetricSwap)
-		m.col.mu.Lock()
-		if p := m.col.prev; p != nil {
-			sys.CPUs, sys.MemoryTotal, sys.Uptime = p.System.CPUs, p.System.Memory.TotalBytes, p.System.Uptime.Seconds()
-			for _, fs := range p.System.Filesystems {
-				size := fs.UsedBytes + fs.FreeBytes
-				f := FilesystemOverview{Mount: fs.Mount, Used: fs.UsedBytes, Size: size}
-				if size > 0 {
-					f.Percent = float64(int(1000*float64(fs.UsedBytes)/float64(size))) / 10
-				}
-				sys.Filesystems = append(sys.Filesystems, f)
+		sys.CPUs, sys.MemoryTotal, sys.Uptime = prev.System.CPUs, prev.System.Memory.TotalBytes, prev.System.Uptime.Seconds()
+		for _, fs := range prev.System.Filesystems {
+			size := fs.UsedBytes + fs.FreeBytes
+			f := FilesystemOverview{Mount: fs.Mount, Used: fs.UsedBytes, Size: size}
+			if size > 0 {
+				f.Percent = float64(int(1000*float64(fs.UsedBytes)/float64(size))) / 10
 			}
+			sys.Filesystems = append(sys.Filesystems, f)
 		}
-		m.col.mu.Unlock()
 		out.System = sys
 	}
 	services, err := m.servicesOf(ctx)

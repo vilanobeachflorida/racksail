@@ -2,8 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { Activity, HeartPulse, Play, Plus } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { usePermission } from "@/app/modules";
+import { useModules, usePermission } from "@/app/modules";
 import { useResourceChanges } from "@/app/screens/resources/actions";
+import { moduleName } from "@/app/screens/resources/kinds";
 import { useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
@@ -29,7 +30,15 @@ import {
   useServices,
 } from "./api";
 import { m } from "./ids";
-import { base, Gate, MonitoringScreen, ScreenHeader, Section, StateDot } from "./parts";
+import {
+  base,
+  Gate,
+  MonitoringScreen,
+  ScreenHeader,
+  Section,
+  StateDot,
+  useMilliseconds,
+} from "./parts";
 
 const unitActive = new Set(["active", "reloading", "activating"]);
 
@@ -74,7 +83,7 @@ function Units({ service }: { service: Service }) {
 /** A service's health checks, each with how its last run went. */
 function Checks({ service }: { service: Service }) {
   const intl = useIntl();
-  const f = useFormat();
+  const ms = useMilliseconds();
   const checks = service.checks ?? [];
   if (checks.length === 0) {
     return (
@@ -91,11 +100,7 @@ function Checks({ service }: { service: Service }) {
             <StateDot state={c.state} />
             <span>{c.name}</span>
             {c.latencyMs ? (
-              <span className="text-muted-foreground tabular-nums">
-                {intl.formatMessage(m("monitoring.unit.milliseconds"), {
-                  value: f.number(c.latencyMs, { maximumFractionDigits: 0 }),
-                })}
-              </span>
+              <span className="text-muted-foreground tabular-nums">{ms(c.latencyMs)}</span>
             ) : null}
           </span>
           {c.error ? <span className="text-muted-foreground">{c.error}</span> : null}
@@ -107,6 +112,7 @@ function Checks({ service }: { service: Service }) {
 
 function ServiceTable({ services, all }: { services: Service[]; all: Service[] }) {
   const intl = useIntl();
+  const modules = useModules();
   const f = useFormat();
   const names = useMemo(
     () => new Map(all.filter((s) => s.resource).map((s) => [s.resource as string, s.name])),
@@ -137,7 +143,9 @@ function ServiceTable({ services, all }: { services: Service[]; all: Service[] }
                 <span className="text-muted-foreground text-xs">
                   {s.module === "core"
                     ? intl.formatMessage(m("monitoring.services.core"))
-                    : intl.formatMessage(m("monitoring.services.module"), { module: s.module })}
+                    : intl.formatMessage(m("monitoring.services.module"), {
+                        module: moduleName(intl, modules, s.module, m("monitoring.services.core")),
+                      })}
                 </span>
                 {(s.dependsOn ?? []).length > 0 ? (
                   <span className="text-muted-foreground text-xs">
@@ -174,6 +182,7 @@ function ServiceTable({ services, all }: { services: Service[]; all: Service[] }
 function CheckList() {
   const intl = useIntl();
   const f = useFormat();
+  const ms = useMilliseconds();
   const allowed = usePermission();
   const { kind } = useKind(kindNames.check);
   const list = useResourceList(kind);
@@ -264,9 +273,7 @@ function CheckList() {
                       </time>
                       {c.status.latencyMs ? (
                         <span className="text-muted-foreground text-xs tabular-nums">
-                          {intl.formatMessage(m("monitoring.unit.milliseconds"), {
-                            value: f.number(c.status.latencyMs, { maximumFractionDigits: 0 }),
-                          })}
+                          {ms(c.status.latencyMs)}
                         </span>
                       ) : null}
                     </span>

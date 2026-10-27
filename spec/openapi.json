@@ -22427,7 +22427,7 @@
           },
           "system": {
             "$ref": "#/components/schemas/MonitoringSystemOverview",
-            "description": "The server now, for those who may see it"
+            "description": "The server now, for those who may see it, once its first minute is recorded"
           },
           "top": {
             "description": "What uses the most CPU and memory",

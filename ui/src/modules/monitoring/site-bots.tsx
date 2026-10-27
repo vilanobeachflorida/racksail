@@ -5,7 +5,6 @@ import { usePermission } from "@/app/modules";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { useKindLabels } from "@/app/screens/resources/labels";
-import { TimeSeries } from "@/design/components/charts/time-series";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Progress } from "@/design/components/ui/display";
@@ -36,7 +35,7 @@ import type { ResourceContext } from "@/modules/types";
 import { type BotRules, type Range, useMonitoringPulse, useSiteBots } from "./api";
 import { MonitoringMessages } from "./catalog";
 import { m } from "./ids";
-import { RangePicker } from "./parts";
+import { RangePicker, TimeChart } from "./parts";
 
 const loading = <Skeleton className="h-64 w-full" />;
 
@@ -204,7 +203,7 @@ function Bots({ resource }: ResourceContext) {
       {times.length > 0 ? (
         <Card>
           <CardContent className="pt-4">
-            <TimeSeries
+            <TimeChart
               title={intl.formatMessage(m("monitoring.bots.chart"))}
               times={times}
               series={series}
