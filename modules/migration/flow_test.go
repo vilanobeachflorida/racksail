@@ -2,6 +2,7 @@ package migration
 
 import (
 	"context"
+	"io/fs"
 	"net/netip"
 	"slices"
 	"strings"
@@ -77,6 +78,10 @@ type flow struct {
 }
 
 func newFlow(t *testing.T, addr string) *flow {
+	return newFlowOf(t, addr, fixtures.CWP(), cwp.Queries)
+}
+
+func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]string) *flow {
 	t.Helper()
 	web := &importer{types: []capabilities.ItemType{capabilities.ItemSite, capabilities.ItemCronJob}}
 	dbs := &importer{types: []capabilities.ItemType{capabilities.ItemDatabase, capabilities.ItemDatabaseUser}}
@@ -101,7 +106,7 @@ func newFlow(t *testing.T, addr string) *flow {
 	for _, id := range []string{"web", "databases", "mail", "hosting", ID} {
 		e.TurnOn(t, id)
 	}
-	src := remotetest.Serve(t, addr, fixtures.CWP(), cwp.Queries)
+	src := remotetest.Serve(t, addr, fixture, queries)
 	return &flow{Env: e, m: m, src: src, web: web, mail: mail, table: table}
 }
 

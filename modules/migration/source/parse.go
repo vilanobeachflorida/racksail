@@ -168,6 +168,10 @@ func ParseCrontab(data []byte) (jobs []CronEntry, warnings []string) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		if strings.ContainsFunc(line, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) || !utf8.ValidString(line) {
+			warnings = append(warnings, fmt.Sprintf("line %d has characters a job can't run with", n))
+			continue
+		}
 		if k, _, ok := strings.Cut(line, "="); ok && !strings.ContainsAny(k, " \t*") {
 			warnings = append(warnings, fmt.Sprintf("line %d sets %s, which the jobs don't get here", n, k))
 			continue
@@ -199,6 +203,10 @@ func ParseCrontab(data []byte) (jobs []CronEntry, warnings []string) {
 			continue
 		}
 		cmd := strings.TrimSpace(cutFields(line, 5))
+		if cmd == "" {
+			warnings = append(warnings, fmt.Sprintf("line %d runs nothing", n))
+			continue
+		}
 		jobs = append(jobs, CronEntry{Schedule: strings.Join(f[:5], " "), Command: cmd, Line: n})
 	}
 	return jobs, warnings

@@ -207,7 +207,18 @@ func RewriteZone(name string, data []byte, maxTTL uint32, from, to []netip.Addr,
 	if !soa {
 		return nil, fmt.Errorf("the zone file of %s has no SOA", name)
 	}
-	return []byte(b.String()), nil
+	// A record the parser takes but writes out in a form it doesn't read
+	// back would break the zone on the source, so such a zone isn't
+	// written.
+	out := []byte(b.String())
+	check := dns.NewZoneParser(bytes.NewReader(out), dns.Fqdn(name), "")
+	check.SetIncludeAllowed(false)
+	for _, ok := check.Next(); ok; _, ok = check.Next() {
+	}
+	if err := check.Err(); err != nil {
+		return nil, fmt.Errorf("the zone file of %s can't be written back as it reads: %w", name, err)
+	}
+	return out, nil
 }
 
 // SerialOf reads the serial of a zone file's SOA.

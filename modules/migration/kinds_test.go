@@ -1,0 +1,92 @@
+package migration
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+)
+
+func TestValidate(t *testing.T) {
+	ok := MigrationSpec{Name: "Old", Source: "cwp", Settings: source.Settings{SSH: &source.SSHSettings{Host: "old.example.net", User: "root"}}}
+	check := func(spec MigrationSpec) []string {
+		err := validateMigration(context.Background(), &store.Object[MigrationSpec, MigrationStatus]{Spec: spec}, nil)
+		if err == nil {
+			return nil
+		}
+		var out []string
+		for _, f := range i18n.From(err).Fields {
+			out = append(out, f.Path)
+		}
+		return out
+	}
+	if got := check(ok); got != nil {
+		t.Fatalf("a valid migration was refused: %v", got)
+	}
+	cases := map[string]func(*MigrationSpec){
+		"spec.name":                 func(s *MigrationSpec) { s.Name = " " },
+		"spec.source":               func(s *MigrationSpec) { s.Source = "No Such" },
+		"spec.settings.ssh.host":    func(s *MigrationSpec) { s.Settings.SSH = &source.SSHSettings{Host: "a b"} },
+		"spec.settings.ssh.hostKey": func(s *MigrationSpec) { s.Settings.SSH.HostKey = "MD5:aa" },
+		"spec.mapping": func(s *MigrationSpec) {
+			s.Mapping = &source.Mapping{Sites: []source.SiteMapping{{Path: "/var/www/a", Domain: "a.example"}}}
+		},
+		"spec.selection.accounts[1].slug": func(s *MigrationSpec) {
+			s.Selection.Accounts = []AccountChoice{{Source: "a", Slug: "same"}, {Source: "b", Slug: "same"}}
+		},
+		"spec.selection.domains": func(s *MigrationSpec) { s.Selection.Domains = map[string]string{"example.com": "not a domain"} },
+	}
+	for want, change := range cases {
+		spec := ok
+		ssh := *ok.Settings.SSH
+		spec.Settings.SSH = &ssh
+		change(&spec)
+		got := check(spec)
+		if !strings.Contains(strings.Join(got, " "), want) {
+			t.Errorf("%s: fields %v", want, got)
+		}
+	}
+	generic := MigrationSpec{Name: "Any", Source: "ssh", Settings: ok.Settings, Mapping: &source.Mapping{
+		Sites:     []source.SiteMapping{{Path: "relative", Domain: "example.org", Root: "../up"}},
+		Databases: []source.DatabaseMapping{{Engine: "mariadb", Name: "shop"}, {Engine: "mariadb", Name: "shop"}},
+		Mailboxes: []source.MailboxMapping{{Address: "not an address"}},
+	}}
+	got := strings.Join(check(generic), " ")
+	for _, want := range []string{"spec.mapping.sites[0].path", "spec.mapping.sites[0].root", "spec.mapping.databases[1].name", "spec.mapping.mailboxes[0].address"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the mapping's %s wasn't refused: %s", want, got)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	for in, want := range map[string]string{"Old_User": "olduser", "42web": "web", "ab": "ab0", "averyveryverylongname": "averyveryverylon", "---": ""} {
+		if got := slugFor(in); got != want {
+			t.Errorf("slugFor(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if a, b := safeName("site:example.com"), safeName("site_example.com"); a == b || strings.ContainsAny(a, ":/") {
+		t.Errorf("safe names %q and %q", a, b)
+	}
+	if safeName(".hidden")[0] == '.' || safeName("..") == ".." {
+		t.Error("a safe name starts with a dot")
+	}
+	id := store.ID("mig_01h455vb4pex5vsknk084sn02q")
+	if got := previewHost("www.Example.com", id, "server.example.net"); got != "www-example-com-4sn02q.server.example.net" && !strings.HasSuffix(got, ".server.example.net") {
+		t.Errorf("preview host = %q", got)
+	}
+	if got := previewHost(strings.Repeat("a", 70)+".example.com", id, "racksail"); len(strings.Split(got, ".")[0]) > 63 || !strings.HasSuffix(got, ".localhost") {
+		t.Errorf("long preview host = %q", got)
+	}
+	p, dir := dataPath(id, "acme", "site:example.com", capabilities.ItemData{Name: "files", Format: capabilities.FormatTar})
+	if !dir || !strings.HasPrefix(p, "/srv/racksail/migration/"+string(id)+"/acme/") {
+		t.Errorf("data path = %q %v", p, dir)
+	}
+	if p, dir := dataPath(id, "", "database:x", capabilities.ItemData{Name: "dump", Format: capabilities.FormatSQL}); dir || !strings.HasSuffix(p, "/dump.sql") || !strings.Contains(p, "/_server/") {
+		t.Errorf("dump path = %q %v", p, dir)
+	}
+}

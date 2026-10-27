@@ -3,8 +3,6 @@ package remote
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -311,7 +309,8 @@ type IMAPSpec struct {
 	// Dest is the Maildir the mail goes to, with its folders beside the
 	// inbox, as Dovecot keeps them.
 	Dest string
-	// Name is the server's name, which its certificate is checked against.
+	// Name is the server's name, which mbsync connects to and checks the
+	// certificate against; the address the panel checked when empty.
 	Name string
 }
 
@@ -337,6 +336,9 @@ func mbsyncConfig(s IMAPSpec) []byte {
 		}
 	}
 	host := s.Addr.Unmap().String()
+	if s.Name != "" {
+		host = s.Name
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "IMAPAccount source\n")
 	fmt.Fprintf(&b, "Host %s\n", host)
@@ -346,21 +348,9 @@ func mbsyncConfig(s IMAPSpec) []byte {
 	fmt.Fprintf(&b, "TLSType %s\n", tlsType)
 	fmt.Fprintf(&b, "TLSVersions +1.2 +1.3\n")
 	fmt.Fprintf(&b, "SystemCertificates yes\n")
-	if s.Name != "" {
-		// The connection goes to the address checked, and the certificate
-		// is checked against the server's name.
-		fmt.Fprintf(&b, "CertificateName %s\n", mbsyncQuote(s.Name))
-	}
 	fmt.Fprintf(&b, "Timeout 120\n\n")
 	fmt.Fprintf(&b, "IMAPStore far\nAccount source\n\n")
-	fmt.Fprintf(&b, "MaildirStore near\nPath %s/\nInbox %s\nSubFolders Maildir++\n\n", mbsyncQuote(s.Dest), mbsyncQuote(s.Dest))
+	fmt.Fprintf(&b, "MaildirStore near\nPath %s\nInbox %s\nSubFolders Maildir++\n\n", mbsyncQuote(s.Dest+"/"), mbsyncQuote(s.Dest))
 	fmt.Fprintf(&b, "Channel mail\nFar :far:\nNear :near:\nPatterns *\nCreate Near\nSync Pull\nExpunge None\nRemove None\nCopyArrivalDate yes\nSyncState *\n")
 	return []byte(b.String())
-}
-
-// sha256Key is a public key's SHA256 fingerprint from its wire form, for
-// the simulated server's keys.
-func sha256Key(wire []byte) string {
-	sum := sha256.Sum256(wire)
-	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
 }
