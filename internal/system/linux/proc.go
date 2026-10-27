@@ -278,6 +278,7 @@ func (f *facts) Facts(ctx context.Context) (system.MachineFacts, error) {
 	}
 	facts.Disks = f.disks()
 	facts.NICs = f.nics()
+	facts.PCI, facts.USB, facts.Hugepages = f.pciDevices(), f.usbDevices(), f.hugepages()
 	if entries, err := os.ReadDir(f.h.path("/sys/class/iommu")); err == nil && len(entries) > 0 {
 		facts.IOMMU = true
 	}

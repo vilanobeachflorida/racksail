@@ -646,7 +646,7 @@ type templateOutput struct {
 
 // ImageView is an image an engine keeps.
 type ImageView struct {
-	system.ImageInfo
+	system.ContainerImage
 	// UsedBy and KeptBy are the apps and stacks that run the image, and
 	// those that keep it to roll back to.
 	UsedBy []string `json:"usedBy,omitempty" doc:"The apps and stacks that run it"`
@@ -1074,7 +1074,7 @@ func (m *Module) listImages(ctx context.Context, svc *modules.Services, scope st
 		}
 	}
 	for _, img := range res.Images {
-		v := ImageView{ImageInfo: img, UsedBy: slices.Compact(used[img.ID])}
+		v := ImageView{ContainerImage: img, UsedBy: slices.Compact(used[img.ID])}
 		for _, rd := range img.RepoDigests {
 			if _, d, ok := strings.Cut(rd, "@"); ok {
 				v.KeptBy = append(v.KeptBy, kept[d]...)

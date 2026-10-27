@@ -17,6 +17,14 @@ go:
       as compatible with the GPL; the OSI hasn't approved CC0 only because it
       grants no patent license. certmagic has no other way to hash, so the
       edge can't do without it.
+  - module: github.com/rootless-containers/proto/go-proto
+    license: Apache-2.0
+    text: Apache-2.0.txt
+    reason: >-
+      The protocol buffers umoci, which the Incus client builds on, reads
+      rootless containers' file owners with. The module ships no license
+      file of its own; its sources and its repository state Apache 2.0,
+      whose text the notices copy from texts/.
 npm:
   - package: mdn-data
     license: CC0-1.0

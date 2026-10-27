@@ -68,6 +68,9 @@ func fullItems() []ArchiveItem {
 			Disks: []VMDisk{{Data: "disk0", SizeBytes: 64 << 30, Bus: "virtio"}}, Networks: []string{"lan"},
 			Definition: "<domain type='kvm'>\n  <name>Windows 11</name>\n</domain>\n",
 		}, Data: []ItemData{{Name: "disk0", Type: ContentVMDisk, Format: FormatRaw}}},
+		{Type: ItemVM, Key: "vm:builder", Title: "builder", VM: &VMItem{
+			Name: "builder", CPUs: 2, MemoryMB: 2048, Networks: []string{"nat"}, Container: true,
+		}, Data: []ItemData{{Name: VMContainerBackup, Type: ContentAppData, Format: FormatTar}}},
 	}
 }
 
@@ -121,6 +124,10 @@ func TestArchiveItemPayloadsMatchTheSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	common := []string{"type", "key", "title", "resource", "data"}
+	// Fields some items of a payload set and others can't, such as a
+	// virtual machine's firmware and a system container's flag, are set by
+	// one of the full items at least.
+	set := map[string]map[string]bool{}
 	for _, it := range items {
 		raw, _ := json.Marshal(it)
 		var top map[string]json.RawMessage
@@ -140,15 +147,21 @@ func TestArchiveItemPayloadsMatchTheSchema(t *testing.T) {
 			if err := json.Unmarshal(payload, &fields); err != nil {
 				t.Fatal(err)
 			}
+			if set[name] == nil {
+				set[name] = map[string]bool{}
+			}
 			for field := range fields {
+				set[name][field] = true
 				if _, ok := def.Properties[field]; !ok {
 					t.Errorf("the schema doesn't describe %s.%s", name, field)
 				}
 			}
-			for field := range def.Properties {
-				if _, ok := fields[field]; !ok && it.Key != "cron:example.com:daily" {
-					t.Errorf("%s.%s is described in the schema, but the full %s item doesn't set it", name, field, it.Type)
-				}
+		}
+	}
+	for name, fields := range set {
+		for field := range schema.Defs[name].Properties {
+			if !fields[field] {
+				t.Errorf("%s.%s is described in the schema, but no full item sets it", name, field)
 			}
 		}
 	}
@@ -174,6 +187,10 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		return refusal{item: byType[t], change: change}
 	}
 	goOnly := func(r refusal) refusal { r.goOnly = true; return r }
+	container := func(change func(it *ArchiveItem)) refusal {
+		i := slices.IndexFunc(fullItems(), func(it ArchiveItem) bool { return it.VM != nil && it.VM.Container })
+		return refusal{item: i, change: change}
+	}
 	for name, r := range map[string]refusal{
 		"a key with a space":                    at(ItemSite, func(it *ArchiveItem) { it.Key = "site:a b" }),
 		"a key starting with a dot":             at(ItemSite, func(it *ArchiveItem) { it.Key = "../x" }),
@@ -256,7 +273,13 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		"a VM's disk the item doesn't have":      goOnly(at(ItemVM, func(it *ArchiveItem) { it.VM.Disks[0].Data = "disk1" })),
 		"a VM's network card on the moon":        at(ItemVM, func(it *ArchiveItem) { it.VM.Networks = []string{"moon"} }),
 		"a VM's definition with a NUL":           at(ItemVM, func(it *ArchiveItem) { it.VM.Definition = "<domain>\x00" }),
-		"data from an engine of two lines":       at(ItemDatabase, func(it *ArchiveItem) { it.Data[0].Engine = "mariadb\n11.4" }),
+		"a system container with firmware":       container(func(it *ArchiveItem) { it.VM.Firmware = "uefi" }),
+		"a system container with a disk image": container(func(it *ArchiveItem) {
+			it.VM.Disks = []VMDisk{{Data: "disk0", SizeBytes: 1 << 30}}
+			it.Data = append(it.Data, ItemData{Name: "disk0", Type: ContentVMDisk, Format: FormatRaw})
+		}),
+		"a system container without its backup": goOnly(container(func(it *ArchiveItem) { it.Data = nil })),
+		"data from an engine of two lines":      at(ItemDatabase, func(it *ArchiveItem) { it.Data[0].Engine = "mariadb\n11.4" }),
 	} {
 		it := fullItems()[r.item]
 		r.change(&it)

@@ -20,20 +20,22 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// A command running in a container is the one stream that goes both ways:
+// A command running in a container goes both ways, as a console does:
 // what is typed goes to the command and what it writes comes back, as long
 // as it runs. Over HTTP the agent takes the connection over once the
 // command started (101 Switching Protocols) and both sides send frames: a
-// type byte, the payload's length as four bytes, and the payload.
+// type byte, the payload's length as four bytes, and the payload. The
+// command's output comes in frames too, since it ends with how the
+// command exited.
 const (
-	frameInput  = 'i' // to the command
-	frameResize = 'r' // the terminal's columns and rows, two bytes each
-	frameOutput = 'o' // from the command
-	frameExit   = 'x' // how the command ended, four bytes
-	frameError  = 'e' // why the stream ended early
+	execInput  = 'i' // to the command
+	execResize = 'r' // the terminal's columns and rows, two bytes each
+	execOutput = 'o' // from the command
+	execExit   = 'x' // how the command ended, four bytes
+	execError  = 'e' // why the stream ended early
 
-	// maxFrame bounds a frame either side sends.
-	maxFrame = 1 << 20
+	// maxExecFrame bounds a frame either side sends.
+	maxExecFrame = 1 << 20
 	// execUpgrade is the protocol the agent's exec stream switches to.
 	execUpgrade = "racksail-exec"
 )
@@ -165,7 +167,7 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 		return 0, nil, err
 	}
 	size := binary.BigEndian.Uint32(header[1:])
-	if size > maxFrame {
+	if size > maxExecFrame {
 		return 0, nil, fmt.Errorf("a frame of %d bytes is too large", size)
 	}
 	payload := make([]byte, size)
@@ -222,11 +224,11 @@ func (s *Server) serveExec(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			switch kind {
-			case frameInput:
+			case execInput:
 				if _, err := session.Write(payload); err != nil {
 					return
 				}
-			case frameResize:
+			case execResize:
 				if len(payload) == 4 {
 					_ = session.Resize(ctx, binary.BigEndian.Uint16(payload), binary.BigEndian.Uint16(payload[2:]))
 				}
@@ -237,7 +239,7 @@ func (s *Server) serveExec(w http.ResponseWriter, r *http.Request) {
 	for {
 		n, err := session.Read(buf)
 		if n > 0 {
-			if send(frameOutput, buf[:n]) != nil {
+			if send(execOutput, buf[:n]) != nil {
 				return
 			}
 		}
@@ -249,12 +251,12 @@ func (s *Server) serveExec(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 	code, err := session.ExitCode(wait)
 	if err != nil {
-		_ = send(frameError, []byte(err.Error()))
+		_ = send(execError, []byte(err.Error()))
 		return
 	}
 	var payload [4]byte
 	binary.BigEndian.PutUint32(payload[:], uint32(int32(code)))
-	_ = send(frameExit, payload[:])
+	_ = send(execExit, payload[:])
 }
 
 // registerExecStream adds the exec stream, documented with the other
@@ -300,14 +302,14 @@ func (e *remoteExec) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		switch kind {
-		case frameOutput:
+		case execOutput:
 			e.left = payload
-		case frameExit:
+		case execExit:
 			if len(payload) == 4 {
 				code := int(int32(binary.BigEndian.Uint32(payload)))
 				e.code = &code
 			}
-		case frameError:
+		case execError:
 			e.err = errors.New(string(payload))
 		}
 	}
@@ -319,7 +321,7 @@ func (e *remoteExec) Read(p []byte) (int, error) {
 func (e *remoteExec) Send(p []byte) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return writeFrame(e.conn, frameInput, p)
+	return writeFrame(e.conn, execInput, p)
 }
 
 func (e *remoteExec) Resize(cols, rows uint16) error {
@@ -328,7 +330,7 @@ func (e *remoteExec) Resize(cols, rows uint16) error {
 	binary.BigEndian.PutUint16(payload[2:], rows)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return writeFrame(e.conn, frameResize, payload[:])
+	return writeFrame(e.conn, execResize, payload[:])
 }
 
 func (e *remoteExec) Wait() (int, error) {

@@ -379,10 +379,10 @@ func registryAuthHeader(auth *system.RegistryAuth) http.Header {
 	return http.Header{"X-Registry-Auth": {base64.URLEncoding.EncodeToString(raw)}}
 }
 
-func (c *containers) PullImage(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ImageInfo, error) {
+func (c *containers) PullImage(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ContainerImage, error) {
 	r, err := system.ParseImageRef(ref)
 	if err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	q := url.Values{"fromImage": {r.Repository()}}
 	if r.Digest != "" {
@@ -392,7 +392,7 @@ func (c *containers) PullImage(ctx context.Context, e system.EngineRef, ref stri
 	}
 	resp, err := c.send(ctx, e, http.MethodPost, "/images/create", q, nil, registryAuthHeader(auth), 2*time.Hour)
 	if err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	defer resp.Body.Close()
 	// The answer is a stream of progress messages; a failure part way is
@@ -408,10 +408,10 @@ func (c *containers) PullImage(ctx context.Context, e system.EngineRef, ref stri
 		if err := dec.Decode(&msg); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return system.ImageInfo{}, fmt.Errorf("pulling %s: %w", ref, err)
+			return system.ContainerImage{}, fmt.Errorf("pulling %s: %w", ref, err)
 		}
 		if msg.Error != "" {
-			return system.ImageInfo{}, fmt.Errorf("pulling %s: %w", ref, &engineError{Status: http.StatusBadGateway, Message: msg.Error})
+			return system.ContainerImage{}, fmt.Errorf("pulling %s: %w", ref, &engineError{Status: http.StatusBadGateway, Message: msg.Error})
 		}
 	}
 	name := r.Tagged()
@@ -430,8 +430,8 @@ type engineImage struct {
 	Containers  *int     `json:"Containers"`
 }
 
-func (i engineImage) info() system.ImageInfo {
-	out := system.ImageInfo{ID: i.ID, RepoTags: i.RepoTags, RepoDigests: i.RepoDigests, SizeBytes: i.Size, Containers: -1}
+func (i engineImage) info() system.ContainerImage {
+	out := system.ContainerImage{ID: i.ID, RepoTags: i.RepoTags, RepoDigests: i.RepoDigests, SizeBytes: i.Size, Containers: -1}
 	switch v := i.Created.(type) {
 	case string:
 		out.Created, _ = time.Parse(time.RFC3339Nano, v)
@@ -444,10 +444,10 @@ func (i engineImage) info() system.ImageInfo {
 	return out
 }
 
-func (c *containers) InspectImage(ctx context.Context, e system.EngineRef, ref string) (system.ImageInfo, error) {
+func (c *containers) InspectImage(ctx context.Context, e system.EngineRef, ref string) (system.ContainerImage, error) {
 	var img engineImage
 	if err := c.call(ctx, e, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, nil, &img); err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	return img.info(), nil
 }
@@ -461,12 +461,12 @@ func (c *containers) TagImage(ctx context.Context, e system.EngineRef, image, re
 	return c.call(ctx, e, http.MethodPost, "/images/"+url.PathEscape(image)+"/tag", q, nil, nil, nil)
 }
 
-func (c *containers) Images(ctx context.Context, e system.EngineRef) ([]system.ImageInfo, error) {
+func (c *containers) Images(ctx context.Context, e system.EngineRef) ([]system.ContainerImage, error) {
 	var list []engineImage
 	if err := c.call(ctx, e, http.MethodGet, "/images/json", nil, nil, nil, &list); err != nil {
 		return nil, err
 	}
-	out := make([]system.ImageInfo, 0, len(list))
+	out := make([]system.ContainerImage, 0, len(list))
 	for _, i := range list {
 		out = append(out, i.info())
 	}

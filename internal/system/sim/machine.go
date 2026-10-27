@@ -89,6 +89,8 @@ type Machine struct {
 	engines  map[string]*simEngine
 	registry map[string]int
 	rootless map[string]time.Time
+	// virt is what the simulated Incus keeps, once something asked it.
+	virt *virtState
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store
@@ -183,6 +185,7 @@ func (m *Machine) Backend() *system.Backend {
 		Journal:   simJournal{m},
 		Metrics:   simMetrics{m},
 		Exec:      simExec{m},
+		Virt:      simVirt{m},
 		Probe:     simProbe{m},
 		// Containers simulates Docker Engine and Podman.
 		Containers: simContainers{m},
@@ -288,6 +291,7 @@ func (m *Machine) seed(opts Options) {
 		BootTime:       now.Add(-72 * time.Hour),
 		Virtualization: "",
 	}
+	m.seedHostDevices(opts.Arch, opts.NoVirtualization)
 
 	for _, g := range []system.Group{
 		{Name: "root", GID: 0, System: true},

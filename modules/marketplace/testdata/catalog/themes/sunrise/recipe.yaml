@@ -1,0 +1,15 @@
+format: 1
+kind: theme
+id: sunrise
+name: Sunrise
+version: 1.0.0
+summary: Racksail's colors with rounder corners and a sunrise for a mark.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [rounded]
+maintainers: [{name: Test maintainers, github: example}]
+health:
+  - {type: resource, target: sunrise}
+tests:
+  timeoutSeconds: 60

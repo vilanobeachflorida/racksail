@@ -40,7 +40,7 @@ import (
 
 // simEngine is one engine's state.
 type simEngine struct {
-	Images     map[string]*simImage         `json:"images"`
+	Images     map[string]*simEngineImage   `json:"images"`
 	Containers map[string]*simContainer     `json:"containers"`
 	Networks   map[string]*simEngineNetwork `json:"networks"`
 	// Boot is when the engine last started; containers whose restart
@@ -48,7 +48,7 @@ type simEngine struct {
 	Boot time.Time `json:"boot,omitzero"`
 }
 
-type simImage struct {
+type simEngineImage struct {
 	ID          string    `json:"id"`
 	RepoTags    []string  `json:"repoTags,omitempty"`
 	RepoDigests []string  `json:"repoDigests,omitempty"`
@@ -248,7 +248,7 @@ func (m *Machine) engine(e system.EngineRef) (*simEngine, error) {
 	key := e.String()
 	eng := m.engines[key]
 	if eng == nil {
-		eng = &simEngine{Images: map[string]*simImage{}, Containers: map[string]*simContainer{}, Networks: map[string]*simEngineNetwork{}, Boot: since}
+		eng = &simEngine{Images: map[string]*simEngineImage{}, Containers: map[string]*simContainer{}, Networks: map[string]*simEngineNetwork{}, Boot: since}
 		m.engines[key] = eng
 	}
 	if since.After(eng.Boot) {
@@ -440,7 +440,7 @@ func (s simContainers) DisableRootless(ctx context.Context, user string, purge b
 // pull fetches an image from the simulated registry. Docker Engine keeps
 // the image by the digest it pulled it by; Podman also by its platform's,
 // listing them sorted. The caller holds m.mu.
-func (m *Machine) pull(eng *simEngine, ref string, podman bool) (*simImage, error) {
+func (m *Machine) pull(eng *simEngine, ref string, podman bool) (*simEngineImage, error) {
 	r, err := system.ParseImageRef(ref)
 	if err != nil {
 		return nil, err
@@ -453,7 +453,7 @@ func (m *Machine) pull(eng *simEngine, ref string, podman bool) (*simImage, erro
 	id := "sha256:" + hex.EncodeToString(sum[:])
 	img := eng.Images[id]
 	if img == nil {
-		img = &simImage{ID: id, Size: int64(20<<20) + int64(hash(r.Repository())%(480<<20)), Created: m.now().Add(-time.Duration(hash(digest)%(30*24)) * time.Hour)}
+		img = &simEngineImage{ID: id, Size: int64(20<<20) + int64(hash(r.Repository())%(480<<20)), Created: m.now().Add(-time.Duration(hash(digest)%(30*24)) * time.Hour)}
 		eng.Images[id] = img
 	}
 	if rd := r.WithDigest(digest); !slices.Contains(img.RepoDigests, rd) {
@@ -471,7 +471,7 @@ func (m *Machine) pull(eng *simEngine, ref string, podman bool) (*simImage, erro
 
 // tag points a tag at an image, taking it from whichever image had it.
 // The caller holds m.mu.
-func (m *Machine) tag(eng *simEngine, img *simImage, tag string) {
+func (m *Machine) tag(eng *simEngine, img *simEngineImage, tag string) {
 	for _, other := range eng.Images {
 		other.RepoTags = slices.DeleteFunc(other.RepoTags, func(t string) bool { return t == tag })
 	}
@@ -481,7 +481,7 @@ func (m *Machine) tag(eng *simEngine, img *simImage, tag string) {
 
 // findImage resolves an image ID, tag or repository@digest. The caller
 // holds m.mu.
-func (eng *simEngine) findImage(ref string) (*simImage, bool) {
+func (eng *simEngine) findImage(ref string) (*simEngineImage, bool) {
 	if img, ok := eng.Images[ref]; ok {
 		return img, true
 	}
@@ -498,53 +498,53 @@ func (eng *simEngine) findImage(ref string) (*simImage, bool) {
 	return nil, false
 }
 
-func (s simContainers) PullImage(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ImageInfo, error) {
+func (s simContainers) PullImage(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ContainerImage, error) {
 	m := s.m
 	if r, err := system.ParseImageRef(ref); err == nil && m.realistic {
 		// About a hundred megabytes a second.
 		m.delay(ctx, "", time.Duration(int64(20<<20)+int64(hash(r.Repository())%(480<<20)))/(100<<20)*time.Second)
 	}
 	if err := m.lock(ctx); err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	defer m.mu.Unlock()
 	if err := m.record("containers", "pull", ref); err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	eng, err := m.engine(e)
 	if err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	img, err := m.pull(eng, ref, e.Runtime == system.RuntimePodman)
 	if err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	return eng.imageInfo(img), nil
 }
 
-func (eng *simEngine) imageInfo(img *simImage) system.ImageInfo {
+func (eng *simEngine) imageInfo(img *simEngineImage) system.ContainerImage {
 	used := 0
 	for _, c := range eng.Containers {
 		if c.ImageID == img.ID {
 			used++
 		}
 	}
-	return system.ImageInfo{ID: img.ID, RepoTags: slices.Clone(img.RepoTags), RepoDigests: slices.Clone(img.RepoDigests), SizeBytes: img.Size, Created: img.Created, Containers: used}
+	return system.ContainerImage{ID: img.ID, RepoTags: slices.Clone(img.RepoTags), RepoDigests: slices.Clone(img.RepoDigests), SizeBytes: img.Size, Created: img.Created, Containers: used}
 }
 
-func (s simContainers) InspectImage(ctx context.Context, e system.EngineRef, ref string) (system.ImageInfo, error) {
+func (s simContainers) InspectImage(ctx context.Context, e system.EngineRef, ref string) (system.ContainerImage, error) {
 	m := s.m
 	if err := m.lock(ctx); err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	defer m.mu.Unlock()
 	eng, err := m.engine(e)
 	if err != nil {
-		return system.ImageInfo{}, err
+		return system.ContainerImage{}, err
 	}
 	img, ok := eng.findImage(ref)
 	if !ok {
-		return system.ImageInfo{}, notFound("image " + ref)
+		return system.ContainerImage{}, notFound("image " + ref)
 	}
 	return eng.imageInfo(img), nil
 }
@@ -574,7 +574,7 @@ func (s simContainers) TagImage(ctx context.Context, e system.EngineRef, image, 
 	return nil
 }
 
-func (s simContainers) Images(ctx context.Context, e system.EngineRef) ([]system.ImageInfo, error) {
+func (s simContainers) Images(ctx context.Context, e system.EngineRef) ([]system.ContainerImage, error) {
 	m := s.m
 	if err := m.lock(ctx); err != nil {
 		return nil, err
@@ -584,7 +584,7 @@ func (s simContainers) Images(ctx context.Context, e system.EngineRef) ([]system
 	if err != nil {
 		return nil, err
 	}
-	out := make([]system.ImageInfo, 0, len(eng.Images))
+	out := make([]system.ContainerImage, 0, len(eng.Images))
 	for _, img := range eng.Images {
 		out = append(out, eng.imageInfo(img))
 	}

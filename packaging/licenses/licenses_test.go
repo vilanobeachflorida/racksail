@@ -48,6 +48,10 @@ func TestGoModulesOfThisRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ex, err := parseExceptions(exceptionsYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]string{
 		"github.com/spf13/cobra":           "Apache-2.0",
 		"github.com/spf13/pflag":           "BSD-3-Clause",
@@ -65,6 +69,11 @@ func TestGoModulesOfThisRepository(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(files) == 0 || license == "" {
+			// A module that ships without a license file has its text in
+			// texts/, as exceptions.yaml says.
+			if e, ok := findException(ex.Go, m.Path); ok && e.Text != "" {
+				continue
+			}
 			t.Errorf("%s: no license found", m.Path)
 		}
 		if w, ok := want[m.Path]; ok && license != w {

@@ -116,6 +116,14 @@ var SignedInOperations = map[string]string{
 	"listWebRuntimeLines":        "the runtime versions sites can choose, the same for everyone",
 	"listWebPresets":             "the framework presets sites can start from, the same for everyone",
 
+	// The marketplace's own views of catalogs and what is installed from
+	// them, and the add-on installs it asks permissions for.
+	"getMarketplaceItem":           "what catalogs offer is for everyone signed in, and the installations it lists are those the caller may read",
+	"listMarketplaceInstallations": "shows only installations the caller may read",
+	"getMarketplaceInstallation":   "authorizes reading the installation itself",
+	"installMarketplaceAddon":      "authorizes creating the installation and the add-on where they go before reading the item, and the change pipeline every change",
+	"upgradeMarketplaceAddon":      "authorizes updating the add-on and its installation before reading the catalog, and the change pipeline every change",
+
 	// The kinds add-ons add come and go, so their operations authorize
 	// with the permissions of the kind each request names.
 	"listSchemaKindResources":      "authorizes the kind's own read permission",

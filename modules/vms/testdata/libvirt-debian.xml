@@ -1,0 +1,40 @@
+<domain type="kvm">
+  <name>debian12-router</name>
+  <memory unit="MiB">1024</memory>
+  <memoryBacking>
+    <hugepages/>
+  </memoryBacking>
+  <vcpu placement="static">2</vcpu>
+  <os>
+    <type arch="x86_64" machine="pc-i440fx-7.2">hvm</type>
+    <boot dev="hd"/>
+  </os>
+  <devices>
+    <disk type="file" device="disk">
+      <driver name="qemu" type="qcow2"/>
+      <source file="/var/lib/libvirt/images/debian12-router.qcow2"/>
+      <target dev="vda" bus="virtio"/>
+    </disk>
+    <disk type="file" device="disk">
+      <driver name="qemu" type="qcow2"/>
+      <source file="/var/lib/libvirt/images/debian12-logs.qcow2"/>
+      <target dev="vdb" bus="virtio"/>
+    </disk>
+    <disk type="block" device="disk">
+      <driver name="qemu" type="raw"/>
+      <source dev="/dev/disk/by-id/ata-WDC_WD40EFRX-68N32N0_WD-WCC7K1234567"/>
+      <target dev="vdc" bus="virtio"/>
+    </disk>
+    <interface type="network">
+      <mac address="52:54:00:aa:bb:01"/>
+      <source network="default"/>
+      <model type="virtio"/>
+    </interface>
+    <interface type="network">
+      <mac address="52:54:00:aa:bb:02"/>
+      <source network="dmz"/>
+      <model type="e1000"/>
+    </interface>
+    <graphics type="spice" autoport="yes"/>
+  </devices>
+</domain>

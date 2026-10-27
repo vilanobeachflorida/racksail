@@ -3,6 +3,7 @@ package modules
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	"go.yaml.in/yaml/v3"
 
@@ -83,11 +84,21 @@ type Upstream struct {
 	Source   UpstreamSource `yaml:"source" json:"source" doc:"Where the software comes from"`
 	// Install says when it is installed, in plain words.
 	Install string `yaml:"install" json:"install" doc:"When it is installed, in plain words"`
-	OptIn   bool   `yaml:"optIn,omitempty" json:"optIn,omitempty" doc:"Whether it is installed only when an admin asks for it"`
+	// Arch are the processor architectures it is installed on, such as
+	// QEMU's for one architecture and its firmware; every one the module
+	// runs on when empty.
+	Arch  []string `yaml:"arch,omitempty" json:"arch,omitempty" doc:"The processor architectures it is installed on; all of the module's when left out"`
+	OptIn bool     `yaml:"optIn,omitempty" json:"optIn,omitempty" doc:"Whether it is installed only when an admin asks for it"`
 	// DownloadMB and DiskMB estimate its size where the package index can't
 	// tell, as for vendor archives.
 	DownloadMB int `yaml:"downloadMB,omitempty" json:"downloadMB,omitempty" doc:"About how much is downloaded to install it, in MB, for software whose size the package index can't tell"`
 	DiskMB     int `yaml:"diskMB,omitempty" json:"diskMB,omitempty" doc:"About how much disk it takes once installed, in MB, for software whose size the package index can't tell"`
+}
+
+// For reports whether the software is installed on a machine of an
+// architecture; on every one when the architecture isn't known.
+func (u Upstream) For(arch string) bool {
+	return len(u.Arch) == 0 || arch == "" || slices.Contains(u.Arch, arch)
 }
 
 // Port is a port a module opens while it is active.

@@ -983,8 +983,8 @@ func accountBinding(p system.PortBinding) error {
 // ContainerResult is what EnsureContainer did and found.
 type ContainerResult struct {
 	agent.Result
-	Container system.ContainerInfo `json:"container" doc:"The container as the engine reports it"`
-	Image     system.ImageInfo     `json:"image" doc:"The image it runs"`
+	Container system.ContainerInfo  `json:"container" doc:"The container as the engine reports it"`
+	Image     system.ContainerImage `json:"image" doc:"The image it runs"`
 	// Digest is the image's registry digest for the container's
 	// repository, and Digests every one it is known by there.
 	Digest  string   `json:"digest,omitempty" doc:"The registry digest of the image it runs"`
@@ -1863,8 +1863,8 @@ func registryHost(host string) string {
 
 // ImagesOutput lists an engine's images.
 type ImagesOutput struct {
-	Running bool               `json:"running" doc:"Whether the engine answered"`
-	Images  []system.ImageInfo `json:"images" doc:"The images the engine keeps"`
+	Running bool                    `json:"running" doc:"Whether the engine answered"`
+	Images  []system.ContainerImage `json:"images" doc:"The images the engine keeps"`
 }
 
 // ListImages lists the images an engine keeps.
@@ -1880,13 +1880,13 @@ var ListImages = agent.Register(agent.Def[EngineInput, ImagesOutput]{
 		}
 		list, err := env.System.Containers.Images(ctx, e)
 		if errors.Is(err, system.ErrEngineStopped) {
-			return ImagesOutput{Images: []system.ImageInfo{}}, nil
+			return ImagesOutput{Images: []system.ContainerImage{}}, nil
 		}
 		if err != nil {
 			return ImagesOutput{}, engineErr(e, err)
 		}
 		if list == nil {
-			list = []system.ImageInfo{}
+			list = []system.ContainerImage{}
 		}
 		return ImagesOutput{Running: true, Images: list}, nil
 	},
@@ -1953,7 +1953,7 @@ type PruneOutput struct {
 }
 
 // keeps reports whether an image is one to keep.
-func keeps(img system.ImageInfo, keep []string) bool {
+func keeps(img system.ContainerImage, keep []string) bool {
 	for _, k := range keep {
 		if k == img.ID || slices.Contains(img.RepoDigests, k) || slices.Contains(img.RepoTags, k) {
 			return true

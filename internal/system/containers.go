@@ -37,11 +37,11 @@ type Containers interface {
 	// software is removed.
 	RemoveEngineData(ctx context.Context, e EngineRef) (bool, error)
 
-	PullImage(ctx context.Context, e EngineRef, ref string, auth *RegistryAuth) (ImageInfo, error)
+	PullImage(ctx context.Context, e EngineRef, ref string, auth *RegistryAuth) (ContainerImage, error)
 	// InspectImage answers ErrNotFound for an image the engine doesn't have.
-	InspectImage(ctx context.Context, e EngineRef, ref string) (ImageInfo, error)
+	InspectImage(ctx context.Context, e EngineRef, ref string) (ContainerImage, error)
 	TagImage(ctx context.Context, e EngineRef, image, ref string) error
-	Images(ctx context.Context, e EngineRef) ([]ImageInfo, error)
+	Images(ctx context.Context, e EngineRef) ([]ContainerImage, error)
 	RemoveImage(ctx context.Context, e EngineRef, image string) error
 	// RegistryDigest asks the image's registry which digest its tag points
 	// to now, without pulling it.
@@ -201,8 +201,8 @@ type RegistryAuth struct {
 	Password string `json:"password" doc:"Their password or token"`
 }
 
-// ImageInfo describes an image an engine keeps.
-type ImageInfo struct {
+// ContainerImage describes an image a container engine keeps.
+type ContainerImage struct {
 	ID          string    `json:"id" doc:"The image's ID, the digest of its configuration"`
 	RepoTags    []string  `json:"repoTags,omitempty" doc:"The tags that name it"`
 	RepoDigests []string  `json:"repoDigests,omitempty" doc:"The registry digests it was pulled by"`
@@ -214,7 +214,7 @@ type ImageInfo struct {
 
 // Digest returns the registry digest of the image for a repository, such
 // as docker.io/library/nginx, or "" when it wasn't pulled from there.
-func (i ImageInfo) Digest(repository string) string {
+func (i ContainerImage) Digest(repository string) string {
 	if d := i.Digests(repository); len(d) > 0 {
 		return d[0]
 	}
@@ -225,7 +225,7 @@ func (i ImageInfo) Digest(repository string) string {
 // Docker Engine keeps the one it pulled the image by; Podman keeps a
 // multi-arch image by its list's digest, which a registry answers for the
 // tag, and by its platform's, so a check of the tag compares with them all.
-func (i ImageInfo) Digests(repository string) []string {
+func (i ContainerImage) Digests(repository string) []string {
 	var out []string
 	for _, rd := range i.RepoDigests {
 		repo, digest, ok := strings.Cut(rd, "@")

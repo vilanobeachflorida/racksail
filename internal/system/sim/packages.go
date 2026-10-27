@@ -110,7 +110,7 @@ var (
 		"rspamd":                 {version: "3.12.1-1", download: 4 << 20, installed: 16 << 20, units: []string{"rspamd.service"}},
 		"docker.io":              {version: "26.1.5+dfsg1-9", download: 30 << 20, installed: 110 << 20, units: []string{"docker.service", "docker.socket"}},
 		"podman":                 {version: "5.4.2+ds1-2", download: 14 << 20, installed: 50 << 20},
-		"incus":                  {version: "6.0.4-2", download: 30 << 20, installed: 100 << 20, units: []string{"incus.service", "incus.socket"}},
+		"incus":                  {version: "6.0.4-2", download: 30 << 20, installed: 100 << 20, units: []string{"incus.service", "incus.socket", "incus-startup.service"}},
 		"qemu-system-x86":        {version: "1:10.0.3+ds-1", download: 12 << 20, installed: 50 << 20},
 		"qemu-system-arm":        {version: "1:10.0.3+ds-1", download: 12 << 20, installed: 50 << 20},
 		"ovmf":                   {version: "2025.02-8", download: 7 << 20, installed: 20 << 20},
@@ -662,6 +662,7 @@ func (m *Machine) rebootLocked() {
 	for _, name := range names {
 		m.startUnit(name)
 	}
+	m.bootInstances(now)
 }
 
 // newestKernel is the newest kernel in /boot. The caller holds m.mu.
@@ -849,6 +850,26 @@ func (p simPackages) Fetch(ctx context.Context, url string) (io.ReadCloser, erro
 		return nil, fmt.Errorf("downloading %s: %w", url, system.ErrNotFound)
 	}
 	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+// FetchSize implements system.FetchSizer: the size of what Fetch returns.
+func (p simPackages) FetchSize(ctx context.Context, url string) (int64, error) {
+	if err := system.CheckFetchURL(url); err != nil {
+		return 0, err
+	}
+	m := p.m
+	if err := m.lock(ctx); err != nil {
+		return 0, err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("packages", "fetch_size", url); err != nil {
+		return 0, err
+	}
+	data, ok := m.download(url)
+	if !ok {
+		return 0, fmt.Errorf("asking about %s: %w", url, system.ErrNotFound)
+	}
+	return int64(len(data)), nil
 }
 
 // InstallArchive downloads a vendor archive. Archives whose URL has

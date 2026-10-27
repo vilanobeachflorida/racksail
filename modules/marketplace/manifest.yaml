@@ -7,7 +7,11 @@ description: >-
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: apps
-dependencies: {}
+dependencies:
+  note: >-
+    What an item installs needs the modules its recipe names, such as web hosting for a site's app;
+    the marketplace says which are off before anything is installed. Add-ons run in the panel's
+    add-on runtime and themes are the panel's own, so neither needs another module.
 profiles: [all-in-one, web-hosting, home-server]
 hardware:
   arch: [amd64, arm64]
@@ -15,7 +19,11 @@ cost:
   idleMemoryMB: 5
   activeMemoryMB: 15
   diskMB: 20
-  notes: "The catalog index is fetched daily while the module is on, and never otherwise."
+  notes: >-
+    The panel fetches each catalog's signed index once a day while the module is on, and never
+    otherwise, and keeps the indexes, recipes and icons it fetched, a few megabytes for the
+    official catalog. What an item installs is shown with its own downloads and cost in the preview
+    of its install.
 upstream: []
 capabilities:
-  provides: [marketplace.catalogs, marketplace.recipes]
+  provides: [marketplace.catalogs, marketplace.recipes, monitoring.targets]

@@ -6724,6 +6724,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/marketplace/addons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install an add-on
+         * @description Installs an add-on from a catalog, onto the server or into an account, as one change set: the installation that records where it came from, and the add-on with the permissions you approve, which must cover everything its manifest asks for, as getMarketplaceItem lists them. Its program is the one the catalog's recipe pins for this server's architecture. Only a server admin may approve core.override, secrets.read and system hooks, and an account's add-on never gets them.
+         */
+        post: operations["installMarketplaceAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/addons/{id}/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upgrade an add-on
+         * @description Moves an add-on installed from a catalog to the version its catalog offers now, as one change set: its installation's upgrade, and the add-on's new manifest and program. A new version that asks for more than was approved needs its permissions approved again, in approved; one that asks for no more keeps what was approved.
+         */
+        post: operations["upgradeMarketplaceAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what is installed
+         * @description Everything installed from catalogs and modules' recipes that you may see, into accounts and onto the server, each with how its health checks went, a newer version its catalog offers, what its catalog says of it now, such as broken or unmaintained, and what it made.
+         */
+        get: operations["listMarketplaceInstallations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/installations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe something installed
+         * @description An installation with how its health checks went, a newer version its catalog offers, how its recipe says it is upgraded and uninstalled, what its catalog says of it now and what it made, with whether each holds data that uninstalling keeps.
+         */
+        get: operations["getMarketplaceInstallation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/items/{catalog}/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe an item before installing it
+         * @description An item with its recipe, checked against its catalog's signed index, and what the panel finds about installing it here: whether its catalog is Racksail's own, where it can be installed, every requirement checked against this server (modules, memory, free disk space, architecture and hardware), the notice for software that isn't open source, everything an add-on asks to see and do, a theme's colors, and where it is installed already, as far as you may see.
+         */
+        get: operations["getMarketplaceItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -9380,6 +9480,586 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vms/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the machine templates Racksail comes with
+         * @description Lists the templates Racksail comes with, which the wizard offers beside those people saved: cloud images of the common distributions, system containers and Windows, with what each needs first.
+         */
+        get: operations["listVmsCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the server's hardware for machines
+         * @description Shows what the server offers virtual machines: its processors and memory, whether it has hardware virtualization, KVM and an IOMMU, with what to do when it hasn't, its PCI devices by IOMMU group with whether each can be passed through and to which machine it is, its USB devices, its huge pages and Incus's storage pools.
+         */
+        get: operations["getVmsHost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/imports/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a libvirt definition to import a VM
+         * @description Reads the libvirt definition of a VM, such as one from an Unraid server, and answers with the machine it becomes: its CPUs, memory, firmware, TPM, network cards with their MAC addresses and devices, the disk images to import with their sizes as the server reads them, and what doesn't carry over. Nothing is made: create the machine with the answer, changing what you like.
+         */
+        post: operations["inspectVmsImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/isos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List isos
+         * @description An ISO image in the library, which machines boot from to install an operating system or read drivers from: downloaded over https and checked against its checksum, or uploaded from the browser piece by piece. Windows installation media can have the virtio drivers put into it. Lists the isos you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listVmsIsos"];
+        put?: never;
+        /**
+         * Create an ISO image
+         * @description An ISO image in the library, which machines boot from to install an operating system or read drivers from: downloaded over https and checked against its checksum, or uploaded from the browser piece by piece. Windows installation media can have the virtio drivers put into it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createVmsIso"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/isos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an ISO image
+         * @description Returns one ISO image: its settings (spec), and what Racksail last saw of it (status). An ISO image in the library, which machines boot from to install an operating system or read drivers from: downloaded over https and checked against its checksum, or uploaded from the browser piece by piece. Windows installation media can have the virtio drivers put into it.
+         */
+        get: operations["getVmsIso"];
+        /**
+         * Change an ISO image
+         * @description Replaces the ISO image's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateVmsIso"];
+        post?: never;
+        /**
+         * Delete an ISO image
+         * @description Deletes the ISO image and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteVmsIso"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/isos/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an ISO image's history
+         * @description Returns every recorded version of the ISO image's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getVmsIsoHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List machines
+         * @description A virtual machine with its own kernel and firmware, or a system container that shares the server's kernel, run by Incus: its CPUs, memory, disks and network cards, the server's devices passed through to it, its CD drives, snapshots and console. It is made from an image, an ISO image of the library, a copy of another machine or disk images from another hypervisor. Lists the machines you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listVmsMachines"];
+        put?: never;
+        /**
+         * Create a machine
+         * @description A virtual machine with its own kernel and firmware, or a system container that shares the server's kernel, run by Incus: its CPUs, memory, disks and network cards, the server's devices passed through to it, its CD drives, snapshots and console. It is made from an image, an ISO image of the library, a copy of another machine or disk images from another hypervisor. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a machine
+         * @description Returns one machine: its settings (spec), and what Racksail last saw of it (status). A virtual machine with its own kernel and firmware, or a system container that shares the server's kernel, run by Incus: its CPUs, memory, disks and network cards, the server's devices passed through to it, its CD drives, snapshots and console. It is made from an image, an ISO image of the library, a copy of another machine or disk images from another hypervisor.
+         */
+        get: operations["getVmsMachine"];
+        /**
+         * Change a machine
+         * @description Replaces the machine's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateVmsMachine"];
+        post?: never;
+        /**
+         * Delete a machine
+         * @description Deletes the machine and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteVmsMachine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/delete_snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete one of the machine's snapshots
+         * @description Deletes a snapshot, which can't be restored afterwards. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["deleteSnapshotVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/migrate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move the machine to another server of the cluster
+         * @description Moves the machine to another server of the cluster with its disks: while it runs for a virtual machine with live migration on, otherwise stopped and started again there. It needs the Multi-server module. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["migrateVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause the machine
+         * @description Freezes the machine where it is, keeping its memory; it uses no CPU until it resumes. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["pauseVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the machine
+         * @description Asks the guest to restart, or cuts its power and starts it again when forced. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restartVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the machine back as a snapshot has it
+         * @description Puts the machine's disks back as one of its snapshots has them, and its memory when the snapshot holds it. What changed on the machine since the snapshot is lost. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restoreVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume a paused machine
+         * @description Lets a paused machine carry on where it was. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["resumeVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a snapshot of the machine
+         * @description Takes a snapshot of the machine's disks, and of a running virtual machine's memory when asked, to restore it to later. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["snapshotVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the machine
+         * @description Starts the machine and keeps it running: it starts again if it stops by itself. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["startVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/actions/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the machine
+         * @description Asks the guest to shut down and cuts its power if it doesn't within a minute, or at once when forced. It stays stopped until it is started. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["stopVmsMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/console": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a machine's console
+         * @description Upgrades the request to a WebSocket connected to a running machine's console: its serial console, where binary frames carry what it shows and JSON messages what is typed and the terminal's size, or a virtual machine's screen, speaking SPICE with the subprotocol binary, one connection per SPICE channel. Opening a console is recorded in the audit log.
+         */
+        get: operations["openVmsMachineConsole"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a machine's history
+         * @description Returns every recorded version of the machine's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getVmsMachineHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/machines/{id}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers a machine can move to
+         * @description Lists the servers of the cluster with whether the machine can move to each, while it runs or stopped, and why not, as moving it would check. It needs the Multi-server module.
+         */
+        get: operations["listVmsMachineTargets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List templates
+         * @description A starting point for new machines, saved to use again: whether they are virtual machines or system containers, the image or ISO image they are made from, their hardware and what cloud-init sets up. The wizard offers it beside the templates Racksail comes with. Lists the templates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listVmsTemplates"];
+        put?: never;
+        /**
+         * Create a machine template
+         * @description A starting point for new machines, saved to use again: whether they are virtual machines or system containers, the image or ISO image they are made from, their hardware and what cloud-init sets up. The wizard offers it beside the templates Racksail comes with. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createVmsTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a machine template
+         * @description Returns one machine template: its settings (spec), and what Racksail last saw of it (status). A starting point for new machines, saved to use again: whether they are virtual machines or system containers, the image or ISO image they are made from, their hardware and what cloud-init sets up. The wizard offers it beside the templates Racksail comes with.
+         */
+        get: operations["getVmsTemplate"];
+        /**
+         * Change a machine template
+         * @description Replaces the machine template's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateVmsTemplate"];
+        post?: never;
+        /**
+         * Delete a machine template
+         * @description Deletes the machine template and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteVmsTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/templates/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a machine template's history
+         * @description Returns every recorded version of the machine template's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getVmsTemplateHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start uploading an ISO image
+         * @description Starts an upload of an ISO image to the library, sent in pieces of 8 MiB with putVmsUploadChunk. Once every piece is there, create the vms.iso resource with the upload as its source; the pieces are put together and checked then. An upload left unfinished is removed after a day.
+         */
+        post: operations["startVmsUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/uploads/{upload}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an upload
+         * @description Shows which pieces of an upload the server has, so an upload that was cut off carries on with the rest.
+         */
+        get: operations["getVmsUpload"];
+        put?: never;
+        post?: never;
+        /**
+         * Give up an upload
+         * @description Gives up an upload and removes the pieces the server has.
+         */
+        delete: operations["cancelVmsUpload"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/uploads/{upload}/chunks/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send a piece of an upload
+         * @description Sends one piece of an upload: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again.
+         */
+        put: operations["putVmsUploadChunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vms/uploads/{upload}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep an upload to make machines from
+         * @description Puts the pieces of a finished upload for import together into a file in its owner's imports directory, /srv/racksail/vms/imports for the server's and /srv/racksail/vms/imports/<account id> for an account's, where machines are made from disk images and backups, checks it and removes the pieces. A file of that name that is there already is left as it is.
+         */
+        post: operations["keepVmsUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/presets": {
         parameters: {
             query?: never;
@@ -11142,6 +11822,14 @@ export interface components {
         CatalogOutputBody: {
             /** @description Every operation, sorted by path and method */
             operations: components["schemas"]["Operation"][] | null;
+        };
+        CatalogOutputBody1: {
+            /** @description The virtio drivers Windows needs, which the ISO library downloads */
+            drivers: components["schemas"]["DriversStruct"];
+            /** @description The image server machines made from an image come from */
+            imageServer: string;
+            /** @description The templates, the popular first */
+            templates: components["schemas"]["VmsBuiltinTemplate"][] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         CatalogSpec: {
@@ -15775,6 +16463,12 @@ export interface components {
             /** @description The reports, newest first */
             reports: components["schemas"]["MailDMARCReport"][] | null;
         };
+        DriversStruct: {
+            /** @description The image's name in the library */
+            name: string;
+            /** @description Where the virtio drivers' ISO image is downloaded from */
+            url: string;
+        };
         EdgeUpstream: {
             /**
              * @description host:port for tcp, the socket's path for unix
@@ -16116,6 +16810,12 @@ export interface components {
              */
             toPort?: number;
         };
+        Firmware: {
+            /** @description Whether UEFI Secure Boot is on */
+            secureBoot: boolean;
+            /** @description Whether the server booted with UEFI */
+            uefi: boolean;
+        };
         FixInputBody: {
             /**
              * @description The fix the checklist offered
@@ -16279,6 +16979,37 @@ export interface components {
             addresses: string[] | null;
             /** @description The host's name, as the add-on's manifest declares it */
             name?: string;
+        };
+        HostOutputBody: {
+            /** @description amd64 or arm64 */
+            arch: string;
+            /** @description What the server can and can't do for machines, with why */
+            checks: components["schemas"]["VmsHardwareCheck"][] | null;
+            /** @description The server's processors */
+            cpu: components["schemas"]["VmsHostCPU"];
+            /** @description How the server booted */
+            firmware: components["schemas"]["Firmware"];
+            /** @description The PCI devices, by IOMMU group */
+            groups: components["schemas"]["VmsIOMMUGroup"][] | null;
+            /** @description The huge pages the server keeps for machines */
+            hugepages: components["schemas"]["HugepagesFact"];
+            /** @description The version of Incus, once it is installed */
+            incus?: string;
+            /** @description Whether the IOMMU is on, so devices can be passed through */
+            iommu: boolean;
+            /** @description Whether virtual machines can run */
+            kvm: boolean;
+            /**
+             * Format: int64
+             * @description The server's memory, in bytes
+             */
+            memoryBytes: number;
+            /** @description The hypervisor the server itself runs in, when it is a virtual machine */
+            nested?: string;
+            /** @description Incus's storage pools */
+            pools?: components["schemas"]["VirtPool"][] | null;
+            /** @description The USB devices plugged in */
+            usb: components["schemas"]["VmsUSBReport"][] | null;
         };
         HostingAccountChange: {
             /**
@@ -17814,6 +18545,23 @@ export interface components {
              */
             value: number;
         };
+        HugepagesFact: {
+            /**
+             * Format: int64
+             * @description How many of them nothing uses
+             */
+            free?: number;
+            /**
+             * Format: int64
+             * @description The size of a huge page, in bytes
+             */
+            pageBytes?: number;
+            /**
+             * Format: int64
+             * @description How many huge pages the kernel keeps
+             */
+            total?: number;
+        };
         ImagesOutputBody: {
             /** @description The engine */
             engine: string;
@@ -17970,6 +18718,14 @@ export interface components {
             /** @description Whether two resources can't have the same value */
             unique?: boolean;
         };
+        InspectInputBody: {
+            /** @description The VM's libvirt definition, as XML: on Unraid, from the VM's XML view */
+            definition: string;
+            /** @description Where the source's directories are on this server, such as /mnt/user to the mount of an adopted Unraid array */
+            paths?: {
+                [key: string]: string;
+            };
+        };
         InstallInput: {
             /** @description Accept the license of software that isn't open source */
             acceptLicense?: boolean;
@@ -18073,6 +18829,10 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description A newer version the catalog offers */
             upgrade?: string;
+        };
+        InstallationsOutputBody: {
+            /** @description What is installed that you may see, by name */
+            installations: components["schemas"]["MarketplaceInstallation"][] | null;
         };
         InstalledResource: {
             /** @description The resource's ID */
@@ -18213,6 +18973,17 @@ export interface components {
         JobLogsOutputBody: {
             /** @description The lines of the log, oldest first */
             lines: components["schemas"]["LogLine"][] | null;
+        };
+        KeepOutputBody: {
+            /** @description Where the file is on the server, for a machine's source */
+            path: string;
+            /** @description The file's SHA-256 */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            sizeBytes: number;
         };
         KindDescription: {
             /** @description The kind's actions */
@@ -20478,6 +21249,319 @@ export interface components {
             /** @description The module's version */
             version: string;
         };
+        MarketplaceAddonHook: {
+            /** @description What the hook does there: observe, validate, modify, system, provide or extend */
+            kind: string;
+            /** @description The hook point, such as web.site.create.validate */
+            point: string;
+            /** @description Whether it enforces a security policy, so a change it can't decide on is refused */
+            security?: boolean;
+        };
+        MarketplaceAddonInfo: {
+            /** @description Whether an account's owner may install it for their account */
+            accounts: boolean;
+            /** @description Why it can only be installed for the whole server */
+            accountsReason?: string;
+            /** @description What it asks for that only a server admin may approve: core.override, secrets.read and system hooks */
+            adminOnly?: string[] | null;
+            /** @description Who made it */
+            author?: string;
+            /** @description What it does, in its own words */
+            description?: string;
+            /** @description The hook points it attaches to */
+            hooks?: components["schemas"]["MarketplaceAddonHook"][] | null;
+            /** @description The add-on's id, as in its manifest */
+            id: string;
+            /** @description The kinds of resources it adds */
+            kinds?: string[] | null;
+            /** @description The add-on's name */
+            name: string;
+            /** @description Everything the add-on asks for, which installing it approves */
+            permissions: components["schemas"]["Permissions"];
+            /** @description The program downloaded for this server's architecture; missing when the catalog has none for it */
+            program?: components["schemas"]["MarketplaceProgram"];
+            /** @description The capabilities it provides, such as auth-provider */
+            provides?: string[] | null;
+            /** @description The API routes it serves under /api/v1/addons/<id>/ */
+            routes?: components["schemas"]["MarketplaceAddonRoute"][] | null;
+            /** @description Where its source code is */
+            source?: string;
+            /** @description What it adds to the panel's screens */
+            ui?: components["schemas"]["UIExtension"][] | null;
+            /** @description The version the catalog offers */
+            version: string;
+        };
+        MarketplaceAddonInstallInput: {
+            /** @description Accept the license of an add-on that isn't open source */
+            acceptLicense?: boolean;
+            /** @description The permissions you approve, as the permissions screen showed them; they must cover everything the add-on asks for */
+            approved: components["schemas"]["Permissions"];
+            /** @description The catalog the add-on is from, by its ID or its name, such as official */
+            catalog: string;
+            /** @description The add-on's item id */
+            item: string;
+            /** @description The server, for an add-on that works across it, or an account, for one that only ever sees and changes what belongs to the account */
+            scope: components["schemas"]["Scope"];
+        };
+        MarketplaceAddonRoute: {
+            /** @description The route's HTTP method */
+            method: string;
+            /** @description Its path under /api/v1/addons/<id>/ */
+            path: string;
+            /** @description What it does */
+            summary: string;
+        };
+        MarketplaceAddonUpgradeInput: {
+            /** @description Accept the license of a new version that isn't open source */
+            acceptLicense?: boolean;
+            /** @description The permissions you approve for the new version, which must cover all it asks for; left out, those approved before stay, which only works when it asks for no more */
+            approved?: components["schemas"]["Permissions"];
+        };
+        MarketplaceFit: {
+            /** @description What the item needs of the server, one check at a time; an item that needs nothing in particular has none */
+            checks: components["schemas"]["MarketplaceFitCheck"][] | null;
+            /** @description Whether every check passes */
+            ok: boolean;
+        };
+        MarketplaceFitCheck: {
+            /** @description The processor architectures it runs on */
+            arch?: string[] | null;
+            /**
+             * @description What is checked: a module that must be on, memory, free disk space, the processor architecture or a hardware feature
+             * @enum {string}
+             */
+            check: "module" | "memory" | "disk" | "arch" | "feature";
+            /**
+             * Format: int64
+             * @description The memory free now, in MiB
+             */
+            freeMB?: number;
+            /** @description The server's processor architecture */
+            have?: string;
+            /**
+             * Format: int64
+             * @description The memory the server has, or the disk space free where the item's data goes, in MiB
+             */
+            haveMB?: number;
+            /** @description What the check found, in a sentence */
+            message: string;
+            /** @description The module or the hardware feature checked */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The memory or free disk space it needs, in MiB
+             */
+            needMB?: number;
+            /** @description Whether the server has it */
+            ok: boolean;
+            /** @description Where the item's data goes, whose filesystem was measured */
+            path?: string;
+            /** @description Whether it passes with little to spare: the server has the memory, but less of it is free now than the item needs */
+            tight?: boolean;
+        };
+        MarketplaceInstallation: {
+            /** @description Whether its catalog marks the item broken now */
+            broken?: boolean;
+            /** @description The catalog it came from */
+            catalog?: string;
+            /** @description That catalog's name */
+            catalogName?: string;
+            /**
+             * Format: date-time
+             * @description When they last ran
+             */
+            checkedAt?: string;
+            /**
+             * Format: date-time
+             * @description When it was installed
+             */
+            createdAt: string;
+            /** @description How its health checks went the last time they ran */
+            health?: components["schemas"]["HealthResult"][] | null;
+            /** @description The installation's ID */
+            id: string;
+            /** @description The SHA-256 of the catalog index that listed it */
+            indexSha256?: string;
+            /** @description The values given at install, without passwords and secrets */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /** @description The item's id */
+            item: string;
+            /** @description What sort of item it is */
+            itemKind: string;
+            /** @description Whether uninstalling keeps what holds data, unless told otherwise */
+            keepData: boolean;
+            /**
+             * @description core.installation for what is installed into an account, core.server_installation for what the server has
+             * @enum {string}
+             */
+            kind: "core.installation" | "core.server_installation";
+            /** @description The software's license, as an SPDX expression */
+            license: string;
+            /** @description Whether the software is open source, free to use or proprietary */
+            licenseClass: string;
+            /** @description Whether its catalog still lists the item */
+            listed: boolean;
+            /** @description Why it isn't ready, when it isn't */
+            message?: string;
+            /** @description The module that ships its recipe, when it didn't come from a catalog */
+            module?: string;
+            /** @description The item's name */
+            name: string;
+            /** @description What the recipe says about upgrading it */
+            notes?: string;
+            /** @description Whether it came from Racksail's own catalog or a module */
+            official: boolean;
+            /** @description How it is: ready while its health checks pass */
+            phase: string;
+            /** @description The SHA-256 of the recipe installed */
+            recipeSha256: string;
+            /** @description What the installation made */
+            resources: components["schemas"]["MarketplaceMade"][] | null;
+            /** @description The account it is installed into, or the server */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How the recipe installed says it is upgraded: in place, with a snapshot of its data first, or by hand
+             * @enum {string}
+             */
+            strategy?: "in-place" | "snapshot-then-replace" | "manual";
+            /** @description What the recipe says about uninstalling it */
+            uninstallNotes?: string;
+            /** @description Whether its catalog marks the item unmaintained now */
+            unmaintained?: boolean;
+            /**
+             * Format: date-time
+             * @description When it was last installed, upgraded or changed
+             */
+            updatedAt: string;
+            /** @description A newer version its catalog offers */
+            upgrade?: string;
+            /** @description The version installed */
+            version: string;
+        };
+        MarketplaceItem: {
+            /** @description For an add-on: what it is and everything it asks to see and do, for the permissions screen */
+            addon?: components["schemas"]["MarketplaceAddonInfo"];
+            /** @description Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to */
+            broken?: boolean;
+            /** @description The ID of the catalog that offers it */
+            catalog: string;
+            /** @description That catalog's name, such as official */
+            catalogName: string;
+            /** @description What that catalog is called */
+            catalogTitle: string;
+            /** @description The marketplace's categories it is listed under */
+            categories?: string[] | null;
+            /** @description Whether the catalog's maintainers feature it */
+            featured?: boolean;
+            /** @description Every file of the item, its recipe included, with the checksums the signed index gives them */
+            files?: components["schemas"]["IndexFile"][] | null;
+            /** @description Whether it can be installed on this server, check by check */
+            fit: components["schemas"]["MarketplaceFit"];
+            /** @description Where its icon is, relative to the index */
+            icon?: string;
+            /** @description The item's id in its catalog */
+            id: string;
+            /** @description Where it is installed already, as far as you may see */
+            installed: components["schemas"]["MarketplaceInstallation"][] | null;
+            /** @description What sort of item it is: an app, a runtime, a service, a stack, a DNS template, an automation, a tuning preset, a model, a theme or an add-on */
+            kind: string;
+            /** @description The software's license, as an SPDX expression */
+            license: string;
+            /** @description Whether the software is open source, free to use or proprietary; anything but open source shows a notice before it is installed */
+            licenseClass: string;
+            /** @description Who looks after the item */
+            maintainers: components["schemas"]["MarketplaceMaintainer"][] | null;
+            /** @description The item's name */
+            name: string;
+            /** @description What installing it means, for software that isn't open source */
+            notice?: string;
+            /** @description Whether it comes from Racksail's own catalog; the rest are third-party */
+            official: boolean;
+            /** @description Where its recipe is, relative to the catalog's index */
+            path: string;
+            /**
+             * @description Where the fit was checked for
+             * @enum {string}
+             */
+            place?: "account" | "server";
+            /** @description Where it can be installed: account, into an account, or server, onto the server; empty when what it creates can't belong to either */
+            places: string[] | null;
+            /** @description The item's recipe, as spec/schemas/recipe.schema.json describes it: the inputs the install wizard asks for, the downloads it checks and its health checks */
+            recipe: unknown;
+            /** @description What the server must have before it can be installed */
+            requires?: components["schemas"]["Requirements"];
+            /** @description The SHA-256 of its recipe */
+            sha256: string;
+            /** @description What it is, in a line */
+            summary: string;
+            /** @description For a theme: its colors, to preview before it is installed */
+            theme?: components["schemas"]["MarketplaceThemePreview"];
+            /**
+             * @description official for Racksail's own catalog, whose items are reviewed and tested on every release; third-party for every other catalog
+             * @enum {string}
+             */
+            trust: "official" | "third-party";
+            /** @description Whether nobody looks after it any more; the marketplace lists it only when asked to */
+            unmaintained?: boolean;
+            /** @description The version of the software it installs */
+            version: string;
+        };
+        MarketplaceMade: {
+            /** @description Whether it holds data, which uninstalling keeps unless asked not to */
+            data?: boolean;
+            /** @description Whether it is gone, as when someone deleted it */
+            gone?: boolean;
+            /** @description The resource's ID */
+            id: string;
+            /** @description The resource's kind */
+            kind: string;
+            /** @description The resource's name in the recipe; the item's id for the add-on an add-on item is installed as, and theme for the server's theme a theme item set */
+            name: string;
+            /** @description How the resource is: ready, pending, degraded or failed; empty when it is gone */
+            phase?: string;
+        };
+        MarketplaceMaintainer: {
+            /** @description Their GitHub account */
+            github?: string;
+            /** @description The maintainer's name */
+            name: string;
+        };
+        MarketplaceProgram: {
+            /** @description The SHA-256 the archive must have */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description The archive's size in bytes
+             */
+            size: number;
+            /** @description Where the archive is downloaded from */
+            url: string;
+        };
+        MarketplaceThemePreview: {
+            /** @description Who made it */
+            author?: string;
+            /** @description Its colors in dark mode, as its theme.yaml sets them */
+            dark: unknown;
+            /** @description How dense its controls and tables are */
+            density?: string;
+            /** @description What it is like, in its own words */
+            description?: string;
+            /**
+             * Format: int64
+             * @description How many files it brings, such as logos and fonts
+             */
+            files: number;
+            /** @description The theme's id */
+            id: string;
+            /** @description Its colors in light mode, as its theme.yaml sets them */
+            light: unknown;
+            /** @description The theme's name */
+            name: string;
+            /** @description The theme's version */
+            version: string;
+        };
         MatrixEntry: {
             /** @description What it lets someone do */
             description: string;
@@ -20601,6 +21685,8 @@ export interface components {
             method: string;
         };
         ModuleInfo: {
+            /** @description The server's processor architecture; software of the module's that names other architectures isn't installed here */
+            arch?: string;
             /** @description Modules that are on and need it */
             dependents?: string[] | null;
             /** @description Whether the module is meant to be on */
@@ -24022,6 +25108,8 @@ export interface components {
             source: string;
         };
         Software: {
+            /** @description The processor architectures it is installed on; all of the module's when left out */
+            arch?: string[] | null;
             /**
              * Format: int64
              * @description How much disk it takes once installed, in bytes, from the package index or the manifest
@@ -24103,6 +25191,25 @@ export interface components {
             database?: boolean;
             /** @description The staging site's short name; the production site's with -staging when left out */
             name?: string;
+        };
+        StartUploadInputBody: {
+            /**
+             * @description What the file is for: iso, the default, for the ISO library, or import for a disk image or backup to make machines from, kept in the owner's imports directory with keepVmsUpload
+             * @enum {string}
+             */
+            for?: "iso" | "import" | "";
+            /**
+             * @description The file's name, ending in .iso, or for import in the extension of a disk image or a backup
+             * @example Win11_24H2_English_x64.iso
+             */
+            name: string;
+            /** @description The file's SHA-256, checked once every piece is there */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            sizeBytes: number;
         };
         StatsOutputBody: {
             /** @description What each running container uses */
@@ -25279,6 +26386,10 @@ export interface components {
              */
             items: number;
         };
+        TargetsOutputBody: {
+            /** @description The cluster's servers, the one the machine runs on among them */
+            servers: components["schemas"]["VmsMigrationTarget"][] | null;
+        };
         TestRequest: {
             /**
              * @description The kind of the resource
@@ -25570,6 +26681,8 @@ export interface components {
             to: string;
         };
         Upstream: {
+            /** @description The processor architectures it is installed on; all of the module's when left out */
+            arch?: string[] | null;
             /**
              * Format: int64
              * @description About how much disk it takes once installed, in MB, for software whose size the package index can't tell
@@ -25794,6 +26907,1160 @@ export interface components {
              * @description When the version was written
              */
             time: string;
+        };
+        VirtPool: {
+            /**
+             * @description How the pool keeps disks: btrfs, or dir for any other filesystem; picked from the source when empty
+             * @enum {string}
+             */
+            driver?: "btrfs" | "dir" | "";
+            /**
+             * @description The pool's name in Incus
+             * @example racksail
+             */
+            name: string;
+            /**
+             * @description The directory the pool keeps disks in
+             * @example /srv/racksail/vms/pool
+             */
+            source: string;
+            /**
+             * Format: int64
+             * @description How many instances and volumes it holds
+             */
+            usedBy?: number;
+        };
+        VmsAddress: {
+            /** @description The address */
+            address: string;
+            /** @description The network card, as the guest names it */
+            nic: string;
+            /**
+             * Format: int64
+             * @description The length of its network's prefix
+             */
+            prefix?: number;
+        };
+        VmsAutostart: {
+            /**
+             * Format: int64
+             * @description How long to wait after starting it before the next machine starts, in seconds
+             */
+            delaySeconds?: number;
+            /** @description Whether it starts when the server starts */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description Machines with a lower number start first and stop last; 0 starts it in no particular order
+             */
+            order?: number;
+        };
+        VmsBuiltinTemplate: {
+            /**
+             * @description What tells the template apart
+             * @example debian-13
+             */
+            id: string;
+            /** @description What the template needs first: windows-media for Windows installation media in the ISO library, virtio-drivers for the virtio drivers' ISO image */
+            needs?: string[] | null;
+            /** @description Whether the wizard shows it first */
+            popular?: boolean;
+            /** @description The template */
+            template: components["schemas"]["VmsTemplateSpec"];
+        };
+        VmsCloudInit: {
+            /**
+             * @description Packages installed on first boot
+             * @example [
+             *       "nginx"
+             *     ]
+             */
+            packages?: string[] | null;
+            /** @description SSH public keys that may sign in as the user */
+            sshKeys?: string[] | null;
+            /**
+             * @description The guest's time zone; UTC when left out
+             * @example Europe/Madrid
+             */
+            timezone?: string;
+            /**
+             * @description A user made on first boot, who may use sudo; the image's own default user when left out
+             * @example ana
+             */
+            user?: string;
+            /** @description More cloud-config in YAML, merged after what the settings above make */
+            userData?: string;
+        };
+        VmsDisk: {
+            /**
+             * @description How a virtual machine sees it: virtio-scsi, virtio-blk or nvme; virtio-scsi when left out
+             * @enum {string}
+             */
+            bus?: "virtio-scsi" | "virtio-blk" | "nvme" | "";
+            /**
+             * @description root for the first disk; data, data2 and so on for the rest
+             * @example root
+             */
+            name: string;
+            /** @description Where a system container's disk other than its root is mounted, such as /data */
+            path?: string;
+            /**
+             * Format: int64
+             * @description Its size, in GiB; disks grow but don't shrink
+             * @example 20
+             */
+            sizeGB: number;
+        };
+        VmsFirmware: {
+            /** @description Whether UEFI Secure Boot is on, which Windows 11 needs */
+            secureBoot?: boolean;
+            /** @description Whether it has a virtual TPM 2.0, which Windows 11 needs */
+            tpm?: boolean;
+            /**
+             * @description uefi, or bios for systems that can't boot with UEFI; uefi when left out
+             * @enum {string}
+             */
+            type?: "uefi" | "bios" | "";
+        };
+        VmsForward: {
+            /** @description The networks let in, such as 192.0.2.0/24; everyone when left out */
+            from?: string[] | null;
+            /**
+             * Format: int64
+             * @description The server's port
+             * @example 2222
+             */
+            port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /**
+             * Format: int64
+             * @description The machine's port; the same as the server's when left out
+             * @example 22
+             */
+            toPort?: number;
+        };
+        VmsGuest: {
+            /** @description Its host name */
+            hostname?: string;
+            /** @description Its operating system */
+            os?: string;
+            /** @description The operating system's version */
+            version?: string;
+        };
+        VmsHardwareCheck: {
+            /**
+             * @description What is checked
+             * @enum {string}
+             */
+            id: "virtualization" | "kvm" | "iommu" | "nested" | "hugepages";
+            /** @description What was found and what to do */
+            message: string;
+            /**
+             * @description ok, warning, or error when machines can't do without it
+             * @enum {string}
+             */
+            status: "ok" | "warning" | "error";
+        };
+        VmsHostCPU: {
+            /**
+             * Format: int64
+             * @description How many cores it has
+             */
+            cores: number;
+            /** @description The processor's model */
+            model: string;
+            /**
+             * Format: int64
+             * @description How many threads it runs, which machines' CPUs are pinned to by number
+             */
+            threads: number;
+            /** @description The hardware virtualization it has: vmx for Intel VT-x, svm for AMD-V or arm64; none when left out */
+            virtualization?: string;
+        };
+        VmsIOMMUGroup: {
+            /** @description Its devices */
+            devices: components["schemas"]["VmsPCIReport"][] | null;
+            /**
+             * Format: int64
+             * @description The group's number; -1 for devices outside any group, while the IOMMU is off
+             */
+            id: number;
+        };
+        VmsISOChecksum: {
+            /**
+             * @description sha256 or sha512
+             * @enum {string}
+             */
+            algorithm: "sha256" | "sha512";
+            /**
+             * @description A list of checksums published beside the image, such as SHA256SUMS, read for the image's file name
+             * @example https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS
+             */
+            list?: string;
+            /** @description The checksum, in lowercase hexadecimal */
+            value?: string;
+        };
+        VmsISOSource: {
+            /** @description For url: what the download is checked against */
+            checksum?: components["schemas"]["VmsISOChecksum"];
+            /** @description For upload: its SHA-256, checked when given */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description For upload: the image's size, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * @description url to download it, or upload for one sent from the browser
+             * @enum {string}
+             */
+            type: "url" | "upload";
+            /** @description For upload: the upload it is put together from */
+            upload?: string;
+            /**
+             * @description For url: where to download it, over https
+             * @example https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.1.0-amd64-netinst.iso
+             */
+            url?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        VmsISOSpec: {
+            /** @description What the image is */
+            description?: string;
+            /** @description For Windows installation media: the ISO image of the virtio drivers to put into it, so Windows Setup sees a virtual machine's disks and network */
+            drivers?: string;
+            /**
+             * @description What the image is called in the library, ending in .iso
+             * @example debian-13.1.0-amd64-netinst.iso
+             */
+            name: string;
+            /**
+             * @description What the image installs: linux, windows or other, such as drivers
+             * @enum {string}
+             */
+            os?: "linux" | "windows" | "other" | "";
+            /** @description Where the image comes from. It can't be changed. */
+            source: components["schemas"]["VmsISOSource"];
+            /**
+             * @description For Windows media with drivers put into it: which Windows it installs, w11, w10, 2k25, 2k22, 2k19 or 2k16
+             * @enum {string}
+             */
+            windowsVersion?: "w11" | "w10" | "2k25" | "2k22" | "2k19" | "2k16" | "";
+        };
+        VmsISOStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the image was written on the server
+             */
+            modTime?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Where the image is on the server */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where the Windows media with the virtio drivers in it is */
+            prepared?: string;
+            /** @description What the Windows media with the drivers was made from: the Windows version, the architecture and the drivers image */
+            preparedFrom?: string;
+            /** @description The image's SHA-256 */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The image's size, in bytes
+             */
+            sizeBytes?: number;
+        };
+        VmsImportDisk: {
+            /**
+             * @description The image's format
+             * @enum {string}
+             */
+            format: "raw" | "qcow2" | "vmdk" | "vdi" | "vhdx";
+            /**
+             * @description The disk image on the server, on a data disk or under /srv/racksail/vms/imports
+             * @example /mnt/racksail/disk1/domains/windows11/vdisk1.img
+             */
+            path: string;
+            /** @description The image's SHA-256, checked before it is written */
+            sha256?: string;
+        };
+        VmsImportNote: {
+            /** @description What the note is about */
+            code: string;
+            /** @description What didn't carry over and what to do, in English */
+            message: string;
+        };
+        VmsImported: {
+            /** @description The disk images to import, in the order of the machine's disks */
+            disks: components["schemas"]["VmsImportedDisk"][] | null;
+            /** @description What didn't carry over, and what to do about it */
+            notes?: components["schemas"]["VmsImportNote"][] | null;
+            /** @description The machine the definition describes, as Racksail makes it */
+            spec: components["schemas"]["VmsMachineSpec"];
+        };
+        VmsImportedDisk: {
+            /** @description How the source's machine saw the disk: virtio, sata, scsi or ide */
+            bus?: string;
+            /** @description The image's format, as the definition says */
+            format: string;
+            /** @description Where it is on this server, through the paths given */
+            found?: string;
+            /** @description Where the definition says the image is */
+            path: string;
+            /** @description Why the image can't be imported as it is */
+            problem?: string;
+            /**
+             * Format: int64
+             * @description The size of the disk the image holds, in bytes, once the server read it
+             */
+            sizeBytes?: number;
+        };
+        /** @description ISO image: An ISO image in the library, which machines boot from to install an operating system or read drivers from: downloaded over https and checked against its checksum, or uploaded from the browser piece by piece. Windows installation media can have the virtio drivers put into it. */
+        VmsIso: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the ISO image should be: its settings */
+            spec: components["schemas"]["VmsISOSpec"];
+            /** @description What Racksail last saw of the ISO image, as its reconciler reports */
+            status?: components["schemas"]["VmsISOStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new iso image. */
+        VmsIsoCreateRequest: {
+            /** @description An ID chosen up front, starting with iso_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new ISO image's settings */
+            spec: components["schemas"]["VmsISOSpec"];
+        };
+        /** @description One page of isos. */
+        VmsIsoList: {
+            /** @description The isos on this page */
+            items: components["schemas"]["VmsIso"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a iso image. */
+        VmsIsoUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The ISO image's new settings, which replace the old ones whole */
+            spec: components["schemas"]["VmsISOSpec"];
+        };
+        /** @description Machine: A virtual machine with its own kernel and firmware, or a system container that shares the server's kernel, run by Incus: its CPUs, memory, disks and network cards, the server's devices passed through to it, its CD drives, snapshots and console. It is made from an image, an ISO image of the library, a copy of another machine or disk images from another hypervisor. */
+        VmsMachine: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the machine should be: its settings */
+            spec: components["schemas"]["VmsMachineSpec"];
+            /** @description What Racksail last saw of the machine, as its reconciler reports */
+            status?: components["schemas"]["VmsMachineStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new machine. */
+        VmsMachineCreateRequest: {
+            /** @description An ID chosen up front, starting with vm_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new machine's settings */
+            spec: components["schemas"]["VmsMachineSpec"];
+        };
+        /** @description One page of machines. */
+        VmsMachineList: {
+            /** @description The machines on this page */
+            items: components["schemas"]["VmsMachine"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        VmsMachineSpec: {
+            /** @description Whether it starts with the server, and in which order */
+            autostart?: components["schemas"]["VmsAutostart"];
+            /** @description What a cloud image sets up when it first boots: a user, SSH keys, packages and more */
+            cloudInit?: components["schemas"]["VmsCloudInit"];
+            /** @description The server's CPUs the machine runs on, by number, as many as it has CPUs; any of them when left out */
+            cpuSet?: number[] | null;
+            /**
+             * Format: int64
+             * @description How many virtual CPUs it has
+             * @example 2
+             */
+            cpus: number;
+            /** @description What the machine is for */
+            description?: string;
+            /** @description Its disks; the first, root, is the one it boots from */
+            disks: components["schemas"]["VmsDisk"][] | null;
+            /** @description How a virtual machine boots */
+            firmware?: components["schemas"]["VmsFirmware"];
+            /** @description Whether a virtual machine's memory is kept in huge pages the server sets aside for it, which is faster and is never swapped out */
+            hugepages?: boolean;
+            /** @description Whether a virtual machine can move to another server while it runs, which rules out huge pages and devices of the server */
+            liveMigration?: boolean;
+            /** @description ISO images from the library in its CD drives */
+            media?: components["schemas"]["VmsMedia"][] | null;
+            /**
+             * Format: int64
+             * @description Its memory, in MiB
+             * @example 2048
+             */
+            memoryMB: number;
+            /**
+             * @description The machine's name, which is also its host name: lowercase letters, digits and dashes, starting with a letter. It can't be changed.
+             * @example debian-web
+             */
+            name: string;
+            /** @description Whether a system container may run containers of its own, such as Docker */
+            nesting?: boolean;
+            /** @description Its network cards */
+            networks?: components["schemas"]["VmsNIC"][] | null;
+            /**
+             * @description The guest's operating system: linux, windows or other
+             * @enum {string}
+             */
+            os?: "linux" | "windows" | "other" | "";
+            /** @description The server's PCI devices it has, such as a graphics card, which nothing else on the server uses meanwhile */
+            pci?: components["schemas"]["VmsPCIDevice"][] | null;
+            /** @description Snapshots taken on a schedule */
+            snapshots?: components["schemas"]["VmsSnapshotSchedule"];
+            /** @description What the machine is made from; it only matters when the machine is made */
+            source: components["schemas"]["VmsSource"];
+            /**
+             * @description Whether it should be running, stopped or paused
+             * @enum {string}
+             */
+            state: "running" | "stopped" | "paused";
+            /** @description The storage pool its disks are on, from the Storage module; the system disk when left out. It can't be changed. */
+            storagePool?: string;
+            /**
+             * @description vm for a virtual machine with its own kernel and firmware, or container for a system container that shares the server's kernel. It can't be changed.
+             * @enum {string}
+             */
+            type: "vm" | "container";
+            /** @description The server's USB devices it has */
+            usb?: components["schemas"]["VmsUSBDevice"][] | null;
+        };
+        VmsMachineStatus: {
+            /** @description Its network addresses, as the guest reports them */
+            addresses?: components["schemas"]["VmsAddress"][] | null;
+            /** @description The state the panel last put the machine in */
+            appliedState?: string;
+            /** @description The bridges its network cards are on, by card */
+            bridges?: {
+                [key: string]: string;
+            };
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The consoles it has: serial, and vga for a virtual machine's screen */
+            consoles?: string[] | null;
+            /** @description What the guest says about itself */
+            guest?: components["schemas"]["VmsGuest"];
+            /** @description Whether the server keeps huge pages for it */
+            hugepages?: boolean;
+            /** @description Whether the disk images or the backup it is made from were written into it */
+            imported?: boolean;
+            /** @description Its name in Incus */
+            instance?: string;
+            /**
+             * Format: date-time
+             * @description When the machine was last seen running
+             */
+            lastRunning?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The Incus storage pool its disks are in */
+            pool?: string;
+            /** @description Why Incus couldn't be asked about the machine */
+            problem?: string;
+            /** @description Its snapshots, oldest first */
+            snapshots?: components["schemas"]["VmsSnapshot"][] | null;
+            /**
+             * Format: date-time
+             * @description When it last started
+             */
+            startedAt?: string;
+            /**
+             * @description What the machine is doing now: running, stopped, paused, error, or missing when it isn't there
+             * @enum {string}
+             */
+            state?: "running" | "stopped" | "paused" | "error" | "missing" | "";
+            /** @description What it uses now */
+            usage?: components["schemas"]["VmsUsage"];
+            /** @description Where its disks are, on a pool of the Storage module */
+            volume?: string;
+        };
+        /** @description New settings for a machine. */
+        VmsMachineUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The machine's new settings, which replace the old ones whole */
+            spec: components["schemas"]["VmsMachineSpec"];
+        };
+        VmsMedia: {
+            /** @description Whether the machine boots from it before its disks, as for installing an operating system */
+            boot?: boolean;
+            /** @description The ISO image, from the library */
+            iso: string;
+        };
+        VmsMigrateInput: {
+            /** @description Whether a running virtual machine moves without stopping; it needs live migration on */
+            live?: boolean;
+            /** @description The server of the cluster to move it to; the one the panel runs on when left out */
+            server?: string;
+        };
+        VmsMigrateOutput: {
+            /** @description Whether it moved while it ran */
+            live: boolean;
+            /** @description The server it runs on now */
+            server: string;
+        };
+        VmsMigrationTarget: {
+            /** @description Where the other servers reach it */
+            address?: string;
+            /** @description Whether the machine runs there now */
+            current?: boolean;
+            /** @description Whether it can move there while it runs */
+            live: boolean;
+            /** @description Whether the machine can move there */
+            moves: boolean;
+            /** @description The server's name */
+            name: string;
+            /** @description Whether its agent answers */
+            online: boolean;
+            /** @description Why the machine can't move there, or can't while it runs */
+            reason?: string;
+            /** @description The server; empty for the one the panel runs on */
+            server?: string;
+        };
+        VmsNIC: {
+            /**
+             * @description For nat and isolated: a fixed IPv4 address with its prefix, which cloud-init sets in the guest; from DHCP when left out
+             * @example 10.64.0.20/24
+             */
+            address?: string;
+            /** @description For nat: ports of the server sent on to the machine, which need a fixed address */
+            forwards?: components["schemas"]["VmsForward"][] | null;
+            /** @description Its MAC address; one that stays the same is chosen when left out */
+            mac?: string;
+            /**
+             * @description lan puts it on the local network beside the server, nat gives it a private address behind the server's, and isolated reaches only the other machines on the isolated network
+             * @enum {string}
+             */
+            mode: "lan" | "nat" | "isolated";
+            /**
+             * @description Its name in the guest
+             * @example eth0
+             */
+            name: string;
+            /** @description For lan: the server's interface it bridges; the one with the default route when left out */
+            uplink?: string;
+            /**
+             * Format: int64
+             * @description For lan: the VLAN it is tagged with; none when left out
+             */
+            vlan?: number;
+        };
+        VmsPCIDevice: {
+            /**
+             * @description The device's PCI address on the server
+             * @example 0000:01:00.0
+             */
+            address: string;
+            /** @description Whether it is a graphics card: a virtual machine gets it whole, and a system container its render and display devices */
+            gpu?: boolean;
+        };
+        VmsPCIReport: {
+            /**
+             * @description The device's place on the PCI bus
+             * @example 0000:01:00.0
+             */
+            address: string;
+            /** @description Whether the server's console is on this graphics card */
+            bootVga?: boolean;
+            /**
+             * @description The device's class, four hexadecimal digits
+             * @example 0300
+             */
+            class: string;
+            /**
+             * @description What kind of device it is
+             * @example VGA compatible controller
+             */
+            className?: string;
+            /**
+             * @description The device's ID, four hexadecimal digits
+             * @example 2684
+             */
+            deviceId: string;
+            /**
+             * @description The kernel driver bound to the device
+             * @example nvidia
+             */
+            driver?: string;
+            /** @description What the server itself uses behind the device: its disks in use and its network cards that are up */
+            hostUses?: string[] | null;
+            /**
+             * Format: int64
+             * @description The IOMMU group the device is in; -1 when there is none
+             */
+            iommuGroup: number;
+            /**
+             * @description The device's name
+             * @example AD102 [GeForce RTX 4090]
+             */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The NUMA node it is attached to
+             */
+            numaNode?: number;
+            /** @description Whether it can be passed through to a virtual machine */
+            passable: boolean;
+            /** @description Why it can't be passed through, or what to be careful of */
+            reason?: string;
+            /** @description The other devices of its group, which go to the machine with it */
+            together?: string[] | null;
+            /** @description The machine it is passed through to */
+            usedBy?: string;
+            /**
+             * @description The vendor's name
+             * @example NVIDIA Corporation
+             */
+            vendor?: string;
+            /**
+             * @description The vendor's ID, four hexadecimal digits
+             * @example 10de
+             */
+            vendorId: string;
+        };
+        VmsSnapshot: {
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted by itself
+             */
+            expiresAt?: string;
+            /** @description The snapshot's name */
+            name: string;
+            /** @description Whether the schedule took it */
+            scheduled?: boolean;
+            /**
+             * Format: int64
+             * @description What keeping it takes, in bytes
+             */
+            sizeBytes?: number;
+            /** @description Whether it holds the running machine's memory too */
+            stateful?: boolean;
+        };
+        VmsSnapshotInput: {
+            /**
+             * Format: int64
+             * @description How many days to keep it; until someone deletes it when 0
+             */
+            keepDays?: number;
+            /**
+             * @description The snapshot's name; one with the date and time when left out
+             * @example before-upgrade
+             */
+            name?: string;
+            /** @description Whether to keep a running virtual machine's memory too, so restoring it resumes where it was; it needs live migration on */
+            stateful?: boolean;
+        };
+        VmsSnapshotNameInput: {
+            /** @description The snapshot's name */
+            snapshot: string;
+        };
+        VmsSnapshotOutput: {
+            /** @description The snapshot taken */
+            snapshot: string;
+        };
+        VmsSnapshotSchedule: {
+            /**
+             * Format: int64
+             * @description How many days a scheduled snapshot is kept; until someone deletes it when 0
+             */
+            keepDays?: number;
+            /**
+             * @description When to take a snapshot: hourly, daily, weekly, monthly, or five cron fields such as 0 3 * * *; never when left out
+             * @example daily
+             */
+            schedule?: string;
+            /** @description Whether snapshots are taken while the machine is stopped too */
+            whenStopped?: boolean;
+        };
+        VmsSource: {
+            /** @description For backup: the backup on the server it is made from */
+            backup?: string;
+            /** @description For import: the definition it was imported from, such as libvirt's XML */
+            definition?: string;
+            /** @description For import: the disk images it is made from, in the order of its disks */
+            disks?: components["schemas"]["VmsImportDisk"][] | null;
+            /**
+             * @description For image: the image's alias on images.linuxcontainers.org; those ending in /cloud run cloud-init
+             * @example debian/13/cloud
+             */
+            image?: string;
+            /** @description For clone: the machine it copies */
+            machine?: string;
+            /** @description For clone: the snapshot of that machine it copies; its disks as they are when left out */
+            snapshot?: string;
+            /**
+             * @description image for an image of images.linuxcontainers.org, empty to install from an ISO image, clone to copy another machine, import for disk images from another hypervisor, or backup for a backup Racksail made
+             * @enum {string}
+             */
+            type: "image" | "empty" | "clone" | "import" | "backup";
+        };
+        VmsStopInput: {
+            /** @description Whether to cut the power without asking the guest to shut down first */
+            force?: boolean;
+        };
+        /** @description Machine template: A starting point for new machines, saved to use again: whether they are virtual machines or system containers, the image or ISO image they are made from, their hardware and what cloud-init sets up. The wizard offers it beside the templates Racksail comes with. */
+        VmsTemplate: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the machine template should be: its settings */
+            spec: components["schemas"]["VmsTemplateSpec"];
+            /** @description What Racksail last saw of the machine template, as its reconciler reports */
+            status?: components["schemas"]["VmsTemplateStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new machine template. */
+        VmsTemplateCreateRequest: {
+            /** @description An ID chosen up front, starting with vmtpl_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new machine template's settings */
+            spec: components["schemas"]["VmsTemplateSpec"];
+        };
+        /** @description One page of templates. */
+        VmsTemplateList: {
+            /** @description The templates on this page */
+            items: components["schemas"]["VmsTemplate"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        VmsTemplateSpec: {
+            /** @description What a cloud image sets up when machines first boot */
+            cloudInit?: components["schemas"]["VmsCloudInit"];
+            /**
+             * Format: int64
+             * @description How many virtual CPUs machines get
+             */
+            cpus: number;
+            /** @description What machines made from it are for */
+            description?: string;
+            /**
+             * Format: int64
+             * @description The size of their root disk, in GiB
+             */
+            diskGB: number;
+            /** @description An ISO image of drivers put in a second CD drive, such as the virtio drivers for Windows */
+            drivers?: string;
+            /** @description How virtual machines made from it boot */
+            firmware?: components["schemas"]["VmsFirmware"];
+            /**
+             * @description An image's alias on images.linuxcontainers.org machines are made from
+             * @example debian/13/cloud
+             */
+            image?: string;
+            /** @description An ISO image of the library machines install from */
+            iso?: string;
+            /**
+             * Format: int64
+             * @description Their memory, in MiB
+             */
+            memoryMB: number;
+            /**
+             * @description What the template is called
+             * @example Web server
+             */
+            name: string;
+            /** @description Whether system containers made from it may run containers of their own */
+            nesting?: boolean;
+            /**
+             * @description How their network card reaches the network; none when left out
+             * @enum {string}
+             */
+            network?: "lan" | "nat" | "isolated" | "";
+            /**
+             * @description The guest's operating system
+             * @enum {string}
+             */
+            os?: "linux" | "windows" | "other" | "";
+            /**
+             * @description vm or container
+             * @enum {string}
+             */
+            type: "vm" | "container";
+        };
+        VmsTemplateStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a machine template. */
+        VmsTemplateUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The machine template's new settings, which replace the old ones whole */
+            spec: components["schemas"]["VmsTemplateSpec"];
+        };
+        VmsUSBDevice: {
+            /**
+             * @description What the device is, for people
+             * @example Zigbee stick
+             */
+            name?: string;
+            /**
+             * @description The product's ID, four hexadecimal digits
+             * @example ea60
+             */
+            productId: string;
+            /** @description Its serial number, to pick one of several alike devices */
+            serial?: string;
+            /**
+             * @description The vendor's ID, four hexadecimal digits
+             * @example 10c4
+             */
+            vendorId: string;
+        };
+        VmsUSBReport: {
+            /**
+             * Format: int64
+             * @description The USB bus it is on
+             */
+            bus: number;
+            /**
+             * Format: int64
+             * @description Its number on the bus, which changes when it is plugged in again
+             */
+            device: number;
+            /** @description Whether it is a hub */
+            hub?: boolean;
+            /**
+             * @description Who made it, as it says
+             * @example Silicon Labs
+             */
+            manufacturer?: string;
+            /** @description Where the device is plugged in, such as 1-2.3 */
+            path: string;
+            /**
+             * @description What it is, as it says
+             * @example Sonoff Zigbee 3.0 USB Dongle Plus
+             */
+            product?: string;
+            /**
+             * @description The product's ID, four hexadecimal digits
+             * @example ea60
+             */
+            productId: string;
+            /** @description Its serial number, when it has one */
+            serial?: string;
+            /**
+             * Format: int64
+             * @description Its link speed, in Mbit/s
+             */
+            speedMbps?: number;
+            /** @description The machine it is passed through to */
+            usedBy?: string;
+            /**
+             * @description The vendor's ID, four hexadecimal digits
+             * @example 10c4
+             */
+            vendorId: string;
+        };
+        VmsUpload: {
+            /**
+             * Format: int64
+             * @description How many of the file's bytes the server has
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description The size of every piece but the last, in bytes
+             */
+            chunkBytes: number;
+            /**
+             * Format: int64
+             * @description How many pieces the file is sent in
+             */
+            chunks: number;
+            /** @description Whether every piece is there */
+            complete: boolean;
+            /**
+             * Format: date-time
+             * @description When the upload started
+             */
+            createdAt: string;
+            /**
+             * @description What the file is for: an ISO image of the library, or import for a disk image or backup to make machines from
+             * @enum {string}
+             */
+            for?: "iso" | "import" | "";
+            /** @description The upload, which the ISO image's source names once every piece is there */
+            id: string;
+            /**
+             * @description The file's name
+             * @example Win11_24H2_English_x64.iso
+             */
+            name: string;
+            /** @description The pieces the server has, by number from 0 */
+            received: number[] | null;
+            /** @description Whose library the image goes to */
+            scope: components["schemas"]["Scope"];
+            /** @description The file's SHA-256, checked when the pieces are put together */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            sizeBytes: number;
+        };
+        VmsUsage: {
+            /**
+             * Format: double
+             * @description CPU time used since it started, in seconds
+             */
+            cpuSeconds?: number;
+            /**
+             * Format: int64
+             * @description What its root disk takes, in bytes
+             */
+            diskBytes?: number;
+            /**
+             * Format: int64
+             * @description Memory in use, in bytes
+             */
+            memoryBytes?: number;
+            /**
+             * Format: int64
+             * @description How many processes run in it
+             */
+            processes?: number;
+            /**
+             * Format: int64
+             * @description Bytes its network cards received
+             */
+            rxBytes?: number;
+            /**
+             * Format: int64
+             * @description Bytes its network cards sent
+             */
+            txBytes?: number;
         };
         VolumeSnapshotInfo: {
             /**
@@ -47285,6 +49552,208 @@ export interface operations {
             };
         };
     };
+    installMarketplaceAddon: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceAddonInstallInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job installs and starts the add-on */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upgradeMarketplaceAddon: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The add-on's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceAddonUpgradeInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job installs the new program and restarts the add-on */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMarketplaceInstallations: {
+        parameters: {
+            query?: {
+                /** @description Only what is installed into this account */
+                account?: string;
+                /** @description Only installations of this item */
+                item?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMarketplaceInstallation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The installation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceInstallation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMarketplaceItem: {
+        parameters: {
+            query?: {
+                /** @description Check the fit for installing it into an account or onto the server; the first place it can go when left out */
+                place?: "account" | "server";
+            };
+            header?: never;
+            path: {
+                /** @description The catalog's ID, or its name, such as official */
+                catalog: string;
+                /** @description The item's id */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceItem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -54312,6 +56781,1623 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BuildInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listVmsCatalog: {
+        parameters: {
+            query?: {
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogOutputBody1"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVmsHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    inspectVmsImport: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsImported"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listVmsIsos: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of isos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsIsoList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createVmsIso: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsIsoCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVmsIso: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The ISO image's ID, which starts with iso_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ISO image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsIso"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateVmsIso: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The ISO image's ID, which starts with iso_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsIsoUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteVmsIso: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the ISO image since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The ISO image's ID, which starts with iso_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the ISO image from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVmsIsoHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The ISO image's ID, which starts with iso_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listVmsMachines: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, type, storagePool, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Only those whose storagePool is this value */
+                storagePool?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of machines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsMachineList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsMachineCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The machine */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsMachine"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsMachineUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the machine since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the machine from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSnapshotVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsSnapshotNameInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    migrateVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsMigrateInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pauseVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsStopInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsSnapshotNameInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resumeVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshotVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsSnapshotInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stopVmsMachine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsStopInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openVmsMachineConsole: {
+        parameters: {
+            query?: {
+                /** @description serial for the serial console, or vga for the screen; serial when left out */
+                kind?: "serial" | "vga";
+            };
+            header?: never;
+            path: {
+                /** @description The machine */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The console, on the WebSocket */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getVmsMachineHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The machine's ID, which starts with vm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listVmsMachineTargets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The machine */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listVmsTemplates: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsTemplateList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createVmsTemplate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsTemplateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVmsTemplate: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The machine template's ID, which starts with vmtpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The machine template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsTemplate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateVmsTemplate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine template's ID, which starts with vmtpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VmsTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteVmsTemplate: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the machine template since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The machine template's ID, which starts with vmtpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the machine template from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVmsTemplateHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The machine template's ID, which starts with vmtpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startVmsUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartUploadInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getVmsUpload: {
+        parameters: {
+            query?: {
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelVmsUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putVmsUploadChunk: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The upload */
+                upload: string;
+                /** @description The piece's number, from 0 */
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VmsUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keepVmsUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepOutputBody"];
                 };
             };
             /** @description Error */

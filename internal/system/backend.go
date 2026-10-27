@@ -35,7 +35,9 @@ type Backend struct {
 	Journal   Journal
 	Metrics   Metrics
 	Exec      Exec
-	Probe     Probe
+	// Virt runs virtual machines and system containers with Incus.
+	Virt  Virt
+	Probe Probe
 	// Containers reaches the container engines.
 	Containers Containers
 }
