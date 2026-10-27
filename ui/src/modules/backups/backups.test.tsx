@@ -1,0 +1,479 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createIntl } from "react-intl";
+import { describe, expect, it } from "vitest";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import { shellMessages } from "@/lib/i18n";
+import { fakeApi, json, renderShell } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import { draftSecrets, draftSpec } from "./destination-fields";
+import backups from "./index";
+import catalog from "./messages/en.json";
+import { retentionText } from "./parts";
+import { targetText } from "./policies";
+import screenCatalog from "./screens/messages/en.json";
+
+const messages = { ...shellMessages, ...catalog };
+
+function kind(
+  name: string,
+  plural: string,
+  title: string,
+  titleField: string,
+  scope = "server",
+): Kind {
+  return {
+    name,
+    module: name.split(".")[0],
+    title,
+    plural,
+    description: `${title}s for tests.`,
+    prefix: plural.slice(0, 4),
+    scope,
+    path: `/api/v1/${name.split(".")[0]}/${plural}`,
+    risks: { create: "medium", update: "medium", delete: "high" },
+    actions: [],
+    indexes: [],
+    events: [],
+    backup: { covered: true },
+    ui: { titleField },
+    spec: { type: "object", properties: {} },
+    status: { type: "object", properties: {} },
+    inputs: {},
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const kinds = [
+  kind("backups.destination", "destinations", "Backup destination", "name"),
+  kind("backups.policy", "policies", "Backup policy", "name"),
+  kind("backups.restore", "restores", "Restore", "point", "account"),
+  kind("backups.archive", "archives", "Account archive", "", "account"),
+  kind("core.account", "accounts", "Account", "name"),
+  kind("databases.database", "databases", "Database", "name", "account"),
+];
+
+function resource(
+  id: string,
+  kindName: string,
+  spec: unknown,
+  status: unknown,
+  scope = { level: "server" },
+): Resource {
+  return {
+    id,
+    kind: kindName,
+    scope,
+    generation: 1,
+    revision: 2,
+    createdAt: "2026-10-20T10:00:00Z",
+    updatedAt: "2026-10-26T10:00:00Z",
+    spec,
+    status,
+  } as Resource;
+}
+
+const offsite = resource(
+  "bkdest_1",
+  "backups.destination",
+  {
+    name: "offsite",
+    type: "sftp",
+    sftp: {
+      host: "backup.example.com",
+      user: "racksail",
+      path: "/backups",
+      hostKey: "ssh-ed25519 AAAA",
+    },
+  },
+  {
+    phase: "ready",
+    repository: "abcdef0123",
+    location: "sftp:racksail@backup.example.com:/backups",
+    sizeBytes: 5e9,
+    lastBackup: "2026-10-26T02:10:00Z",
+    check: { at: "2026-10-12T03:00:00Z", passed: true },
+    test: {
+      at: "2026-10-12T03:05:00Z",
+      passed: false,
+      message: "index.php differs from the backup",
+    },
+  },
+);
+
+const nightly = resource(
+  "bkpol_1",
+  "backups.policy",
+  {
+    name: "nightly",
+    target: { allAccounts: true, server: true },
+    frequency: "daily",
+    keep: { daily: 7, weekly: 4 },
+    destinations: ["bkdest_1"],
+  },
+  {
+    phase: "ready",
+    last: {
+      run: "bkrun_1",
+      started: "2026-10-26T02:00:00Z",
+      outcome: "partial",
+      message: "acme: wp-content/uploads/big.mp4: permission denied",
+    },
+    lastSuccess: "2026-10-25T02:00:00Z",
+  },
+);
+
+const point = {
+  id: "backup:bkdest_1:0123456789abcdef",
+  source: "backup",
+  time: "2026-10-26T02:05:00Z",
+  scope: { level: "account", id: "acct_1" },
+  reason: "Backup",
+  origin: "bkpol_1",
+  originName: "nightly",
+  destination: "bkdest_1",
+  destinationName: "offsite",
+  resources: [
+    {
+      id: "site_1",
+      kind: "web.site",
+      title: "shop",
+      paths: ["/srv/racksail/accounts/acme/sites/shop"],
+    },
+    {
+      id: "db_1",
+      kind: "databases.database",
+      title: "shopdb",
+      dumps: "/var/lib/racksail/backups/staging/acct1/dumps/db1",
+    },
+  ],
+  manifest: true,
+};
+
+const overview = (extra: Record<string, unknown> = {}) => ({
+  scope: { level: "server" },
+  policies: [
+    {
+      policy: "bkpol_1",
+      name: "nightly",
+      frequency: "daily",
+      keep: { daily: 7, weekly: 4 },
+      next: "2026-10-27T02:00:00Z",
+      last: { run: "bkrun_1", started: "2026-10-26T02:00:00Z", outcome: "partial" },
+    },
+  ],
+  latest: [point],
+  lastBackup: "2026-10-26T02:05:00Z",
+  key: {
+    exists: true,
+    id: "bkkey_1",
+    fingerprint: "7f3a-91c2",
+    ageDays: 30,
+    destinations: ["bkdest_1"],
+  },
+  ...extra,
+});
+
+type Route = (request: Request) => Response | Promise<Response>;
+
+function api(extra: Record<string, Route> = {}) {
+  return fakeApi({
+    "GET /api/v1/kinds": () => json({ kinds }),
+    "GET /api/v1/backups/destinations": () => json({ items: [offsite] }),
+    "GET /api/v1/backups/policies": () => json({ items: [nightly] }),
+    "GET /api/v1/backups/policies/bkpol_1": () => json(nightly),
+    "GET /api/v1/backups/restores": () => json({ items: [] }),
+    "GET /api/v1/backups/overview": () => json(overview()),
+    "GET /api/v1/backups/points": () => json({ points: [point] }),
+    "GET /api/v1/backups/runs": () => json({ runs: [] }),
+    "GET /api/v1/backups/key": () => json({ exists: false }),
+    "GET /api/v1/databases/databases": () => json({ items: [] }),
+    ...extra,
+  });
+}
+
+const intl = createIntl({ locale: "en", messages: { ...catalog, ...screenCatalog } });
+
+describe("the backups module's words", () => {
+  it("say what a retention keeps and what a policy takes", () => {
+    expect(retentionText(intl, { daily: 7, weekly: 4, monthly: 6 })).toBe(
+      "7 daily, 4 weekly, 6 monthly",
+    );
+    expect(retentionText(intl, {})).toBe("the newest");
+    expect(retentionText(intl, { last: 3 })).toBe("the newest 3");
+    expect(targetText(intl, { server: true, allAccounts: true })).toBe(
+      "the server itself and every account",
+    );
+    expect(targetText(intl, { accounts: ["a", "b"], paths: ["/mnt/racksail/tank"] })).toBe(
+      "2 accounts and 1 folder",
+    );
+    expect(targetText(intl, {})).toBe("nothing");
+  });
+
+  it("turn what a destination's form holds into its settings, keeping its secret apart", () => {
+    const sftp = {
+      type: "sftp" as const,
+      fields: {
+        host: " backup.example.com ",
+        user: "racksail",
+        path: "/backups",
+        hostKey: "ssh-ed25519 AAAA",
+        port: "2222",
+      },
+      secrets: { "sftp.privateKey": "-----BEGIN OPENSSH PRIVATE KEY-----" },
+    };
+    expect(draftSpec("offsite", sftp)).toEqual({
+      name: "offsite",
+      type: "sftp",
+      sftp: {
+        host: "backup.example.com",
+        user: "racksail",
+        path: "/backups",
+        hostKey: "ssh-ed25519 AAAA",
+        port: 2222,
+      },
+    });
+    expect(draftSecrets(sftp)).toEqual({
+      "sftp.privateKey": "-----BEGIN OPENSSH PRIVATE KEY-----",
+    });
+    const local = {
+      type: "local" as const,
+      fields: { pool: "pool_1", quotaGiB: "2" },
+      secrets: {},
+    };
+    expect(draftSpec("usb", local)).toEqual({
+      name: "usb",
+      type: "local",
+      local: { pool: "pool_1", quotaBytes: 2 * 1024 ** 3 },
+    });
+    expect(draftSecrets(local)).toEqual({});
+    expect(
+      draftSpec("s3", {
+        type: "s3",
+        fields: { endpoint: "s3.amazonaws.com", bucket: "b", accessKeyId: "AK" },
+        secrets: {},
+      }),
+    ).toEqual({
+      name: "s3",
+      type: "s3",
+      s3: { endpoint: "s3.amazonaws.com", bucket: "b", accessKeyId: "AK" },
+    });
+  });
+});
+
+describe("the backups screens", () => {
+  it("put what needs attention first on the overview", async () => {
+    renderShell({ modules: [backups], messages, path: "/backups", api: api() });
+    expect(
+      await screen.findByText("The last backup of nightly worked only in part"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The restore test of offsite found something wrong"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("index.php differs from the backup")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browse" })).toHaveAttribute(
+      "href",
+      `/backups/restore?point=${encodeURIComponent(point.id)}`,
+    );
+  });
+
+  it("walk through setting backups up, one step at a time", async () => {
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups",
+      api: api({
+        "GET /api/v1/backups/overview": () =>
+          json(overview({ policies: [], latest: [], key: { exists: false } })),
+        "GET /api/v1/backups/destinations": () => json({ items: [] }),
+        "GET /api/v1/backups/policies": () => json({ items: [] }),
+      }),
+    });
+    expect(await screen.findByText("Set up backups")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Make the backup key" })).toHaveAttribute(
+      "href",
+      "/backups/key",
+    );
+    // Each step needs the one before, so only the first is offered.
+    expect(screen.queryByRole("link", { name: "Add a destination" })).toBeNull();
+  });
+
+  it("restore a file and a database from a moment in the time browser", async () => {
+    let body: unknown;
+    let url = "";
+    const user = userEvent.setup();
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/restore",
+      api: api({
+        [`GET /api/v1/backups/points/${encodeURIComponent(point.id)}/files`]: (request) => {
+          const dir = new URL(request.url).searchParams.get("dir");
+          return json(
+            dir
+              ? {
+                  dir,
+                  entries: [
+                    {
+                      name: "wp-config.php",
+                      type: "file",
+                      path: `${dir}/wp-config.php`,
+                      size: 2048,
+                    },
+                    { name: "wp-content", type: "dir", path: `${dir}/wp-content` },
+                  ],
+                }
+              : {
+                  entries: [
+                    { name: "shop", type: "dir", path: "/srv/racksail/accounts/acme/sites/shop" },
+                  ],
+                },
+          );
+        },
+        "POST /api/v1/backups/restores": async (request) => {
+          url = request.url;
+          body = await request.json();
+          return json(changeSet({ id: "chg_restore", title: "Restore 2 things", risk: "high" }));
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "shop" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Choose wp-config.php" }));
+    await user.click(screen.getByRole("checkbox", { name: "Choose shopdb" }));
+    await user.click(screen.getByRole("button", { name: "Restore 2 things" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: {
+          point: point.id,
+          paths: ["/srv/racksail/accounts/acme/sites/shop/wp-config.php"],
+          resources: [{ id: "db_1" }],
+        },
+        scope: { level: "account", id: "acct_1" },
+      }),
+    );
+    expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Restore 2 things");
+  });
+
+  it("show the backup key once and keep it only once it's typed back", async () => {
+    let confirmed: unknown;
+    let url = "";
+    const user = userEvent.setup();
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/key",
+      api: api({
+        "POST /api/v1/backups/key/ceremony": () =>
+          json({
+            ceremony: "bkcer_1",
+            key: "7G2K-QW9D-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG",
+            fingerprint: "1234-abcd",
+            expires: "2026-10-26T12:30:00Z",
+          }),
+        "POST /api/v1/backups/key/ceremony/bkcer_1/confirm": async (request) => {
+          url = request.url;
+          confirmed = await request.json();
+          return json(
+            changeSet({ id: "chg_key", title: "Keep the backup key 1234-abcd", risk: "high" }),
+          );
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Make the backup key" }));
+    expect(await screen.findByText("Your new backup key")).toBeInTheDocument();
+    expect(screen.getByText("7G2K")).toBeInTheDocument();
+    const next = screen.getByRole("button", { name: "I've saved it" });
+    expect(next).toBeDisabled();
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "I saved the key somewhere safe, away from this server",
+      }),
+    );
+    await user.click(next);
+    // The key isn't on screen any more while it's typed back.
+    expect(screen.queryByText("7G2K")).toBeNull();
+    await user.type(
+      screen.getByRole("textbox", { name: "Backup key" }),
+      "7g2k qw9d aaaa bbbb cccc dddd eeee ffff gggg",
+    );
+    await user.click(screen.getByRole("button", { name: "Keep this key" }));
+    await waitFor(() =>
+      expect(confirmed).toEqual({ key: "7g2k qw9d aaaa bbbb cccc dddd eeee ffff gggg" }),
+    );
+    expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+  });
+
+  it("add an SFTP destination with the host key read and its private key kept apart", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/destinations/new",
+      api: api({
+        "GET /api/v1/backups/key": () => json({ exists: true, fingerprint: "7f3a-91c2" }),
+        "GET /api/v1/backups/hostkeys": () =>
+          json({
+            keys: [
+              { key: "ssh-ed25519 AAAAC3Nza", type: "ssh-ed25519", fingerprint: "SHA256:abc" },
+            ],
+          }),
+        "POST /api/v1/backups/destinations": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({ id: "chg_dest", title: "Add the destination offsite", risk: "medium" }),
+          );
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "offsite");
+    await user.click(screen.getByRole("radio", { name: /SFTP server/ }));
+    await user.type(screen.getByRole("textbox", { name: "Server" }), "backup.example.com");
+    await user.type(screen.getByRole("textbox", { name: "User" }), "racksail");
+    await user.type(screen.getByRole("textbox", { name: "Folder on the server" }), "/backups/web1");
+    await user.click(screen.getByRole("button", { name: "Read the server's keys" }));
+    await user.click(await screen.findByRole("radio", { name: /SHA256:abc/ }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Private key" }),
+      "-----BEGIN OPENSSH PRIVATE KEY-----",
+    );
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: {
+          name: "offsite",
+          type: "sftp",
+          sftp: {
+            host: "backup.example.com",
+            user: "racksail",
+            path: "/backups/web1",
+            hostKey: "ssh-ed25519 AAAAC3Nza",
+          },
+        },
+        scope: { level: "server" },
+        secrets: { "sftp.privateKey": "-----BEGIN OPENSSH PRIVATE KEY-----" },
+      }),
+    );
+  });
+
+  it("back a policy up now through its preview", async () => {
+    let url = "";
+    const user = userEvent.setup();
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/policies/bkpol_1",
+      api: api({
+        "POST /api/v1/backups/policies/bkpol_1/actions/run": (request) => {
+          url = request.url;
+          return json(changeSet({ id: "chg_run", title: "Back up nightly now", risk: "low" }));
+        },
+      }),
+    });
+    expect(await screen.findByRole("heading", { name: "nightly" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
+    await waitFor(() => expect(new URL(url).searchParams.get("dryRun")).toBe("true"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Back up nightly now");
+  });
+});
