@@ -11,7 +11,8 @@ import (
 )
 
 // lifecycleUse makes a share user in a group and a share reached over SMB,
-// NFS and WebDAV, and checks the three servers run for it.
+// NFS and WebDAV, and checks the three servers run for it, and what
+// announces the server to Macs and Windows.
 func lifecycleUse(keep bool) modulestest.Use {
 	return modulestest.Use{
 		Changes: func(e *modulestest.Env) []changeset.Change {
@@ -31,6 +32,8 @@ func lifecycleUse(keep bool) modulestest.Use {
 			e.RequireUnit(t, smbdUnit, "active")
 			e.RequireUnit(t, nfsUnit, "active")
 			e.RequireUnit(t, webdavUnits[0], "active")
+			e.RequireUnit(t, avahiUnit, "active")
+			e.RequireUnit(t, wsddUnit, "active")
 		},
 		KeepData: keep,
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 
@@ -33,6 +34,24 @@ type shareView struct {
 	// Path is its volume's directory; empty until the storage module was
 	// asked for the volume, which keeps the share out of the files.
 	Path string
+	// Snapshots is how the volume takes snapshots, btrfs or zfs, and
+	// Dataset a ZFS volume's dataset, as the storage module says.
+	Snapshots string
+	Dataset   string
+}
+
+// snapDir is where Samba finds the share's snapshots: in the ZFS
+// dataset's own .zfs/snapshot directory, or in the directory beside a
+// Btrfs subvolume the module takes them in; empty for a volume that takes
+// none.
+func (s shareView) snapDir() string {
+	switch s.Snapshots {
+	case "zfs":
+		return path.Join(s.Path, ".zfs", "snapshot")
+	case "btrfs":
+		return snapshotDir(s.Path)
+	}
+	return ""
 }
 
 // settings are the module's settings, as its manifest's schema describes
@@ -42,7 +61,19 @@ type settings struct {
 	ServerString string   `json:"serverString,omitempty"`
 	AllowFrom    []string `json:"allowFrom,omitempty"`
 	WebDAVHost   string   `json:"webdavHost,omitempty"`
+	// MDNS and WSDiscovery announce the server to Macs and to Windows
+	// computers; each is on unless it is turned off.
+	MDNS        *bool `json:"mdns,omitempty"`
+	WSDiscovery *bool `json:"wsDiscovery,omitempty"`
 }
+
+// announceMacs reports whether Avahi announces the server and its shares
+// to Macs over Bonjour.
+func (s settings) announceMacs() bool { return s.MDNS == nil || *s.MDNS }
+
+// announceWindows reports whether wsdd announces the server to Windows
+// computers with WS-Discovery.
+func (s settings) announceWindows() bool { return s.WSDiscovery == nil || *s.WSDiscovery }
 
 // localNetworks are where SMB and NFS clients may connect from unless the
 // settings say otherwise: the private and link-local networks, so a server
@@ -110,11 +141,11 @@ func loadWorld(ctx context.Context, rd store.Reader, storage capabilities.Storag
 	err = each(ctx, rd, Share, func(o *store.Object[ShareSpec, ShareStatus]) error {
 		v := shareView{ID: o.ID, Scope: o.Scope, Spec: o.Spec}
 		if storage != nil {
-			path, err := volumePath(ctx, rd, storage, o.ID)
+			vol, _, err := shareVolume(ctx, rd, storage, o.ID)
 			if err != nil {
 				return err
 			}
-			v.Path = path
+			v.Path, v.Snapshots, v.Dataset = vol.Path, vol.Snapshots, vol.Dataset
 		}
 		w.Shares = append(w.Shares, v)
 		return nil
@@ -123,19 +154,26 @@ func loadWorld(ctx context.Context, rd store.Reader, storage capabilities.Storag
 	return w, err
 }
 
-// volumePath is where the storage module keeps a share's data; empty
-// before it was asked for the volume.
-func volumePath(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, share store.ID) (string, error) {
+// shareVolume is the volume the storage module keeps a share's data in;
+// false before it was asked for one.
+func shareVolume(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, share store.ID) (capabilities.StorageVolume, bool, error) {
 	vols, err := storage.Volumes(ctx, rd, share)
 	if err != nil {
-		return "", fmt.Errorf("asking the storage module where %s keeps its data: %w", share, err)
+		return capabilities.StorageVolume{}, false, fmt.Errorf("asking the storage module where %s keeps its data: %w", share, err)
 	}
 	for _, v := range vols {
 		if v.Name == volumeName {
-			return v.Path, nil
+			return v, true, nil
 		}
 	}
-	return "", nil
+	return capabilities.StorageVolume{}, false, nil
+}
+
+// volumePath is where the storage module keeps a share's data; empty
+// before it was asked for the volume.
+func volumePath(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, share store.ID) (string, error) {
+	v, _, err := shareVolume(ctx, rd, storage, share)
+	return v.Path, err
 }
 
 // each calls fn for every resource of a kind that isn't being deleted.
@@ -204,7 +242,7 @@ func (w world) samba() sambaConfig {
 			}
 		}
 		if spec.Snapshots.Enabled {
-			share.SnapDir = snapshotDir(s.Path)
+			share.SnapDir = s.snapDir()
 		}
 		if share.Guest != GuestOff {
 			c.Global.Guests = true

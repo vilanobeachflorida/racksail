@@ -41,8 +41,11 @@ const (
 	// webdavRun is Apache's runtime directory, with its lock database.
 	webdavRun  = "racksail-webdav-app"
 	webdavPort = 8733
-	// webdavDir holds Apache's configuration and the sign-in files.
-	webdavDir        = system.GeneratedDir + "/shares/webdav"
+	// webdavDir holds Apache's configuration and the sign-in files, in
+	// Apache's own configuration directory as smb.conf is in Samba's:
+	// outside the locations the agent's general file operations write,
+	// so only this module's operations, which check what they write, do.
+	webdavDir        = "/etc/apache2/racksail-webdav"
 	webdavConf       = webdavDir + "/httpd.conf"
 	webdavUsersFile  = webdavDir + "/users"
 	webdavGroupsFile = webdavDir + "/groups"
@@ -212,21 +215,35 @@ func writeBlock(b *bytes.Buffer, open, close string, lines []string) {
 	fmt.Fprintf(b, "    %s\n", close)
 }
 
-// renderWebDAVGroups renders the share groups and the members who may
-// sign in, as Apache's group file has them.
-func renderWebDAVGroups(w world) []byte {
-	var b bytes.Buffer
-	b.WriteString("# Written by Racksail from the share groups. Changes made here are replaced.\n")
-	type line struct{ name, members string }
-	var lines []line
+// WebDAVGroup is a share group as the WebDAV server signs its members in.
+type WebDAVGroup struct {
+	Name    string   `json:"name" doc:"The group's name"`
+	Members []string `json:"members" doc:"The names of its members who may sign in"`
+}
+
+// webdavGroups are the share groups with members who may sign in.
+func (w world) webdavGroups() []WebDAVGroup {
+	var out []WebDAVGroup
 	for id, g := range w.Groups {
 		if m := w.membersOf(id); len(m) > 0 {
-			lines = append(lines, line{g.Name, strings.Join(m, " ")})
+			out = append(out, WebDAVGroup{Name: g.Name, Members: m})
 		}
 	}
-	slices.SortFunc(lines, func(a, b line) int { return strings.Compare(a.name, b.name) })
-	for _, l := range lines {
-		fmt.Fprintf(&b, "%s: %s\n", l.name, l.members)
+	slices.SortFunc(out, func(a, b WebDAVGroup) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// renderWebDAVGroups renders the share groups and the members who may
+// sign in, as Apache's group file has them.
+func renderWebDAVGroups(groups []WebDAVGroup) []byte {
+	var b bytes.Buffer
+	b.WriteString("# Written by Racksail from the share groups. Changes made here are replaced.\n")
+	list := slices.Clone(groups)
+	slices.SortFunc(list, func(a, b WebDAVGroup) int { return strings.Compare(a.Name, b.Name) })
+	for _, g := range list {
+		if len(g.Members) > 0 {
+			fmt.Fprintf(&b, "%s: %s\n", g.Name, strings.Join(sorted(g.Members), " "))
+		}
 	}
 	return b.Bytes()
 }
@@ -413,19 +430,38 @@ var ApplyWebDAV = agent.Register(agent.Def[WebDAVConfigInput, agent.Result]{
 	},
 })
 
-// RemoveWebDAV removes the WebDAV server's configuration and sign-in files
-// once no share is reached over WebDAV, or the module is removed.
-var RemoveWebDAV = agent.Register(agent.Def[agent.Empty, agent.Result]{
-	Name:        "shares.RemoveWebDAV",
-	Summary:     "Remove the WebDAV server's configuration",
-	Description: "Removes the configuration of Apache serving shares over WebDAV and the share users' WebDAV sign-ins. Nothing happens when they are gone.",
-	Effects: func(agent.Empty) []system.Effect {
-		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: webdavDir}}
+// RemoveWebDAVInput says what of the WebDAV server's files to remove.
+type RemoveWebDAVInput struct {
+	// SignIns removes the share users' sign-ins too, as removing the
+	// module does; while Apache stays installed they are kept current.
+	SignIns bool `json:"signIns,omitempty" doc:"Remove the share users' sign-ins and groups as well as the configuration"`
+}
+
+// Validate implements agent.Input.
+func (in RemoveWebDAVInput) Validate() error { return nil }
+
+// RemoveWebDAV removes the WebDAV server's configuration once no share is
+// reached over WebDAV, and its sign-in files too when the module is
+// removed.
+var RemoveWebDAV = agent.Register(agent.Def[RemoveWebDAVInput, agent.Result]{
+	Name:    "shares.RemoveWebDAV",
+	Summary: "Remove the WebDAV server's configuration",
+	Description: "Removes the configuration of Apache serving shares over WebDAV, and with signIns the share users' WebDAV " +
+		"sign-ins and groups. Nothing happens when they are gone.",
+	Effects: func(in RemoveWebDAVInput) []system.Effect {
+		if in.SignIns {
+			return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: webdavDir}}
+		}
+		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: webdavConf}}
 	},
-	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
+	Run: func(ctx context.Context, env *agent.Env, in RemoveWebDAVInput) (agent.Result, error) {
 		files := env.System.Files
 		var effects []system.Effect
-		for _, f := range []string{webdavConf, webdavConf + ".racksail-new", webdavUsersFile, webdavGroupsFile} {
+		targets := []string{webdavConf, webdavConf + ".racksail-new"}
+		if in.SignIns {
+			targets = append(targets, webdavUsersFile, webdavGroupsFile)
+		}
+		for _, f := range targets {
 			if _, err := files.Stat(ctx, f); err != nil {
 				continue
 			}
@@ -436,7 +472,17 @@ var RemoveWebDAV = agent.Register(agent.Def[agent.Empty, agent.Result]{
 				}
 			}
 		}
+		// Apache's directory goes too once Apache is uninstalled and left
+		// it empty.
 		for _, dir := range []string{webdavDir, path.Dir(webdavDir)} {
+			if !in.SignIns {
+				break
+			}
+			if dir == path.Dir(webdavDir) {
+				if installed, err := apacheInstalled(ctx, env); err != nil || installed {
+					break
+				}
+			}
 			if entries, err := files.ReadDir(ctx, dir); err == nil && len(entries) == 0 {
 				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: dir})
 				if !env.Check {
@@ -491,38 +537,183 @@ var EnsureWebDAVUser = agent.Register(agent.Def[WebDAVUserInput, agent.Result]{
 		return []system.Effect{{Type: system.EffectUser, Action: "webdav-sign-in", Target: in.User}}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in WebDAVUserInput) (agent.Result, error) {
-		entries, err := readSignIns(ctx, env.System.Files)
-		if err != nil {
-			return agent.Result{}, err
+		installed, err := apacheInstalled(ctx, env)
+		if err != nil || !installed {
+			return agent.Unchanged(), err
 		}
-		hash, has := entries.get(in.User)
-		effect := system.Effect{Type: system.EffectUser, Action: "webdav-sign-in", Target: in.User}
-		switch {
-		case in.Disabled && !has:
-			return agent.Unchanged(), nil
-		case in.Disabled:
-			effect.Action = "remove-webdav-sign-in"
-			entries = entries.without(in.User)
-		case has && (!in.SetPassword || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) == nil):
-			return agent.Unchanged(), nil
-		default:
-			if env.Check {
-				return agent.Changed(effect), nil
-			}
-			made, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcryptCost)
-			if err != nil {
-				return agent.Result{}, err
-			}
-			// Apache's own htpasswd writes the 2y variant; the hash is
-			// the same.
-			entries = entries.with(in.User, "$2y$"+strings.TrimPrefix(string(made), "$2a$"))
-		}
+		return ensureWebDAVUser(ctx, env, in, false)
+	},
+})
+
+// ensureWebDAVUser keeps a share user's sign-in in the password file;
+// createOnly makes the sign-in of a user who may sign in and has none, and
+// leaves every other as it is.
+func ensureWebDAVUser(ctx context.Context, env *agent.Env, in WebDAVUserInput, createOnly bool) (agent.Result, error) {
+	entries, err := readSignIns(ctx, env.System.Files)
+	if err != nil {
+		return agent.Result{}, err
+	}
+	hash, has := entries.get(in.User)
+	effect := system.Effect{Type: system.EffectUser, Action: "webdav-sign-in", Target: in.User}
+	switch {
+	case createOnly && (has || in.Disabled), in.Disabled && !has:
+		return agent.Unchanged(), nil
+	case in.Disabled:
+		effect.Action = "remove-webdav-sign-in"
+		entries = entries.without(in.User)
+	case has && (!in.SetPassword || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) == nil):
+		return agent.Unchanged(), nil
+	default:
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		return agent.Changed(effect), writeSignIns(ctx, env, entries)
+		made, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcryptCost)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		// Apache's own htpasswd writes the 2y variant; the hash is the
+		// same.
+		entries = entries.with(in.User, "$2y$"+strings.TrimPrefix(string(made), "$2a$"))
+	}
+	if env.Check {
+		return agent.Changed(effect), nil
+	}
+	return agent.Changed(effect), writeSignIns(ctx, env, entries)
+}
+
+// WebDAVUsersInput are every share user's WebDAV sign-in.
+type WebDAVUsersInput struct {
+	Users []WebDAVUserInput `json:"users" doc:"The share users, with their passwords"`
+}
+
+// Validate implements agent.Input.
+func (in WebDAVUsersInput) Validate() error {
+	if len(in.Users) > 10000 {
+		return fmt.Errorf("too many users: %w", system.ErrInvalid)
+	}
+	for _, u := range in.Users {
+		if err := u.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnsureWebDAVUsers makes the WebDAV sign-ins of share users who have
+// none, as when Apache is installed for the first share reached over
+// WebDAV after share users were made. It leaves existing sign-ins as they
+// are; each share user's own plan keeps its password and state.
+var EnsureWebDAVUsers = agent.Register(agent.Def[WebDAVUsersInput, agent.Result]{
+	Name:    "shares.EnsureWebDAVUsers",
+	Summary: "Make share users' missing WebDAV sign-ins",
+	Description: "Adds a bcrypt hash of the password of every share user who may sign in and has no WebDAV sign-in yet to the " +
+		"file the WebDAV server signs share users in with. Existing sign-ins are left as they are.",
+	Sensitive: true,
+	Effects: func(in WebDAVUsersInput) []system.Effect {
+		var out []system.Effect
+		for _, u := range in.Users {
+			out = append(out, system.Effect{Type: system.EffectUser, Action: "webdav-sign-in", Target: u.User})
+		}
+		return out
+	},
+	Run: func(ctx context.Context, env *agent.Env, in WebDAVUsersInput) (agent.Result, error) {
+		installed, err := apacheInstalled(ctx, env)
+		if err != nil || !installed {
+			return agent.Unchanged(), err
+		}
+		var effects []system.Effect
+		for _, u := range in.Users {
+			res, err := ensureWebDAVUser(ctx, env, u, true)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			effects = append(effects, res.Effects...)
+		}
+		if len(effects) == 0 {
+			return agent.Unchanged(), nil
+		}
+		return agent.Changed(effects...), nil
 	},
 })
+
+// WebDAVGroupsInput are the share groups the WebDAV server signs their
+// members in by.
+type WebDAVGroupsInput struct {
+	Groups []WebDAVGroup `json:"groups,omitempty" doc:"The share groups and their members who may sign in"`
+}
+
+// Validate implements agent.Input.
+func (in WebDAVGroupsInput) Validate() error {
+	if len(in.Groups) > 10000 {
+		return fmt.Errorf("too many groups: %w", system.ErrInvalid)
+	}
+	for i, g := range in.Groups {
+		if !groupNamePattern.MatchString(g.Name) || slices.ContainsFunc(in.Groups[:i], func(o WebDAVGroup) bool { return o.Name == g.Name }) {
+			return fmt.Errorf("%q isn't a share group's name, or is listed twice: %w", g.Name, system.ErrInvalid)
+		}
+		if len(g.Members) > 10000 {
+			return fmt.Errorf("the group %s has too many members: %w", g.Name, system.ErrInvalid)
+		}
+		for _, u := range g.Members {
+			if !userNamePattern.MatchString(u) {
+				return fmt.Errorf("%q isn't a share user's name: %w", u, system.ErrInvalid)
+			}
+		}
+	}
+	return nil
+}
+
+// ApplyWebDAVGroups writes the share groups the WebDAV server signs their
+// members in by, rendered here from their names. Apache reads the file
+// for every sign-in, so nothing reloads.
+var ApplyWebDAVGroups = agent.Register(agent.Def[WebDAVGroupsInput, agent.Result]{
+	Name:    "shares.ApplyWebDAVGroups",
+	Summary: "Write the WebDAV server's share groups",
+	Description: "Writes the share groups and their members who may sign in to the file the WebDAV server checks a share's " +
+		"groups against, readable by Apache and root alone. Nothing happens until Apache is installed, or when the file already says the same.",
+	Effects: func(in WebDAVGroupsInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: webdavGroupsFile}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in WebDAVGroupsInput) (agent.Result, error) {
+		installed, err := apacheInstalled(ctx, env)
+		if err != nil || !installed {
+			return agent.Unchanged(), err
+		}
+		content := renderWebDAVGroups(in.Groups)
+		files := env.System.Files
+		same, err := sameContent(ctx, files, webdavGroupsFile, content)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		changed, err := ensureSignInFile(ctx, env, webdavGroupsFile, false)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: webdavGroupsFile}
+		switch {
+		case same && changed:
+			return agent.Changed(effect), nil
+		case same:
+			return agent.Unchanged(), nil
+		case env.Check:
+			return agent.Changed(effect), nil
+		}
+		if err := mkdirs(ctx, files, webdavDir); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), files.WriteFile(ctx, webdavGroupsFile, content, 0o640, signInOwner(ctx, env))
+	},
+})
+
+// apacheInstalled reports whether Apache is installed, which the WebDAV
+// server's sign-ins wait for.
+func apacheInstalled(ctx context.Context, env *agent.Env) (bool, error) {
+	installed, err := env.System.Packages.Installed(ctx, "apache2")
+	if err != nil {
+		return false, fmt.Errorf("asking whether Apache is installed: %w", err)
+	}
+	return len(installed) > 0, nil
+}
 
 // WebDAVUserName names a share user's WebDAV sign-in.
 type WebDAVUserName struct {

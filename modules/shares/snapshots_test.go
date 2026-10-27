@@ -14,7 +14,7 @@ import (
 func TestSnapshotNames(t *testing.T) {
 	at := time.Date(2026, 10, 20, 1, 30, 5, 0, time.FixedZone("EDT", -4*3600))
 	name := snapshotName(at)
-	if name != "@GMT-2026.10.20-05.30.05" {
+	if name != "GMT-2026.10.20-05.30.05" {
 		t.Fatalf("name = %s", name)
 	}
 	back, ok := snapshotTime(name)
@@ -98,7 +98,7 @@ func TestTakeAndRemoveSnapshots(t *testing.T) {
 			t.Errorf("the third snapshot pruned %v, want the oldest", res.Pruned)
 		}
 	}
-	info, err := InspectShare.Call(ctx, c, SharePathInput{Path: dir}, agent.CallOptions{})
+	info, err := InspectShare.Call(ctx, c, InspectInput{Path: dir}, agent.CallOptions{})
 	if err != nil || !info.Exists || !slices.Equal(info.Snapshots, taken[1:]) || info.Hostname != "nas" {
 		t.Fatalf("the share = %+v, %v; want %v", info, err, taken[1:])
 	}

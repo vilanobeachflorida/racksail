@@ -37,7 +37,7 @@ func TestPurgeRecycleBin(t *testing.T) {
 	write(bin+"/new/photo.jpg", 1000)
 	keep := PurgeRecycleInput{Dir: dir, OlderThanDays: 7}
 
-	info, err := InspectShare.Call(ctx, c, SharePathInput{Path: dir}, agent.CallOptions{})
+	info, err := InspectShare.Call(ctx, c, InspectInput{Path: dir}, agent.CallOptions{})
 	if err != nil || info.RecycleFiles != 3 || info.RecycleBytes != 1120 {
 		t.Fatalf("the bin holds %+v, %v", info, err)
 	}

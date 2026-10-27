@@ -11,13 +11,19 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // snapshotLayout names a share's snapshots the way shadow_copy2's format
 // in smb.conf reads them, in UTC, so Windows lists them as previous
-// versions with the right times.
-const snapshotLayout = "@GMT-2006.01.02-15.04.05"
+// versions with the right times. It leaves out the @ of Windows' own
+// names, which ZFS keeps for separating a snapshot from its dataset.
+const snapshotLayout = "GMT-2006.01.02-15.04.05"
+
+// shadowFormat is snapshotLayout as shadow_copy2 reads it.
+const shadowFormat = "GMT-%Y.%m.%d-%H.%M.%S"
 
 // snapshotName is the name of a snapshot taken at t.
 func snapshotName(t time.Time) string { return t.UTC().Format(snapshotLayout) }
@@ -77,7 +83,50 @@ func snapshotsToPrune(keep int, names []string) []string {
 	return ours[:len(ours)-keep]
 }
 
-// SnapshotInput is a share's data and how many snapshots it keeps.
+// snapshotPlan names the snapshot a share's steps take and those they
+// prune, when the panel names them: a ZFS share's. A Btrfs share's are
+// named by the agent as its step runs.
+type snapshotPlan struct {
+	Name   string
+	Pruned []string
+}
+
+// snapshotSteps returns the steps that take a share's snapshot now and
+// prune those past how many it keeps. A Btrfs share's are the module's own
+// operation, which names the snapshot by the server's clock as it runs and
+// keeps it beside the share; a ZFS share's come from the storage module,
+// which keeps its datasets' snapshots, and are named by now.
+func snapshotSteps(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, obj *store.Object[ShareSpec, ShareStatus], now time.Time) ([]agent.Step, snapshotPlan, error) {
+	vol, err := snapshotting(ctx, rd, storage, obj)
+	if err != nil {
+		return nil, snapshotPlan{}, err
+	}
+	keep := obj.Spec.Snapshots.keep()
+	if vol.Snapshots != "zfs" {
+		return []agent.Step{TakeSnapshot.Titled("Snapshot "+obj.Spec.Name, SnapshotInput{Source: vol.Path, Keep: keep})}, snapshotPlan{}, nil
+	}
+	snapshotter, ok := storage.(capabilities.VolumeSnapshotter)
+	if !ok {
+		return nil, snapshotPlan{}, ErrNoSnapshots.New("share", obj.Spec.Name)
+	}
+	names := make([]string, 0, len(obj.Status.Snapshots)+1)
+	for _, sn := range obj.Status.Snapshots {
+		names = append(names, sn.Name)
+	}
+	plan := snapshotPlan{Name: snapshotName(now)}
+	if !slices.Contains(names, plan.Name) {
+		names = append(names, plan.Name)
+	}
+	plan.Pruned = snapshotsToPrune(keep, names)
+	steps, err := snapshotter.SnapshotSteps(ctx, rd, capabilities.VolumeSnapshotRequest{
+		Owner: obj.ID, Name: volumeName, Take: plan.Name, Delete: plan.Pruned,
+	})
+	return steps, plan, err
+}
+
+// SnapshotInput is a share's data and how many snapshots it keeps. A
+// share on ZFS is snapshotted through the storage module instead, which
+// keeps its datasets' snapshots.
 type SnapshotInput struct {
 	// Source is the share's volume, which is snapshotted whole.
 	Source string `json:"source" doc:"The share's directory on the data disks, a Btrfs subvolume"`
@@ -243,6 +292,25 @@ var RemoveSnapshots = agent.Register(agent.Def[SharePathInput, agent.Result]{
 	},
 })
 
+// InspectInput names a share's directory and, on ZFS, the dataset its
+// snapshots are of.
+type InspectInput struct {
+	Path string `json:"path" doc:"The share's directory on the data disks"`
+	// Dataset is set for a share whose volume is a ZFS dataset.
+	Dataset string `json:"dataset,omitempty" doc:"The ZFS dataset mounted at the share's directory, whose snapshots are the share's"`
+}
+
+// Validate implements agent.Input.
+func (in InspectInput) Validate() error {
+	if err := checkSharePath(in.Path); err != nil {
+		return err
+	}
+	if in.Dataset != "" && !system.ValidZDataset(in.Dataset) {
+		return fmt.Errorf("%q isn't a ZFS dataset: %w", in.Dataset, system.ErrInvalid)
+	}
+	return nil
+}
+
 // ShareInfo is what the server has of a share.
 type ShareInfo struct {
 	// Hostname is the server's, which clients reach the share at.
@@ -257,11 +325,11 @@ type ShareInfo struct {
 
 // InspectShare describes a share as the server has it: whether its volume
 // is there, its snapshots and what its recycle bin holds.
-var InspectShare = agent.Register(agent.Def[SharePathInput, ShareInfo]{
+var InspectShare = agent.Register(agent.Def[InspectInput, ShareInfo]{
 	Name:     "shares.InspectShare",
 	Summary:  "Describe a share on the server",
 	ReadOnly: true,
-	Run: func(ctx context.Context, env *agent.Env, in SharePathInput) (ShareInfo, error) {
+	Run: func(ctx context.Context, env *agent.Env, in InspectInput) (ShareInfo, error) {
 		var info ShareInfo
 		if facts, err := env.System.Facts.Facts(ctx); err == nil {
 			info.Hostname = facts.Hostname
@@ -271,7 +339,12 @@ var InspectShare = agent.Register(agent.Def[SharePathInput, ShareInfo]{
 			return info, err
 		}
 		info.Exists = true
-		if info.Snapshots, err = snapshotNames(ctx, env, snapshotDir(in.Path)); err != nil {
+		if in.Dataset != "" {
+			info.Snapshots, err = datasetSnapshots(ctx, env, in.Dataset)
+		} else {
+			info.Snapshots, err = snapshotNames(ctx, env, snapshotDir(in.Path))
+		}
+		if err != nil {
 			return info, err
 		}
 		files := env.System.Files.Beneath(in.Path)
@@ -304,3 +377,27 @@ var InspectShare = agent.Register(agent.Def[SharePathInput, ShareInfo]{
 		return info, nil
 	},
 })
+
+// datasetSnapshots lists the module's snapshots of a ZFS dataset, oldest
+// first; none while ZFS can't say, as before its module is loaded.
+func datasetSnapshots(ctx context.Context, env *agent.Env, dataset string) ([]string, error) {
+	st, err := env.System.ZFS.Status(ctx)
+	if err != nil || !st.Installed || !st.Loaded {
+		return nil, err
+	}
+	snaps, err := env.System.ZFS.Snapshots(ctx, dataset)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the snapshots of %s: %w", dataset, err)
+	}
+	var out []string
+	for _, sn := range snaps {
+		if _, ok := snapshotTime(sn.Name); ok {
+			out = append(out, sn.Name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}

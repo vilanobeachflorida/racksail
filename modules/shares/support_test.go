@@ -87,8 +87,11 @@ func TestMonitoring(t *testing.T) {
 	te.apply(t, "Share Docs", create(t, Share.Name(), "", store.ServerScope(), ShareSpec{Name: "Docs", Protocols: Protocols{SMB: true, WebDAV: true}, QuotaBytes: 1 << 30}, nil))
 	mon := &monitoring{m: te.m}
 	targets, err := mon.Targets(ctx, te.Store)
-	if err != nil || len(targets) != 1 || !slices.Equal(targets[0].Units, []string{smbdUnit, webdavUnits[0]}) || len(targets[0].Checks) != 2 {
+	if err != nil || len(targets) != 2 || !slices.Equal(targets[0].Units, []string{smbdUnit, webdavUnits[0]}) || len(targets[0].Checks) != 2 {
 		t.Fatalf("targets = %+v, %v", targets, err)
+	}
+	if !slices.Equal(targets[1].Units, announcerUnits) || targets[1].Resource != "" {
+		t.Errorf("what announces the server = %+v", targets[1])
 	}
 	samples, err := mon.Collect(ctx)
 	if err != nil {
@@ -106,8 +109,10 @@ func TestMonitoring(t *testing.T) {
 			t.Errorf("no %s in %v", want, names)
 		}
 	}
-	if names["racksail_shares_service_up smbd"] != 1 {
-		t.Errorf("smbd isn't up: %v", names)
+	for _, service := range []string{"smbd", "avahi-daemon", "racksail-wsdd"} {
+		if names["racksail_shares_service_up "+service] != 1 {
+			t.Errorf("%s isn't up: %v", service, names)
+		}
 	}
 	for _, check := range te.m.HealthChecks() {
 		if err := check.Check(ctx, te.Services); err != nil {
@@ -145,16 +150,19 @@ func TestBackups(t *testing.T) {
 	}
 }
 
-// A share user and a share go into an account's archive with the user's
-// password and the share's files, and come back from it.
+// A share user, their group and a share go into an account's archive with
+// the user's password, the group's members and the share's files, and
+// come back from it.
 func TestArchive(t *testing.T) {
 	te := newEnv(t)
 	ctx := context.Background()
 	acct := te.Account(t)
-	jo, shop := store.NewID("shuser"), store.NewID("share")
+	jo, staff, shop := store.NewID("shuser"), store.NewID("shgroup"), store.NewID("share")
 	te.apply(t, "Jo and Shop",
-		create(t, User.Name(), jo, acct, UserSpec{Name: "jo", FullName: "Jo Smith"}, map[string]string{"password": "jo's password"}),
-		create(t, Share.Name(), shop, acct, ShareSpec{Name: "Shop", Protocols: Protocols{SMB: true, WebDAV: true}, Access: []Grant{{User: jo, Access: AccessWrite}}}, nil))
+		create(t, Group.Name(), staff, acct, GroupSpec{Name: "staff", Description: "The shop's staff"}, nil),
+		create(t, User.Name(), jo, acct, UserSpec{Name: "jo", FullName: "Jo Smith", Groups: []store.ID{staff}}, map[string]string{"password": "jo's password"}),
+		create(t, Share.Name(), shop, acct, ShareSpec{Name: "Shop", Protocols: Protocols{SMB: true, WebDAV: true},
+			Access: []Grant{{User: jo, Access: AccessWrite}, {Group: staff, Access: AccessRead}}}, nil))
 	te.makeVolumes(t, shop)
 	dir := te.share(t, shop).Status.Path
 	if err := te.Machine.Backend().Files.WriteFile(ctx, dir+"/price-list.txt", []byte("apples"), 0o660, shareFiles); err != nil {
@@ -167,12 +175,18 @@ func TestArchive(t *testing.T) {
 	if err != nil || len(userExport.Items) != 1 || userExport.Items[0].ShareUser.Username != "jo" || len(userExport.Secrets) != 1 || userExport.Secrets[0].Value != "jo's password" {
 		t.Fatalf("the user's export = %+v, %v", userExport, err)
 	}
+	gr, _ := te.Store.Get(ctx, staff)
+	groupExport, err := a.Export(ctx, te.Store, gr, archiveDir)
+	if err != nil || len(groupExport.Items) != 1 || !slices.Equal(groupExport.Items[0].ShareGroup.Members, []string{"share_user:jo"}) {
+		t.Fatalf("the group's export = %+v, %v", groupExport, err)
+	}
 	sr, _ := te.Store.Get(ctx, shop)
 	shareExport, err := a.Export(ctx, te.Store, sr, archiveDir)
-	if err != nil || len(shareExport.Items) != 1 || shareExport.Items[0].Share.Users["share_user:jo"] != AccessWrite || len(shareExport.Steps) != 1 {
+	if err != nil || len(shareExport.Items) != 1 || shareExport.Items[0].Share.Users["share_user:jo"] != AccessWrite ||
+		shareExport.Items[0].Share.Groups["share_group:staff"] != AccessRead || len(shareExport.Steps) != 1 {
 		t.Fatalf("the share's export = %+v, %v", shareExport, err)
 	}
-	for _, it := range append(userExport.Items, shareExport.Items...) {
+	for _, it := range slices.Concat(userExport.Items, groupExport.Items, shareExport.Items) {
 		if err := it.Validate(); err != nil {
 			t.Errorf("item %s: %v", it.Key, err)
 		}
@@ -188,7 +202,7 @@ func TestArchive(t *testing.T) {
 	// Into another server, where a jo is taken already.
 	other := newEnv(t)
 	target := other.Account(t)
-	other.apply(t, "Another jo", create(t, User.Name(), "", target, UserSpec{Name: "jo"}, map[string]string{"password": "theirs"}))
+	other.apply(t, "Another jo", create(t, User.Name(), "", target, UserSpec{Name: "jo"}, map[string]string{"password": "their own password"}))
 	if err := other.Machine.Backend().Files.Mkdir(ctx, "/var/lib/racksail/imports", 0o750, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
@@ -200,20 +214,29 @@ func TestArchive(t *testing.T) {
 	if err := other.Machine.Backend().Files.WriteFile(ctx, staged, data, 0o600, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
+	items := slices.Concat(userExport.Items, groupExport.Items, shareExport.Items)
+	capabilities.SortItems(items)
 	req := capabilities.ArchiveImport{
 		Scope: target, Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail},
-		Items:   append(userExport.Items, shareExport.Items...),
+		Items: items,
+		Resources: map[store.ID]capabilities.ArchivedResource{
+			staff: {Kind: Group.Name(), ID: staff, Spec: gr.Spec},
+		},
 		Data:    []capabilities.ImportData{{Item: shareKey("Shop"), Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar, Path: staged}},
 		Secrets: userExport.Secrets,
 	}
 	plan, err := (&archive{m: other.m}).Import(ctx, other.Store, req)
-	if err != nil || len(plan.Changes) != 2 || len(plan.Steps) != 1 || len(plan.Skipped) != 0 {
+	if err != nil || len(plan.Changes) != 3 || len(plan.Steps) != 1 || len(plan.Skipped) != 0 {
 		t.Fatalf("the import = %+v, %v", plan, err)
 	}
 	other.apply(t, "Import", plan.Changes...)
 	newJo := other.user(t, plan.IDs[userKey("jo")])
-	if newJo.Spec.Name != "jo2" || newJo.Spec.FullName != "Jo Smith" || newJo.Spec.Disabled {
+	newStaff := plan.IDs[groupKey("staff")]
+	if newJo.Spec.Name != "jo2" || newJo.Spec.FullName != "Jo Smith" || newJo.Spec.Disabled || !slices.Equal(newJo.Spec.Groups, []store.ID{newStaff}) {
 		t.Errorf("the imported user = %+v", newJo.Spec)
+	}
+	if g, err := Group.Get(ctx, other.Store, newStaff); err != nil || g.Spec.Name != "staff" || g.Spec.Description != "The shop's staff" || g.Scope != target {
+		t.Errorf("the imported group = %+v, %v", g, err)
 	}
 	newShop := plan.IDs[shareKey("Shop")]
 	other.makeVolumes(t, newShop)
@@ -224,7 +247,7 @@ func TestArchive(t *testing.T) {
 	if got != "apples" {
 		t.Errorf("the imported share's file holds %q", got)
 	}
-	if s := other.share(t, newShop); len(s.Spec.Access) != 1 || s.Spec.Access[0].User != newJo.ID {
+	if s := other.share(t, newShop); !slices.Equal(s.Spec.Access, []Grant{{User: newJo.ID, Access: AccessWrite}, {Group: newStaff, Access: AccessRead}}) {
 		t.Errorf("the imported share lets in %+v", s.Spec.Access)
 	}
 	if !strings.Contains(other.read(t, simPassdb), unixUser("jo2")+":U:jo's password") {
@@ -361,8 +384,53 @@ func TestWebDAVOps(t *testing.T) {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
-	if res, err := RemoveWebDAV.Call(ctx, c, agent.Empty{}, agent.CallOptions{}); err != nil || !res.Changed || m.Backend().Files != nil && fileThere(ctx, m, webdavConf) {
-		t.Errorf("removing = %+v, %v", res, err)
+	// Sign-ins made when Apache is installed, for those who have none.
+	users := WebDAVUsersInput{Users: []WebDAVUserInput{{User: "ann", Password: "ann's password"}, {User: "ben", Password: "ben's password", Disabled: true}}}
+	for i, want := range []bool{true, false} {
+		res, err := EnsureWebDAVUsers.Call(ctx, c, users, agent.CallOptions{})
+		if err != nil || res.Changed != want {
+			t.Fatalf("sign-ins %d = %+v, %v", i, res, err)
+		}
+	}
+	entries, err := readSignIns(ctx, m.Backend().Files)
+	if _, ann := entries.get("ann"); err != nil || !ann || len(entries) != 1 {
+		t.Errorf("the sign-ins = %v, %v; a user turned off has none", entries, err)
+	}
+	groups := WebDAVGroupsInput{Groups: []WebDAVGroup{{Name: "family", Members: []string{"ann"}}}}
+	if res, err := ApplyWebDAVGroups.Call(ctx, c, groups, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("groups = %+v, %v", res, err)
+	}
+	if got, _ := m.Backend().Files.ReadFile(ctx, webdavGroupsFile, 0); !strings.Contains(string(got), "family: ann\n") {
+		t.Errorf("the groups file holds %q", got)
+	}
+	if (WebDAVGroupsInput{Groups: []WebDAVGroup{{Name: "family", Members: []string{"ann:x"}}}}).Validate() == nil {
+		t.Error("a member's name with a colon was accepted")
+	}
+	// No share over WebDAV removes the configuration and keeps the
+	// sign-ins; removing the module removes them too.
+	if res, err := RemoveWebDAV.Call(ctx, c, RemoveWebDAVInput{}, agent.CallOptions{}); err != nil || !res.Changed || fileThere(ctx, m, webdavConf) || !fileThere(ctx, m, webdavUsersFile) {
+		t.Errorf("removing the configuration = %+v, %v", res, err)
+	}
+	if res, err := RemoveWebDAV.Call(ctx, c, RemoveWebDAVInput{SignIns: true}, agent.CallOptions{}); err != nil || !res.Changed || fileThere(ctx, m, webdavUsersFile) {
+		t.Errorf("removing the sign-ins = %+v, %v", res, err)
+	}
+	// The general file operations don't reach the WebDAV server's files.
+	if _, err := agent.WriteFile.Call(ctx, c, agent.WriteFileInput{Path: webdavConf, Content: []byte("LoadModule cgi_module /x.so\n"), Mode: 0o644}, agent.CallOptions{}); err == nil {
+		t.Error("the general file operation wrote Apache's configuration")
+	}
+}
+
+// Without Apache there are no WebDAV sign-ins to keep: the first share
+// reached over WebDAV makes them.
+func TestWebDAVSignInsWaitForApache(t *testing.T) {
+	ctx := context.Background()
+	m, c := newSim(t)
+	in := WebDAVUserInput{User: "ann", Password: "ann's password", SetPassword: true}
+	if res, err := EnsureWebDAVUser.Call(ctx, c, in, agent.CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("a sign-in without Apache = %+v, %v", res, err)
+	}
+	if fileThere(ctx, m, webdavDir) {
+		t.Error("the WebDAV server's directory was made without Apache")
 	}
 }
 

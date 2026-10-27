@@ -147,7 +147,7 @@ var sambaGlobalRules = withPatches(map[string]sambaRule{
 	"server string": freeText,
 	"server role":   fixed("standalone server"), "security": fixed("user"), "passdb backend": fixed("tdbsam"),
 	"username map": fixed(sambaUserMap), "server min protocol": fixed("SMB2_10"), "smb encrypt": fixed("desired"),
-	"disable netbios": fixed("yes"), "smb ports": fixed("445"), "load printers": fixed("no"),
+	"disable netbios": fixed("yes"), "multicast dns register": fixed("no"), "smb ports": fixed("445"), "load printers": fixed("no"),
 	"printing": fixed("bsd"), "printcap name": fixed("/dev/null"), "disable spoolss": fixed("yes"),
 	"logging": fixed("systemd"), "log level": fixed("1"), "unix extensions": fixed("no"), "wide links": fixed("no"),
 	"ea support": fixed("yes"), "map to guest": oneOf("Bad User", "Never"), "guest account": fixed("nobody"),
@@ -168,7 +168,7 @@ var sambaShareRules = withPatches(map[string]sambaRule{
 	"recycle:touch": fixed("yes"), "recycle:touch_mtime": fixed("no"), "recycle:directory_mode": fixed("0770"),
 	"recycle:subdir_mode": fixed("0770"), "recycle:exclude": fixed("*.tmp,*.temp,~$*,*.~*"),
 	"recycle:exclude_dir": fixed("/tmp,/temp,/cache"),
-	"shadow:mountpoint":   dataPath, "shadow:snapdir": dataPath, "shadow:format": fixed("@GMT-%Y.%m.%d-%H.%M.%S"),
+	"shadow:mountpoint":   dataPath, "shadow:snapdir": dataPath, "shadow:format": fixed(shadowFormat),
 	"shadow:sort": fixed("desc"), "shadow:localtime": fixed("no"),
 }, sambaSharePatches)
 

@@ -12,16 +12,19 @@ import (
 
 // Errors the module answers with.
 var (
-	ErrShareNameTaken = i18n.Define("shares.name_taken", http.StatusConflict, "There is already a share called {value}.")
-	ErrUserNameTaken  = i18n.Define("shares.user_taken", http.StatusConflict, "There is already a share user called {value}.")
-	ErrGroupNameTaken = i18n.Define("shares.group_taken", http.StatusConflict, "There is already a share group called {value}.")
-	ErrNoSnapshots    = i18n.Define("shares.no_snapshots", http.StatusConflict, "{share}'s pool can't take snapshots, so the share has none. Snapshots need a pool that keeps its files on Btrfs.")
-	ErrNoQuotas       = i18n.Define("shares.no_quotas", http.StatusConflict, "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.")
-	ErrNoPool         = i18n.Define("shares.no_pool", http.StatusConflict, "There is no storage pool to keep shares in yet. Make one on the storage screen first.")
-	ErrPoolReadOnly   = i18n.Define("shares.pool_read_only", http.StatusConflict, "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.")
-	ErrNoVolume       = i18n.Define("shares.no_volume", http.StatusConflict, "{share} has no volume yet. Wait until the storage module made it, and try again.")
-	ErrForeignMember  = i18n.Define("shares.foreign_member", http.StatusUnprocessableEntity, "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.")
-	ErrNFSAccount     = i18n.Define("shares.nfs_account", http.StatusUnprocessableEntity, "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.")
+	ErrShareNameTaken    = i18n.Define("shares.name_taken", http.StatusConflict, "There is already a share called {value}.")
+	ErrUserNameTaken     = i18n.Define("shares.user_taken", http.StatusConflict, "There is already a share user called {value}.")
+	ErrGroupNameTaken    = i18n.Define("shares.group_taken", http.StatusConflict, "There is already a share group called {value}.")
+	ErrNoSnapshots       = i18n.Define("shares.no_snapshots", http.StatusConflict, "{share}'s pool can't take snapshots, so the share has none. Snapshots need a Btrfs or ZFS pool, or an mdadm array formatted with Btrfs.")
+	ErrSnapshotsInPlace  = i18n.Define("shares.snapshots_in_place", http.StatusConflict, "{share} keeps its files in a folder taken in place from another server, which can't take snapshots. Copy them into a new share to have snapshots.")
+	ErrSnapshotsReadOnly = i18n.Define("shares.snapshots_read_only", http.StatusConflict, "{share}'s pool {pool} is read-only, so the share can't take snapshots until someone makes the pool writable.")
+	ErrBadPassword       = i18n.Define("shares.bad_password", http.StatusUnprocessableEntity, "Use a password of 8 characters to 72 bytes, on one line.")
+	ErrNoQuotas          = i18n.Define("shares.no_quotas", http.StatusConflict, "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.")
+	ErrNoPool            = i18n.Define("shares.no_pool", http.StatusConflict, "There is no storage pool to keep shares in yet. Make one on the storage screen first.")
+	ErrPoolReadOnly      = i18n.Define("shares.pool_read_only", http.StatusConflict, "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.")
+	ErrNoVolume          = i18n.Define("shares.no_volume", http.StatusConflict, "{share} has no volume yet. Wait until the storage module made it, and try again.")
+	ErrForeignMember     = i18n.Define("shares.foreign_member", http.StatusUnprocessableEntity, "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.")
+	ErrNFSAccount        = i18n.Define("shares.nfs_account", http.StatusUnprocessableEntity, "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.")
 )
 
 // Action names.
@@ -53,6 +56,11 @@ type ShareStatus struct {
 	Volume    store.ID `json:"volume,omitempty" doc:"The storage volume that holds the share's data"`
 	Path      string   `json:"path,omitempty" doc:"Where the share's data is on the server"`
 	UsedBytes int64    `json:"usedBytes,omitempty" doc:"What the share's data takes, in bytes, as the storage module last measured it"`
+	// SnapshotsBy and Dataset say how the share's volume takes snapshots,
+	// as the storage module says: a Btrfs subvolume's beside it, or a ZFS
+	// dataset's own. A folder taken in place takes none.
+	SnapshotsBy string `json:"snapshotsBy,omitempty" enum:"btrfs,zfs" doc:"How the share's volume takes snapshots: as a Btrfs subvolume or a ZFS dataset; none when left out"`
+	Dataset     string `json:"dataset,omitempty" doc:"The ZFS dataset that holds the share's data, on a ZFS pool"`
 	// SMB, NFS and WebDAV are where clients reach the share.
 	SMB       string         `json:"smb,omitempty" doc:"The share's SMB address" example:"\\\\nas\\Media"`
 	NFS       string         `json:"nfs,omitempty" doc:"What NFS clients mount" example:"nas:/mnt/racksail/tank/shares/share_01k7/data"`

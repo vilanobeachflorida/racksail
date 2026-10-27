@@ -82,7 +82,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		for _, p := range pools {
 			out.Body.Pools = append(out.Body.Pools, Pool{
 				ID: p.ID, Name: p.Name, Type: p.Type, SizeBytes: p.SizeBytes, FreeBytes: p.FreeBytes, Default: p.Default,
-				Snapshots: snapshotsIn(p), Quotas: p.Quotas, Healthy: p.Healthy, ReadOnly: p.ReadOnly,
+				Snapshots: p.Snapshots, Quotas: p.Quotas, Healthy: p.Healthy, ReadOnly: p.ReadOnly,
 			})
 		}
 		slices.SortStableFunc(out.Body.Pools, func(a, b Pool) int {

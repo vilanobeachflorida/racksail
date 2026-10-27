@@ -118,29 +118,37 @@ func (m *Module) checkPool(ctx context.Context, c *hooks.Context) error {
 	if !ok {
 		rd = svc.Store
 	}
-	pool, err := poolOf(ctx, rd, storage, spec.Pool)
+	// A share that has its volume is held to the pool the volume is in,
+	// which is the one that was the default when it was made if it names
+	// none; a new one to the pool its volume will be made in.
+	vol, has, err := shareVolume(ctx, rd, storage, c.Change.ID)
 	if err != nil {
 		return err
 	}
-	if c.Change.Op == changeset.OpCreate && pool.ReadOnly {
-		// Only a new volume needs the pool writable: a share made from a
-		// directory already on it, as a migration takes one in place,
-		// comes with its volume.
-		has, err := hasVolume(ctx, rd, storage, c.Change.ID)
-		if err != nil {
-			return err
-		}
-		if !has {
-			return ErrPoolReadOnly.New("pool", pool.Name)
-		}
+	at := spec.Pool
+	if has {
+		at = vol.Pool
 	}
-	switch {
-	case spec.QuotaBytes > 0 && !pool.Quotas:
+	pool, err := poolOf(ctx, rd, storage, at)
+	if err != nil {
+		return err
+	}
+	// Only a new volume needs the pool writable: a share made from a
+	// directory already on it, as a migration takes one in place, comes
+	// with its volume.
+	if c.Change.Op == changeset.OpCreate && pool.ReadOnly && !has {
+		return ErrPoolReadOnly.New("pool", pool.Name)
+	}
+	if spec.QuotaBytes > 0 && !pool.Quotas {
 		return ErrNoQuotas.New("pool", pool.Name)
-	case spec.Snapshots.Enabled && !snapshotsIn(pool):
-		return ErrNoSnapshots.New("share", spec.Name)
 	}
-	return nil
+	if !spec.Snapshots.Enabled {
+		return nil
+	}
+	if !has {
+		return snapshotsPossible(spec.Name, pool, nil)
+	}
+	return snapshotsPossible(spec.Name, pool, &vol)
 }
 
 // poolOf finds the pool a share names, or the default one.
@@ -159,25 +167,40 @@ func poolOf(ctx context.Context, rd store.Reader, storage capabilities.StorageAl
 	return pools[i], nil
 }
 
-// snapshotsIn reports whether a pool's volumes take the snapshots shares
-// keep, which are Btrfs's: those of a Btrfs pool, or of an mdadm array
-// formatted with Btrfs. A ZFS pool's datasets snapshot another way.
-func snapshotsIn(p capabilities.StoragePool) bool { return p.Snapshots && p.Type != "zfs" }
-
-// snapshotsPossible refuses snapshots of a share whose pool can't take
-// them.
-func snapshotsPossible(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, obj *store.Object[ShareSpec, ShareStatus]) error {
-	if storage == nil {
-		return ErrNoSnapshots.New("share", obj.Spec.Name)
-	}
-	pool, err := poolOf(ctx, rd, storage, obj.Spec.Pool)
-	if err != nil {
-		return err
-	}
-	if !snapshotsIn(pool) {
-		return ErrNoSnapshots.New("share", obj.Spec.Name)
+// snapshotsPossible says why a share can't take snapshots, nil when it
+// can: its pool keeps snapshots, of Btrfs subvolumes or ZFS datasets, and
+// is writable, and its volume, once there is one, is a subvolume or a
+// dataset rather than a folder taken in place from another server.
+func snapshotsPossible(share string, pool capabilities.StoragePool, vol *capabilities.StorageVolume) error {
+	switch {
+	case !pool.Snapshots:
+		return ErrNoSnapshots.New("share", share)
+	case pool.ReadOnly:
+		return ErrSnapshotsReadOnly.New("share", share, "pool", pool.Name)
+	case vol != nil && vol.Snapshots == "":
+		return ErrSnapshotsInPlace.New("share", share)
 	}
 	return nil
+}
+
+// snapshotting finds a share's pool and volume and says how its snapshots
+// are taken, refusing a share that can't take them.
+func snapshotting(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, obj *store.Object[ShareSpec, ShareStatus]) (capabilities.StorageVolume, error) {
+	if storage == nil {
+		return capabilities.StorageVolume{}, ErrNoSnapshots.New("share", obj.Spec.Name)
+	}
+	vol, has, err := shareVolume(ctx, rd, storage, obj.ID)
+	if err != nil {
+		return capabilities.StorageVolume{}, err
+	}
+	if !has {
+		return capabilities.StorageVolume{}, ErrNoVolume.New("share", obj.Spec.Name)
+	}
+	pool, err := poolOf(ctx, rd, storage, vol.Pool)
+	if err != nil {
+		return capabilities.StorageVolume{}, err
+	}
+	return vol, snapshotsPossible(obj.Spec.Name, pool, &vol)
 }
 
 // shareChanged adds what a share needs of other modules to its change: its
@@ -279,9 +302,10 @@ func plannedShares(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet
 
 // contributeAccess makes the firewall's openings and the edge's WebDAV
 // publication those the shares need, as the change set leaves them: SMB's
-// and NFS's ports from the networks the settings let in, and WebDAV at
-// its host name while any share is reached over it. Without the network
-// module's firewall or the edge, the shares go ahead without them.
+// and NFS's ports, and those the server is announced over while a share
+// is reached over SMB, from the networks the settings let in, and WebDAV
+// at its host name while any share is reached over it. Without the
+// network module's firewall or the edge, the shares go ahead without them.
 func (m *Module) contributeAccess(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, on bool) error {
 	svc := m.services()
 	if svc == nil || svc.Modules == nil {
@@ -322,6 +346,18 @@ func (m *Module) contributeAccess(ctx context.Context, rd store.Reader, cs *chan
 		var openings []capabilities.FirewallOpening
 		if uses(smb) {
 			openings = append(openings, capabilities.FirewallOpening{Name: "smb", Protocol: "tcp", Port: 445, From: from, Description: "SMB file sharing"})
+			if set.announceMacs() {
+				openings = append(openings, capabilities.FirewallOpening{Name: "mdns", Protocol: "udp", Port: mdnsPort, From: from,
+					Description: "Bonjour, which Macs find the server and its shares with"})
+			}
+			if set.announceWindows() {
+				openings = append(openings,
+					capabilities.FirewallOpening{Name: "wsd", Protocol: "udp", Port: wsdPort, From: from,
+						Description: "WS-Discovery, which Windows finds the server with"},
+					capabilities.FirewallOpening{Name: "wsd-http", Protocol: "tcp", Port: wsdHTTPPort, From: from,
+						Description: "WS-Discovery's description of the server, for Windows"},
+				)
+			}
 		}
 		if uses(nfs) {
 			openings = append(openings, capabilities.FirewallOpening{Name: "nfs", Protocol: "tcp", Port: 2049, From: from, Description: "NFS file sharing"})

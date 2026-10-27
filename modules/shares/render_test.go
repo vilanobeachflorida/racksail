@@ -219,5 +219,5 @@ func TestCheckWebDAVConfigRefusesWhatRacksailDoesNotWrite(t *testing.T) {
 
 func TestRenderWebDAVGroups(t *testing.T) {
 	w := homeWorld()
-	golden(t, "webdav/groups", renderWebDAVGroups(w))
+	golden(t, "webdav/groups", renderWebDAVGroups(w.webdavGroups()))
 }

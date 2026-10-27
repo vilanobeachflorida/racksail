@@ -6,11 +6,11 @@ StopWhenUnneeded=yes
 
 [Service]
 Type=exec
-ExecStart=/usr/sbin/apache2 -f /etc/racksail/generated/shares/webdav/httpd.conf -D FOREGROUND
+ExecStart=/usr/sbin/apache2 -f /etc/apache2/racksail-webdav/httpd.conf -D FOREGROUND
 ExecReload=/usr/bin/kill -s USR1 $MAINPID
 RuntimeDirectory=racksail-webdav-app
 RuntimeDirectoryMode=0750
-WorkingDirectory=/etc/racksail/generated/shares/webdav
+WorkingDirectory=/etc/apache2/racksail-webdav
 Restart=on-failure
 RestartSec=2s
 SyslogIdentifier=racksail-webdav

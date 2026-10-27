@@ -2,14 +2,18 @@ package shares
 
 import (
 	"context"
+	"encoding/json"
 	"path"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -78,7 +82,7 @@ func TestWithTheStorageModule(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Snapshot", Changes: []changeset.Change{action(Share.Name(), docs, actionSnapshot, nil)}})
 	e.Settle(t)
 	snaps, err := files.ReadDir(ctx, snapshotDir(dir))
-	if err != nil || len(snaps) != 1 || !strings.HasPrefix(path.Base(snaps[0].Path), "@GMT-") {
+	if err != nil || len(snaps) != 1 || !strings.HasPrefix(path.Base(snaps[0].Path), "GMT-") {
 		t.Fatalf("the snapshots: %+v, %v", snaps, err)
 	}
 
@@ -95,6 +99,117 @@ func TestWithTheStorageModule(t *testing.T) {
 	}
 	if vols, err := alloc.Volumes(ctx, e.Store, docs); err != nil || len(vols) != 0 {
 		t.Errorf("the share's volumes: %+v, %v", vols, err)
+	}
+}
+
+// withZFS is a server with the storage module linked in and a ZFS pool
+// called deep, ZFS allowed and its module loaded as an admin would have
+// it.
+func withZFS(t *testing.T) (*modulestest.Env, *Module) {
+	t.Helper()
+	ctx := context.Background()
+	edge := capabilitiestest.NewEdge()
+	edge.Hostname = "nas.example.com"
+	m := New()
+	e := modulestest.New(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{
+		capabilities.Core: {capabilities.Edge.Provide(edge)},
+	}}, newNetwork(), storagemod.New(), m)
+	e.TurnOn(t, "storage")
+	e.TurnOn(t, "shares")
+	id, _ := e.Manager.Resource("storage")
+	mod, err := modules.Kind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := mod.Spec
+	spec.OptIn = append(spec.OptIn, "zfs")
+	e.MustApply(t, changeset.Request{Title: "Allow ZFS", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
+	b := e.Machine.Backend()
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "zfs-dkms"}, system.PackageRequest{Name: "zfsutils-linux"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ZFS.EnrollKey(ctx, "one-time password"); err != nil {
+		t.Fatal(err)
+	}
+	e.Machine.Reboot()
+	e.MustApply(t, changeset.Request{Title: "Pool", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: storagemod.Pool.Name(), ID: store.NewID("pool"), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, storagemod.PoolSpec{Name: "deep", Type: storagemod.TypeZFS, Layout: "mirror", Default: true,
+			Disks: []storagemod.PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}}),
+	}}})
+	return e, m
+}
+
+// A share on a ZFS pool is a dataset of its own: the storage module takes
+// and prunes its snapshots, which Samba finds in the dataset's .zfs
+// directory for Windows' previous versions, and its NFS clients need no
+// subtree check.
+func TestZFSWithTheStorageModule(t *testing.T) {
+	ctx := context.Background()
+	e, m := withZFS(t)
+	photos := store.NewID("share")
+	spec := ShareSpec{Name: "Photos", QuotaBytes: 10 << 30, Protocols: Protocols{SMB: true, NFS: true}, Guest: GuestRead,
+		Snapshots: Snapshots{Enabled: true, Schedule: ScheduleHourly, Keep: 2},
+		NFS:       NFSSettings{Clients: []NFSClient{{Network: "192.168.1.0/24"}}}}
+	e.MustApply(t, changeset.Request{Title: "Share Photos", Changes: []changeset.Change{create(t, Share.Name(), photos, store.ServerScope(), spec, nil)}})
+	reconcile := func() {
+		t.Helper()
+		if err := e.Runner.Reconcile(ctx, photos, nil); err != nil {
+			t.Fatal(err)
+		}
+		e.Settle(t)
+	}
+	reconcile()
+	s, err := Share.Get(ctx, e.Store, photos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, dataset := "/mnt/racksail/deep/shares/"+string(photos)+"/data", "deep/shares/"+string(photos)+"/data"
+	if s.Status.Phase != store.PhaseReady || s.Status.Path != dir || s.Status.SnapshotsBy != "zfs" || s.Status.Dataset != dataset {
+		t.Fatalf("the share is %+v", s.Status)
+	}
+	files := e.Machine.Backend().Files
+	conf, err := files.ReadFile(ctx, sambaConfFile, 0)
+	if err != nil || !strings.Contains(string(conf), "shadow:snapdir = "+dir+"/.zfs/snapshot\n") {
+		t.Fatalf("smb.conf doesn't find the dataset's snapshots: %v\n%s", err, conf)
+	}
+	if exp, _ := files.ReadFile(ctx, exportFile(photos), 0); !strings.Contains(string(exp), ",no_subtree_check,") {
+		t.Errorf("a dataset of its own is exported as %s", exp)
+	}
+
+	// A snapshot now, then the schedule's, the oldest pruned past two.
+	cs := e.MustApply(t, changeset.Request{Title: "Snapshot", Changes: []changeset.Change{action(Share.Name(), photos, actionSnapshot, nil)}})
+	e.Settle(t)
+	var out SnapshotOutput
+	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || !strings.HasPrefix(out.Name, "GMT-") {
+		t.Fatalf("the snapshot's output: %s (%v)", cs.Changes[0].Output, err)
+	}
+	now := time.Now().UTC()
+	for _, at := range []time.Duration{time.Hour, 2 * time.Hour} {
+		if err := m.housekeepOnce(ctx, now.Add(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snaps, err := e.Machine.Backend().ZFS.Snapshots(ctx, dataset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, sn := range snaps {
+		names = append(names, sn.Name)
+	}
+	want := []string{snapshotName(now.Add(time.Hour)), snapshotName(now.Add(2 * time.Hour))}
+	if !slices.Equal(names, want) {
+		t.Errorf("the dataset's snapshots = %v, want %v", names, want)
+	}
+	if s, _ = Share.Get(ctx, e.Store, photos); len(s.Status.Snapshots) != 2 || s.Status.Snapshots[0].Name != want[1] || s.Status.SnapshotError != "" {
+		t.Errorf("the share's snapshots = %+v, %q", s.Status.Snapshots, s.Status.SnapshotError)
+	}
+
+	e.MustApply(t, changeset.Request{Title: "Delete Photos", Changes: []changeset.Change{remove(Share.Name(), photos)}})
+	e.Settle(t)
+	if _, err := e.Machine.Backend().ZFS.Snapshots(ctx, dataset); err == nil {
+		t.Error("the share's dataset is still there")
 	}
 }
 

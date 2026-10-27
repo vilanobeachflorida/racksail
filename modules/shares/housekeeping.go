@@ -96,11 +96,7 @@ func (m *Module) snapshotIfDue(ctx context.Context, svc *modules.Services, stora
 	if s.Status.SnapshotError != "" && now.Sub(s.Status.SnapshotTriedAt) < retrySnapshot {
 		return
 	}
-	err := snapshotsPossible(ctx, svc.Store, storage, s)
-	var res SnapshotResult
-	if err == nil {
-		res, err = TakeSnapshot.Call(ctx, svc.Agent, SnapshotInput{Source: s.Status.Path, Keep: s.Spec.Snapshots.keep()}, agent.CallOptions{Owner: s.ID})
-	}
+	res, err := takeSnapshot(ctx, svc, storage, s, now)
 	info, inspected := m.inspect(ctx, svc, s)
 	_ = m.updateShare(ctx, svc, s.ID, func(st *ShareStatus) {
 		st.SnapshotTriedAt = now
@@ -122,6 +118,24 @@ func (m *Module) snapshotIfDue(ctx context.Context, svc *modules.Services, stora
 	}
 	publish(ctx, svc, events.Event{Type: EventSnapshotTaken, Severity: events.SeverityInfo, Subject: s.ID, Kind: Share.Name(), Scope: s.Scope,
 		Message: "A snapshot of " + s.Spec.Name + " was taken."}, SnapshotTaken{Share: s.Spec.Name, Snapshot: res.Name, Pruned: res.Pruned})
+}
+
+// takeSnapshot takes a share's snapshot now, as its schedule does, and
+// says what it took and pruned.
+func takeSnapshot(ctx context.Context, svc *modules.Services, storage capabilities.StorageAllocation, s *store.Object[ShareSpec, ShareStatus], now time.Time) (snapshotPlan, error) {
+	steps, plan, err := snapshotSteps(ctx, svc.Store, storage, s, now)
+	if err != nil {
+		return plan, err
+	}
+	results, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{Owner: s.ID}, nil)
+	if err != nil {
+		return plan, err
+	}
+	var taken SnapshotResult
+	if output(results, TakeSnapshot.Name(), &taken) {
+		plan.Name, plan.Pruned = taken.Name, taken.Pruned
+	}
+	return plan, nil
 }
 
 // cleanIfDue removes from a share's recycle bin what it kept as long as it
@@ -190,7 +204,7 @@ func (m *Module) measureIfDue(ctx context.Context, svc *modules.Services, storag
 
 // inspect asks the server what a share holds.
 func (m *Module) inspect(ctx context.Context, svc *modules.Services, s *store.Object[ShareSpec, ShareStatus]) (ShareInfo, bool) {
-	info, err := InspectShare.Call(ctx, svc.Agent, SharePathInput{Path: s.Status.Path}, agent.CallOptions{Owner: s.ID})
+	info, err := InspectShare.Call(ctx, svc.Agent, InspectInput{Path: s.Status.Path, Dataset: s.Status.Dataset}, agent.CallOptions{Owner: s.ID})
 	return info, err == nil && info.Exists
 }
 

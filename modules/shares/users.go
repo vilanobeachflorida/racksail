@@ -5,7 +5,6 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
-	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // sharesGroupStep makes the group every share's directory belongs to.
@@ -76,11 +75,7 @@ func userSteps(u UserSpec, a userAccount) []agent.Step {
 func signInSteps(w world) []agent.Step {
 	return []agent.Step{
 		ApplyUserMap.Titled("Write Samba's username map", UserMapInput{Content: renderUserMap(w.userMap())}),
-		agent.EnsureDir.Step(agent.EnsureDirInput{Path: webdavDir, Mode: 0o755, Parents: true}),
-		agent.WriteFile.Titled("Write the WebDAV server's groups", agent.WriteFileInput{
-			Path: webdavGroupsFile, Content: renderWebDAVGroups(w), Mode: 0o640,
-			Owner: system.Owner{User: "root", Group: sharesGroup},
-		}),
+		ApplyWebDAVGroups.Titled("Write the WebDAV server's groups", WebDAVGroupsInput{Groups: w.webdavGroups()}),
 	}
 }
 

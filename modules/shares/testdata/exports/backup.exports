@@ -1,2 +1,2 @@
 # Written by Racksail from the share's settings. Changes made here are replaced.
-/mnt/racksail/tank/shares/odd\040name/data 192.168.1.30(ro,sync,no_subtree_check,sec=sys,all_squash,anonuid=65534,anongid=998,fsid=87f9917b-aca1-5291-aa52-c524dd61ae15) fd00::/64(ro,sync,no_subtree_check,sec=sys,all_squash,anonuid=65534,anongid=998,fsid=87f9917b-aca1-5291-aa52-c524dd61ae15)
+/mnt/racksail/tank/shares/odd\040name/data 192.168.1.30(ro,sync,subtree_check,sec=sys,all_squash,anonuid=65534,anongid=998,fsid=87f9917b-aca1-5291-aa52-c524dd61ae15) fd00::/64(ro,sync,subtree_check,sec=sys,all_squash,anonuid=65534,anongid=998,fsid=87f9917b-aca1-5291-aa52-c524dd61ae15)

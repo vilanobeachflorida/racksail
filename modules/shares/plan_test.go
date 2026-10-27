@@ -24,7 +24,7 @@ func homeWorld() world {
 		},
 		Groups: map[store.ID]GroupSpec{family: {Name: "family"}},
 		Shares: []shareView{
-			{ID: "share_01k7000000000000000000000001", Path: tankShares + "share_media/data", Spec: ShareSpec{
+			{ID: "share_01k7000000000000000000000001", Path: tankShares + "share_media/data", Snapshots: "btrfs", Spec: ShareSpec{
 				Name: "Media", Description: "Films and music", Protocols: Protocols{SMB: true, NFS: true, WebDAV: true},
 				Access:     []Grant{{User: alice, Access: AccessWrite}, {Group: family, Access: AccessRead}, {User: gone, Access: AccessWrite}},
 				RecycleBin: RecycleBin{Enabled: true, KeepDays: 30}, Snapshots: Snapshots{Enabled: true},
@@ -42,9 +42,22 @@ func homeWorld() world {
 				Name: "Pending", Protocols: Protocols{SMB: true, NFS: true},
 				NFS: NFSSettings{Clients: []NFSClient{{Network: "192.168.1.0/24"}}},
 			}},
+			{ID: "share_01k7000000000000000000000005", Path: deepShares + "share_photos/data", Snapshots: "zfs", Dataset: "deep/shares/share_photos/data",
+				Spec: ShareSpec{
+					Name: "Photos", Protocols: Protocols{SMB: true, NFS: true}, Snapshots: Snapshots{Enabled: true, Schedule: ScheduleHourly},
+					Access: []Grant{{Group: family, Access: AccessWrite}},
+					NFS:    NFSSettings{Clients: []NFSClient{{Network: "192.168.1.0/24", Squash: SquashRoot}}},
+				}},
+			// A folder taken in place takes no snapshots, whatever its
+			// settings say.
+			{ID: "share_01k7000000000000000000000006", Path: "/mnt/racksail/array/Movies", Spec: ShareSpec{
+				Name: "Movies", Protocols: Protocols{SMB: true}, Guest: GuestRead, Snapshots: Snapshots{Enabled: true},
+			}},
 		},
 	}
 }
+
+const deepShares = "/mnt/racksail/deep/shares/"
 
 func TestWorldRendersTheHomeServer(t *testing.T) {
 	w := homeWorld()
@@ -53,6 +66,10 @@ func TestWorldRendersTheHomeServer(t *testing.T) {
 	golden(t, "world/httpd.conf", renderWebDAV(w.webdav()))
 	media, _ := w.share("share_01k7000000000000000000000001")
 	golden(t, "world/media.exports", renderExport(media.export(), 998))
+	photos, _ := w.share("share_01k7000000000000000000000005")
+	e := photos.export()
+	e.Filesystem = true
+	golden(t, "world/photos.exports", renderExport(e, 998))
 }
 
 func TestWorldSamba(t *testing.T) {
@@ -64,7 +81,7 @@ func TestWorldSamba(t *testing.T) {
 	for _, s := range c.Shares {
 		names = append(names, s.Name)
 	}
-	if !slices.Equal(names, []string{"Media", "TimeMachine", "Public"}) {
+	if !slices.Equal(names, []string{"Media", "TimeMachine", "Public", "Photos", "Movies"}) {
 		t.Errorf("shares = %v; the one without a volume stays out", names)
 	}
 	media := c.Shares[0]
@@ -76,6 +93,13 @@ func TestWorldSamba(t *testing.T) {
 	}
 	if tm := c.Shares[1]; tm.TimeMachineMax != 1<<40 {
 		t.Errorf("Time Machine's limit = %d, want the share's quota", tm.TimeMachineMax)
+	}
+	// A ZFS dataset's snapshots are its own, in its .zfs directory.
+	if photos := c.Shares[3]; photos.SnapDir != deepShares+"share_photos/data/.zfs/snapshot" {
+		t.Errorf("Photos' snapshots are in %q", photos.SnapDir)
+	}
+	if movies := c.Shares[4]; movies.SnapDir != "" {
+		t.Errorf("a folder taken in place has snapshots in %q", movies.SnapDir)
 	}
 }
 

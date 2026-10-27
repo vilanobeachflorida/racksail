@@ -28139,6 +28139,10 @@
               "null"
             ]
           },
+          "dataset": {
+            "description": "The ZFS dataset that holds the share's data, on a ZFS pool",
+            "type": "string"
+          },
           "measuredAt": {
             "description": "When what the share takes was last measured",
             "format": "date-time",
@@ -28220,6 +28224,14 @@
               "array",
               "null"
             ]
+          },
+          "snapshotsBy": {
+            "description": "How the share's volume takes snapshots: as a Btrfs subvolume or a ZFS dataset; none when left out",
+            "enum": [
+              "btrfs",
+              "zfs"
+            ],
+            "type": "string"
           },
           "usedBytes": {
             "description": "What the share's data takes, in bytes, as the storage module last measured it",

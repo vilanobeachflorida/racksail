@@ -68,8 +68,8 @@ type sambaShare struct {
 	TimeMachine    bool
 	TimeMachineMax int64
 	Recycle        bool
-	// SnapDir holds the share's snapshots, named as Windows' previous
-	// versions want them; empty without snapshots.
+	// SnapDir holds the share's snapshots, named as shadow_copy2's format
+	// reads them; empty without snapshots.
 	SnapDir string
 	// Extra are settings system.samba.share hooks patched in.
 	Extra map[string]string
@@ -136,6 +136,9 @@ func renderSamba(c sambaConfig) []byte {
 	g.set("server min protocol", "SMB2_10")
 	g.set("smb encrypt", "desired")
 	g.set("disable netbios", "yes")
+	// The module announces the server through Avahi itself, as the
+	// settings say, so Samba never announces it a second time.
+	g.set("multicast dns register", "no")
 	g.set("smb ports", "445")
 	g.set("load printers", "no")
 	g.set("printing", "bsd")
@@ -246,11 +249,12 @@ func renderSambaShare(b *bytes.Buffer, g sambaGlobal, s sambaShare) {
 		l.set("recycle:exclude_dir", "/tmp,/temp,/cache")
 	}
 	if s.SnapDir != "" {
-		// Snapshots live beside the share rather than inside it, so they
-		// never show up in it or count against its quota twice.
+		// A Btrfs share's snapshots live beside it rather than inside it,
+		// so they never show up in it or count against its quota twice; a
+		// ZFS dataset keeps its own in its hidden .zfs directory.
 		l.set("shadow:mountpoint", sambaValue(s.Path))
 		l.set("shadow:snapdir", sambaValue(s.SnapDir))
-		l.set("shadow:format", "@GMT-%Y.%m.%d-%H.%M.%S")
+		l.set("shadow:format", shadowFormat)
 		l.set("shadow:sort", "desc")
 		l.set("shadow:localtime", "no")
 	}
@@ -324,6 +328,9 @@ type nfsExport struct {
 	Path     string
 	ReadOnly bool
 	Clients  []NFSClient
+	// Filesystem says the share is a filesystem of its own, as a ZFS
+	// dataset is, mounted at Path.
+	Filesystem bool
 }
 
 // nobodyUID is the anonymous user squashed clients act as.
@@ -332,6 +339,12 @@ const nobodyUID = 65534
 // renderExport renders a share's exports file. Squashed clients act as
 // nobody in the shares' group, anonGID, so they reach the share's files
 // as the share's other users do; a share without clients exports nothing.
+//
+// The shares of a Btrfs or parity pool are directories of one filesystem,
+// whose files all belong to that group, so the NFS server checks that
+// every file handle a client sends is of a file below the exported share:
+// without the check, a client could forge one for another share of the
+// pool. A share that is a filesystem of its own needs no such check.
 func renderExport(e nfsExport, anonGID int) []byte {
 	var b bytes.Buffer
 	b.WriteString("# Written by Racksail from the share's settings. Changes made here are replaced.\n")
@@ -349,7 +362,11 @@ func renderExport(e nfsExport, anonGID int) []byte {
 		if e.ReadOnly || c.ReadOnly {
 			opts[0] = "ro"
 		}
-		opts = append(opts, "sync", "no_subtree_check", "sec=sys")
+		subtree := "subtree_check"
+		if e.Filesystem {
+			subtree = "no_subtree_check"
+		}
+		opts = append(opts, "sync", subtree, "sec=sys")
 		switch c.squash() {
 		case SquashRoot:
 			opts = append(opts, "root_squash")

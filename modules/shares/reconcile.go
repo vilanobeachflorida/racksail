@@ -7,9 +7,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -128,6 +131,12 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 	} else {
 		steps = append(steps, StopServices.Titled("Stop Samba, which no share uses", UnitsInput{Units: []string{smbdUnit, nmbdUnit}}))
 	}
+	announce, announceChecks, err := m.announceSteps(ctx, req, w)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	steps = append(steps, announce...)
+	checks = append(checks, announceChecks...)
 	if w.uses(nfs) {
 		install, err := modules.InstallSteps(ctx, req.Read, man, upstreamNFS, modules.Install{})
 		if err != nil {
@@ -153,6 +162,10 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 		if err != nil {
 			return nil, nil, nil, err
 		}
+		signIns, err := webdavSignIns(ctx, req.Secrets, w)
+		if err != nil {
+			return nil, nil, nil, err
+		}
 		steps = append(steps, install...)
 		steps = append(steps,
 			StopServices.Titled("Keep the Apache Debian starts stopped", UnitsInput{Units: []string{apacheUnit, apacheCleanUnit}}),
@@ -162,6 +175,8 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 				Comment: "Racksail WebDAV",
 			}),
 			ApplyWebDAV.Titled("Write the WebDAV server's configuration", WebDAVConfigInput{Config: renderWebDAV(w.webdav())}),
+			EnsureWebDAVUsers.Titled("Make the share users' WebDAV sign-ins", WebDAVUsersInput{Users: signIns}),
+			ApplyWebDAVGroups.Titled("Write the WebDAV server's groups", WebDAVGroupsInput{Groups: w.webdavGroups()}),
 		)
 		for _, name := range webdavUnits {
 			steps = append(steps, agent.EnsureUnit.Step(agent.EnsureUnitInput{Name: name, Content: units[name]}))
@@ -177,11 +192,62 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 			steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: name}))
 		}
 		steps = append(steps,
-			agent.RemovePath.Titled("Remove the WebDAV server's configuration", agent.RemovePathInput{Path: webdavConf}),
+			RemoveWebDAV.Titled("Remove the WebDAV server's configuration", RemoveWebDAVInput{}),
 			agent.DeleteUser.Step(agent.DeleteUserInput{Name: webdavUser}),
 		)
 	}
 	return steps, effects, checks, nil
+}
+
+// announceSteps keep the server announced to the computers around it
+// while a share is reached over SMB: to Macs by Avahi, with the shares
+// Time Machine backs up to, and to Windows by wsdd, each unless the
+// settings turn it off. What announces nothing is stopped.
+func (m *Module) announceSteps(ctx context.Context, req reconcile.Request, w world) ([]agent.Step, []reconcile.HealthCheck, error) {
+	var steps []agent.Step
+	var checks []reconcile.HealthCheck
+	man := m.Manifest()
+	if w.uses(smb) && w.Settings.announceMacs() {
+		install, err := modules.InstallSteps(ctx, req.Read, man, upstreamAvahi, modules.Install{})
+		if err != nil {
+			return nil, nil, err
+		}
+		steps = append(steps, install...)
+		steps = append(steps,
+			ApplyBonjour.Titled("Announce the shares to Macs", BonjourInput{TimeMachine: w.bonjourShares()}),
+			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{avahiUnit}}),
+			agent.StartUnit.Titled("Start Avahi", agent.UnitInput{Name: avahiUnit}),
+		)
+		checks = append(checks, reconcile.HealthCheck{Name: "Avahi runs", Type: reconcile.CheckUnit, Target: avahiUnit})
+	} else {
+		steps = append(steps,
+			RemoveBonjour.Titled("Stop announcing the shares to Macs", agent.Empty{}),
+			StopServices.Titled("Stop Avahi, which announces nothing", UnitsInput{Units: []string{avahiUnit, avahiSocketUnit}}),
+		)
+	}
+	if w.uses(smb) && w.Settings.announceWindows() {
+		install, err := modules.InstallSteps(ctx, req.Read, man, upstreamWSDD, modules.Install{})
+		if err != nil {
+			return nil, nil, err
+		}
+		steps = append(steps, install...)
+		steps = append(steps,
+			StopServices.Titled("Keep the wsdd Debian starts stopped", UnitsInput{Units: []string{debianWSDDUnit}}),
+			agent.EnsureUser.Titled("Make wsdd's user", agent.EnsureUserInput{
+				Name: wsddUser, System: true, Locked: true, Home: "/nonexistent", Comment: "Racksail WS-Discovery",
+			}),
+			ApplyWSDD.Titled("Announce the server to Windows", WSDDInput{Workgroup: w.Settings.Workgroup}),
+			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{wsddUnit}}),
+			agent.StartUnit.Titled("Start wsdd", agent.UnitInput{Name: wsddUnit}),
+		)
+		checks = append(checks, reconcile.HealthCheck{Name: "wsdd runs", Type: reconcile.CheckUnit, Target: wsddUnit})
+	} else {
+		steps = append(steps,
+			agent.RemoveUnit.Titled("Stop announcing the server to Windows", agent.UnitInput{Name: wsddUnit}),
+			agent.DeleteUser.Step(agent.DeleteUserInput{Name: wsddUser}),
+		)
+	}
+	return steps, checks, nil
 }
 
 // sambaAccounts are every share user's Samba account, for the users who
@@ -190,7 +256,7 @@ func sambaAccounts(ctx context.Context, sec secrets.Reader, w world) ([]SambaUse
 	var out []SambaUserInput
 	for _, u := range w.Users {
 		pw, err := password(ctx, sec, u.Password)
-		if err != nil || pw == "" {
+		if err != nil || checkPassword(pw) != nil {
 			// The user's own plan reports what is wrong with its password.
 			continue
 		}
@@ -198,6 +264,33 @@ func sambaAccounts(ctx context.Context, sec secrets.Reader, w world) ([]SambaUse
 	}
 	slices.SortFunc(out, func(a, b SambaUserInput) int { return strings.Compare(a.User, b.User) })
 	return out, nil
+}
+
+// webdavSignIns are every share user's WebDAV sign-in, for the users who
+// have none yet when Apache is first installed.
+func webdavSignIns(ctx context.Context, sec secrets.Reader, w world) ([]WebDAVUserInput, error) {
+	var out []WebDAVUserInput
+	for _, u := range w.Users {
+		pw, err := password(ctx, sec, u.Password)
+		if err != nil || checkPassword(pw) != nil {
+			continue
+		}
+		out = append(out, WebDAVUserInput{User: u.Name, Password: pw, Disabled: u.Disabled})
+	}
+	slices.SortFunc(out, func(a, b WebDAVUserInput) int { return strings.Compare(a.User, b.User) })
+	return out, nil
+}
+
+// checkPassword holds a share user's password to what both servers take:
+// at least 8 characters, at most the 72 bytes bcrypt reads for the WebDAV
+// server, and one line without control characters, which Samba's
+// password programs read up to the line's end.
+func checkPassword(pw string) error {
+	if utf8.RuneCountInString(pw) < 8 || len(pw) > 72 || !utf8.ValidString(pw) ||
+		strings.ContainsFunc(pw, unicode.IsControl) {
+		return i18n.Invalid(i18n.Field("spec.password", ErrBadPassword))
+	}
+	return nil
 }
 
 type shareReconciler struct{ m *Module }
@@ -240,7 +333,7 @@ func (r *shareReconciler) Plan(ctx context.Context, obj *store.Object[ShareSpec,
 		steps = append(steps, RemoveExport.Step(ref))
 	}
 	if self.Path != "" {
-		steps = append(steps, InspectShare.Step(SharePathInput{Path: self.Path}))
+		steps = append(steps, InspectShare.Step(InspectInput{Path: self.Path, Dataset: self.Dataset}))
 	}
 	return reconcile.Plan{Steps: steps, Effects: effects, Checks: checks}, nil
 }
@@ -302,12 +395,9 @@ func (m *Module) describeShare(ctx context.Context, obj *store.Object[ShareSpec,
 		return
 	}
 	if storage, err := m.storage(); err == nil && storage != nil {
-		if vols, err := storage.Volumes(ctx, svc.Store, obj.ID); err == nil {
-			for _, v := range vols {
-				if v.Name == volumeName {
-					st.Volume, st.Path, st.UsedBytes = v.ID, v.Path, v.UsedBytes
-				}
-			}
+		if v, has, err := shareVolume(ctx, svc.Store, storage, obj.ID); err == nil && has {
+			st.Volume, st.Path, st.UsedBytes = v.ID, v.Path, v.UsedBytes
+			st.SnapshotsBy, st.Dataset = v.Snapshots, v.Dataset
 		}
 	}
 	st.WebDAV = ""
@@ -365,12 +455,11 @@ func (r *shareReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 	}
 	switch req.Action {
 	case actionSnapshot:
-		if err := snapshotsPossible(ctx, req.Read, storage, obj); err != nil {
+		steps, _, err := snapshotSteps(ctx, req.Read, storage, obj, time.Now())
+		if err != nil {
 			return reconcile.ActionPlan{}, err
 		}
-		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{
-			TakeSnapshot.Titled("Snapshot "+obj.Spec.Name, SnapshotInput{Source: path, Keep: obj.Spec.Snapshots.keep()}),
-		}}}, nil
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, nil
 	case actionEmptyRecycle:
 		var in EmptyRecycleInput
 		if len(req.Input) > 0 {
@@ -418,6 +507,13 @@ func (r *userReconciler) Plan(ctx context.Context, obj *store.Object[UserSpec, U
 	pw, err := password(ctx, req.Secrets, obj.Spec.Password)
 	if err != nil {
 		return reconcile.Plan{}, fmt.Errorf("the password of %s: %w", obj.Spec.Name, err)
+	}
+	// A new password is checked before anything is made, so one Samba or
+	// the WebDAV server can't take is refused in the preview.
+	if obj.Spec.Password != obj.Status.PasswordApplied {
+		if err := checkPassword(pw); err != nil {
+			return reconcile.Plan{}, err
+		}
 	}
 	steps := userSteps(obj.Spec, userAccount{Groups: w.Groups, Password: pw, SetPassword: obj.Status.PasswordApplied != obj.Spec.Password})
 	steps = append(steps, signInSteps(w)...)

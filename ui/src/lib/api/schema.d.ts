@@ -23343,6 +23343,8 @@ export interface components {
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
             conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The ZFS dataset that holds the share's data, on a ZFS pool */
+            dataset?: string;
             /**
              * Format: date-time
              * @description When what the share takes was last measured
@@ -23398,6 +23400,11 @@ export interface components {
             snapshotTriedAt?: string;
             /** @description The share's snapshots, newest first */
             snapshots?: components["schemas"]["SharesSnapshotInfo"][] | null;
+            /**
+             * @description How the share's volume takes snapshots: as a Btrfs subvolume or a ZFS dataset; none when left out
+             * @enum {string}
+             */
+            snapshotsBy?: "btrfs" | "zfs";
             /**
              * Format: int64
              * @description What the share's data takes, in bytes, as the storage module last measured it

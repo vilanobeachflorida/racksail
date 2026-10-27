@@ -52,7 +52,7 @@ const (
 )
 
 func init() {
-	for _, u := range []string{smbdUnit, nmbdUnit, nfsUnit, apacheUnit, apacheCleanUnit} {
+	for _, u := range []string{smbdUnit, nmbdUnit, nfsUnit, apacheUnit, apacheCleanUnit, avahiUnit, avahiSocketUnit, debianWSDDUnit} {
 		agent.AllowUnit(u)
 	}
 }
@@ -283,6 +283,7 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 	Summary: "Export a share over NFS",
 	Description: "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or " +
 		"not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. " +
+		"Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. " +
 		"A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same.",
 	Effects: func(in ExportInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: exportFile(store.ID(in.Share))},
@@ -304,7 +305,11 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 		if err != nil {
 			return ExportResult{}, fmt.Errorf("the group %s that shares' files belong to: %w", sharesGroup, err)
 		}
-		content := renderExport(nfsExport{ID: in.Share, Path: in.Path, ReadOnly: in.ReadOnly, Clients: in.Clients}, grp.GID)
+		own, err := mountedAt(ctx, env, in.Path)
+		if err != nil {
+			return ExportResult{}, err
+		}
+		content := renderExport(nfsExport{ID: in.Share, Path: in.Path, ReadOnly: in.ReadOnly, Clients: in.Clients, Filesystem: own}, grp.GID)
 		file := exportFile(store.ID(in.Share))
 		files := env.System.Files
 		same, err := sameContent(ctx, files, file, content)
@@ -336,6 +341,18 @@ var ApplyExport = agent.Register(agent.Def[ExportInput, ExportResult]{
 		return ExportResult{Result: agent.Changed(effects...)}, nil
 	},
 })
+
+// mountedAt reports whether a filesystem is mounted at a share's
+// directory, as a ZFS dataset is, so the share is one of its own. The
+// agent looks for itself rather than taking the panel's word, since it
+// decides whether the NFS server checks clients' file handles.
+func mountedAt(ctx context.Context, env *agent.Env, dir string) (bool, error) {
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil {
+		return false, fmt.Errorf("listing what is mounted: %w", err)
+	}
+	return slices.ContainsFunc(mounts, func(m system.Mount) bool { return path.Clean(m.Target) == dir }), nil
+}
 
 // ShareRef names a share.
 type ShareRef struct {
@@ -442,7 +459,7 @@ type UnitsInput struct {
 // quietable are the services the module keeps stopped: those packages
 // start on their own that it never uses, and its own once nothing needs
 // them.
-var quietable = append([]string{smbdUnit, nmbdUnit, nfsUnit, apacheUnit, apacheCleanUnit}, webdavUnits...)
+var quietable = append([]string{smbdUnit, nmbdUnit, nfsUnit, apacheUnit, apacheCleanUnit, avahiUnit, avahiSocketUnit, debianWSDDUnit, wsddUnit}, webdavUnits...)
 
 // Validate implements agent.Input.
 func (in UnitsInput) Validate() error {
@@ -463,9 +480,9 @@ func (in UnitsInput) Validate() error {
 var StopServices = agent.Register(agent.Def[UnitsInput, agent.Result]{
 	Name:    "shares.StopServices",
 	Summary: "Keep services stopped",
-	Description: "Stops and disables services the shares module doesn't need running: NetBIOS's nmbd and the Apache Debian's " +
-		"package starts, which it never uses, and smbd or the NFS server once no share is reached over them. Services that " +
-		"aren't installed are left alone.",
+	Description: "Stops and disables services the shares module doesn't need running: NetBIOS's nmbd and the Apache and wsdd " +
+		"Debian's packages start, which it never uses, smbd or the NFS server once no share is reached over them, and Avahi " +
+		"once it announces nothing. Services that aren't installed are left alone.",
 	Effects: func(in UnitsInput) []system.Effect {
 		var out []system.Effect
 		for _, u := range in.Units {
@@ -760,29 +777,35 @@ var LookupGroup = agent.Register(agent.Def[GroupName, GroupInfo]{
 
 // RemoveConfig removes what the module wrote outside Racksail's own
 // directories: Samba's username map and smb.conf once Samba is gone, the
-// shares' exports and the NFS server's settings. Removing the module runs
-// it after its software is uninstalled.
+// shares' exports, the NFS server's settings and the service Avahi
+// announced the shares with. Removing the module runs it after its
+// software is uninstalled.
 var RemoveConfig = agent.Register(agent.Def[agent.Empty, agent.Result]{
 	Name:    "shares.RemoveConfig",
 	Summary: "Remove the shares module's configuration",
-	Description: "Removes Samba's username map, smb.conf when Samba isn't installed any more, every share's file in /etc/exports.d " +
-		"and the NFS server's settings the module wrote. Nothing happens when they are gone.",
+	Description: "Removes Samba's username map, smb.conf when Samba isn't installed any more, every share's file in /etc/exports.d, " +
+		"the NFS server's settings and the service Avahi announced the shares with. Nothing happens when they are gone.",
 	Effects: func(agent.Empty) []system.Effect {
 		return []system.Effect{
 			{Type: system.EffectFile, Action: "delete", Target: sambaUserMap},
 			{Type: system.EffectFile, Action: "delete", Target: exportsDir + "/racksail-*.exports"},
 			{Type: system.EffectFile, Action: "delete", Target: nfsConfFile},
+			{Type: system.EffectFile, Action: "delete", Target: avahiServiceFile},
 		}
 	},
 	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
 		files := env.System.Files
-		targets := []string{sambaUserMap, nfsConfFile}
+		targets := []string{sambaUserMap, nfsConfFile, avahiServiceFile}
 		installed, err := sambaInstalled(ctx, env)
 		if err != nil {
 			return agent.Result{}, err
 		}
 		if !installed {
 			targets = append(targets, sambaConfFile, sambaConfFile+".racksail-new")
+		}
+		avahi, err := env.System.Packages.Installed(ctx, "avahi-daemon")
+		if err != nil {
+			return agent.Result{}, err
 		}
 		if entries, err := files.ReadDir(ctx, exportsDir); err == nil {
 			for _, e := range entries {
@@ -804,9 +827,17 @@ var RemoveConfig = agent.Register(agent.Def[agent.Empty, agent.Result]{
 				}
 			}
 		}
-		// The directories go too when nothing else is left in them.
-		for _, dir := range []string{nfsConfDir, sambaDir} {
-			if entries, err := files.ReadDir(ctx, dir); err == nil && len(entries) == 0 && !env.Check && !installed {
+		// The directories go too when nothing else is left in them and
+		// their software is gone, which left them for the module's files.
+		dirs := []string{nfsConfDir}
+		if !installed {
+			dirs = append(dirs, sambaDir)
+		}
+		if len(avahi) == 0 {
+			dirs = append(dirs, avahiServices, path.Dir(avahiServices))
+		}
+		for _, dir := range dirs {
+			if entries, err := files.ReadDir(ctx, dir); err == nil && len(entries) == 0 && !env.Check {
 				_ = files.Remove(ctx, dir)
 			}
 		}

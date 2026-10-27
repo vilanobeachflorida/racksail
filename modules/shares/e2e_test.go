@@ -66,8 +66,15 @@ func TestShareFlow(t *testing.T) {
 	if !te.active(t, webdavUnits[0]) || te.active(t, apacheUnit) {
 		t.Error("the WebDAV socket doesn't listen, or Debian's own Apache runs")
 	}
-	if got := te.openings(t); !slices.Equal(got, []uint16{445}) {
-		t.Errorf("the firewall opens %v, want SMB's port", got)
+	if got := te.openings(t); !slices.Equal(got, []uint16{445, wsdPort, mdnsPort, wsdHTTPPort}) {
+		t.Errorf("the firewall opens %v, want SMB's port and those the server is announced over", got)
+	}
+	// Macs and Windows find the server without anyone typing its address.
+	if !te.installed(t, "avahi-daemon") || !te.active(t, avahiUnit) || !strings.Contains(te.read(t, avahiServiceFile), "<type>_smb._tcp</type>") {
+		t.Error("Avahi doesn't announce the server's SMB service")
+	}
+	if !te.installed(t, "wsdd") || !te.active(t, wsddUnit) || te.active(t, debianWSDDUnit) {
+		t.Error("wsdd doesn't announce the server, or Debian's own wsdd runs")
 	}
 	vols, _ := te.storage.Volumes(ctx, te.Store, media)
 	if len(vols) != 1 || !strings.Contains(vols[0].Path, string(media)) {
@@ -167,8 +174,13 @@ func TestShareFlow(t *testing.T) {
 	if !strings.Contains(te.read(t, nfsConfFile), "vers3=n") {
 		t.Error("the NFS server serves version 3")
 	}
-	if got := te.openings(t); !slices.Equal(got, []uint16{445, 2049}) {
-		t.Errorf("the firewall opens %v, want SMB's and NFS's ports", got)
+	if got := te.openings(t); !slices.Equal(got, []uint16{445, 2049, wsdPort, mdnsPort, wsdHTTPPort}) {
+		t.Errorf("the firewall opens %v, want SMB's and NFS's ports and those the server is announced over", got)
+	}
+	// Every share of the pool is a directory of one filesystem, so the NFS
+	// server checks the files clients ask for are below the share.
+	if exp := te.read(t, exportFile(media)); !strings.Contains(exp, ",subtree_check,") {
+		t.Errorf("the export doesn't keep clients below the share:\n%s", exp)
 	}
 	if s = te.share(t, media); s.Status.NFS != host+":"+dir {
 		t.Errorf("NFS clients mount %q", s.Status.NFS)
@@ -219,6 +231,9 @@ func TestShareFlow(t *testing.T) {
 	if te.active(t, smbdUnit) || te.active(t, nfsUnit) || te.exists(system.UnitDir+"/"+webdavUnits[0]) {
 		t.Error("services run for shares that are gone")
 	}
+	if te.active(t, avahiUnit) || te.exists(avahiServiceFile) || te.exists(system.UnitDir+"/"+wsddUnit) {
+		t.Error("the server is still announced with no share to reach")
+	}
 	if got := te.openings(t); len(got) != 0 {
 		t.Errorf("the firewall still opens %v", got)
 	}
@@ -247,22 +262,24 @@ func signsIn(t *testing.T, te *testEnv, user, password string) bool {
 	return ok && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
-// Users made before any share is reached over SMB get their Samba accounts
-// with the first one, and a user who is turned off can't sign in.
+// Users made before any share is reached over SMB or WebDAV get their
+// Samba accounts and WebDAV sign-ins with the first one, and a user who is
+// turned off can't sign in.
 func TestUsersBeforeSamba(t *testing.T) {
 	te := newEnv(t)
 	server := store.ServerScope()
 	ann, docs := store.NewID("shuser"), store.NewID("share")
 	te.apply(t, "Add ann", create(t, User.Name(), ann, server, UserSpec{Name: "ann"}, map[string]string{"password": "first pass"}))
-	if te.installed(t, "samba") {
-		t.Fatal("a share user installed Samba")
+	if te.installed(t, "samba") || te.installed(t, "apache2") {
+		t.Fatal("a share user installed Samba or Apache")
+	}
+	te.apply(t, "Share Docs", create(t, Share.Name(), docs, server, ShareSpec{Name: "Docs", Protocols: Protocols{SMB: true, WebDAV: true},
+		Access: []Grant{{User: ann, Access: AccessWrite}}}, nil))
+	if !strings.Contains(te.read(t, simPassdb), unixUser("ann")+":U:first pass") {
+		t.Errorf("ann has no Samba account:\n%s", te.read(t, simPassdb))
 	}
 	if !signsIn(t, te, "ann", "first pass") {
 		t.Error("ann can't sign in over WebDAV")
-	}
-	te.apply(t, "Share Docs", create(t, Share.Name(), docs, server, ShareSpec{Name: "Docs", Access: []Grant{{User: ann, Access: AccessWrite}}}, nil))
-	if !strings.Contains(te.read(t, simPassdb), unixUser("ann")+":U:first pass") {
-		t.Errorf("ann has no Samba account:\n%s", te.read(t, simPassdb))
 	}
 	u := te.user(t, ann)
 	u.Spec.Disabled = true
@@ -270,6 +287,43 @@ func TestUsersBeforeSamba(t *testing.T) {
 	if !strings.Contains(te.read(t, simPassdb), unixUser("ann")+":D:") || signsIn(t, te, "ann", "first pass") {
 		t.Error("ann can still sign in")
 	}
+}
+
+// A password Samba or the WebDAV server can't take is refused in the
+// preview, before anything is made, from the API, the CLI or the
+// assistant alike.
+func TestPasswordsChecked(t *testing.T) {
+	te := newEnv(t)
+	server := store.ServerScope()
+	te.apply(t, "Share Docs", create(t, Share.Name(), "", server, ShareSpec{Name: "Docs", Protocols: Protocols{SMB: true, WebDAV: true}}, nil))
+	for name, pw := range map[string]string{
+		"short":       "seven77",
+		"long":        strings.Repeat("x", 73),
+		"multibyte":   strings.Repeat("é", 37),
+		"two lines":   "first line\nsecond",
+		"a tab in it": "tab\tbetween",
+	} {
+		id := store.NewID("shuser")
+		err := te.refused(t, create(t, User.Name(), id, server, UserSpec{Name: "dana"}, map[string]string{"password": pw}))
+		if !hasField(err, ErrBadPassword) {
+			t.Errorf("a %s password: %v", name, err)
+		}
+		if _, lookErr := te.Machine.Backend().Users.LookupUser(context.Background(), unixUser("dana")); lookErr == nil {
+			t.Fatalf("a %s password made dana's Linux user", name)
+		}
+	}
+	dana := store.NewID("shuser")
+	te.apply(t, "Add dana", create(t, User.Name(), dana, server, UserSpec{Name: "dana"}, map[string]string{"password": strings.Repeat("é", 36)}))
+	if !signsIn(t, te, "dana", strings.Repeat("é", 36)) {
+		t.Error("dana can't sign in with a password of 72 bytes")
+	}
+	u := te.user(t, dana)
+	if err := te.refused(t, change(t, User.Name(), dana, u.Spec, map[string]string{"password": "short"})); !hasField(err, ErrBadPassword) {
+		t.Errorf("a short new password: %v", err)
+	}
+	// Other changes leave the password as it is, unchecked.
+	u.Spec.FullName = "Dana"
+	te.apply(t, "Name dana", change(t, User.Name(), dana, u.Spec, nil))
 }
 
 // An account's shares are its own people's, and never reached over NFS,
@@ -299,7 +353,9 @@ func TestAccountShares(t *testing.T) {
 	}
 }
 
-// What a share asks of its pool is checked before anything happens.
+// What a share asks of its pool is checked before anything happens:
+// snapshots need a pool of Btrfs subvolumes or ZFS datasets that is
+// writable, and a volume of its own rather than a folder taken in place.
 func TestPoolChecks(t *testing.T) {
 	zfs := capabilities.StoragePool{ID: store.NewID("pool"), Name: "deep", Type: "zfs", Mount: "/mnt/racksail/deep",
 		SizeBytes: 1 << 40, FreeBytes: 1 << 40, Default: true, Snapshots: true, Quotas: true, Healthy: true}
@@ -317,7 +373,7 @@ func TestPoolChecks(t *testing.T) {
 		spec ShareSpec
 		want *i18n.Def
 	}{
-		{"snapshots on ZFS", ShareSpec{Name: "A", Snapshots: Snapshots{Enabled: true}}, ErrNoSnapshots},
+		{"snapshots on a parity pool", ShareSpec{Name: "A", Pool: parity.ID, Snapshots: Snapshots{Enabled: true}}, ErrNoSnapshots},
 		{"a quota without quotas", ShareSpec{Name: "B", Pool: parity.ID, QuotaBytes: 1 << 30}, ErrNoQuotas},
 		{"a read-only pool", ShareSpec{Name: "C", Pool: adopted.ID}, ErrPoolReadOnly},
 	} {
@@ -325,9 +381,55 @@ func TestPoolChecks(t *testing.T) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
-	te.apply(t, "Share on ZFS", create(t, Share.Name(), "", server, ShareSpec{Name: "D", QuotaBytes: 1 << 30}, nil))
+	te.apply(t, "Snapshots on ZFS", create(t, Share.Name(), "", server, ShareSpec{Name: "D", QuotaBytes: 1 << 30,
+		Snapshots: Snapshots{Enabled: true}}, nil))
 	te.apply(t, "Snapshots on the array", create(t, Share.Name(), "", server, ShareSpec{Name: "E", Pool: md.ID,
 		Snapshots: Snapshots{Enabled: true}}, nil))
+
+	// Folders a migration takes in place are directories, not volumes of
+	// their own, and the read-only pool's take no snapshots until it is
+	// made writable.
+	ctx := context.Background()
+	import1 := func(name, dir string) store.ID {
+		t.Helper()
+		makeShareDir(t, te.local(), dir)
+		plan, err := (&archive{m: te.m}).Import(ctx, te.Store, capabilities.ArchiveImport{
+			Scope: server, Source: capabilities.ArchiveSource{Product: "unraid"},
+			Items: []capabilities.ArchiveItem{{Type: capabilities.ItemShare, Key: shareKey(name), Title: name,
+				Share: &capabilities.ShareItem{Name: name, Protocols: []string{"smb"}},
+				Data:  []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}},
+			Data: []capabilities.ImportData{{Item: shareKey(name), Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar,
+				Path: dir, Unpacked: true, InPlace: true}},
+		})
+		if err != nil || len(plan.Skipped) > 0 {
+			t.Fatalf("importing %s: %+v, %v", name, plan, err)
+		}
+		te.apply(t, "Import "+name, plan.Changes...)
+		id := plan.IDs[shareKey(name)]
+		te.makeVolumes(t, id)
+		return id
+	}
+	for _, c := range []struct {
+		name, dir string
+		want      *i18n.Def
+	}{
+		{"Kept", "/mnt/racksail/mirror/Kept", ErrSnapshotsInPlace},
+		{"Frozen", "/mnt/racksail/old/Frozen", ErrSnapshotsReadOnly},
+	} {
+		id := import1(c.name, c.dir)
+		s := te.share(t, id)
+		if s.Status.SnapshotsBy != "" {
+			t.Errorf("%s takes snapshots as %q", c.name, s.Status.SnapshotsBy)
+		}
+		spec := s.Spec
+		spec.Snapshots = Snapshots{Enabled: true}
+		if err := te.refused(t, change(t, Share.Name(), id, spec, nil)); !c.want.Is(err) {
+			t.Errorf("snapshots of %s: %v", c.name, err)
+		}
+		if err := te.refused(t, action(Share.Name(), id, actionSnapshot, nil)); !c.want.Is(err) {
+			t.Errorf("a snapshot of %s now: %v", c.name, err)
+		}
+	}
 }
 
 func hasField(err error, def *i18n.Def) bool {

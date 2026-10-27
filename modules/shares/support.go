@@ -126,15 +126,17 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 			}
 			return nil
 		}},
-		{Name: "samba", Check: m.serviceRuns(smb, smbdUnit, "Samba")},
-		{Name: "nfs", Check: m.serviceRuns(nfs, nfsUnit, "The NFS server")},
-		{Name: "webdav", Check: m.serviceRuns(webdav, webdavUnits[0], "The WebDAV server")},
+		{Name: "samba", Check: m.serviceRuns(smb, nil, smbdUnit, "Samba")},
+		{Name: "nfs", Check: m.serviceRuns(nfs, nil, nfsUnit, "The NFS server")},
+		{Name: "webdav", Check: m.serviceRuns(webdav, nil, webdavUnits[0], "The WebDAV server")},
+		{Name: "bonjour", Check: m.serviceRuns(smb, settings.announceMacs, avahiUnit, "Avahi, which announces the shares to Macs,")},
+		{Name: "wsdd", Check: m.serviceRuns(smb, settings.announceWindows, wsddUnit, "wsdd, which announces the server to Windows,")},
 	}
 }
 
 // serviceRuns checks that a service runs while a share is reached over
-// it.
-func (m *Module) serviceRuns(protocol func(Protocols) bool, unit, what string) func(ctx context.Context, svc *modules.Services) error {
+// it, and the settings, when wanted says so, want it.
+func (m *Module) serviceRuns(protocol func(Protocols) bool, wanted func(settings) bool, unit, what string) func(ctx context.Context, svc *modules.Services) error {
 	return func(ctx context.Context, svc *modules.Services) error {
 		used := false
 		if err := each(ctx, svc.Store, Share, func(s *store.Object[ShareSpec, ShareStatus]) error {
@@ -142,6 +144,12 @@ func (m *Module) serviceRuns(protocol func(Protocols) bool, unit, what string) f
 			return nil
 		}); err != nil || !used || svc.Agent == nil {
 			return err
+		}
+		if wanted != nil {
+			set, err := moduleSettings(ctx, svc.Store)
+			if err != nil || !wanted(set) {
+				return err
+			}
 		}
 		st, err := agent.UnitStatus.Call(ctx, svc.Agent, agent.UnitStatusInput{Name: unit}, agent.CallOptions{})
 		if err != nil {
@@ -158,7 +166,7 @@ func (m *Module) serviceRuns(protocol func(Protocols) bool, unit, what string) f
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
 		{Kind: Share.Name(), Description: "A folder shared over SMB (Windows, macOS, Linux, phones), NFS (Unix machines on the network; the server's own shares only) " +
-			"or WebDAV (through the edge with HTTPS). Its data is a volume in a storage pool, so it has a quota and, on a Btrfs pool, snapshots. " +
+			"or WebDAV (through the edge with HTTPS). Its data is a volume in a storage pool, so it has a quota and, on a Btrfs or ZFS pool, snapshots. " +
 			"access gives share users and share groups read or write; guest lets people in without signing in; readOnly lets nobody change files. " +
 			"timeMachine makes it a backup destination for Macs; recycleBin keeps files deleted over SMB for keepDays. listSharesPools lists the pools.",
 			Examples: []string{"Share a folder called Media over SMB for the family group to read", "Make a Time Machine share for alice with a 1 TB limit",
@@ -168,7 +176,8 @@ func (m *Module) Hints() []modules.Hint {
 		{Kind: Share.Name(), Action: actionEmptyRecycle, Description: "Removes files from the share's recycle bin for good: all of them, or those deleted at least olderThanDays ago.",
 			Examples: []string{"Empty the recycle bin of Media", "Remove what was deleted from Documents more than a month ago"}},
 		{Kind: User.Name(), Description: "Someone who signs in to shares over SMB and WebDAV with a name and password, never to the panel or the server. " +
-			"Set a password with the password secret; disabled keeps them out without removing them; groups puts them in share groups.",
+			"Set a password of 8 characters to 72 bytes, on one line, with the password secret; disabled keeps them out without removing them; " +
+			"groups puts them in share groups.",
 			Examples: []string{"Add a share user bob in the family group", "Turn off the share user carol", "Set a new password for alice"}},
 		{Kind: Group.Name(), Description: "Share users given access to shares together; a share's access can name the group instead of each member.",
 			Examples: []string{"Make a share group called family", "Give the family group write access to Photos"}},
@@ -191,10 +200,13 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	switch {
 	case req.To == modules.StateOn:
 		for _, s := range []struct {
-			protocol func(Protocols) bool
-			unit     string
-		}{{smb, smbdUnit}, {nfs, nfsUnit}, {webdav, webdavUnits[0]}} {
-			if w.uses(s.protocol) {
+			used bool
+			unit string
+		}{
+			{w.uses(smb), smbdUnit}, {w.uses(nfs), nfsUnit}, {w.uses(webdav), webdavUnits[0]},
+			{w.uses(smb) && w.Settings.announceMacs(), avahiUnit}, {w.uses(smb) && w.Settings.announceWindows(), wsddUnit},
+		} {
+			if s.used {
 				steps = append(steps,
 					agent.EnableUnits.Step(agent.UnitsInput{Names: []string{s.unit}}),
 					agent.StartUnit.Step(agent.UnitInput{Name: s.unit}))
@@ -202,16 +214,25 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 		}
 		return reconcile.Plan{Steps: steps}, nil
 	case !req.Remove:
-		return reconcile.Plan{Steps: []agent.Step{StopServices.Titled("Stop the services shares use", UnitsInput{
-			Units: append([]string{smbdUnit, nmbdUnit, nfsUnit}, webdavUnits...),
-		})}}, nil
+		// The shares stop being announced with them; Avahi keeps running
+		// while another module uses it.
+		units := append([]string{smbdUnit, nmbdUnit, nfsUnit, wsddUnit}, webdavUnits...)
+		if _, shared := req.Shared.Unit(avahiUnit); !shared {
+			units = append(units, avahiUnit, avahiSocketUnit)
+		}
+		return reconcile.Plan{Steps: []agent.Step{
+			RemoveBonjour.Titled("Stop announcing the shares to Macs", agent.Empty{}),
+			StopServices.Titled("Stop the services shares use", UnitsInput{Units: units}),
+		}}, nil
 	}
 	for _, name := range webdavUnits {
 		steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: name}))
 	}
 	steps = append(steps,
-		RemoveWebDAV.Titled("Remove the WebDAV server's configuration and sign-ins", agent.Empty{}),
+		RemoveWebDAV.Titled("Remove the WebDAV server's configuration and sign-ins", RemoveWebDAVInput{SignIns: true}),
 		agent.DeleteUser.Step(agent.DeleteUserInput{Name: webdavUser}),
+		agent.RemoveUnit.Step(agent.UnitInput{Name: wsddUnit}),
+		agent.DeleteUser.Step(agent.DeleteUserInput{Name: wsddUser}),
 	)
 	// The Linux users and groups go even when the data stays: they are
 	// made again from the share users and groups that are kept, and the

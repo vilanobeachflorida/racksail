@@ -1,0 +1,174 @@
+package shares
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+func TestRenderAnnouncements(t *testing.T) {
+	golden(t, "bonjour/server.service", renderBonjour(nil))
+	golden(t, "bonjour/time-machine.service", renderBonjour([]string{"Backups", "Laptops"}))
+	unit, err := wsddUnitFile("HOME")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "racksail-wsdd.service", unit)
+	if def, err := wsddUnitFile(""); err != nil || !strings.Contains(string(def), "--workgroup WORKGROUP") {
+		t.Errorf("without a workgroup wsdd announces %s, %v", def, err)
+	}
+}
+
+// Macs are told of the Time Machine shares they may back up to; hidden
+// ones stay out of the announcement as they do of the browse list.
+func TestBonjourShares(t *testing.T) {
+	w := homeWorld()
+	if got := w.bonjourShares(); len(got) != 0 {
+		t.Errorf("a hidden Time Machine share is announced: %v", got)
+	}
+	w.Shares[1].Spec.Hidden = false
+	w.Shares = append(w.Shares, shareView{ID: "share_01k7000000000000000000000007", Path: tankShares + "share_laptops/data", Spec: ShareSpec{
+		Name: "Laptops", Protocols: Protocols{SMB: true}, TimeMachine: TimeMachine{Enabled: true},
+	}})
+	if got := w.bonjourShares(); !slices.Equal(got, []string{"Laptops", "TimeMachine"}) {
+		t.Errorf("the Time Machine shares announced = %v", got)
+	}
+	for _, bad := range []BonjourInput{
+		{TimeMachine: []string{"Back ups"}},
+		{TimeMachine: []string{"Laptops", "laptops"}},
+		{TimeMachine: []string{"x</txt-record>"}},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+}
+
+// Avahi gets the module's service and reads it again once it changes;
+// wsdd's unit names the workgroup, and wsdd starts again when it changes.
+func TestAnnouncingOps(t *testing.T) {
+	ctx := context.Background()
+	m, c := newSim(t)
+	install(t, c, "avahi-daemon", "wsdd")
+	in := BonjourInput{TimeMachine: []string{"Backups"}}
+	for i, want := range []bool{true, false} {
+		res, err := ApplyBonjour.Call(ctx, c, in, agent.CallOptions{})
+		if err != nil || res.Changed != want {
+			t.Fatalf("announcing %d = %+v, %v", i, res, err)
+		}
+	}
+	got, err := m.Backend().Files.ReadFile(ctx, avahiServiceFile, 0)
+	if err != nil || !strings.Contains(string(got), "dk0=adVN=Backups,adVF=0x82") {
+		t.Fatalf("Avahi's service = %s, %v", got, err)
+	}
+	for i, want := range []bool{true, false} {
+		res, err := RemoveBonjour.Call(ctx, c, agent.Empty{}, agent.CallOptions{})
+		if err != nil || res.Changed != want {
+			t.Fatalf("removing %d = %+v, %v", i, res, err)
+		}
+	}
+
+	steps := []agent.Step{
+		agent.EnsureUser.Step(agent.EnsureUserInput{Name: wsddUser, System: true, Locked: true, Home: "/nonexistent"}),
+		ApplyWSDD.Step(WSDDInput{Workgroup: "HOME"}),
+		agent.StartUnit.Step(agent.UnitInput{Name: wsddUnit}),
+	}
+	if _, err := agent.Execute(ctx, c, steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := ApplyWSDD.Call(ctx, c, WSDDInput{Workgroup: "HOME"}, agent.CallOptions{}); err != nil || again.Changed {
+		t.Errorf("the same workgroup again = %+v, %v", again, err)
+	}
+	res, err := ApplyWSDD.Call(ctx, c, WSDDInput{Workgroup: "OFFICE"}, agent.CallOptions{})
+	if err != nil || !slices.ContainsFunc(res.Effects, func(e system.Effect) bool { return e.Action == "restart" && e.Target == wsddUnit }) {
+		t.Errorf("a new workgroup = %+v, %v; wsdd starts again with it", res, err)
+	}
+	unit, err := m.Backend().Units.ReadUnit(ctx, wsddUnit)
+	if err != nil || !strings.Contains(string(unit), "--workgroup OFFICE") {
+		t.Errorf("wsdd's unit = %s, %v", unit, err)
+	}
+	if (WSDDInput{Workgroup: "-x --chroot /"}).Validate() == nil {
+		t.Error("a workgroup that is an option was accepted")
+	}
+}
+
+// setSettings changes the module's settings, as its settings page does.
+func (te *testEnv) setSettings(t *testing.T, set map[string]any) {
+	t.Helper()
+	ctx := context.Background()
+	id := mustResource(t, te)
+	mod, err := modules.Kind.Get(ctx, te.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := mod.Spec
+	spec.Settings = set
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.apply(t, "The shares' settings", changeset.Change{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: raw})
+}
+
+// Both announcements are on unless the settings turn them off, which
+// stops what announces the server and closes its ports.
+func TestAnnouncingSettings(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	backups := store.NewID("share")
+	alice := store.NewID("shuser")
+	te.apply(t, "Backups",
+		create(t, User.Name(), alice, store.ServerScope(), UserSpec{Name: "alice"}, map[string]string{"password": "correct horse"}),
+		create(t, Share.Name(), backups, store.ServerScope(), ShareSpec{Name: "Backups", Protocols: Protocols{SMB: true},
+			Access: []Grant{{User: alice, Access: AccessWrite}}, TimeMachine: TimeMachine{Enabled: true}}, nil))
+	te.makeVolumes(t, backups)
+	if service := te.read(t, avahiServiceFile); !strings.Contains(service, "<type>_adisk._tcp</type>") || !strings.Contains(service, "adVN=Backups") {
+		t.Errorf("Macs aren't told of the Time Machine share:\n%s", service)
+	}
+	unit, err := te.Machine.Backend().Units.ReadUnit(ctx, wsddUnit)
+	if err != nil || !strings.Contains(string(unit), "--workgroup WORKGROUP") {
+		t.Errorf("wsdd's unit = %s, %v", unit, err)
+	}
+
+	reconcileShares := func() {
+		t.Helper()
+		if err := te.Runner.Reconcile(ctx, backups, nil); err != nil {
+			t.Fatal(err)
+		}
+		te.Settle(t)
+	}
+	te.setSettings(t, map[string]any{"mdns": false, "workgroup": "HOME"})
+	reconcileShares()
+	if te.active(t, avahiUnit) || te.exists(avahiServiceFile) {
+		t.Error("Avahi still announces the shares")
+	}
+	if got := te.openings(t); !slices.Equal(got, []uint16{445, wsdPort, wsdHTTPPort}) {
+		t.Errorf("with Bonjour off the firewall opens %v", got)
+	}
+	if unit, _ := te.Machine.Backend().Units.ReadUnit(ctx, wsddUnit); !strings.Contains(string(unit), "--workgroup HOME") || !te.active(t, wsddUnit) {
+		t.Errorf("wsdd doesn't announce the server in the new workgroup:\n%s", unit)
+	}
+
+	te.setSettings(t, map[string]any{"mdns": true, "wsDiscovery": false})
+	reconcileShares()
+	if !te.active(t, avahiUnit) || !te.exists(avahiServiceFile) {
+		t.Error("Avahi doesn't announce the shares again")
+	}
+	if te.exists(system.UnitDir+"/"+wsddUnit) || te.active(t, wsddUnit) {
+		t.Error("wsdd still announces the server")
+	}
+	if _, err := te.Machine.Backend().Users.LookupUser(ctx, wsddUser); err == nil {
+		t.Error("wsdd's user is still there")
+	}
+	if got := te.openings(t); !slices.Equal(got, []uint16{445, mdnsPort}) {
+		t.Errorf("with WS-Discovery off the firewall opens %v", got)
+	}
+}

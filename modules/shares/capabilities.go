@@ -40,10 +40,25 @@ func unitsOf(s ShareSpec) []string {
 	return out
 }
 
+// announcersOf are the services that announce the server while shares
+// are reached over SMB, as the settings want them.
+func announcersOf(set settings) []string {
+	var out []string
+	if set.announceMacs() {
+		out = append(out, avahiUnit)
+	}
+	if set.announceWindows() {
+		out = append(out, wsddUnit)
+	}
+	return out
+}
+
 // Targets implements capabilities.MonitoringTargets: every share, with the
-// services that serve it.
+// services that serve it, and the services that announce the server while
+// a share is reached over SMB.
 func (t *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabilities.MonitoringTarget, error) {
 	var out []capabilities.MonitoringTarget
+	overSMB := false
 	err := each(ctx, rd, Share, func(s *store.Object[ShareSpec, ShareStatus]) error {
 		target := capabilities.MonitoringTarget{Name: s.Spec.Name, Resource: s.ID, Kind: Share.Name(), Scope: s.Scope, Units: unitsOf(s.Spec)}
 		for _, u := range target.Units {
@@ -52,10 +67,25 @@ func (t *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabiliti
 		if s.Status.Volume != "" {
 			target.DependsOn = []store.ID{s.Status.Volume}
 		}
+		overSMB = overSMB || s.Spec.Protocols.SMB
 		out = append(out, target)
 		return nil
 	})
-	return out, err
+	if err != nil || !overSMB {
+		return out, err
+	}
+	set, err := moduleSettings(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
+	if units := announcersOf(set); len(units) > 0 {
+		target := capabilities.MonitoringTarget{Name: "Announcing the shares", Scope: store.ServerScope(), Units: units}
+		for _, u := range units {
+			target.Checks = append(target.Checks, reconcile.HealthCheck{Name: u + " runs", Type: reconcile.CheckUnit, Target: u})
+		}
+		out = append(out, target)
+	}
+	return out, nil
 }
 
 // Collect implements capabilities.MonitoringTargets: what each share takes
@@ -86,6 +116,15 @@ func (t *monitoring) Collect(ctx context.Context) ([]capabilities.MetricSample, 
 	if err != nil {
 		return nil, err
 	}
+	if used[smbdUnit] {
+		set, err := moduleSettings(ctx, svc.Store)
+		if err != nil {
+			return nil, err
+		}
+		for _, u := range announcersOf(set) {
+			used[u] = true
+		}
+	}
 	users := 0
 	if err := each(ctx, svc.Store, User, func(*store.Object[UserSpec, UserStatus]) error { users++; return nil }); err != nil {
 		return nil, err
@@ -109,14 +148,15 @@ func (t *monitoring) Collect(ctx context.Context) ([]capabilities.MetricSample, 
 type archive struct{ m *Module }
 
 // Kinds implements capabilities.AccountArchive.
-func (a *archive) Kinds() []string { return []string{User.Name(), Share.Name()} }
+func (a *archive) Kinds() []string { return []string{User.Name(), Group.Name(), Share.Name()} }
 
 // Types implements capabilities.AccountArchive.
 func (a *archive) Types() []capabilities.ItemType {
-	return []capabilities.ItemType{capabilities.ItemShareUser, capabilities.ItemShare}
+	return []capabilities.ItemType{capabilities.ItemShareUser, capabilities.ItemShareGroup, capabilities.ItemShare}
 }
 
 func userKey(name string) string  { return "share_user:" + name }
+func groupKey(name string) string { return "share_group:" + name }
 func shareKey(name string) string { return "share:" + strings.ToLower(name) }
 
 // protocolNames are a share's protocols as archives name them.
@@ -135,7 +175,8 @@ func protocolNames(p Protocols) []string {
 }
 
 // Export implements capabilities.AccountArchive: a share user is an item
-// with their password; a share an item with who may reach it and its files.
+// with their password; a share group an item with its members; a share an
+// item with the users and groups who may reach it, and its files.
 func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
 	switch r.Kind {
 	case User.Name():
@@ -158,6 +199,24 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 			}
 		}
 		return export, nil
+	case Group.Name():
+		g, err := Group.Decode(r)
+		if err != nil {
+			return capabilities.ArchiveExport{}, err
+		}
+		item := &capabilities.ShareGroupItem{Name: g.Spec.Name}
+		if err := each(ctx, rd, User, func(u *store.Object[UserSpec, UserStatus]) error {
+			if u.Scope == g.Scope && slices.Contains(u.Spec.Groups, g.ID) {
+				item.Members = append(item.Members, userKey(u.Spec.Name))
+			}
+			return nil
+		}); err != nil {
+			return capabilities.ArchiveExport{}, err
+		}
+		slices.Sort(item.Members)
+		return capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{{
+			Type: capabilities.ItemShareGroup, Key: groupKey(g.Spec.Name), Title: g.Spec.Name, Resource: g.ID, ShareGroup: item,
+		}}}, nil
 	case Share.Name():
 		s, err := Share.Decode(r)
 		if err != nil {
@@ -169,17 +228,26 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 			Guest: s.Spec.guest() != GuestOff, TimeMachine: s.Spec.TimeMachine.Enabled,
 		}
 		for _, g := range s.Spec.Access {
-			if g.User == "" {
-				continue
+			switch {
+			case g.User != "":
+				u, err := User.Get(ctx, rd, g.User)
+				if err != nil {
+					continue
+				}
+				if item.Users == nil {
+					item.Users = map[string]string{}
+				}
+				item.Users[userKey(u.Spec.Name)] = g.Access
+			case g.Group != "":
+				grp, err := Group.Get(ctx, rd, g.Group)
+				if err != nil {
+					continue
+				}
+				if item.Groups == nil {
+					item.Groups = map[string]string{}
+				}
+				item.Groups[groupKey(grp.Spec.Name)] = g.Access
 			}
-			u, err := User.Get(ctx, rd, g.User)
-			if err != nil {
-				continue
-			}
-			if item.Users == nil {
-				item.Users = map[string]string{}
-			}
-			item.Users[userKey(u.Spec.Name)] = g.Access
 		}
 		export := capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{{
 			Type: capabilities.ItemShare, Key: key, Title: s.Spec.Name, Resource: s.ID, Share: item,
@@ -258,16 +326,23 @@ func randomPassword() (string, error) {
 
 // Import implements capabilities.AccountArchive: share users come back
 // with their passwords, or turned off with new ones until someone sets
-// theirs; shares come back with who may reach them, in the default pool,
-// and their files are put in place once their volumes are made.
+// theirs, in the groups that come back with them; shares come back with
+// the users and groups who may reach them, in the default pool, and their
+// files are put in place once their volumes are made.
 func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
 	if err := req.Validate(); err != nil {
 		return capabilities.ArchivePlan{}, err
 	}
 	plan := capabilities.ArchivePlan{IDs: map[string]store.ID{}}
-	takenUsers, takenShares := map[string]bool{}, map[string]bool{}
+	takenUsers, takenGroups, takenShares := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	if err := each(ctx, rd, User, func(o *store.Object[UserSpec, UserStatus]) error {
 		takenUsers[o.Spec.Name] = true
+		return nil
+	}); err != nil {
+		return plan, err
+	}
+	if err := each(ctx, rd, Group, func(o *store.Object[GroupSpec, GroupStatus]) error {
+		takenGroups[o.Spec.Name] = true
 		return nil
 	}); err != nil {
 		return plan, err
@@ -277,6 +352,38 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 		return nil
 	}); err != nil {
 		return plan, err
+	}
+	// Groups are made first, so their members are made in them.
+	memberOf := map[string][]store.ID{}
+	for _, it := range req.Items {
+		if it.Type != capabilities.ItemShareGroup {
+			continue
+		}
+		base := userNameFor(it.ShareGroup.Name)
+		if !groupNamePattern.MatchString(base) {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: it.ShareGroup.Name + " can't be a share group's name here"})
+			continue
+		}
+		name := freeName(base, 17, func(n string) bool { return takenGroups[n] })
+		takenGroups[name] = true
+		spec := GroupSpec{Name: name}
+		// An archive Racksail made says who the group is for.
+		if r, ok := req.Resources[it.Resource]; ok && r.Kind == Group.Name() {
+			var old GroupSpec
+			if json.Unmarshal(r.Spec, &old) == nil && len(checkGroup(GroupSpec{Name: name, Description: old.Description})) == 0 && len(old.Description) <= 200 {
+				spec.Description = old.Description
+			}
+		}
+		id := store.NewID(Group.Info().Prefix)
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			return plan, err
+		}
+		plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Group.Name(), ID: id, Scope: req.Scope, Spec: raw})
+		plan.IDs[it.Key] = id
+		for _, m := range it.ShareGroup.Members {
+			memberOf[m] = append(memberOf[m], id)
+		}
 	}
 	var storage capabilities.StorageAllocation
 	for _, it := range req.Items {
@@ -289,12 +396,12 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			}
 			name := freeName(base, 17, func(n string) bool { return takenUsers[n] || slices.Contains(reservedUserNames, n) })
 			takenUsers[name] = true
-			spec := UserSpec{Name: name}
+			spec := UserSpec{Name: name, Groups: memberOf[it.Key]}
 			if it.Title != "" && it.Title != it.ShareUser.Username && !strings.ContainsAny(it.Title, "\r\n:") && len(it.Title) <= 100 {
 				spec.FullName = it.Title
 			}
 			pw, ok := req.Secret(it.Key, "spec.password")
-			if !ok || pw == "" || len(pw) > 72 || strings.ContainsAny(pw, "\r\n\x00") {
+			if !ok || checkPassword(pw) != nil {
 				// Without its password the user waits, turned off, for
 				// someone to set one.
 				generated, err := randomPassword()
@@ -383,20 +490,24 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 				}
 			}
 			spec.TimeMachine.Enabled = si.TimeMachine && !spec.ReadOnly && spec.Guest == GuestOff
-			for _, key := range slices.Sorted(maps.Keys(si.Users)) {
-				uid, ok := plan.IDs[key]
-				if !ok {
-					uid, ok = req.IDs[key]
+			grant := func(who map[string]string, to func(store.ID, string) Grant) {
+				for _, key := range slices.Sorted(maps.Keys(who)) {
+					id, ok := plan.IDs[key]
+					if !ok {
+						id, ok = req.IDs[key]
+					}
+					if !ok {
+						continue
+					}
+					access := AccessRead
+					if who[key] == AccessWrite {
+						access = AccessWrite
+					}
+					spec.Access = append(spec.Access, to(id, access))
 				}
-				if !ok {
-					continue
-				}
-				access := AccessRead
-				if si.Users[key] == AccessWrite {
-					access = AccessWrite
-				}
-				spec.Access = append(spec.Access, Grant{User: uid, Access: access})
 			}
+			grant(si.Users, func(id store.ID, access string) Grant { return Grant{User: id, Access: access} })
+			grant(si.Groups, func(id store.ID, access string) Grant { return Grant{Group: id, Access: access} })
 			raw, err := json.Marshal(spec)
 			if err != nil {
 				return plan, err

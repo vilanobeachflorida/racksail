@@ -22,6 +22,19 @@ import (
 const simPassdb = "/var/lib/samba/private/passdb.tdb"
 
 func init() {
+	// Avahi and wsdd as Debian 13 ships them: Avahi's daemon runs as a user
+	// of its own and reads the services in /etc/avahi/services, and wsdd's
+	// package starts a wsdd of its own, which the module keeps stopped.
+	sim.RegisterPackage("avahi-daemon", sim.PackageInfo{
+		Version: "0.8-16", DownloadBytes: 90 << 10, InstalledBytes: 1 << 20,
+		Units: []string{avahiUnit, avahiSocketUnit},
+		Users: []sim.PackageUser{{Name: "avahi", Home: "/run/avahi-daemon"}},
+		Dirs:  []string{"/etc/avahi", avahiServices},
+	})
+	sim.RegisterPackage("wsdd", sim.PackageInfo{
+		Version: "2:0.8-2", DownloadBytes: 40 << 10, InstalledBytes: 150 << 10,
+		Units: []string{debianWSDDUnit},
+	})
 	sim.RegisterProgram(testparmPath, simTestparm)
 	sim.RegisterProgram(smbcontrolPath, simServiceControl("samba", smbdUnit))
 	sim.RegisterProgram(exportfsPath, simServiceControl("nfs-kernel-server", nfsUnit))

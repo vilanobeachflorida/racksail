@@ -9837,6 +9837,23 @@
         ],
         "type": "object"
       },
+      "SharesBonjourInput": {
+        "additionalProperties": false,
+        "properties": {
+          "timeMachine": {
+            "description": "The shares Macs back up to with Time Machine, which are announced as backup disks",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SharesExportInput": {
         "additionalProperties": false,
         "properties": {
@@ -9960,6 +9977,23 @@
         ],
         "type": "object"
       },
+      "SharesInspectInput": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "description": "The ZFS dataset mounted at the share's directory, whose snapshots are the share's",
+            "type": "string"
+          },
+          "path": {
+            "description": "The share's directory on the data disks",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
       "SharesNFSClient": {
         "additionalProperties": false,
         "properties": {
@@ -10061,6 +10095,16 @@
           "bytes",
           "changed"
         ],
+        "type": "object"
+      },
+      "SharesRemoveWebDAVInput": {
+        "additionalProperties": false,
+        "properties": {
+          "signIns": {
+            "description": "Remove the share users' sign-ins and groups as well as the configuration",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "SharesSambaConfigInput": {
@@ -10288,6 +10332,16 @@
         ],
         "type": "object"
       },
+      "SharesWSDDInput": {
+        "additionalProperties": false,
+        "properties": {
+          "workgroup": {
+            "description": "The workgroup Windows computers see the server in; WORKGROUP when left out",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SharesWebDAVConfigInput": {
         "additionalProperties": false,
         "properties": {
@@ -10300,6 +10354,46 @@
         "required": [
           "config"
         ],
+        "type": "object"
+      },
+      "SharesWebDAVGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "description": "The names of its members who may sign in",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The group's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "members"
+        ],
+        "type": "object"
+      },
+      "SharesWebDAVGroupsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "description": "The share groups and their members who may sign in",
+            "items": {
+              "$ref": "#/components/schemas/SharesWebDAVGroup"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "SharesWebDAVUserInput": {
@@ -10337,6 +10431,25 @@
         },
         "required": [
           "user"
+        ],
+        "type": "object"
+      },
+      "SharesWebDAVUsersInput": {
+        "additionalProperties": false,
+        "properties": {
+          "users": {
+            "description": "The share users, with their passwords",
+            "items": {
+              "$ref": "#/components/schemas/SharesWebDAVUserInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "users"
         ],
         "type": "object"
       },
@@ -39119,9 +39232,122 @@
         ]
       }
     },
+    "/v1/ops/shares.ApplyBonjour": {
+      "post": {
+        "description": "Writes the service Avahi announces over Bonjour: the server's SMB service, the model Macs draw it as and the shares Time Machine backs up to, and has Avahi read it again when it runs. Nothing happens when the file already says the same.",
+        "operationId": "shares.ApplyBonjour",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesBonjourInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Announce the shares to Macs",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/v1/ops/shares.ApplyExport": {
       "post": {
-        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same.",
+        "description": "Writes the share's file under /etc/exports.d, rendered from its clients: each an address or network, read-only or not, whose users act as nobody in the shares' group unless asked otherwise, and has the NFS server read every export again. Unless the share is a filesystem of its own, the NFS server checks that each file a client asks for is below the share. A share whose directory isn't there yet isn't exported until it is. Nothing happens when the file already says the same.",
         "operationId": "shares.ApplyExport",
         "parameters": [
           {
@@ -39458,6 +39684,119 @@
         ]
       }
     },
+    "/v1/ops/shares.ApplyWSDD": {
+      "post": {
+        "description": "Installs the unit that runs wsdd, which announces the server to Windows computers with WS-Discovery in the workgroup given, sandboxed as its own user, and restarts it when it runs and the unit changed. It doesn't start it.",
+        "operationId": "shares.ApplyWSDD",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesWSDDInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set up announcing the server to Windows",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/v1/ops/shares.ApplyWebDAV": {
       "post": {
         "description": "Writes the configuration of Apache serving shares over WebDAV, which may only hold what the shares module renders: shares on the data disks and who may sign in to each. It checks the file with Apache before it replaces the one in use and has Apache reload it when it runs. Nothing happens when the file already says the same.",
@@ -39566,6 +39905,119 @@
           }
         },
         "summary": "Install the WebDAV server's configuration",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/ops/shares.ApplyWebDAVGroups": {
+      "post": {
+        "description": "Writes the share groups and their members who may sign in to the file the WebDAV server checks a share's groups against, readable by Apache and root alone. Nothing happens until Apache is installed, or when the file already says the same.",
+        "operationId": "shares.ApplyWebDAVGroups",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesWebDAVGroupsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write the WebDAV server's share groups",
         "tags": [
           "shares"
         ]
@@ -40249,6 +40701,119 @@
         ]
       }
     },
+    "/v1/ops/shares.EnsureWebDAVUsers": {
+      "post": {
+        "description": "Adds a bcrypt hash of the password of every share user who may sign in and has no WebDAV sign-in yet to the file the WebDAV server signs share users in with. Existing sign-ins are left as they are.",
+        "operationId": "shares.EnsureWebDAVUsers",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesWebDAVUsersInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make share users' missing WebDAV sign-ins",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/v1/ops/shares.ImportShareFiles": {
       "post": {
         "description": "Unpacks a share's files from an archive, or copies them from a migration's staging, into the share's directory, in the shares' group, never following a link out of either.",
@@ -40390,7 +40955,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SharesSharePathInput"
+                "$ref": "#/components/schemas/SharesInspectInput"
               }
             }
           },
@@ -40812,9 +41377,122 @@
         ]
       }
     },
+    "/v1/ops/shares.RemoveBonjour": {
+      "post": {
+        "description": "Removes the service Avahi announces the server and its shares with. Nothing happens when there is none.",
+        "operationId": "shares.RemoveBonjour",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stop announcing the shares to Macs",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/v1/ops/shares.RemoveConfig": {
       "post": {
-        "description": "Removes Samba's username map, smb.conf when Samba isn't installed any more, every share's file in /etc/exports.d and the NFS server's settings the module wrote. Nothing happens when they are gone.",
+        "description": "Removes Samba's username map, smb.conf when Samba isn't installed any more, every share's file in /etc/exports.d, the NFS server's settings and the service Avahi announced the shares with. Nothing happens when they are gone.",
         "operationId": "shares.RemoveConfig",
         "parameters": [
           {
@@ -41153,7 +41831,7 @@
     },
     "/v1/ops/shares.RemoveWebDAV": {
       "post": {
-        "description": "Removes the configuration of Apache serving shares over WebDAV and the share users' WebDAV sign-ins. Nothing happens when they are gone.",
+        "description": "Removes the configuration of Apache serving shares over WebDAV, and with signIns the share users' WebDAV sign-ins and groups. Nothing happens when they are gone.",
         "operationId": "shares.RemoveWebDAV",
         "parameters": [
           {
@@ -41180,7 +41858,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Empty"
+                "$ref": "#/components/schemas/SharesRemoveWebDAVInput"
               }
             }
           },
@@ -41266,7 +41944,7 @@
     },
     "/v1/ops/shares.StopServices": {
       "post": {
-        "description": "Stops and disables services the shares module doesn't need running: NetBIOS's nmbd and the Apache Debian's package starts, which it never uses, and smbd or the NFS server once no share is reached over them. Services that aren't installed are left alone.",
+        "description": "Stops and disables services the shares module doesn't need running: NetBIOS's nmbd and the Apache and wsdd Debian's packages start, which it never uses, smbd or the NFS server once no share is reached over them, and Avahi once it announces nothing. Services that aren't installed are left alone.",
         "operationId": "shares.StopServices",
         "parameters": [
           {

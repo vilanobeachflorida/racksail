@@ -79,8 +79,8 @@ func TestUserSteps(t *testing.T) {
 	}
 }
 
-// Before Samba is installed a user's Samba account waits, and their WebDAV
-// sign-in is there already.
+// Before Samba is installed a user's Samba account waits, and before
+// Apache is their WebDAV sign-in; once Apache is there it is kept.
 func TestUserStepsWithoutSamba(t *testing.T) {
 	ctx := context.Background()
 	m, c := newSim(t)
@@ -90,6 +90,13 @@ func TestUserStepsWithoutSamba(t *testing.T) {
 	}
 	if passdb, err := m.Backend().Files.ReadFile(ctx, simPassdb, maxConfig); err == nil {
 		t.Errorf("a Samba account was made without Samba: %q", passdb)
+	}
+	if fileThere(ctx, m, webdavUsersFile) {
+		t.Error("a WebDAV sign-in was made without Apache")
+	}
+	install(t, c, "apache2")
+	if !runSteps(t, c, userSteps(bob, userAccount{Password: "correct horse"})) {
+		t.Fatal("making the user's sign-in with Apache there changed nothing")
 	}
 	signIns, err := m.Backend().Files.ReadFile(ctx, webdavUsersFile, maxConfig)
 	if err != nil || !strings.HasPrefix(string(signIns), "bob:$2y$") {
