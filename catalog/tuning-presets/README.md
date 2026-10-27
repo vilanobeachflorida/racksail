@@ -1,6 +1,6 @@
 # Tuning presets
 
-Measured settings for popular apps: PHP workers, OPcache, database buffers and caches for WordPress, WooCommerce, Laravel or Magento. A preset's recipe takes the site it tunes as a `resource` input and creates a `performance.preset` resource for it; the performance module applies it as a change set with a before-and-after comparison.
+Measured settings for popular apps: PHP's memory and limits, the OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. They are the presets the performance module ships, which differ from these only by their icon; a test of the module holds the two to each other. A preset's recipe takes the site it tunes as a `resource` input and creates a `performance.preset` resource for it; the performance module applies it as a change set with a before-and-after comparison.
 
 Rules for tuning presets, besides the catalog's:
 

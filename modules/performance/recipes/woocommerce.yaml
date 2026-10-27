@@ -37,7 +37,7 @@ resources:
         enabled: true
         ttlSeconds: 600
         bypassCookies: [wordpress_logged_in_, wp-postpass_, comment_author_, woocommerce_items_in_cart, woocommerce_cart_hash, wp_woocommerce_session_]
-        exclude: [/wp-admin, /wp-login.php, /wp-json, /xmlrpc.php, /cart, /checkout, /my-account, /?wc-ajax]
+        exclude: [/wp-admin, /wp-login.php, /wp-json, /xmlrpc.php, /cart, /checkout, /my-account, "/?wc-ajax"]
 health:
   - {type: resource, target: preset}
 tests:
