@@ -22076,7 +22076,7 @@ export interface components {
              */
             mailFactor?: number;
             /** @description Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume */
-            off?: string[] | null;
+            off?: ("disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume")[] | null;
         };
         MyPreferences: {
             /** @description Send notifications to my email address */

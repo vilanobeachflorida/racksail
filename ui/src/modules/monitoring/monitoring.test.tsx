@@ -480,6 +480,63 @@ describe("the monitoring screens", () => {
   });
 });
 
+describe("the settings", () => {
+  const settingsKind = {
+    ...kinds.find((k) => k.name === "monitoring.settings"),
+    spec: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        logs: {
+          type: "object",
+          additionalProperties: false,
+          description: "How much and how long the journals and access logs keep",
+          properties: {
+            accessDays: {
+              type: "integer",
+              minimum: 0,
+              maximum: 3650,
+              description: "How many days of access logs are kept",
+            },
+          },
+        },
+      },
+    },
+    ui: { hidden: true, groups: [{ name: "Logs", fields: ["logs"] }], fields: {} },
+  };
+
+  it("create the settings through a preview the first time they are saved", async () => {
+    let body: unknown;
+    let url = "";
+    const user = userEvent.setup();
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/settings/monitoring/settings",
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({ kinds: kinds.map((k) => (k.name === "monitoring.settings" ? settingsKind : k)) }),
+        "GET /api/v1/kinds/monitoring.settings": () => json(settingsKind),
+        "GET /api/v1/monitoring/settings": () => json({ items: [] }),
+        "POST /api/v1/monitoring/settings": async (request) => {
+          url = request.url;
+          body = await request.json();
+          return json(
+            changeSet({ id: "chg_settings", title: "Create monitoring settings", risk: "low" }),
+          );
+        },
+      }),
+    });
+    const days = await screen.findByRole("spinbutton", { name: /Days of access logs/ });
+    await user.type(days, "90");
+    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    await waitFor(() =>
+      expect(body).toEqual({ spec: { logs: { accessDays: 90 } }, scope: { level: "server" } }),
+    );
+    expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+  });
+});
+
 describe("the tabs on sites", () => {
   const report = {
     site: "site_1",

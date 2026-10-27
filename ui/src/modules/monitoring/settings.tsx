@@ -88,7 +88,10 @@ function Settings() {
             mode={current ? "update" : "create"}
             label={(field) => fieldLabel(intl, kind.name, field.path)}
             groupLabel={(name) => groupLabel(intl, kind.name, name)}
-            optionLabel={(field, value) => valueLabel(intl, kind.name, field.path, value)}
+            // A list's choices are its items', named as the list's own.
+            optionLabel={(field, value) =>
+              valueLabel(intl, kind.name, field.path.replace(/\[\]$/, ""), value)
+            }
             submitLabel={intl.formatMessage(m("monitoring.settings.review"))}
             busy={flow.state.step === "previewing"}
             onSubmit={(result) => {

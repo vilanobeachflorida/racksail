@@ -66,7 +66,7 @@ var WarningKinds = []string{WarnDiskFull, WarnMemoryCreep, WarnRestartLoop, Warn
 
 // WarningSettings say which early warnings are raised and when.
 type WarningSettings struct {
-	Off []string `json:"off,omitempty" maxItems:"6" doc:"Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume"`
+	Off []string `json:"off,omitempty" maxItems:"6" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume"`
 	// DiskDays is how far ahead a disk filling up is a warning.
 	DiskDays int `json:"diskDays,omitempty" minimum:"0" maximum:"90" doc:"Warn when a disk is forecast to fill up within this many days; 7 when left out"`
 	// LoginFailures in ten minutes count as an attack.

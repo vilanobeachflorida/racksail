@@ -23987,6 +23987,14 @@
           "off": {
             "description": "Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume",
             "items": {
+              "enum": [
+                "disk_full",
+                "memory_creep",
+                "restart_loop",
+                "error_spike",
+                "login_attack",
+                "mail_volume"
+              ],
               "type": "string"
             },
             "maxItems": 6,
