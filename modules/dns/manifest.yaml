@@ -9,7 +9,9 @@ dependencies:
   requires: [network]
   note: >-
     Cluster servers become secondaries through the cluster module, which places a cluster secondary on each
-    server with the DNS role; external zones need an add-on that provides their DNS service.
+    server with the DNS role; external zones need an add-on that provides their DNS service. The zones of a
+    reseller's customers name the reseller's own names for the name servers, which the hosting module keeps
+    in the reseller's settings.
 profiles: [all-in-one, web-hosting, mail-server, dns-server]
 hardware:
   arch: [amd64, arm64]

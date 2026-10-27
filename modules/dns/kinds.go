@@ -147,12 +147,13 @@ type RecordSet struct {
 	Type RecordType `json:"type" doc:"Their type"`
 }
 
-// NameserversSpec are the name servers zones name: the server's, or a
-// reseller's vanity name servers for their customers' zones.
+// NameserversSpec are the server's name servers, which zones name unless
+// they belong to a reseller's customer and the reseller has names of its
+// own for them, or name others themselves.
 type NameserversSpec struct {
 	Hosts []NameserverHost `json:"hosts" minItems:"1" maxItems:"13" doc:"The name servers, in order; the first is the primary in the zones' SOA records"`
 	// Contact is the zones' SOA contact unless a zone sets its own.
-	Contact string `json:"contact,omitempty" maxLength:"254" doc:"The email address the zones that use these name servers publish in their SOA records, unless a zone sets its own" example:"hostmaster@example.net"`
+	Contact string `json:"contact,omitempty" maxLength:"254" doc:"The email address the zones that use these name servers publish in their SOA records, unless a zone sets its own; resellers' customers' zones publish hostmaster at the domain of the reseller's name servers" example:"hostmaster@example.net"`
 }
 
 // NameserverHost is one name server.
@@ -254,8 +255,10 @@ type TemplateRecord struct {
 type ResolverSettings struct {
 	Disabled bool `json:"disabled,omitempty" doc:"Don't run the local resolver"`
 	// KeepSystem leaves /etc/resolv.conf alone.
-	KeepSystem bool     `json:"keepSystem,omitempty" doc:"Keep the server's own resolver settings rather than pointing the server at the local resolver"`
-	Forwarders []string `json:"forwarders,omitempty" maxItems:"8" doc:"Resolvers to send questions to instead of asking the internet's name servers directly" example:"[\"9.9.9.9\"]"`
+	KeepSystem bool `json:"keepSystem,omitempty" doc:"Keep the server's own resolver settings rather than pointing the server at the local resolver"`
+	// Forwarders are also what Knot DNS asks for new keys' DS records
+	// while the local resolver doesn't run.
+	Forwarders []string `json:"forwarders,omitempty" maxItems:"8" doc:"Resolvers to send questions to instead of asking the internet's name servers directly. While the local resolver doesn't run, Knot DNS asks them whether a parent zone has the DS record of a new key-signing key, and Quad9's public resolvers, 9.9.9.9 and 149.112.112.112, when there are none" example:"[\"9.9.9.9\"]"`
 }
 
 // SettingsStatus is what Racksail last saw of the settings.

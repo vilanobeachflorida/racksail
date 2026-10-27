@@ -168,12 +168,14 @@ func changing(st store.Status, generation int64, deleted bool) bool {
 // expects and dns.records tells consumers, the TTL records without their
 // own take, and how many records there are. Otherwise only a zone's own
 // reconcile would report them, as late as the next resync. Zones that
-// were never reconciled report all of it with their first reconcile.
+// were never reconciled report all of it with their first reconcile, and
+// those that waited to be published again are ready.
 func (m *Module) rebuilt(ctx context.Context, list []*built) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil || len(list) == 0 {
 		return
 	}
+	now := time.Now()
 	err := svc.Store.Write(ctx, store.WriteMeta{Actor: "system:dns"}, func(tx store.Tx) error {
 		for _, b := range list {
 			r, err := tx.Get(ctx, b.zone)
@@ -190,11 +192,16 @@ func (m *Module) rebuilt(ctx context.Context, list []*built) {
 				return err
 			}
 			st := z.Status
-			if st.ObservedGeneration == 0 || (slices.Equal(st.Nameservers, b.nameservers) && sameGlue(st.Glue, b.glue) &&
+			waited := waiting(z)
+			if st.ObservedGeneration == 0 || (!waited && slices.Equal(st.Nameservers, b.nameservers) && sameGlue(st.Glue, b.glue) &&
 				st.TTL == b.file.TTL && st.Records == b.records) {
 				continue
 			}
 			st.Nameservers, st.Glue, st.TTL, st.Records = b.nameservers, b.glue, b.file.TTL, b.records
+			if waited {
+				st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+				st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Published", ObservedGeneration: z.Generation}, now)
+			}
 			raw, err := json.Marshal(st)
 			if err != nil {
 				return err
@@ -211,9 +218,9 @@ func (m *Module) rebuilt(ctx context.Context, list []*built) {
 }
 
 // republishElsewhere has the primary zones placed on other servers than
-// server published again, by their own reconciles on their servers, for a
-// change that reaches every zone. A reconcile that carries out nothing new,
-// as the resync's, leaves them to their own resync.
+// server published again, by reconciles on their servers, each server's
+// together, for a change that reaches every zone. A reconcile that carries
+// out nothing new, as the resync's, leaves them to their own resync.
 func (m *Module) republishElsewhere(ctx context.Context, rd store.Reader, server store.ID, changed bool, reason string) error {
 	if !changed {
 		return nil
@@ -222,11 +229,13 @@ func (m *Module) republishElsewhere(ctx context.Context, rd store.Reader, server
 	if err != nil {
 		return err
 	}
+	var elsewhere []*store.Object[ZoneSpec, ZoneStatus]
 	for _, z := range zones {
 		if z.Server != server && z.Spec.mode() == ModePrimary {
-			m.republish(ctx, z.ID, reason)
+			elsewhere = append(elsewhere, z)
 		}
 	}
+	m.republishZones(ctx, elsewhere, reason)
 	return nil
 }
 
@@ -285,12 +294,17 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, _ reco
 	st := z.Status
 	plan, done, err := r.m.replan(ctx, req, r.Plan)
 	if err != nil {
-		return st, err
+		r.m.handOn(ctx, req.Read, z)
+		return st, failWith(&st.Status, z.Generation, err)
 	}
 	defer done()
 	if err := r.m.applySteps(ctx, z.Generation, plan, ex, &st.Status); err != nil {
+		r.m.handOn(ctx, req.Read, z)
 		return st, err
 	}
+	// Knot DNS's configuration now names every zone of the server, so the
+	// zones there that wait to be published again go out with this one.
+	r.m.publishWaiting(ctx, req, ex, z.Server, z.ID)
 	if z.Deleted() {
 		r.m.republishParent(ctx, z, "A zone it delegated to, "+z.Spec.Name+", is gone.")
 		return st, nil
@@ -652,24 +666,24 @@ func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request,
 	if err != nil {
 		return st, err
 	}
+	// The zones that name them: those without names of their own, unless
+	// their reseller has its own names for the name servers.
 	lookup := newNSLookup(req.Read)
 	st.Zones = 0
 	for _, z := range zones {
 		if z.Spec.mode() != ModePrimary || len(z.Spec.Nameservers) > 0 {
 			continue
 		}
-		switch obj.Scope.Level {
-		case store.ScopeReseller:
-			if lookup.resellerOf(ctx, z.Scope) == obj.Scope.ID {
-				st.Zones++
+		if r := lookup.resellerOf(ctx, z.Scope); r != "" {
+			vanity, err := lookup.vanityOf(ctx, r)
+			if err != nil {
+				return st, err
 			}
-		default:
-			if r := lookup.resellerOf(ctx, z.Scope); r == "" {
-				st.Zones++
-			} else if set, _ := lookup.set(ctx, store.ResellerScope(r)); set == nil {
-				st.Zones++
+			if len(vanity) > 0 {
+				continue
 			}
 		}
+		st.Zones++
 	}
 	return st, nil
 }

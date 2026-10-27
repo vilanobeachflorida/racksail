@@ -285,7 +285,9 @@ function RecordRow({
                 {intl.formatMessage(m("dns.records.restore"))}
               </Button>
             ) : (
-              <>
+              // The buttons stay on one line however narrow the screen, so a
+              // row keeps its height; the table scrolls sideways instead.
+              <div className="flex shrink-0 items-center gap-1">
                 {!kept && may.update && !editing ? (
                   <Tooltip content={intl.formatMessage(m("dns.records.edit"))}>
                     <Button
@@ -348,7 +350,7 @@ function RecordRow({
                     </Button>
                   </Tooltip>
                 ) : null}
-              </>
+              </div>
             )}
           </div>
         </TableCell>

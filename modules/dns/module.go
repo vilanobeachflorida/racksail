@@ -32,6 +32,8 @@ type Module struct {
 	// writing is held by whatever writes Knot DNS's configuration or a
 	// zone's file, from its last plan until it is done.
 	writing sync.Mutex
+	// waits are the servers where zones may wait to be published again.
+	waits waitingOn
 	// historyScan replaces changesScan, for tests.
 	historyScan int
 }
@@ -154,22 +156,22 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 }
 
 // Start implements modules.Starter: the edge gets its DNS-01 challenge
-// records published through the zones here, and ALIAS records are looked
-// up again as their targets' addresses change.
+// records published through the zones here, ALIAS records are looked up
+// again as their targets' addresses change, and zones that wait to be
+// published again always have one of them on its way.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.bind(svc)
 	removeChallenger := edge.DefaultAnswers.SetDNSChallenger(&challenger{m: m})
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		m.refreshAliases(runCtx)
-	}()
+	var running sync.WaitGroup
+	for _, loop := range []func(context.Context){m.refreshAliases, m.carryWaiting} {
+		running.Go(func() { loop(runCtx) })
+	}
 	m.mu.Lock()
 	m.stop = func() {
 		removeChallenger()
 		cancel()
-		<-done
+		running.Wait()
 	}
 	m.mu.Unlock()
 	return nil

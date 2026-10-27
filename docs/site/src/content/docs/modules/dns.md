@@ -57,7 +57,7 @@ A record without a TTL has the zone's, which is the server's default of an hour 
 
 Nothing changes while you edit. A bar at the bottom counts what you added, changed and deleted; **Review changes** shows them as one change, which you apply in one go and can undo in one go from the zone's **History** tab. If someone else changes the zone's records meanwhile, the editor says so and offers to load them.
 
-The **History** tab lists the changes to the zone's records and settings, newest first, as far back as the panel keeps them, with who made each and **Undo** for those that can still be undone. **Show older changes** reads further back.
+The **History** tab lists the changes to the zone's records and settings, newest first, as far back as the panel keeps them, with who made each and **Undo** for those that can still be undone, when you may undo everything they changed. An action such as **Roll the key-signing key** or **Notify secondaries** changes no settings, so there is nothing of it to undo. **Show older changes** reads further back.
 
 ### The linter
 
@@ -107,9 +107,9 @@ For the internet to ask this server about a domain, the registrar where the doma
 
 The server's name servers are set in **Settings → DNS**, such as `ns1.example.net` and `ns2.example.net`, with their addresses; they are the server's own addresses unless you give others. When a name server is inside a zone this server serves, such as `ns1.example.com` for `example.com`, resolvers can't find it without its address, so the registrar also needs a host record for it, sometimes called glue or a child name server. The **Name servers** tab lists those with their addresses, ready to copy.
 
-Resellers can have vanity name servers of their own, such as `ns1.their-brand.example`. Their customers' zones name those instead of the server's.
+Resellers can have vanity name servers of their own, such as `ns1.their-brand.example` and `ns2.their-brand.example`: other names for this server's name servers, which they set under **Name servers** in their reseller settings (see [Hosting](../hosting/#resellers)). Their customers' zones name those instead of the server's, in their NS records and on their **Name servers** tab, and publish `hostmaster` at the domain of those names, such as `hostmaster@their-brand.example`, as their contact, so nothing in them names the server. The names point at the addresses the server sets aside for name servers, or, when it sets none aside, at the reseller's own addresses or the shared ones, as the records the hosting module makes for them do. When the zone of the names is on this server, such as `their-brand.example`, its **Name servers** tab lists the host records its registrar needs.
 
-Changing the server's or a reseller's name servers, or adding or changing a secondary, publishes every zone that names them again, and each zone's **Name servers** tab shows the new name servers and host records as soon as the change is applied. Set the new ones at the registrar once you have applied the change, and keep the old ones answering until the registrar's change has reached resolvers.
+Changing the server's or a reseller's name servers, or adding or changing a secondary, publishes every zone that names them again, the zones of each server together, and each zone's **Name servers** tab shows the new name servers and host records once its file is published, moments after the change is applied. Until then the zone says it waits to be published again. Set the new ones at the registrar once you have applied the change, and keep the old ones answering until the registrar's change has reached resolvers.
 
 **Check the delegation** asks the parent zone's name servers what they have for the zone: which name servers they name, the host records of those inside it and the DS records, and compares them with what they should be. It then asks each name server whether it answers for the zone and which serial it serves. It asks servers outside this one, so it only runs when you choose it.
 
@@ -185,7 +185,7 @@ Unbound answers the server's own questions about other domains, checking DNSSEC 
 
 Unbound takes port 53 on the loopback addresses, so it runs once Knot DNS knows which addresses to answer on: the server's own, from the network settings, or those listed under **Listening**. Until then Knot DNS answers on every address and the server keeps its own resolver.
 
-Knot DNS also asks for the DS records of zones whose key-signing key waits for one: through the local resolver while it runs, otherwise through the resolvers it forwards to, or else a public validating resolver.
+Knot DNS also asks for the DS records of zones whose key-signing key waits for one, every hour until the parent zone has it: through the local resolver while it runs, otherwise through the resolvers the settings forward to, or else through [Quad9](https://quad9.net/)'s public validating resolvers, `9.9.9.9` and `149.112.112.112`. To have it ask others, list them under **Forward questions to** in the local resolver's settings, which you can fill in while the resolver is off too.
 
 ## Settings
 
@@ -196,7 +196,7 @@ Knot DNS also asks for the DS records of zones whose key-signing key waits for o
 | Name servers | The names zones put in their NS records, and their addresses. |
 | Zone defaults | The TTL, contact email and signing algorithm zones have unless they choose their own. |
 | Records of new zones | The records a new zone starts with. `{ipv4}` and `{ipv6}` stand for the zone's addresses on this server, `{zone}` for its name and `{hostname}` for the server's name. |
-| Local resolver | Whether Unbound runs, where it forwards questions and whether the server uses it. |
+| Local resolver | Whether Unbound runs, where it forwards questions and whether the server uses it. While it's off, the resolvers it would forward to are those Knot DNS asks for DS records. |
 | Listening | The addresses Knot DNS answers on; all of the server's when left empty. |
 
 A zone's own **Settings** tab sets its TTL, contact, name servers, DNSSEC, key lifetimes and SOA timers.

@@ -190,14 +190,10 @@ type environment struct {
 // baseDomain is the domain of the server's own name, which its default
 // name servers are named in: example.com for server.example.com.
 func (e environment) baseDomain() string {
-	labels := strings.Split(e.hostname, ".")
-	switch {
-	case len(labels) >= 3:
-		return strings.Join(labels[1:], ".")
-	case len(labels) == 2:
-		return e.hostname
+	if !strings.Contains(e.hostname, ".") {
+		return ""
 	}
-	return ""
+	return domainOf(e.hostname)
 }
 
 // nameserverAddresses are the addresses name servers get unless they're
@@ -215,6 +211,40 @@ func (e environment) nameserverAddresses() []string {
 		}
 	}
 	return nil
+}
+
+// vanityAddresses are the addresses a reseller's own names for the
+// server's name servers have, as the hosting module gives them in their
+// records: those for name servers, or else those the reseller is reached
+// at, its own or the shared ones.
+func (e environment) vanityAddresses(reseller store.ID) []string {
+	for _, keep := range []func(a capabilities.NetworkAddress) bool{
+		func(a capabilities.NetworkAddress) bool { return a.Role == capabilities.AddressNameserver },
+		func(a capabilities.NetworkAddress) bool {
+			return a.Role == capabilities.AddressDedicated && a.Owner == reseller
+		},
+		func(a capabilities.NetworkAddress) bool { return a.Role == capabilities.AddressShared },
+	} {
+		var out []string
+		for _, a := range e.addresses {
+			if keep(a) {
+				out = appendNew(out, a.Reached().String())
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+// domainOf is the domain a host name is in: example.net for
+// ns1.example.net, and a name of two labels itself.
+func domainOf(name string) string {
+	if labels := strings.Split(name, "."); len(labels) >= 3 {
+		return strings.Join(labels[1:], ".")
+	}
+	return name
 }
 
 // listen are where Knot DNS answers: the settings', or every address of
@@ -266,9 +296,15 @@ func (e environment) listenOn(server store.ID, secondaries []*store.Object[Secon
 	return out
 }
 
+// publicParents are Quad9's validating resolvers, which Knot DNS asks for
+// the DS records of new key-signing keys when the server has no resolver
+// of its own to ask and the settings forward to none. The docs and the
+// settings screen name them, and forwarders replace them.
+var publicParents = []string{"9.9.9.9@53", "149.112.112.112@53"}
+
 // parents are the servers Knot DNS asks whether a parent zone has a new
 // key's DS record: the local resolver while it runs on the server, the
-// resolvers the settings forward to, or else a public validating resolver.
+// resolvers the settings forward to, or else publicParents.
 func (e environment) parents(server store.ID) []string {
 	if e.resolverOn(server) {
 		return []string{"127.0.0.1@53"}
@@ -280,7 +316,7 @@ func (e environment) parents(server store.ID) []string {
 		}
 		return out
 	}
-	return []string{"9.9.9.9@53", "149.112.112.112@53"}
+	return slices.Clone(publicParents)
 }
 
 // templateFor returns the placeholder values for a zone.

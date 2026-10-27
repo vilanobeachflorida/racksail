@@ -197,6 +197,63 @@ func TestZoneHistoryPages(t *testing.T) {
 	}
 }
 
+// A zone's history says which of its change sets can be undone, and with
+// which permissions, as the pipeline undoes them: an action such as a key
+// rollover changed no settings, so it can't be.
+func TestZoneHistorySaysWhatCanBeUndone(t *testing.T) {
+	e, _, a := apiEnv(t, newFakeNet())
+	scope := e.Account(t)
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	created := e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+	// Untitled, as the panel's action buttons send it.
+	rolled := e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Zone.Name(), ID: zc.ID, Action: "roll_ksk"}}})
+	added := e.MustApply(t, changeset.Request{Title: "Add a record", Changes: []changeset.Change{
+		recordChange(t, scope, RecordSpec{Zone: zc.ID, Name: "mail", Type: TypeA, Value: "203.0.113.25"}),
+	}})
+	if rolled.Title != "Roll a zone's key-signing key" {
+		t.Errorf("the rollover is titled %q", rolled.Title)
+	}
+	resp := a.Get("/api/v1/dns/zones/" + string(zc.ID) + "/changes")
+	var page struct {
+		Changes []ZoneChange `json:"changes"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil || len(page.Changes) != 3 {
+		t.Fatalf("the zone's changes: %d %s", resp.Code, resp.Body)
+	}
+	want := map[store.ID][]string{
+		added.ID:   {"dns.record.delete"},
+		rolled.ID:  nil,
+		created.ID: {"dns.zone.delete", "dns.record.delete"},
+	}
+	for _, c := range page.Changes {
+		if !slices.Equal(c.Undo, want[c.ID]) {
+			t.Errorf("undoing %q takes %v, want %v", c.Title, c.Undo, want[c.ID])
+		}
+		if (c.Changes == 0) != (c.ID == rolled.ID) {
+			t.Errorf("%q changed %d of the zone's records and settings", c.Title, c.Changes)
+		}
+		_, err := e.Pipeline.Undo(context.Background(), changeset.UndoRequest{Actor: e.Admin, ChangeSet: c.ID, DryRun: true})
+		if undoable := err == nil; undoable != (len(c.Undo) > 0) {
+			t.Errorf("%q can be undone: %v (%v), the history says %v", c.Title, undoable, err, c.Undo)
+		}
+	}
+}
+
+// The title of a change that runs one of a zone's actions says what it did
+// to a zone, as the history, the timeline and the audit log show it.
+func TestZoneActionsHaveChangeTitles(t *testing.T) {
+	for _, a := range Zone.Info().Actions {
+		if a.ChangeTitle == "" || !strings.Contains(a.ChangeTitle, "zone") {
+			t.Errorf("the change that runs %s is titled %q", a.Name, a.ChangeTitle)
+		}
+	}
+	for _, a := range Connection.Info().Actions {
+		if a.ChangeTitle == "" {
+			t.Errorf("the change that runs %s is untitled", a.Name)
+		}
+	}
+}
+
 func TestLintOperation(t *testing.T) {
 	e, _, a := apiEnv(t, newFakeNet())
 	scope := e.Account(t)

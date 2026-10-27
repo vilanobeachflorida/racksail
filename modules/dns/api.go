@@ -1,9 +1,11 @@
 package dns
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -151,13 +153,58 @@ type fileOutput struct {
 
 // ZoneChange is a change set that changed a zone or its records.
 type ZoneChange struct {
-	ID        store.ID        `json:"id" doc:"The change set"`
-	Title     string          `json:"title" doc:"What it did"`
-	Actor     string          `json:"actor,omitempty" doc:"Who made it"`
-	State     changeset.State `json:"state" enum:"planned,applying,applied,failed,undone" doc:"Where it is"`
-	Changes   int             `json:"changes" doc:"How many of the zone's records and settings it changed"`
-	UndoOf    store.ID        `json:"undoOf,omitempty" doc:"The change set it undid, when it is an undo"`
-	CreatedAt time.Time       `json:"createdAt" doc:"When it was made"`
+	ID      store.ID        `json:"id" doc:"The change set"`
+	Title   string          `json:"title" doc:"What it did"`
+	Actor   string          `json:"actor,omitempty" doc:"Who made it"`
+	State   changeset.State `json:"state" enum:"planned,applying,applied,failed,undone" doc:"Where it is"`
+	Changes int             `json:"changes" doc:"How many of the zone's records and settings it changed; none when it only ran one of the zone's actions"`
+	UndoOf  store.ID        `json:"undoOf,omitempty" doc:"The change set it undid, when it is an undo"`
+	// Undo are the permissions undoing it takes; none when there is
+	// nothing to undo, as for an action that changed no settings.
+	Undo      []string  `json:"undo,omitempty" doc:"The permissions undoing it takes, which put back everything it changed; left out when it changed no settings, as running an action such as a key rollover doesn't, so it can't be undone"`
+	CreatedAt time.Time `json:"createdAt" doc:"When it was made"`
+}
+
+// changesSettings reports whether a change changed a resource's settings
+// or labels, as creating and deleting one do and running an action
+// doesn't.
+func changesSettings(c changeset.ResourceChange) bool {
+	switch c.Op {
+	case changeset.OpCreate, changeset.OpDelete:
+		return true
+	}
+	return !bytes.Equal(c.Before, c.After) || !maps.Equal(c.Labels, c.LabelsBefore)
+}
+
+// undoPermissions are the permissions undoing a change set takes, as the
+// pipeline works the undo out: deleting what it created, putting back the
+// settings and labels it changed, and creating again what it deleted. An
+// action that changed no settings takes none, since nothing of it can be
+// put back.
+func undoPermissions(cs *changeset.ChangeSet) []string {
+	created := map[store.ID]bool{}
+	for _, c := range cs.Changes {
+		if c.Op == changeset.OpCreate {
+			created[c.ID] = true
+		}
+	}
+	var out []string
+	need := func(kind, op string) {
+		if p := string(auth.KindPermission(kind, op)); !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, c := range cs.Changes {
+		switch {
+		case c.Op == changeset.OpCreate:
+			need(c.Kind, "delete")
+		case c.Op == changeset.OpDelete:
+			need(c.Kind, "create")
+		case !created[c.ID] && changesSettings(c):
+			need(c.Kind, "update")
+		}
+	}
+	return out
 }
 
 type changesInput struct {
@@ -777,14 +824,19 @@ func (m *Module) zoneChanges(ctx context.Context, svc *modules.Services, z *stor
 		}
 		for i, cs := range list {
 			scanned++
-			n := 0
+			// A change set that ran one of the zone's actions is the
+			// zone's, though it changed none of its settings.
+			ours, n := false, 0
 			for _, c := range cs.Changes {
 				if about(c) {
-					n++
+					ours = true
+					if changesSettings(c) {
+						n++
+					}
 				}
 			}
-			if n > 0 && visible(cs) {
-				zc := ZoneChange{ID: cs.ID, Title: cs.Title, State: cs.State, Changes: n, UndoOf: cs.UndoOf, CreatedAt: cs.CreatedAt}
+			if ours && visible(cs) {
+				zc := ZoneChange{ID: cs.ID, Title: cs.Title, State: cs.State, Changes: n, UndoOf: cs.UndoOf, Undo: undoPermissions(cs), CreatedAt: cs.CreatedAt}
 				if cs.Actor != nil {
 					zc.Actor = cs.Actor.Name
 				}

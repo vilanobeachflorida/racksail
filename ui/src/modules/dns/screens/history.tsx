@@ -50,7 +50,13 @@ export function ZoneHistory({ zone }: { zone: Zone }) {
   const tracker = useChangeTracker();
   const changes = useZoneChanges(zone.id);
   const kind = useKinds().data?.find((k) => k.name === "dns.zone");
-  const mayUndo = allowed("dns.record.update") || allowed("dns.zone.update");
+  // As the shell has it: a change set that was applied, or failed, and
+  // changed settings, which an action alone doesn't, with every
+  // permission undoing it takes.
+  const mayUndo = (c: ZoneChange) =>
+    (c.state === "applied" || c.state === "failed") &&
+    (c.undo ?? []).length > 0 &&
+    (c.undo ?? []).every((p) => allowed(p));
   const rows = useMemo(
     () => (changes.data?.pages ?? []).flatMap((p) => p.changes ?? []),
     [changes.data],
@@ -147,7 +153,7 @@ export function ZoneHistory({ zone }: { zone: Zone }) {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-end">
-                        {c.state === "applied" && mayUndo ? (
+                        {mayUndo(c) ? (
                           <Button variant="ghost" size="sm" onClick={() => void tracker.undo(c.id)}>
                             <Undo2 aria-hidden="true" />
                             {intl.formatMessage(m("dns.history.undoAction"))}

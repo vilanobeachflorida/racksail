@@ -3577,13 +3577,13 @@ export interface paths {
         };
         /**
          * List nameservers
-         * @description The name servers zones name in their NS records: the server's own, or a reseller's vanity name servers, which the zones of the reseller's customers name instead. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Lists the nameservers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Lists the nameservers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listDnsNameservers"];
         put?: never;
         /**
          * Create a name servers
-         * @description The name servers zones name in their NS records: the server's own, or a reseller's vanity name servers, which the zones of the reseller's customers name instead. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createDnsNameservers"];
         delete?: never;
@@ -3601,7 +3601,7 @@ export interface paths {
         };
         /**
          * Get a name servers
-         * @description Returns one name servers: its settings (spec), and what Racksail last saw of it (status). The name servers zones name in their NS records: the server's own, or a reseller's vanity name servers, which the zones of the reseller's customers name instead. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar.
+         * @description Returns one name servers: its settings (spec), and what Racksail last saw of it (status). The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar.
          */
         get: operations["getDnsNameservers"];
         /**
@@ -15358,7 +15358,7 @@ export interface components {
              */
             name: string;
         };
-        /** @description Name servers: The name servers zones name in their NS records: the server's own, or a reseller's vanity name servers, which the zones of the reseller's customers name instead. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. */
+        /** @description Name servers: The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. */
         DnsNameservers: {
             /**
              * Format: date-time
@@ -15410,8 +15410,6 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
-            /** @description Where it belongs: the server or the reseller; the server when left out */
-            scope?: components["schemas"]["Scope"];
             /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
             secrets?: {
                 [key: string]: string;
@@ -15431,7 +15429,7 @@ export interface components {
         /** @description The settings: what should exist, which Racksail puts in place */
         DnsNameserversSpec: {
             /**
-             * @description The email address the zones that use these name servers publish in their SOA records, unless a zone sets its own
+             * @description The email address the zones that use these name servers publish in their SOA records, unless a zone sets its own; resellers' customers' zones publish hostmaster at the domain of the reseller's name servers
              * @example hostmaster@example.net
              */
             contact?: string;
@@ -15686,7 +15684,7 @@ export interface components {
             /** @description Don't run the local resolver */
             disabled?: boolean;
             /**
-             * @description Resolvers to send questions to instead of asking the internet's name servers directly
+             * @description Resolvers to send questions to instead of asking the internet's name servers directly. While the local resolver doesn't run, Knot DNS asks them whether a parent zone has the DS record of a new key-signing key, and Quad9's public resolvers, 9.9.9.9 and 149.112.112.112, when there are none
              * @example [
              *       "9.9.9.9"
              *     ]
@@ -16098,7 +16096,7 @@ export interface components {
             actor?: string;
             /**
              * Format: int64
-             * @description How many of the zone's records and settings it changed
+             * @description How many of the zone's records and settings it changed; none when it only ran one of the zone's actions
              */
             changes: number;
             /**
@@ -16115,6 +16113,8 @@ export interface components {
             state: "planned" | "applying" | "applied" | "failed" | "undone";
             /** @description What it did */
             title: string;
+            /** @description The permissions undoing it takes, which put back everything it changed; left out when it changed no settings, as running an action such as a key rollover doesn't, so it can't be undone */
+            undo?: string[] | null;
             /** @description The change set it undid, when it is an undo */
             undoOf?: string;
         };

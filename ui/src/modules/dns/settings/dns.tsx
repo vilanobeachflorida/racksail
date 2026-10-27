@@ -13,7 +13,6 @@ import {
   CardTitle,
 } from "@/design/components/ui/card";
 import { Checkbox } from "@/design/components/ui/choice";
-import { Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
@@ -36,7 +35,7 @@ import {
   type SettingsSpec,
   saveNameservers,
   updateSettings,
-  useNameserverSets,
+  useServerNameservers,
   useSettings,
 } from "../api";
 import {
@@ -154,14 +153,8 @@ const hostKey = () => {
   return `host:${nextHost}`;
 };
 
-/** The server's own name servers, which zones name unless a reseller has vanity ones. */
-function ServerNameservers({
-  current,
-  others,
-}: {
-  current: Nameservers | undefined;
-  others: Nameservers[];
-}) {
+/** The server's own name servers, which zones name unless their reseller has its own names for them. */
+function ServerNameservers({ current }: { current: Nameservers | undefined }) {
   const intl = useIntl();
   const api = useApi();
   const allowed = usePermission();
@@ -288,29 +281,9 @@ function ServerNameservers({
             translate="no"
           />
         </Field>
-        {others.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <p className="font-medium text-sm">{intl.formatMessage(m("dns.server.vanity"))}</p>
-            <ul className="flex flex-col gap-1 text-sm">
-              {others.map((set) => (
-                <li key={set.id} className="flex flex-wrap items-center gap-2">
-                  <Link
-                    to={`/dns/nameservers/${set.id}`}
-                    className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:focus-ring"
-                    translate="no"
-                  >
-                    {(set.spec.hosts ?? []).map((h) => h.name).join(", ")}
-                  </Link>
-                  <Badge variant="outline">
-                    {intl.formatMessage(m("dns.server.vanityZones"), {
-                      count: set.status?.zones ?? 0,
-                    })}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <p className="text-muted-foreground text-sm">
+          {intl.formatMessage(m("dns.server.vanityHelp"))}
+        </p>
       </SettingsCard>
       {change.dialog}
     </>
@@ -595,31 +568,33 @@ function Resolver({ settings }: { settings: Settings | null }) {
             </p>
           </div>
         </div>
+        {/* Knot DNS asks the forwarders for new keys' DS records while
+            the local resolver is off, so they stay to be chosen then. */}
+        <ListField
+          label={intl.formatMessage(m("dns.server.forwarders"))}
+          description={intl.formatMessage(
+            m(v.on ? "dns.server.forwardersHelp" : "dns.server.forwardersOffHelp"),
+          )}
+          value={v.forwarders}
+          onChange={(text) => form.set({ forwarders: text })}
+          placeholder={"9.9.9.9\n149.112.112.112"}
+        />
         {v.on ? (
-          <>
-            <ListField
-              label={intl.formatMessage(m("dns.server.forwarders"))}
-              description={intl.formatMessage(m("dns.server.forwardersHelp"))}
-              value={v.forwarders}
-              onChange={(text) => form.set({ forwarders: text })}
-              placeholder={"9.9.9.9\n149.112.112.112"}
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="dns-resolver-keep"
+              checked={v.keepSystem}
+              onCheckedChange={(c) => form.set({ keepSystem: c === true })}
             />
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="dns-resolver-keep"
-                checked={v.keepSystem}
-                onCheckedChange={(c) => form.set({ keepSystem: c === true })}
-              />
-              <div className="flex flex-col gap-0.5">
-                <Label htmlFor="dns-resolver-keep">
-                  {intl.formatMessage(m("dns.server.keepSystem"))}
-                </Label>
-                <p className="text-muted-foreground text-xs">
-                  {intl.formatMessage(m("dns.server.keepSystemHelp"))}
-                </p>
-              </div>
+            <div className="flex flex-col gap-0.5">
+              <Label htmlFor="dns-resolver-keep">
+                {intl.formatMessage(m("dns.server.keepSystem"))}
+              </Label>
+              <p className="text-muted-foreground text-xs">
+                {intl.formatMessage(m("dns.server.keepSystemHelp"))}
+              </p>
             </div>
-          </>
+          </div>
         ) : null}
       </SettingsCard>
       {dialog}
@@ -712,8 +687,8 @@ function More() {
 function DnsSettings() {
   const intl = useIntl();
   const settings = useSettings();
-  const sets = useNameserverSets();
-  if (settings.isPending || sets.isPending) {
+  const nameservers = useServerNameservers();
+  if (settings.isPending || nameservers.isPending) {
     return (
       <div className="mx-auto flex max-w-3xl flex-col gap-4" aria-busy="true">
         <Skeleton className="h-8 w-56" />
@@ -722,29 +697,26 @@ function DnsSettings() {
       </div>
     );
   }
-  if (settings.isError || sets.isError) {
+  if (settings.isError || nameservers.isError) {
     return (
       <ErrorState
         title={intl.formatMessage(m("dns.server.failed"))}
-        error={settings.error ?? sets.error}
+        error={settings.error ?? nameservers.error}
         onRetry={() => {
           void settings.refetch();
-          void sets.refetch();
+          void nameservers.refetch();
         }}
         headingLevel={1}
       />
     );
   }
-  const list = sets.data.filter((s) => !s.deletedAt);
-  const own = list.find((s) => s.scope.level === "server");
-  const others = list.filter((s) => s !== own);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <header className="flex flex-col gap-1">
         <h1 className="font-semibold text-2xl">{intl.formatMessage(m("dns.server.title"))}</h1>
         <p className="text-muted-foreground">{intl.formatMessage(m("dns.server.description"))}</p>
       </header>
-      <ServerNameservers current={own} others={others} />
+      <ServerNameservers current={nameservers.data ?? undefined} />
       <ZoneDefaults settings={settings.data} />
       <DefaultRecords settings={settings.data} />
       <Resolver settings={settings.data} />

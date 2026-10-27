@@ -5,8 +5,12 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 
 	mdns "github.com/miekg/dns"
 )
@@ -225,5 +229,30 @@ func TestRenderKeepsCommentsAndAddressesOnTheirLines(t *testing.T) {
 	}
 	if !strings.Contains(out, "@\t3600\tIN\tA\t192.0.2.2\n") || strings.Count(out, "\tA\t") != 2 {
 		t.Errorf("the ALIAS's address is missing or a bad one was written:\n%s", out)
+	}
+}
+
+// Knot DNS asks the local resolver whether a parent zone has a new key's
+// DS record while it runs, the resolvers the settings forward to while it
+// doesn't, and Quad9, which the docs name, only when there are none.
+func TestDSChecksAskTheResolversChosen(t *testing.T) {
+	addresses := []capabilities.NetworkAddress{{IP: mustAddr("203.0.113.10"), Role: capabilities.AddressShared}}
+	for _, c := range []struct {
+		what string
+		env  environment
+		want []string
+	}{
+		{"the local resolver", environment{addresses: addresses}, []string{"127.0.0.1@53"}},
+		{"forwarders", environment{settings: SettingsSpec{Resolver: ResolverSettings{Disabled: true, Forwarders: []string{"192.0.2.53", "2001:db8::53"}}}},
+			[]string{"192.0.2.53@53", "2001:db8::53@53"}},
+		{"neither", environment{settings: SettingsSpec{Resolver: ResolverSettings{Disabled: true}}}, []string{"9.9.9.9@53", "149.112.112.112@53"}},
+	} {
+		if got := c.env.parents(""); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Knot DNS asks %v", c.what, got)
+		}
+	}
+	// Another server of the cluster runs no resolver of this server's.
+	if got := (environment{addresses: addresses}).parents(store.NewID("server")); !slices.Equal(got, publicParents) {
+		t.Errorf("another server asks %v", got)
 	}
 }

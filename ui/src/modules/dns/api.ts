@@ -129,20 +129,19 @@ export function useSettings() {
   });
 }
 
-/** The name server sets: the server's own and resellers' vanity ones. */
-export function useNameserverSets() {
+/** The server's name servers, which exist once they were saved, or null before. */
+export function useServerNameservers() {
   const api = useApi();
   useResourceUpdates(kinds.nameservers);
   return useQuery({
-    queryKey: [...resourcesKey(kinds.nameservers), "dns", "all"],
-    queryFn: () =>
-      allPages((cursor) =>
-        unwrap(
-          api.GET("/api/v1/dns/nameservers", {
-            params: { query: { limit: pageSize, ...at(cursor) } },
-          }),
-        ),
-      ),
+    queryKey: [...resourcesKey(kinds.nameservers), "dns", "server"],
+    queryFn: async (): Promise<Nameservers | null> => {
+      // One being removed may still be listed beside the one after it.
+      const page = await unwrap(
+        api.GET("/api/v1/dns/nameservers", { params: { query: { limit: 10 } } }),
+      );
+      return page.items.find((s) => !s.deletedAt) ?? null;
+    },
   });
 }
 
@@ -391,10 +390,7 @@ export async function saveNameservers(
     )) as unknown as ChangeSet;
   }
   return (await unwrap(
-    api.POST("/api/v1/dns/nameservers", {
-      params: changeParams(options),
-      body: { spec, scope: { level: "server" } },
-    }),
+    api.POST("/api/v1/dns/nameservers", { params: changeParams(options), body: { spec } }),
   )) as unknown as ChangeSet;
 }
 

@@ -361,43 +361,60 @@ func TestResolverSettings(t *testing.T) {
 }
 
 func TestNameserverSets(t *testing.T) {
-	e, _ := newEnv(t, nil)
+	e, _ := newResellerEnv(t)
 	ctx := context.Background()
-	reseller := store.NewID("reseller")
+	reseller := store.NewID("rsl")
 	acct := store.NewID("acct")
 	write := func(r *store.Resource) {
 		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, r) }); err != nil {
 			t.Fatal(err)
 		}
 	}
+	write(&store.Resource{Meta: store.Meta{ID: reseller, Kind: resellerKind, Scope: store.ResellerScope(reseller)}, Spec: modulestest.JSON(t, testResellerSpec{
+		Name: "Brand", Nameservers: []string{"ns1.brand.example", "NS2.Brand.Example."},
+	})})
 	write(&store.Resource{Meta: store.Meta{ID: acct, Kind: "core.account", Scope: store.AccountScope(acct)}, Spec: modulestest.JSON(t, map[string]any{"slug": "acme", "name": "Acme", "reseller": reseller})})
 	write(&store.Resource{Meta: store.Meta{ID: store.NewID("nsset"), Kind: Nameservers.Name(), Scope: store.ServerScope()}, Spec: modulestest.JSON(t, NameserversSpec{
-		Hosts: []NameserverHost{{Name: "ns1.host.example"}, {Name: "ns2.host.example", Addresses: []string{"198.51.100.2"}}},
+		Hosts: []NameserverHost{{Name: "ns1.host.example"}, {Name: "ns2.host.example", Addresses: []string{"198.51.100.2"}}}, Contact: "dns@host.example",
 	})})
-	write(&store.Resource{Meta: store.Meta{ID: store.NewID("nsset"), Kind: Nameservers.Name(), Scope: store.ResellerScope(reseller)}, Spec: modulestest.JSON(t, NameserversSpec{
-		Hosts: []NameserverHost{{Name: "ns1.brand.example"}, {Name: "ns2.brand.example"}}, Contact: "dns@brand.example",
-	})})
-	env := environment{addresses: []capabilities.NetworkAddress{{IP: mustAddr("203.0.113.10"), Role: capabilities.AddressNameserver}}}
+	env := environment{addresses: []capabilities.NetworkAddress{
+		{IP: mustAddr("203.0.113.10"), Role: capabilities.AddressNameserver},
+		{IP: mustAddr("203.0.113.20"), Role: capabilities.AddressDedicated, Owner: reseller},
+		{IP: mustAddr("203.0.113.30"), Role: capabilities.AddressShared},
+	}}
 
 	server, err := nameserversFor(ctx, e.Store, store.ServerScope(), nil, "example.com", env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := server.hosts; len(got) != 2 || got[0].Addresses[0] != "203.0.113.10" || got[1].Addresses[0] != "198.51.100.2" {
-		t.Errorf("the server's name servers: %+v", got)
+	if got := server.hosts; len(got) != 2 || got[0].Addresses[0] != "203.0.113.10" || got[1].Addresses[0] != "198.51.100.2" || server.contact != "dns@host.example" {
+		t.Errorf("the server's name servers: %+v", server)
 	}
+	// A reseller's customers name the reseller's own names, at the name
+	// servers' addresses, with hostmaster at their domain as the contact.
 	vanity, err := nameserversFor(ctx, e.Store, store.AccountScope(acct), nil, "example.com", env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(vanity.names(), " ") != "ns1.brand.example ns2.brand.example" || vanity.contact != "dns@brand.example" {
+	if strings.Join(vanity.names(), " ") != "ns1.brand.example ns2.brand.example" || vanity.contact != "hostmaster@brand.example" ||
+		!slices.Equal(vanity.hosts[1].Addresses, []string{"203.0.113.10"}) {
 		t.Errorf("a reseller's customer's name servers: %+v", vanity)
 	}
-	own, err := nameserversFor(ctx, e.Store, store.AccountScope(acct), []string{"ns2.host.example", "ns9.elsewhere.example"}, "example.com", env)
+	// Without addresses for name servers, they are those the reseller is
+	// reached at, as the hosting module gives the names in their records.
+	dedicated := environment{addresses: env.addresses[1:]}
+	vanity, err = nameserversFor(ctx, e.Store, store.AccountScope(acct), nil, "example.com", dedicated)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if own.hosts[0].Addresses[0] != "198.51.100.2" || len(own.hosts[1].Addresses) != 0 {
+	if !slices.Equal(vanity.hosts[0].Addresses, []string{"203.0.113.20"}) {
+		t.Errorf("the reseller's name servers without addresses for name servers: %+v", vanity.hosts)
+	}
+	own, err := nameserversFor(ctx, e.Store, store.AccountScope(acct), []string{"ns2.host.example", "ns1.brand.example", "ns9.elsewhere.example"}, "example.com", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own.hosts[0].Addresses[0] != "198.51.100.2" || own.hosts[1].Addresses[0] != "203.0.113.10" || len(own.hosts[2].Addresses) != 0 {
 		t.Errorf("a zone's own name servers: %+v", own.hosts)
 	}
 }

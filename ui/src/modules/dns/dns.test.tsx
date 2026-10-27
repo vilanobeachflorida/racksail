@@ -507,6 +507,44 @@ describe("the server's DNS settings", () => {
     expect(request?.search).toBe("?dryRun=true");
     expect(request?.body).toEqual({ spec: { ttl: 600 } });
   });
+
+  it("keep the forwarders while the local resolver is off, which Knot DNS asks for DS records then", {
+    timeout: axeTimeout(1),
+  }, async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/dns/settings": () => json({ items: [] }),
+      "GET /api/v1/dns/nameservers": () => json({ items: [] }),
+      "POST /api/v1/dns/settings": () =>
+        json(changeSet({ id: "chg_settings", title: "Create DNS settings" })),
+      "POST /api/v1/dns/nameservers": () =>
+        json(changeSet({ id: "chg_ns", title: "Create name servers" })),
+    });
+    render("/settings/dns/server", api);
+    const resolver = (await screen.findByText("Local resolver")).closest("form") as HTMLElement;
+    await user.click(within(resolver).getByRole("checkbox", { name: "Run the local resolver" }));
+    expect(within(resolver).getByText(/asks Quad9's public resolvers/)).toBeInTheDocument();
+    expect(within(resolver).queryByRole("checkbox", { name: /Keep the server's/ })).toBeNull();
+    await user.type(
+      within(resolver).getByRole("textbox", { name: /Forward questions to/ }),
+      "192.0.2.53",
+    );
+    expect(await axeViolations(resolver)).toEqual([]);
+    await user.click(within(resolver).getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/dns/settings" && s.method === "POST")).toBe(true),
+    );
+    expect(
+      sent.find((s) => s.path === "/api/v1/dns/settings" && s.method === "POST")?.body,
+    ).toEqual({ spec: { resolver: { disabled: true, forwarders: ["192.0.2.53"] } } });
+
+    // The server's name servers, which resellers' customers' zones name
+    // under the resellers' own names instead.
+    const names = screen
+      .getByText("Name servers", { selector: "[data-slot=card-title]" })
+      .closest("form") as HTMLElement;
+    expect(within(names).getByText(/name the reseller's own names/)).toBeInTheDocument();
+  });
 });
 
 describe("a zone's templates", () => {
@@ -641,18 +679,28 @@ describe("a zone's history", () => {
         json({
           changes: [
             {
-              id: "chg_01jq0000000000000000000002",
+              id: "chg_01jq0000000000000000000003",
               title: "Change the records of example.com",
               actor: "Dana",
               state: "applied",
               changes: 3,
+              undo: ["dns.record.create", "dns.record.update"],
               createdAt: "2026-10-14T09:30:00Z",
+            },
+            {
+              id: "chg_01jq0000000000000000000002",
+              title: "Roll a zone's key-signing key",
+              actor: "Dana",
+              state: "applied",
+              changes: 0,
+              createdAt: "2026-10-10T08:00:00Z",
             },
             {
               id: "chg_01jq0000000000000000000001",
               title: "Import example.com",
               state: "undone",
               changes: 12,
+              undo: ["dns.zone.delete", "dns.record.delete"],
               createdAt: "2026-10-01T10:00:00Z",
             },
           ],
@@ -660,12 +708,47 @@ describe("a zone's history", () => {
     });
     render(`/dns/zones/${zoneId}/history`, api);
     const link = await screen.findByRole("link", { name: "Change the records of example.com" });
-    expect(link).toHaveAttribute("href", "/changes/chg_01jq0000000000000000000002");
+    expect(link).toHaveAttribute("href", "/changes/chg_01jq0000000000000000000003");
     expect(screen.getByText("3 records or settings")).toBeInTheDocument();
-    expect(screen.getByText("Dana")).toBeInTheDocument();
-    // Only what is applied can be undone.
-    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+    expect(screen.getByText("Changed no settings")).toBeInTheDocument();
+    expect(screen.getAllByText("Dana")).toHaveLength(2);
+    // Only what is applied and changed settings can be undone: not a key
+    // rollover, nor what was undone already.
+    const [undo, ...more] = screen.getAllByRole("button", { name: "Undo" });
+    expect(more).toHaveLength(0);
+    expect(undo?.closest("tr")).toHaveTextContent("Change the records of example.com");
     expect(screen.queryByRole("button", { name: "Show older changes" })).toBeNull();
+  });
+
+  it("offers undo only to someone with every permission undoing takes", async () => {
+    const { api } = panel({
+      [`GET /api/v1/dns/zones/${zoneId}/changes`]: () =>
+        json({
+          changes: [
+            {
+              id: "chg_01jq0000000000000000000004",
+              title: "Delete a record of example.com",
+              state: "applied",
+              changes: 1,
+              undo: ["dns.record.create"],
+              createdAt: "2026-10-14T09:30:00Z",
+            },
+          ],
+        }),
+    });
+    renderShell({
+      modules: [dns],
+      messages: { ...shellMessages, ...entry },
+      path: `/dns/zones/${zoneId}/history`,
+      api,
+      states: { dns: "on" },
+      // Someone who may change the zone's records but not add one.
+      can: (permission) => permission !== "dns.record.create",
+    });
+    expect(
+      await screen.findByRole("link", { name: "Delete a record of example.com" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("reads further back past pages that found none of the zone's, and on when asked", async () => {

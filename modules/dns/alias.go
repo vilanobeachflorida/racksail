@@ -71,9 +71,9 @@ func (m *Module) flatten(ctx context.Context, z *store.Object[ZoneSpec, ZoneStat
 }
 
 // republish has a zone published again for something that changed beyond
-// its settings, such as the addresses an ALIAS record serves. The zone is
-// marked pending first, so its reconcile reads as the change it is rather
-// than as drift put back.
+// its settings, such as the addresses an ALIAS record serves. A ready zone
+// is marked pending first, so its reconcile reads as the change it is
+// rather than as drift put back; one that isn't ready keeps saying why.
 func (m *Module) republish(ctx context.Context, zone store.ID, reason string) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
@@ -87,6 +87,9 @@ func (m *Module) republish(ctx context.Context, zone store.ID, reason string) {
 		z, err := Zone.Decode(r)
 		if err != nil {
 			return err
+		}
+		if z.Status.Phase != store.PhaseReady {
+			return nil
 		}
 		z.Status.Phase, z.Status.Message = store.PhasePending, reason
 		raw, err := json.Marshal(z.Status)

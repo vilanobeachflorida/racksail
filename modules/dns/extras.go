@@ -191,7 +191,7 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Make the secondaries of example.com pick up the change now"}},
 		{Kind: Zone.Name(), Action: "sync", Description: "Sends every record Racksail keeps for an external zone to the outside DNS service that serves it, replacing what differs there.",
 			Examples: []string{"Send example.com's records to my DNS provider again"}},
-		{Kind: Nameservers.Name(), Description: "The name servers zones name: the server's own, such as ns1 and ns2 of its domain with their addresses, or a reseller's vanity name servers. Name servers inside a zone served here need host records, glue, at the registrar.",
+		{Kind: Nameservers.Name(), Description: "The server's name servers, which zones name: such as ns1 and ns2 of its domain, with their addresses. A reseller's customers' zones name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone served here need host records, glue, at the registrar.",
 			Examples: []string{"Use ns1.example.net and ns2.example.net as the server's name servers", "Which glue records does my registrar need?"}},
 		{Kind: Settings.Name(), Description: "How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver.",
 			Examples: []string{"Give new zones an MX record for mail.example.net", "Forward the server's DNS questions to 9.9.9.9"}},

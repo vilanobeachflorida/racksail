@@ -30,34 +30,34 @@ var (
 		Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskHigh},
 		Actions: []store.Action{
 			{
-				Name: "sign", Title: "Sign again", Risk: store.RiskLow,
+				Name: "sign", Title: "Sign again", ChangeTitle: "Sign a zone again", Risk: store.RiskLow,
 				Summary:     "Sign the zone again",
 				Description: "Has Knot DNS make every signature of the zone again now, rather than when they near their expiry. Signing is automatic; this is for after a problem was fixed.",
 			},
 			{
-				Name: "roll_ksk", Title: "Roll the key-signing key", Risk: store.RiskMedium,
+				Name: "roll_ksk", Title: "Roll the key-signing key", ChangeTitle: "Roll a zone's key-signing key", Risk: store.RiskMedium,
 				Summary: "Start a key-signing key rollover",
 				Description: "Makes a new key-signing key. Once it is published, it waits until the parent zone has its DS record, which you give the domain's registrar; " +
 					"the old key retires after that. The zone stays signed the whole time.",
 			},
 			{
-				Name: "roll_zsk", Title: "Roll the zone-signing key", Risk: store.RiskLow,
+				Name: "roll_zsk", Title: "Roll the zone-signing key", ChangeTitle: "Roll a zone's zone-signing key", Risk: store.RiskLow,
 				Summary:     "Start a zone-signing key rollover",
 				Description: "Replaces the key that signs the zone's records with a new one, in the steps DNSSEC needs. Nothing changes at the registrar.",
 			},
 			{
-				Name: "confirm_ds", Title: "Confirm the DS record", Risk: store.RiskMedium,
+				Name: "confirm_ds", Title: "Confirm the DS record", ChangeTitle: "Confirm a zone's DS record", Risk: store.RiskMedium,
 				Summary: "Say the parent zone has the new DS record",
 				Description: "Tells Knot DNS that the registrar published the DS record of the key-signing key that waits for it, so the rollover carries on. " +
 					"Knot DNS checks the parent zone itself too; confirm only once the registrar shows the new record.",
 			},
 			{
-				Name: "notify", Title: "Notify secondaries", Risk: store.RiskLow,
+				Name: "notify", Title: "Notify secondaries", ChangeTitle: "Notify a zone's secondaries", Risk: store.RiskLow,
 				Summary:     "Tell the zone's secondaries it changed",
 				Description: "Sends NOTIFY messages to the zone's secondary name servers, so they copy the zone now rather than at their next check.",
 			},
 			{
-				Name: "sync", Title: "Send records again", Risk: store.RiskLow,
+				Name: "sync", Title: "Send records again", ChangeTitle: "Send a zone's records again", Risk: store.RiskLow,
 				Summary:     "Send an external zone's records to its DNS service again",
 				Description: "Sends every record Racksail keeps for an external zone to the outside DNS service that serves it, replacing what differs there.",
 			},
@@ -110,11 +110,11 @@ var (
 	})
 
 	Nameservers = store.Define[NameserversSpec, NameserversStatus](store.KindInfo{
-		Name: "dns.nameservers", Prefix: "nsset", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeReseller},
+		Name: "dns.nameservers", Prefix: "nsset", Scope: store.ScopeServer,
 		Singleton: true, Title: "Name servers", Plural: "nameservers",
-		Description: "The name servers zones name in their NS records: the server's own, or a reseller's vanity name servers, which the zones of " +
-			"the reseller's customers name instead. Name servers inside a zone this server serves get their addresses there, and need host records, " +
-			"also called glue, at the domain's registrar.",
+		Description: "The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own " +
+			"names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, " +
+			"and need host records, also called glue, at the domain's registrar.",
 		Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskHigh, Delete: store.RiskHigh},
 		UI: store.UIHints{
 			Icon: "server", Columns: []store.Column{{Field: "spec.hosts"}, {Field: "status.zones"}, {Field: "status.phase", Format: "status"}},
@@ -148,7 +148,7 @@ var (
 			"and certificates for their names are proved through it.",
 		Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskMedium},
 		Actions: []store.Action{{
-			Name: "check", Title: "Check", Risk: store.RiskLow, Output: CheckOutput{},
+			Name: "check", Title: "Check", ChangeTitle: "Check a DNS connection", Risk: store.RiskLow, Output: CheckOutput{},
 			Summary:     "Check the connection",
 			Description: "Asks the DNS service which zones it holds for the connection's account, which shows that the connection works.",
 		}},

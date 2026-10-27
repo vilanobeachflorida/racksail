@@ -2,6 +2,7 @@ package dns
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -65,33 +66,47 @@ func (s *zoneSet) secondariesOf(zone store.ID) []*store.Object[SecondarySpec, Se
 	return out
 }
 
-// nsLookup reads the sets of name servers zones name, and the resellers of
-// the accounts zones belong to, once each however many zones ask.
+// resellerKind is the hosting module's kind of resellers. A reseller's own
+// names for the server's name servers, which it sets in its settings, are
+// what its customers' zones name; the module reads them there rather than
+// keeping a copy that could fall behind.
+const resellerKind = "hosting.reseller"
+
+// resellerNameservers is the part of a reseller's settings zones read.
+type resellerNameservers struct {
+	Nameservers []string `json:"nameservers"`
+}
+
+// nsLookup reads the server's name servers, the resellers of the accounts
+// zones belong to and those resellers' own names for the name servers,
+// once each however many zones ask.
 type nsLookup struct {
 	rd        store.Reader
-	sets      map[store.Scope]*NameserversSpec
+	server    *NameserversSpec
+	read      bool
 	resellers map[store.ID]store.ID
+	vanity    map[store.ID][]string
 }
 
 func newNSLookup(rd store.Reader) *nsLookup {
-	return &nsLookup{rd: rd, sets: map[store.Scope]*NameserversSpec{}, resellers: map[store.ID]store.ID{}}
+	return &nsLookup{rd: rd, resellers: map[store.ID]store.ID{}, vanity: map[store.ID][]string{}}
 }
 
-// set reads the set of name servers at a scope; nil when none was saved.
-func (l *nsLookup) set(ctx context.Context, scope store.Scope) (*NameserversSpec, error) {
-	if s, ok := l.sets[scope]; ok {
-		return s, nil
+// serverSet reads the server's name servers; nil when none were saved.
+func (l *nsLookup) serverSet(ctx context.Context) (*NameserversSpec, error) {
+	if l.read {
+		return l.server, nil
 	}
+	scope := store.ServerScope()
 	list, _, err := Nameservers.List(ctx, l.rd, store.Query{Scope: &scope, Limit: 1})
 	if err != nil {
 		return nil, err
 	}
-	var s *NameserversSpec
 	if len(list) > 0 {
-		s = &list[0].Spec
+		l.server = &list[0].Spec
 	}
-	l.sets[scope] = s
-	return s, nil
+	l.read = true
+	return l.server, nil
 }
 
 // resellerOf returns the reseller a scope belongs to, if any: a reseller's
@@ -115,60 +130,90 @@ func (l *nsLookup) resellerOf(ctx context.Context, scope store.Scope) store.ID {
 	return r
 }
 
-// names works out the name servers a zone of a scope names: its own, its
-// reseller's vanity ones, the server's, or names in the server's domain,
-// each with its addresses.
-func (l *nsLookup) names(ctx context.Context, scope store.Scope, own []string, zone string, env environment) (nsSet, error) {
-	var base *NameserversSpec
-	if r := l.resellerOf(ctx, scope); r != "" {
-		set, err := l.set(ctx, store.ResellerScope(r))
-		if err != nil {
-			return nsSet{}, err
-		}
-		base = set
+// vanityOf returns a reseller's own names for the server's name servers,
+// as its settings list them; none when it has none, or is gone.
+func (l *nsLookup) vanityOf(ctx context.Context, reseller store.ID) ([]string, error) {
+	if names, ok := l.vanity[reseller]; ok {
+		return names, nil
 	}
-	server, err := l.set(ctx, store.ServerScope())
+	var names []string
+	res, err := l.rd.Get(ctx, reseller)
+	switch {
+	case store.ErrNotFound.Is(err):
+	case err != nil:
+		return nil, err
+	case res.Kind == resellerKind && !res.Deleted():
+		var spec resellerNameservers
+		if json.Unmarshal(res.Spec, &spec) == nil {
+			for _, n := range spec.Nameservers {
+				if n = cleanName(n); validHostname(n) {
+					names = appendNew(names, n)
+				}
+			}
+		}
+	}
+	l.vanity[reseller] = names
+	return names, nil
+}
+
+// names works out the name servers a zone of a scope names, each with its
+// addresses: its own, its reseller's vanity ones, the server's, or names
+// in the server's domain.
+func (l *nsLookup) names(ctx context.Context, scope store.Scope, own []string, zone string, env environment) (nsSet, error) {
+	server, err := l.serverSet(ctx)
 	if err != nil {
 		return nsSet{}, err
 	}
-	if base == nil {
-		base = server
+	var vanity []string
+	reseller := l.resellerOf(ctx, scope)
+	if reseller != "" {
+		if vanity, err = l.vanityOf(ctx, reseller); err != nil {
+			return nsSet{}, err
+		}
 	}
+	defaults := env.nameserverAddresses()
 	var set nsSet
-	if base != nil {
-		set.hosts, set.contact = slices.Clone(base.Hosts), base.Contact
-	} else {
+	// The addresses of the names a zone may name itself: the reseller's
+	// and the server's own.
+	known := map[string][]string{}
+	if len(vanity) > 0 {
+		// A reseller's names are the server's name servers under its own
+		// brand, so its customers' zones show nothing of the server's.
+		addrs := env.vanityAddresses(reseller)
+		for _, name := range vanity {
+			set.hosts = append(set.hosts, NameserverHost{Name: name, Addresses: slices.Clone(addrs)})
+			known[name] = addrs
+		}
+		set.contact = "hostmaster@" + domainOf(vanity[0])
+	}
+	if server != nil {
+		for _, h := range server.Hosts {
+			addrs := h.Addresses
+			if len(addrs) == 0 {
+				addrs = defaults
+			}
+			if _, ok := known[h.Name]; !ok {
+				known[h.Name] = addrs
+			}
+			if len(vanity) == 0 {
+				set.hosts = append(set.hosts, NameserverHost{Name: h.Name, Addresses: addrs})
+			}
+		}
+		if len(vanity) == 0 {
+			set.contact = server.Contact
+		}
+	}
+	if len(set.hosts) == 0 {
 		domain := env.baseDomain()
 		if domain == "" {
 			domain = zone
 		}
-		set.hosts = []NameserverHost{{Name: "ns1." + domain}, {Name: "ns2." + domain}}
-	}
-	defaults := env.nameserverAddresses()
-	known := map[string][]string{}
-	for _, list := range []*NameserversSpec{base, server} {
-		if list == nil {
-			continue
-		}
-		for _, h := range list.Hosts {
-			if _, ok := known[h.Name]; !ok {
-				known[h.Name] = h.Addresses
-			}
-		}
-	}
-	for i, h := range set.hosts {
-		if len(h.Addresses) == 0 {
-			set.hosts[i].Addresses = defaults
-		}
+		set.hosts = []NameserverHost{{Name: "ns1." + domain, Addresses: defaults}, {Name: "ns2." + domain, Addresses: defaults}}
 	}
 	if len(own) > 0 {
 		set.hosts = nil
 		for _, name := range own {
-			addrs, ok := known[name]
-			if ok && len(addrs) == 0 {
-				addrs = defaults
-			}
-			set.hosts = append(set.hosts, NameserverHost{Name: name, Addresses: addrs})
+			set.hosts = append(set.hosts, NameserverHost{Name: name, Addresses: known[name]})
 		}
 	}
 	return set, nil

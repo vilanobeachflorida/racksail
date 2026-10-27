@@ -30,8 +30,9 @@ var ErrConnectionInUse = i18n.Define("dns.connection_in_use", http.StatusConflic
 // Hooks implements modules.HookProvider: new zones get their default
 // records, deleted zones take their records with them, a connection stays
 // while zones use it, an import is announced once its change set is
-// applied, and the configuration points are checked as Knot DNS would
-// check them.
+// applied, resellers' customers' zones follow the reseller's own names for
+// the name servers, and the configuration points are checked as Knot DNS
+// would check them.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.bind(svc)
 	if svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil {
@@ -63,7 +64,11 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	for _, p := range importPoints() {
 		regs = append(regs, hooks.Registration{Point: p, Kind: hooks.Observe, Owner: owner, Label: "Imports", OnObserve: m.announceImport})
 	}
-	return regs
+	var reg *hooks.Registry
+	if svc != nil && svc.Hooks != nil {
+		reg = svc.Hooks.Registry
+	}
+	return append(regs, m.observeNameservers(reg, owner)...)
 }
 
 // createsRecords reports whether a change set creates records in a zone.
