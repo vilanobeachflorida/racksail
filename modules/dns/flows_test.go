@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -199,6 +201,20 @@ func TestZoneKeysRollOver(t *testing.T) {
 	}
 	if items, _ := m.inboxItems(ctx, inbox.Query{All: true}); len(items) != 0 {
 		t.Errorf("the inbox still asks for the DS record: %+v", items)
+	}
+	// The events of the rollover are in the timeline, but none is an alert
+	// of its own that would outlive the rollover in the inbox.
+	if list, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventDSRequested.Name}}); err != nil || len(list) != 1 {
+		t.Errorf("the timeline's ds_requested events: %+v %v", list, err)
+	}
+	alerts, err := inbox.Alerts{Events: e.Events}.Items(ctx, inbox.Query{All: true, Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range alerts {
+		if a.Subject == zc.ID {
+			t.Errorf("the rollover left an alert in the inbox: %+v", a)
+		}
 	}
 	act("roll_zsk")
 	act("sign")

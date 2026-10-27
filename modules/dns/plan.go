@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -352,12 +351,12 @@ func (m *Module) keysChanged(ctx context.Context, z *store.Object[ZoneSpec, Zone
 	}
 	data := KeysEvent{Zone: z.Spec.Name, DS: after.DS, WaitingDS: after.WaitingDS}
 	if before == nil || !slices.Equal(before.DS, after.DS) {
-		m.publish(ctx, z.Meta, EventKeysChanged, events.SeverityNotice, "The DNSSEC keys of "+z.Spec.Name+" changed.", data)
+		m.publish(ctx, z.Meta, EventKeysChanged, EventKeysChanged.Severity, "The DNSSEC keys of "+z.Spec.Name+" changed.", data)
 		// A parent zone served here holds the zone's DS records itself.
 		m.republishParent(ctx, z, "The DS records of "+z.Spec.Name+", which it delegates to, changed.")
 	}
 	if after.Waiting && (before == nil || !slices.Equal(before.WaitingDS, after.WaitingDS)) {
-		m.publish(ctx, z.Meta, EventDSRequested, events.SeverityWarning,
+		m.publish(ctx, z.Meta, EventDSRequested, EventDSRequested.Severity,
 			"A new key-signing key of "+z.Spec.Name+" waits until the parent zone has its DS record; give it to the domain's registrar.", data)
 	}
 }

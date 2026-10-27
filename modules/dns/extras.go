@@ -24,9 +24,13 @@ var (
 		Name: "dns.zone.keys_changed", Severity: events.SeverityNotice, Data: KeysEvent{},
 		Description: "A zone's DNSSEC keys changed: a key was added, started signing or retired, so the DS records its parent needs may have too.",
 	}
+	// The inbox's ds_waiting item asks people for the DS record for as long
+	// as the key waits; a warning would add an alert of its own that stays
+	// for days after the rollover is done.
 	EventDSRequested = events.Type{
-		Name: "dns.zone.ds_requested", Severity: events.SeverityWarning, Data: KeysEvent{},
-		Description: "A new key-signing key of a zone waits until the parent zone has its DS record, which the domain's registrar publishes.",
+		Name: "dns.zone.ds_requested", Severity: events.SeverityNotice, Data: KeysEvent{},
+		Description: "A new key-signing key of a zone waits until the parent zone has its DS record, which the domain's registrar publishes. " +
+			"The inbox asks for it while the key waits.",
 	}
 	EventImported = events.Type{
 		Name: "dns.zone.imported", Severity: events.SeverityInfo, Data: ImportEvent{},
