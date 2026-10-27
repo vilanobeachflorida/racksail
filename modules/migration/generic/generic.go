@@ -1,0 +1,482 @@
+// Package generic imports from any Linux server reached over SSH that
+// runs no panel Racksail knows: Discover lists the directories that look
+// like sites and the databases its MariaDB, MySQL or PostgreSQL keep, and
+// people map them on the migration's mapping screen to sites, databases
+// and mailboxes of one account, whose mail is copied from the server's
+// IMAP. Nothing on the server changes.
+package generic
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha512"
+	"encoding/base64"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+)
+
+// Name is the source's name in a migration's settings.
+const Name = "ssh"
+
+// Programs on the source.
+const (
+	mysqlBin   = "/usr/bin/mysql"
+	dumpBin    = "/usr/bin/mysqldump"
+	runuserBin = "/usr/sbin/runuser"
+	psqlBin    = "/usr/bin/psql"
+	pgDumpBin  = "/usr/bin/pg_dump"
+	phpBin     = "/usr/bin/php"
+)
+
+// Queries are what the importer asks the source's database servers, by
+// name.
+var Queries = map[string]string{
+	"version":        "SELECT VERSION()",
+	"databases":      "SELECT s.SCHEMA_NAME, COALESCE(SUM(t.data_length + t.index_length), 0) FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.table_schema = s.SCHEMA_NAME WHERE s.SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys') GROUP BY s.SCHEMA_NAME ORDER BY s.SCHEMA_NAME",
+	"databaseUsers":  "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
+	"databaseGrants": "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
+	"pgDatabases":    "SELECT datname, pg_database_size(datname) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname",
+}
+
+// webDirs are where sites are usually kept; homeDirs are the directories
+// of a user's home that hold one.
+var (
+	webDirs  = []string{"/var/www", "/srv/www", "/srv/http", "/usr/share/nginx"}
+	homeDirs = []string{"public_html", "www", "htdocs", "web"}
+)
+
+func init() {
+	source.Register(source.Source{
+		Name: Name, Title: "Any server over SSH",
+		Description: "Sites' files, databases and mail from any Linux server, which you map to sites and mailboxes yourself.",
+		Reach:       source.ReachSSH, Mapping: true,
+		Open: func(ctx context.Context, env source.Env) (hooks.Importer, error) {
+			if env.Session == nil || env.Settings.SSH == nil {
+				return nil, fmt.Errorf("the server is read over SSH")
+			}
+			return &Importer{env: env, s: env.Session}, nil
+		},
+	})
+}
+
+// Importer reads a server people map by hand.
+type Importer struct {
+	env      source.Env
+	s        *remote.Session
+	htaccess map[string]htaccess.Result
+}
+
+var (
+	_ hooks.Importer          = (*Importer)(nil)
+	_ source.Discoverer       = (*Importer)(nil)
+	_ source.SecretReader     = (*Importer)(nil)
+	_ source.HtaccessReporter = (*Importer)(nil)
+)
+
+// Htaccess implements source.HtaccessReporter.
+func (im *Importer) Htaccess() map[string]htaccess.Result { return im.htaccess }
+
+func (im *Importer) query(ctx context.Context, name string, cols int) ([][]string, error) {
+	out, err := im.s.Output(ctx, mysqlBin, "--batch", "--skip-column-names", "-e", Queries[name])
+	if err != nil {
+		return nil, err
+	}
+	return source.ParseTSV(out, cols), nil
+}
+
+func (im *Importer) pgQuery(ctx context.Context, name string, cols int) ([][]string, error) {
+	out, err := im.s.Output(ctx, runuserBin, "-u", "postgres", "--", psqlBin, "-XAt", "-F", "\t", "-c", Queries[name])
+	if err != nil {
+		return nil, err
+	}
+	return source.ParseTSV(out, cols), nil
+}
+
+// GuessDomain is the domain a directory's name suggests, such as
+// example.com for /var/www/example.com, empty when it suggests none.
+func GuessDomain(dir string) string {
+	base := strings.ToLower(path.Base(dir))
+	if !strings.Contains(base, ".") || !capabilities.ValidDNSName(base) || strings.HasPrefix(base, "*.") {
+		return ""
+	}
+	return base
+}
+
+// Discover implements source.Discoverer.
+func (im *Importer) Discover(ctx context.Context) (*source.Discovery, error) {
+	out := &source.Discovery{}
+	var dirs []string
+	res, err := im.s.Run(ctx, append(append([]string{"/usr/bin/find"}, webDirs...), "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-print0")...)
+	if err != nil {
+		return nil, err
+	}
+	dirs = append(dirs, source.ParseFind0(res.Stdout)...)
+	res, err = im.s.Run(ctx, "/usr/bin/find", "/home", "-mindepth", "2", "-maxdepth", "2", "-type", "d", "-print0")
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range source.ParseFind0(res.Stdout) {
+		if slices.Contains(homeDirs, path.Base(d)) {
+			dirs = append(dirs, d)
+		}
+	}
+	slices.Sort(dirs)
+	dirs = slices.Compact(dirs)
+	if len(dirs) > 500 {
+		dirs = dirs[:500]
+	}
+	sizes := map[string]int64{}
+	php := map[string]bool{}
+	public := map[string]bool{}
+	if len(dirs) > 0 {
+		if res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, dirs...)...); err == nil {
+			sizes = source.ParseDu(res.Stdout)
+		}
+		res, err := im.s.Run(ctx, slices.Concat([]string{"/usr/bin/find"}, dirs, []string{"-maxdepth", "2", "-type", "f", "-name", "*.php", "-print0"})...)
+		if err == nil {
+			for _, p := range source.ParseFind0(res.Stdout) {
+				for _, d := range dirs {
+					if strings.HasPrefix(p, d+"/") {
+						php[d] = true
+						if path.Dir(p) == d+"/public" {
+							public[d] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, d := range dirs {
+		f := source.FoundDirectory{Path: d, SizeBytes: sizes[d], Domain: GuessDomain(d), Runtime: "static"}
+		if php[d] {
+			f.Runtime = "php"
+		}
+		if public[d] {
+			f.Root = "public"
+		}
+		if f.Domain == "" && slices.Contains(homeDirs, path.Base(d)) {
+			f.Domain = GuessDomain(path.Dir(d))
+		}
+		out.Directories = append(out.Directories, f)
+	}
+	if rows, err := im.query(ctx, "databases", 2); err == nil {
+		engine := im.mysqlEngine(ctx)
+		for _, r := range rows {
+			out.Databases = append(out.Databases, source.FoundDatabase{Engine: engine, Name: r[0], SizeBytes: source.Int(r[1])})
+		}
+	}
+	if rows, err := im.pgQuery(ctx, "pgDatabases", 2); err == nil {
+		for _, r := range rows {
+			out.Databases = append(out.Databases, source.FoundDatabase{Engine: "postgresql", Name: r[0], SizeBytes: source.Int(r[1])})
+		}
+	}
+	return out, nil
+}
+
+func (im *Importer) mysqlEngine(ctx context.Context) string {
+	rows, err := im.query(ctx, "version", 1)
+	if err == nil && len(rows) > 0 && strings.Contains(strings.ToLower(rows[0][0]), "mariadb") {
+		return "mariadb"
+	}
+	return "mysql"
+}
+
+// account is the name everything mapped goes under.
+func (im *Importer) account() string {
+	if m := im.env.Mapping; m != nil && strings.TrimSpace(m.Account) != "" {
+		return strings.TrimSpace(m.Account)
+	}
+	return "imported"
+}
+
+// Scan implements hooks.Importer: what the mapping chose, as one account.
+func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
+	inv := &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: Name}}
+	if host, ok, err := im.s.ReadFile(ctx, "/etc/hostname"); err == nil && ok {
+		if h := strings.TrimSpace(string(host)); len(h) <= 253 && !strings.ContainsAny(h, " \t/") {
+			inv.Source.Hostname = h
+		}
+	}
+	m := im.env.Mapping
+	if m == nil || len(m.Sites)+len(m.Databases)+len(m.Mailboxes) == 0 {
+		inv.Warnings = append(inv.Warnings, hooks.ImportWarning{Message: "Nothing is mapped yet: choose the directories, databases and mailboxes that come over on the mapping screen, then scan again."})
+		return inv, nil
+	}
+	warn := func(item, format string, args ...any) {
+		inv.Warnings = append(inv.Warnings, hooks.ImportWarning{Item: item, Message: fmt.Sprintf(format, args...)})
+	}
+	acct := hooks.ImportAccount{Account: capabilities.ArchivedAccount{Slug: im.account(), Name: im.account()}}
+	if capabilities.ValidEmail(m.Email) {
+		acct.Account.Email = m.Email
+	}
+	keys := map[string]bool{}
+	keep := func(it capabilities.ArchiveItem) bool {
+		if keys[it.Key] {
+			warn("", "%s is mapped twice, so only the first comes over", it.Title)
+			return false
+		}
+		if err := it.Validate(); err != nil {
+			warn("", "%s doesn't come over: %v", it.Title, err)
+			return false
+		}
+		keys[it.Key] = true
+		acct.Items = append(acct.Items, it)
+		return true
+	}
+	php := ""
+	if out, err := im.s.Output(ctx, phpBin, "-v"); err == nil {
+		php = phpMajorMinor(out)
+	}
+	engine := ""
+	var dbKeys []string
+	for _, d := range m.Databases {
+		e := d.Engine
+		if e != "postgresql" {
+			if engine == "" {
+				engine = im.mysqlEngine(ctx)
+			}
+			e = engine
+		}
+		it := capabilities.ArchiveItem{
+			Type: capabilities.ItemDatabase, Key: source.Key(capabilities.ItemDatabase, d.Name), Title: d.Name,
+			Database: &capabilities.DatabaseItem{Engine: e, Name: d.Name},
+			Data:     []capabilities.ItemData{{Name: "dump", Type: capabilities.ContentDatabase, Format: capabilities.FormatSQL, Engine: e}},
+		}
+		if keep(it) {
+			dbKeys = append(dbKeys, it.Key)
+		}
+	}
+	if engine != "" {
+		im.databaseUsers(ctx, engine, m.Databases, keep)
+	}
+	im.htaccess = map[string]htaccess.Result{}
+	var roots []string
+	for _, s := range m.Sites {
+		roots = append(roots, path.Join(s.Path, s.Root))
+	}
+	found := map[string][]htaccess.File{}
+	if len(roots) > 0 {
+		res, err := im.s.Run(ctx, slices.Concat([]string{"/usr/bin/find"}, roots, []string{"-maxdepth", "4", "-type", "f", "-name", ".htaccess", "-size", "-256k", "-print0"})...)
+		if err != nil {
+			return nil, err
+		}
+		files, err := im.s.ReadFiles(ctx, source.ParseFind0(res.Stdout))
+		if err != nil {
+			return nil, err
+		}
+		for p, data := range files {
+			for _, r := range roots {
+				if strings.HasPrefix(p, r+"/") {
+					found[r] = append(found[r], htaccess.File{Path: strings.TrimPrefix(p, r+"/"), Data: data})
+				}
+			}
+		}
+	}
+	for _, s := range m.Sites {
+		runtime := s.Runtime
+		if runtime == "" {
+			runtime = "php"
+		}
+		version := s.RuntimeVersion
+		if version == "" && runtime == "php" {
+			version = php
+		}
+		domain := strings.ToLower(s.Domain)
+		it := capabilities.ArchiveItem{
+			Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, domain), Title: domain,
+			Site: &capabilities.SiteItem{Domain: domain, Aliases: s.Aliases, Root: s.Root, Runtime: runtime, RuntimeVersion: version},
+			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+		}
+		for _, name := range s.Databases {
+			if k := source.Key(capabilities.ItemDatabase, name); slices.Contains(dbKeys, k) {
+				it.Site.Databases = append(it.Site.Databases, k)
+			}
+		}
+		if files := found[path.Join(s.Path, s.Root)]; len(files) > 0 {
+			res := htaccess.Translate(files)
+			im.htaccess[it.Key] = res
+			it.Site.Htaccess = res.Apache
+			if res.Apache {
+				warn(it.Key, "%s's .htaccess files say things only Apache does, so the site runs on the Apache-compatible stack", domain)
+			}
+		}
+		keep(it)
+	}
+	domains := map[string]bool{}
+	for _, mb := range m.Mailboxes {
+		addr := strings.ToLower(mb.Address)
+		if _, d, ok := strings.Cut(addr, "@"); ok && !domains[d] && capabilities.ValidDNSName(d) {
+			domains[d] = keep(capabilities.ArchiveItem{Type: capabilities.ItemMailDomain, Key: source.Key(capabilities.ItemMailDomain, d), Title: d,
+				MailDomain: &capabilities.MailDomainItem{Domain: d}})
+		}
+		keep(capabilities.ArchiveItem{Type: capabilities.ItemMailbox, Key: source.Key(capabilities.ItemMailbox, addr), Title: addr,
+			Mailbox: &capabilities.MailboxItem{Address: addr, Name: mb.Name},
+			Data:    []capabilities.ItemData{{Name: "mail", Type: capabilities.ContentMailbox, Format: capabilities.FormatMaildir}}})
+	}
+	if len(m.Mailboxes) > 0 && (im.env.Settings.Mail == nil || im.env.Settings.Mail.Host == "") {
+		warn("", "Mailboxes are mapped, but no IMAP server to copy their mail from is set")
+	}
+	capabilities.SortItems(acct.Items)
+	inv.Accounts = append(inv.Accounts, acct)
+	return inv, nil
+}
+
+func phpMajorMinor(out []byte) string {
+	s := string(out)
+	i := strings.Index(s, "PHP ")
+	if i < 0 {
+		return ""
+	}
+	f := strings.SplitN(strings.Fields(s[i+4:] + " ")[0], ".", 3)
+	if len(f) < 2 {
+		return ""
+	}
+	return f[0] + "." + f[1]
+}
+
+// databaseUsers adds the users with grants on the mapped MySQL databases.
+func (im *Importer) databaseUsers(ctx context.Context, engine string, dbs []source.DatabaseMapping, keep func(capabilities.ArchiveItem) bool) {
+	grants, err := im.query(ctx, "databaseGrants", 22)
+	if err != nil {
+		return
+	}
+	mapped := map[string]bool{}
+	for _, d := range dbs {
+		if d.Engine != "postgresql" {
+			mapped[d.Name] = true
+		}
+	}
+	byUser := map[string]*capabilities.DatabaseUserItem{}
+	var order []string
+	for _, g := range grants {
+		db := strings.ReplaceAll(g[2], `\_`, "_")
+		if !mapped[db] || g[0] == "root" {
+			continue
+		}
+		u := byUser[g[0]]
+		if u == nil {
+			u = &capabilities.DatabaseUserItem{Engine: engine, Username: g[0]}
+			byUser[g[0]] = u
+			order = append(order, g[0])
+		}
+		if !slices.Contains(u.Hosts, g[1]) {
+			u.Hosts = append(u.Hosts, g[1])
+		}
+		privs := privileges(g[3:])
+		key := source.Key(capabilities.ItemDatabase, db)
+		if len(privs) > 0 && !slices.ContainsFunc(u.Grants, func(x capabilities.DatabaseGrant) bool { return x.Database == key }) {
+			u.Grants = append(u.Grants, capabilities.DatabaseGrant{Database: key, Privileges: privs})
+		}
+	}
+	for _, name := range order {
+		keep(capabilities.ArchiveItem{Type: capabilities.ItemDatabaseUser, Key: source.Key(capabilities.ItemDatabaseUser, name), Title: name, DatabaseUser: byUser[name]})
+	}
+}
+
+var privilegeNames = []string{
+	"SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "GRANT OPTION", "REFERENCES", "INDEX", "ALTER",
+	"CREATE TEMPORARY TABLES", "LOCK TABLES", "CREATE VIEW", "SHOW VIEW", "CREATE ROUTINE", "ALTER ROUTINE",
+	"EXECUTE", "EVENT", "TRIGGER",
+}
+
+func privileges(cols []string) []string {
+	var out []string
+	all := len(cols) == len(privilegeNames)
+	for i, c := range cols {
+		if i >= len(privilegeNames) || privilegeNames[i] == "GRANT OPTION" {
+			continue
+		}
+		if strings.EqualFold(c, "Y") {
+			out = append(out, privilegeNames[i])
+		} else {
+			all = false
+		}
+	}
+	if all {
+		return []string{"ALL"}
+	}
+	return out
+}
+
+// Transfers implements hooks.Importer: sites' files with rsync, databases
+// with mysqldump or pg_dump, and mailboxes from the IMAP server.
+func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	ep := im.env.Settings.Endpoint()
+	m := im.env.Mapping
+	if m == nil {
+		m = &source.Mapping{}
+	}
+	var out []hooks.ImportTransfer
+	for _, it := range items {
+		switch it.Type {
+		case capabilities.ItemSite:
+			for _, s := range m.Sites {
+				if strings.ToLower(s.Domain) == it.Site.Domain {
+					out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferRsync, SSH: ep, Path: path.Clean(s.Path), Exclude: s.Exclude})
+					break
+				}
+			}
+		case capabilities.ItemDatabase:
+			cmd := []string{dumpBin, "--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob", "--default-character-set=utf8mb4", "--no-tablespaces", it.Database.Name}
+			if it.Database.Engine == "postgresql" {
+				cmd = []string{runuserBin, "-u", "postgres", "--", pgDumpBin, "--no-owner", "--no-privileges", it.Database.Name}
+			}
+			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "dump", Method: hooks.TransferDump, SSH: ep, Command: cmd})
+		case capabilities.ItemMailbox:
+			mail := im.env.Settings.Mail
+			if mail == nil || mail.Host == "" {
+				continue
+			}
+			user := it.Mailbox.Address
+			for _, mb := range m.Mailboxes {
+				if strings.EqualFold(mb.Address, user) && mb.Username != "" {
+					user = mb.Username
+				}
+			}
+			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "mail", Method: hooks.TransferIMAP,
+				IMAP: &hooks.IMAPEndpoint{Host: mail.Host, Port: mail.Port, Username: user, Password: source.SettingMailPasswords}})
+		}
+	}
+	return out, nil
+}
+
+// Secrets implements source.SecretReader: database users' password
+// hashes, and hashes of the mailboxes' passwords people typed, so the
+// mailboxes keep them.
+func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveItem) ([]capabilities.ArchiveSecret, error) {
+	var out []capabilities.ArchiveSecret
+	want := map[string]bool{}
+	for _, it := range items {
+		want[it.Key] = true
+	}
+	if rows, err := im.query(ctx, "databaseUsers", 3); err == nil {
+		seen := map[string]bool{}
+		for _, r := range rows {
+			key := source.Key(capabilities.ItemDatabaseUser, r[0])
+			if h, ok := source.DatabaseHash(r[2]); ok && want[key] && !seen[key] {
+				seen[key] = true
+				out = append(out, capabilities.ArchiveSecret{Item: key, Name: "passwordHash", Value: h})
+			}
+		}
+	}
+	return out, nil
+}
+
+// MailboxHash hashes a mailbox's password as Dovecot's SSHA512 does, for a
+// mailbox whose password people typed rather than one read as a hash.
+func MailboxHash(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	sum := sha512.Sum512(append([]byte(password), salt...))
+	return "{SSHA512}" + base64.StdEncoding.EncodeToString(append(sum[:], salt...)), nil
+}

@@ -1,0 +1,927 @@
+package remote
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/netip"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+const (
+	// User is the system user everything that reaches a source runs as,
+	// so a program a source answers can't reach beyond the migration's
+	// own directories.
+	User = "racksail-migration"
+	// StagingRoot holds what migrations copy, each in a directory of its
+	// own that only User reaches.
+	StagingRoot = "/srv/racksail/migration"
+	// callRoot holds the private directory of each call, with the key,
+	// password and host key it uses, which goes when the call ends.
+	callRoot = system.RunDir + "/migration"
+)
+
+// StagingDir is a migration's own directory under StagingRoot.
+func StagingDir(id store.ID) string { return StagingRoot + "/" + string(id) }
+
+// Limits of what the operations take and keep.
+const (
+	maxArgs         = 256
+	maxArg          = 64 << 10
+	maxKey          = 64 << 10
+	maxPassword     = 1024
+	defaultOutput   = 8 << 20
+	maxOutput       = 32 << 20
+	maxZoneFile     = 1 << 20
+	connectTimeout  = 2 * time.Minute
+	runTimeout      = 10 * time.Minute
+	copyTimeout     = 12 * time.Hour
+	keyscanDeadline = 30 * time.Second
+)
+
+var userPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+
+// Conn is how an operation reaches a source over SSH: an address the panel
+// checked, the host key pinned to its fingerprint, and the key or password
+// it signs in with.
+type Conn struct {
+	Addr netip.Addr `json:"addr" doc:"The source's address, as the panel checked it"`
+	Port int        `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Its SSH port; 22 when left out"`
+	User string     `json:"user" doc:"The user to sign in as" example:"root"`
+	// HostKey is the key the source answered with whose fingerprint was
+	// pinned; known_hosts keeps it and ssh refuses any other.
+	HostKey     string `json:"hostKey" doc:"The source's host key, as known_hosts writes it after the host"`
+	Fingerprint string `json:"fingerprint" doc:"The SHA256 fingerprint the host key must have"`
+	Key         string `json:"key,omitempty" doc:"The private key it signs in with, without a passphrase"`
+	Password    string `json:"password,omitempty" doc:"The password it signs in with"`
+}
+
+// Validate checks a connection before anything runs.
+func (c Conn) Validate() error {
+	switch {
+	case !c.Addr.IsValid():
+		return errors.New("the source needs an address")
+	case c.Addr.Zone() != "":
+		return errors.New("the source's address names an interface")
+	case c.Port < 0 || c.Port > 65535:
+		return fmt.Errorf("%d isn't a port", c.Port)
+	case !userPattern.MatchString(c.User):
+		return fmt.Errorf("%q isn't a user name", c.User)
+	case (c.Key == "") == (c.Password == ""):
+		return errors.New("the source is signed in to with a key or a password, one of them")
+	case len(c.Key) > maxKey:
+		return errors.New("the key is too long")
+	case len(c.Password) > maxPassword || strings.ContainsAny(c.Password, "\r\n\x00"):
+		return errors.New("the password is one line of up to 1024 bytes")
+	}
+	if err := hooks.SourceAddress(c.Addr, nil); err != nil {
+		return err
+	}
+	if err := checkKnown(c.HostKey, c.Fingerprint); err != nil {
+		return err
+	}
+	if c.Key != "" {
+		if _, err := ssh.ParseRawPrivateKey([]byte(c.Key)); err != nil {
+			return errors.New("the key isn't a private key without a passphrase that ssh reads")
+		}
+	}
+	return nil
+}
+
+// checkOwn refuses an address of this server's own, which a source never
+// is, whatever the panel checked.
+func checkOwn(ctx context.Context, env *agent.Env, addr netip.Addr) error {
+	ifaces, err := env.System.Network.Interfaces(ctx)
+	if err != nil {
+		return fmt.Errorf("reading this server's addresses: %w", err)
+	}
+	var own []netip.Addr
+	for _, i := range ifaces {
+		for _, a := range i.Addresses {
+			if p, err := netip.ParsePrefix(a.CIDR); err == nil {
+				own = append(own, p.Addr())
+			} else if ip, err := netip.ParseAddr(a.CIDR); err == nil {
+				own = append(own, ip)
+			}
+		}
+	}
+	return hooks.SourceAddress(addr, own)
+}
+
+// missing reports whether err says a file isn't there, as both backends
+// say it.
+func missing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, system.ErrNotFound)
+}
+
+// call is a call's private directory: the files ssh, sshpass and mbsync
+// read, which only User reaches and which go when the call ends.
+type call struct {
+	files system.Files
+	dir   string
+}
+
+// openCall makes the private directory of a call with the connection's
+// host key, key or password, and the extra files given.
+func openCall(ctx context.Context, env *agent.Env, c *Conn, extra map[string][]byte) (*call, error) {
+	files := env.System.Files.Beneath(system.RunDir)
+	if _, err := files.Stat(ctx, callRoot); missing(err) {
+		if err := files.Mkdir(ctx, callRoot, 0o711, system.Owner{}); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, fmt.Errorf("making %s: %w", callRoot, err)
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return nil, err
+	}
+	cl := &call{files: files, dir: callRoot + "/" + hex.EncodeToString(b[:])}
+	owner := system.Owner{User: User}
+	if err := files.Mkdir(ctx, cl.dir, 0o700, owner); err != nil {
+		return nil, fmt.Errorf("making the call's directory: %w", err)
+	}
+	write := func(name string, data []byte) error {
+		return files.WriteFile(ctx, cl.dir+"/"+name, data, 0o600, owner)
+	}
+	var err error
+	if c != nil {
+		err = write(knownHostsFile, knownHosts(c.HostKey))
+		if err == nil && c.Key != "" {
+			key := c.Key
+			if !strings.HasSuffix(key, "\n") {
+				key += "\n"
+			}
+			err = write(keyFile, []byte(key))
+		}
+		if err == nil && c.Password != "" {
+			err = write(passwordFile, []byte(c.Password+"\n"))
+		}
+	}
+	for name, data := range extra {
+		if err == nil {
+			err = write(name, data)
+		}
+	}
+	if err != nil {
+		cl.close(ctx)
+		return nil, fmt.Errorf("preparing the call: %w", err)
+	}
+	return cl, nil
+}
+
+// close removes the call's directory, whatever happened.
+func (cl *call) close(ctx context.Context) {
+	_ = cl.files.RemoveAll(context.WithoutCancel(ctx), cl.dir)
+}
+
+// readPrograms are the programs a source may be asked to run while it is
+// read: none of them changes anything there with the arguments checkRead
+// lets through.
+var readPrograms = map[string]bool{}
+
+func init() {
+	for _, p := range []string{
+		"cat", "head", "grep", "find", "du", "ls", "stat", "readlink", "getent", "uname", "hostname", "id", "df",
+		"mysql", "mariadb", "psql", "crontab", "runuser", "php",
+	} {
+		readPrograms["/usr/bin/"+p] = true
+		readPrograms["/bin/"+p] = true
+	}
+	readPrograms["/usr/sbin/runuser"] = true
+	readPrograms["/sbin/runuser"] = true
+	readPrograms["/usr/local/bin/php"] = true
+}
+
+var (
+	dbNamePattern = regexp.MustCompile(`^[A-Za-z0-9_$-]{1,64}$`)
+	readSQL       = regexp.MustCompile(`(?is)^\s*(select|show)\s`)
+	writeSQL      = regexp.MustCompile(`(?is)\binto\s+(outfile|dumpfile)\b|\bload_file\s*\(|\bsleep\s*\(|\bbenchmark\s*\(|\bget_lock\s*\(`)
+	findWrites    = []string{"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+	phpReadFlags  = []string{"-v", "-m", "-i", "--version"}
+	sqlEnd        = regexp.MustCompile(`;\s*\S`)
+)
+
+// checkRead holds what a source runs while it is read to the programs and
+// arguments that only read: queries that select or show, and only one,
+// finds that print, crontabs that are listed, and the other programs as
+// they are.
+func checkRead(argv []string) error {
+	if len(argv) == 0 || len(argv) > maxArgs {
+		return fmt.Errorf("a command has 1 to %d arguments", maxArgs)
+	}
+	for _, a := range argv {
+		if len(a) > maxArg || !utf8.ValidString(a) || strings.ContainsFunc(a, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) {
+			return errors.New("an argument has control characters or is too long")
+		}
+	}
+	prog := argv[0]
+	if !readPrograms[prog] {
+		return fmt.Errorf("%s isn't a program a source is read with", prog)
+	}
+	args := argv[1:]
+	switch path.Base(prog) {
+	case "mysql", "mariadb":
+		return checkMySQLRead(args)
+	case "psql":
+		return checkPsqlRead(args)
+	case "runuser":
+		if len(args) < 4 || args[0] != "-u" || args[1] != "postgres" || args[2] != "--" {
+			return errors.New("runuser only runs PostgreSQL's programs as postgres")
+		}
+		if path.Base(args[3]) != "psql" {
+			return errors.New("runuser only runs psql while the source is read")
+		}
+		return checkRead(args[3:])
+	case "find":
+		for _, a := range args {
+			if slices.Contains(findWrites, a) {
+				return fmt.Errorf("find with %s changes things", a)
+			}
+		}
+	case "crontab":
+		if len(args) == 0 || args[0] != "-l" || (len(args) != 1 && (len(args) != 3 || args[1] != "-u" || !userPattern.MatchString(args[2]))) {
+			return errors.New("crontab only lists while the source is read")
+		}
+	case "php":
+		if len(args) != 1 || !slices.Contains(phpReadFlags, args[0]) {
+			return errors.New("php only says what it is while the source is read")
+		}
+	}
+	return nil
+}
+
+func checkMySQLRead(args []string) error {
+	statement := false
+	db := false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--batch" || a == "--skip-column-names" || a == "-N" || a == "-B" || a == "--default-character-set=utf8mb4":
+		case a == "-e" || a == "--execute":
+			if i+1 >= len(args) || statement {
+				return errors.New("mysql runs one statement")
+			}
+			i++
+			if err := checkQuery(args[i]); err != nil {
+				return err
+			}
+			statement = true
+		case !strings.HasPrefix(a, "-") && dbNamePattern.MatchString(a) && !db:
+			db = true
+		default:
+			return fmt.Errorf("mysql with %q isn't how a source is read", a)
+		}
+	}
+	if !statement {
+		return errors.New("mysql runs one statement")
+	}
+	return nil
+}
+
+func checkPsqlRead(args []string) error {
+	statement := false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-X" || a == "-A" || a == "-t" || a == "-q" || a == "-XAt" || a == "--no-psqlrc":
+		case a == "-F" || a == "-d":
+			if i+1 >= len(args) || (a == "-d" && !dbNamePattern.MatchString(args[i+1])) || (a == "-F" && len(args[i+1]) != 1) {
+				return fmt.Errorf("psql's %s takes a database or a separator", a)
+			}
+			i++
+		case a == "-c":
+			if i+1 >= len(args) || statement {
+				return errors.New("psql runs one statement")
+			}
+			i++
+			if err := checkQuery(args[i]); err != nil {
+				return err
+			}
+			statement = true
+		default:
+			return fmt.Errorf("psql with %q isn't how a source is read", a)
+		}
+	}
+	if !statement {
+		return errors.New("psql runs one statement")
+	}
+	return nil
+}
+
+// checkQuery lets one statement through that selects or shows, without
+// writing a file or holding the server up.
+func checkQuery(q string) error {
+	switch {
+	case !readSQL.MatchString(q):
+		return errors.New("a source is only read with statements that select or show")
+	case sqlEnd.MatchString(q):
+		return errors.New("a source is read with one statement at a time")
+	case writeSQL.MatchString(q):
+		return errors.New("the statement does more than read")
+	}
+	return nil
+}
+
+// dumpPrograms are what a dump runs on the source.
+var dumpPrograms = map[string]bool{
+	"/usr/bin/mysqldump": true, "/bin/mysqldump": true, "/usr/bin/mariadb-dump": true, "/bin/mariadb-dump": true,
+	"/usr/bin/pg_dump": true, "/bin/pg_dump": true, "/usr/sbin/runuser": true, "/sbin/runuser": true,
+}
+
+// dumpRefused are options that would have a dump write on the source, or
+// read a configuration other than the user's own.
+var dumpRefused = []string{"-r", "--result-file", "-T", "--tab", "-f", "--file", "--defaults-file", "--defaults-extra-file", "--plugin-dir", "-o"}
+
+// checkDump holds a dump to mysqldump and pg_dump writing to their output.
+func checkDump(argv []string) error {
+	if len(argv) == 0 || len(argv) > maxArgs {
+		return fmt.Errorf("a dump has 1 to %d arguments", maxArgs)
+	}
+	if !dumpPrograms[argv[0]] {
+		return fmt.Errorf("%s isn't a program a dump runs", argv[0])
+	}
+	args := argv[1:]
+	if path.Base(argv[0]) == "runuser" {
+		if len(args) < 4 || args[0] != "-u" || args[1] != "postgres" || args[2] != "--" || path.Base(args[3]) != "pg_dump" {
+			return errors.New("runuser only runs pg_dump as postgres in a dump")
+		}
+		args = args[4:]
+	}
+	positional := 0
+	for _, a := range args {
+		if len(a) > maxArg || !utf8.ValidString(a) || strings.ContainsFunc(a, unicode.IsControl) {
+			return errors.New("an argument has control characters or is too long")
+		}
+		name, _, _ := strings.Cut(a, "=")
+		if slices.Contains(dumpRefused, name) {
+			return fmt.Errorf("a dump with %s writes somewhere other than its output", name)
+		}
+		if !strings.HasPrefix(a, "-") {
+			if !dbNamePattern.MatchString(a) {
+				return fmt.Errorf("%q isn't a database's name", a)
+			}
+			positional++
+		}
+	}
+	if positional != 1 {
+		return errors.New("a dump is of one database")
+	}
+	return nil
+}
+
+// checkStaging checks a path a copy writes to: clean, absolute and in a
+// migration's staging directory.
+func checkStaging(p string) error {
+	if !path.IsAbs(p) || path.Clean(p) != p || !strings.HasPrefix(p, StagingRoot+"/") {
+		return fmt.Errorf("%q isn't in a migration's staging directory", p)
+	}
+	rel := strings.TrimPrefix(p, StagingRoot+"/")
+	id, _, _ := strings.Cut(rel, "/")
+	if !store.ID(id).Valid() {
+		return fmt.Errorf("%q isn't in a migration's staging directory", p)
+	}
+	if strings.ContainsFunc(p, unicode.IsControl) {
+		return fmt.Errorf("%q has control characters", p)
+	}
+	return nil
+}
+
+// stagingParents makes the directories above dest that are missing, in
+// the migration's staging directory, owned by User.
+func stagingParents(ctx context.Context, files system.Files, dest string) error {
+	rel := strings.TrimPrefix(path.Dir(dest), StagingRoot+"/")
+	dir := StagingRoot
+	for part := range strings.SplitSeq(rel, "/") {
+		dir += "/" + part
+		info, err := files.Stat(ctx, dir)
+		switch {
+		case err == nil && info.IsDir() && !info.IsSymlink():
+			continue
+		case err == nil:
+			return fmt.Errorf("%s isn't a directory", dir)
+		case !missing(err):
+			return err
+		}
+		if err := files.Mkdir(ctx, dir, 0o700, system.Owner{User: User}); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// exitOf returns the exit status of a program that ran, or the error that
+// kept it from running.
+func exitOf(out system.Output, err error) (int, error) {
+	var exit *system.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return out.ExitCode, nil
+}
+
+// unreachable is the status ssh exits with when it couldn't reach the
+// source or sign in, rather than the remote command's own.
+const unreachable = 255
+
+// ErrUnreachable reports a source ssh couldn't reach or sign in to.
+var ErrUnreachable = errors.New("the source can't be reached")
+
+func reachError(stderr []byte) error {
+	msg := strings.TrimSpace(string(stderr))
+	if len(msg) > 400 {
+		msg = msg[:400]
+	}
+	if msg == "" {
+		return ErrUnreachable
+	}
+	return fmt.Errorf("%w: %s", ErrUnreachable, msg)
+}
+
+// HostKeysInput names a server whose SSH host keys are looked up.
+type HostKeysInput struct {
+	Addr netip.Addr `json:"addr" doc:"The server's address"`
+	Port int        `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Its SSH port; 22 when left out"`
+}
+
+// Validate implements agent.Input.
+func (in HostKeysInput) Validate() error {
+	if !in.Addr.IsValid() || in.Addr.Zone() != "" {
+		return errors.New("the server needs an address")
+	}
+	if in.Port < 0 || in.Port > 65535 {
+		return fmt.Errorf("%d isn't a port", in.Port)
+	}
+	return hooks.SourceAddress(in.Addr, nil)
+}
+
+// HostKeysOutput are the keys a server answered with.
+type HostKeysOutput struct {
+	Keys []HostKey `json:"keys" doc:"The host keys the server answered with"`
+}
+
+// HostKeys looks up a server's host keys.
+var HostKeys = agent.Register(agent.Def[HostKeysInput, HostKeysOutput]{
+	Name:    "migration.HostKeys",
+	Summary: "Look up a server's SSH host keys",
+	Description: "Asks a server for its SSH host keys with ssh-keyscan, as an unprivileged user, so the person starting a migration " +
+		"can check the fingerprint the migration then pins.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in HostKeysInput) (HostKeysOutput, error) {
+		if err := checkOwn(ctx, env, in.Addr); err != nil {
+			return HostKeysOutput{}, err
+		}
+		port := in.Port
+		if port == 0 {
+			port = 22
+		}
+		out, err := env.System.Exec.Run(ctx, system.Command{
+			Path: programKeyscan, Args: []string{"-T", "10", "-p", strconv.Itoa(port), "-t", "ed25519,ecdsa,rsa", "--", in.Addr.Unmap().String()},
+			User: "nobody", Timeout: keyscanDeadline, MaxOutput: 256 << 10,
+		})
+		if _, err := exitOf(out, err); err != nil {
+			return HostKeysOutput{}, err
+		}
+		keys := ParseKeyscan(out.Stdout)
+		if len(keys) == 0 {
+			return HostKeysOutput{}, fmt.Errorf("%w: %s answered with no SSH host key on port %d", ErrUnreachable, in.Addr, port)
+		}
+		return HostKeysOutput{Keys: keys}, nil
+	},
+})
+
+// RunInput runs one command on a source that only reads.
+type RunInput struct {
+	Conn Conn     `json:"conn" doc:"How the source is reached"`
+	Argv []string `json:"argv" doc:"The program on the source and its arguments"`
+	// MaxOutput bounds what is kept of the command's output.
+	MaxOutput int `json:"maxOutput,omitempty" minimum:"0" doc:"The most of the output kept, in bytes; 8 MiB when left out, 32 MiB at most"`
+}
+
+// Validate implements agent.Input.
+func (in RunInput) Validate() error {
+	if err := in.Conn.Validate(); err != nil {
+		return err
+	}
+	if in.MaxOutput < 0 || in.MaxOutput > maxOutput {
+		return fmt.Errorf("the output kept is at most %d bytes", maxOutput)
+	}
+	return checkRead(in.Argv)
+}
+
+// RunOutput is what the command printed and how it exited.
+type RunOutput struct {
+	Stdout   []byte `json:"stdout" doc:"What the command printed"`
+	Stderr   string `json:"stderr,omitempty" doc:"What it printed as errors"`
+	ExitCode int    `json:"exitCode" doc:"How it exited"`
+}
+
+// Run runs a command on a source that only reads.
+var Run = agent.Register(agent.Def[RunInput, RunOutput]{
+	Name:    "migration.Run",
+	Summary: "Read a source over SSH",
+	Description: "Runs one program on a server a migration imports from, over SSH with its host key pinned, as the migration's own " +
+		"user here: one that only reads there, such as cat, find or a database query that selects.",
+	ReadOnly:  true,
+	Sensitive: true,
+	Run: func(ctx context.Context, env *agent.Env, in RunInput) (RunOutput, error) {
+		limit := in.MaxOutput
+		if limit == 0 {
+			limit = defaultOutput
+		}
+		out, code, err := runSSH(ctx, env, &in.Conn, in.Argv, nil, limit, runTimeout)
+		if err != nil {
+			return RunOutput{}, err
+		}
+		return RunOutput{Stdout: out.Stdout, Stderr: trimStderr(out.Stderr), ExitCode: code}, nil
+	},
+})
+
+func trimStderr(b []byte) string {
+	s := strings.ToValidUTF8(strings.TrimSpace(string(b)), "?")
+	if len(s) > 4096 {
+		s = s[:4096]
+	}
+	return s
+}
+
+// runSSH runs argv on the source in a call of its own.
+func runSSH(ctx context.Context, env *agent.Env, c *Conn, argv []string, stdin []byte, limit int, timeout time.Duration) (system.Output, int, error) {
+	if err := checkOwn(ctx, env, c.Addr); err != nil {
+		return system.Output{}, 0, err
+	}
+	cl, err := openCall(ctx, env, c, nil)
+	if err != nil {
+		return system.Output{}, 0, err
+	}
+	defer cl.close(ctx)
+	prog, args := sshArgs(cl.dir, c.Port, c.Password != "", c.User, c.Addr, argv)
+	out, err := env.System.Exec.Run(ctx, system.Command{
+		Path: prog, Args: args, Stdin: stdin, User: User, Env: []string{"HOME=" + cl.dir},
+		Timeout: timeout, MaxOutput: limit,
+	})
+	code, err := exitOf(out, err)
+	if err != nil {
+		return out, 0, err
+	}
+	if code == unreachable {
+		return out, code, reachError(out.Stderr)
+	}
+	return out, code, nil
+}
+
+// PullInput copies a directory or file from a source into a migration's
+// staging directory.
+type PullInput struct {
+	Conn Conn `json:"conn" doc:"How the source is reached"`
+	// Source is the absolute path on the source.
+	Source string `json:"source" doc:"The directory or file on the source" example:"/home/acme/public_html"`
+	// Dest is where it goes, in the migration's staging directory.
+	Dest string `json:"dest" doc:"Where it goes, in the migration's staging directory"`
+	// Directory mirrors a directory's contents into Dest, removing what
+	// the source no longer has.
+	Directory bool     `json:"directory,omitempty" doc:"Whether a directory's contents are mirrored"`
+	Exclude   []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
+	// BandwidthKiB caps the copy, in KiB a second.
+	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most the copy takes, in KiB a second; no cap when left out"`
+}
+
+// Validate implements agent.Input.
+func (in PullInput) Validate() error {
+	if err := in.Conn.Validate(); err != nil {
+		return err
+	}
+	if !path.IsAbs(in.Source) || path.Clean(in.Source) != in.Source || strings.ContainsFunc(in.Source, unicode.IsControl) || len(in.Source) > 4096 {
+		return fmt.Errorf("%q isn't a clean absolute path on the source", in.Source)
+	}
+	if in.BandwidthKiB < 0 {
+		return errors.New("the bandwidth cap is negative")
+	}
+	if len(in.Exclude) > 256 {
+		return errors.New("a copy leaves out at most 256 patterns")
+	}
+	for _, x := range in.Exclude {
+		if x == "" || len(x) > 1024 || strings.ContainsFunc(x, unicode.IsControl) {
+			return fmt.Errorf("%q isn't a pattern", x)
+		}
+	}
+	return checkStaging(in.Dest)
+}
+
+// Pull copies from a source with rsync.
+var Pull = agent.Register(agent.Def[PullInput, PullStats]{
+	Name:    "migration.Pull",
+	Summary: "Copy files from a source",
+	Description: "Copies a directory or file from a server a migration imports from into the migration's staging directory with " +
+		"rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. " +
+		"Copying again only brings what changed.",
+	Sensitive: true,
+	Effects: func(in PullInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: in.Source}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in PullInput) (PullStats, error) {
+		if env.Check {
+			return PullStats{}, nil
+		}
+		if err := checkOwn(ctx, env, in.Conn.Addr); err != nil {
+			return PullStats{}, err
+		}
+		files := env.System.Files.Beneath(StagingRoot)
+		if err := stagingParents(ctx, files, in.Dest); err != nil {
+			return PullStats{}, err
+		}
+		cl, err := openCall(ctx, env, &in.Conn, nil)
+		if err != nil {
+			return PullStats{}, err
+		}
+		defer cl.close(ctx)
+		args := rsyncArgs(PullSpec{
+			Dir: cl.dir, Port: in.Conn.Port, Password: in.Conn.Password != "", User: in.Conn.User, Addr: in.Conn.Addr,
+			Source: in.Source, Dest: in.Dest, Directory: in.Directory, Exclude: in.Exclude, BandwidthKiB: in.BandwidthKiB,
+		})
+		out, err := env.System.Exec.Run(ctx, system.Command{
+			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
+		})
+		code, err := exitOf(out, err)
+		switch {
+		case err != nil:
+			return PullStats{}, err
+		case code == unreachable:
+			return PullStats{}, reachError(out.Stderr)
+		// 24 is files that went away while they were copied, which a
+		// live server has.
+		case code != 0 && code != 24:
+			return PullStats{}, fmt.Errorf("copying %s failed (rsync %d): %s", in.Source, code, trimStderr(out.Stderr))
+		}
+		return ParseRsyncStats(out.Stdout), nil
+	},
+})
+
+// DumpInput keeps what a dump command on a source prints.
+type DumpInput struct {
+	Conn Conn     `json:"conn" doc:"How the source is reached"`
+	Argv []string `json:"argv" doc:"The dump command on the source, such as mysqldump with its options and the database"`
+	// Dest is the file the dump goes to, in the migration's staging
+	// directory.
+	Dest string `json:"dest" doc:"The file the dump goes to, in the migration's staging directory"`
+}
+
+// Validate implements agent.Input.
+func (in DumpInput) Validate() error {
+	if err := in.Conn.Validate(); err != nil {
+		return err
+	}
+	if err := checkDump(in.Argv); err != nil {
+		return err
+	}
+	return checkStaging(in.Dest)
+}
+
+// DumpOutput is what a dump wrote.
+type DumpOutput struct {
+	SizeBytes int64 `json:"sizeBytes" doc:"The dump's size, in bytes"`
+}
+
+// Dump keeps a database's dump made on the source.
+var Dump = agent.Register(agent.Def[DumpInput, DumpOutput]{
+	Name:    "migration.Dump",
+	Summary: "Dump a source's database",
+	Description: "Runs mysqldump or pg_dump on a server a migration imports from, over SSH, and keeps what it prints in a file of " +
+		"the migration's staging directory, which the agent writes itself so the dump never passes through memory.",
+	Sensitive: true,
+	Effects: func(in DumpInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Dest, Detail: "a database's dump"}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in DumpInput) (DumpOutput, error) {
+		if env.Check {
+			return DumpOutput{}, nil
+		}
+		if err := checkOwn(ctx, env, in.Conn.Addr); err != nil {
+			return DumpOutput{}, err
+		}
+		files := env.System.Files.Beneath(StagingRoot)
+		if err := stagingParents(ctx, files, in.Dest); err != nil {
+			return DumpOutput{}, err
+		}
+		if info, err := files.Stat(ctx, in.Dest); err == nil && (info.IsSymlink() || !info.Mode.IsRegular()) {
+			return DumpOutput{}, fmt.Errorf("%s isn't a file", in.Dest)
+		}
+		cl, err := openCall(ctx, env, &in.Conn, nil)
+		if err != nil {
+			return DumpOutput{}, err
+		}
+		defer cl.close(ctx)
+		prog, args := sshArgs(cl.dir, in.Conn.Port, in.Conn.Password != "", in.Conn.User, in.Conn.Addr, in.Argv)
+		out, err := env.System.Exec.Run(ctx, system.Command{
+			Path: prog, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, StdoutFile: in.Dest, Timeout: copyTimeout,
+		})
+		code, err := exitOf(out, err)
+		switch {
+		case err != nil:
+			return DumpOutput{}, err
+		case code == unreachable:
+			return DumpOutput{}, reachError(out.Stderr)
+		case code != 0:
+			return DumpOutput{}, fmt.Errorf("the dump failed (%d): %s", code, trimStderr(out.Stderr))
+		}
+		info, err := files.Stat(ctx, in.Dest)
+		if err != nil {
+			return DumpOutput{}, err
+		}
+		return DumpOutput{SizeBytes: info.Size}, nil
+	},
+})
+
+// PullMailInput copies a mailbox from an IMAP server into a Maildir in a
+// migration's staging directory.
+type PullMailInput struct {
+	Addr     netip.Addr `json:"addr" doc:"The IMAP server's address, as the panel checked it"`
+	Name     string     `json:"name,omitempty" doc:"The server's name, which its certificate is checked against" example:"mail.example.com"`
+	Port     int        `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Its port; 993 when left out, or 143 with STARTTLS"`
+	STARTTLS bool       `json:"starttls,omitempty" doc:"Whether it speaks plain IMAP and upgrades"`
+	Username string     `json:"username" doc:"The mailbox's user"`
+	Password string     `json:"password" doc:"The mailbox's password"`
+	// Dest is the Maildir the mail goes to.
+	Dest string `json:"dest" doc:"The Maildir the mail goes to, in the migration's staging directory"`
+}
+
+var hostNamePattern = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+
+// Validate implements agent.Input.
+func (in PullMailInput) Validate() error {
+	switch {
+	case !in.Addr.IsValid() || in.Addr.Zone() != "":
+		return errors.New("the IMAP server needs an address")
+	case in.Name != "" && (len(in.Name) > 253 || !hostNamePattern.MatchString(in.Name)):
+		return fmt.Errorf("%q isn't a host name", in.Name)
+	case in.Port < 0 || in.Port > 65535:
+		return fmt.Errorf("%d isn't a port", in.Port)
+	case in.Username == "" || len(in.Username) > 255 || strings.ContainsFunc(in.Username, unicode.IsControl) || strings.HasPrefix(in.Username, "-"):
+		return errors.New("the mailbox's user is one line that doesn't start with -")
+	case in.Password == "" || len(in.Password) > maxPassword || strings.ContainsFunc(in.Password, unicode.IsControl):
+		return errors.New("the mailbox's password is one line of up to 1024 bytes")
+	}
+	if err := hooks.SourceAddress(in.Addr, nil); err != nil {
+		return err
+	}
+	return checkStaging(in.Dest)
+}
+
+// MailStats are what a copy of a mailbox found.
+type MailStats struct {
+	Messages int `json:"messages" doc:"Messages the Maildir has once the copy is done"`
+}
+
+// PullMail copies a mailbox with mbsync.
+var PullMail = agent.Register(agent.Def[PullMailInput, MailStats]{
+	Name:    "migration.PullMail",
+	Summary: "Copy a mailbox from an IMAP server",
+	Description: "Copies every folder of a mailbox from another server's IMAP into a Maildir in a migration's staging directory " +
+		"with mbsync, as the migration's own user, deleting nothing on either side. Copying again only brings what arrived since.",
+	Sensitive: true,
+	Effects: func(in PullMailInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: "imap://" + in.Username}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in PullMailInput) (MailStats, error) {
+		if env.Check {
+			return MailStats{}, nil
+		}
+		if err := checkOwn(ctx, env, in.Addr); err != nil {
+			return MailStats{}, err
+		}
+		files := env.System.Files.Beneath(StagingRoot)
+		if err := stagingParents(ctx, files, in.Dest+"/new"); err != nil {
+			return MailStats{}, err
+		}
+		cfg := mbsyncConfig(IMAPSpec{Addr: in.Addr, Port: in.Port, Username: in.Username, Password: in.Password, STARTTLS: in.STARTTLS, Dest: in.Dest, Name: in.Name})
+		cl, err := openCall(ctx, env, nil, map[string][]byte{mbsyncFile: cfg})
+		if err != nil {
+			return MailStats{}, err
+		}
+		defer cl.close(ctx)
+		out, err := env.System.Exec.Run(ctx, system.Command{
+			Path: programMbsync, Args: []string{"--config", cl.dir + "/" + mbsyncFile, "--quiet", "mail"},
+			User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
+		})
+		code, err := exitOf(out, err)
+		if err != nil {
+			return MailStats{}, err
+		}
+		if code != 0 {
+			return MailStats{}, fmt.Errorf("copying %s's mail failed: %s", in.Username, trimStderr(out.Stderr))
+		}
+		return MailStats{Messages: countMaildir(ctx, files, in.Dest)}, nil
+	},
+})
+
+// countMaildir counts the messages of a Maildir and its folders.
+func countMaildir(ctx context.Context, files system.Files, dir string) int {
+	n := 0
+	var walk func(d string, depth int)
+	walk = func(d string, depth int) {
+		entries, err := files.ReadDir(ctx, d)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			name := path.Base(e.Path)
+			switch {
+			case !e.IsDir() || e.IsSymlink():
+				if strings.HasSuffix(path.Dir(e.Path), "/cur") || strings.HasSuffix(path.Dir(e.Path), "/new") {
+					n++
+				}
+			case name == "cur" || name == "new":
+				walk(e.Path, depth)
+			case strings.HasPrefix(name, ".") && depth == 0:
+				walk(e.Path, depth+1)
+			}
+		}
+	}
+	walk(dir, 0)
+	return n
+}
+
+// zoneDirs are where name servers keep zone files that a cutover may
+// change on the source.
+var zoneDirs = []string{"/var/named/", "/var/lib/bind/", "/etc/bind/", "/var/cache/bind/"}
+
+var zoneNamePattern = regexp.MustCompile(`^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// UpdateZoneInput writes a zone file on a source and has its name server
+// load it.
+type UpdateZoneInput struct {
+	Conn Conn   `json:"conn" doc:"How the source is reached"`
+	Zone string `json:"zone" doc:"The zone's name" example:"example.com"`
+	// Path is the zone's file on the source.
+	Path    string `json:"path" doc:"The zone's file on the source" example:"/var/named/example.com.db"`
+	Content []byte `json:"content" doc:"What the file holds"`
+}
+
+// Validate implements agent.Input.
+func (in UpdateZoneInput) Validate() error {
+	if err := in.Conn.Validate(); err != nil {
+		return err
+	}
+	switch {
+	case !zoneNamePattern.MatchString(in.Zone):
+		return fmt.Errorf("%q isn't a zone's name", in.Zone)
+	case !path.IsAbs(in.Path) || path.Clean(in.Path) != in.Path || !slices.ContainsFunc(zoneDirs, func(d string) bool { return strings.HasPrefix(in.Path, d) }):
+		return fmt.Errorf("%q isn't a zone file where name servers keep them", in.Path)
+	case !strings.Contains(path.Base(in.Path), in.Zone):
+		return fmt.Errorf("%s isn't the file of %s", in.Path, in.Zone)
+	case len(in.Content) == 0 || len(in.Content) > maxZoneFile || !utf8.Valid(in.Content):
+		return errors.New("a zone file is text of up to 1 MiB")
+	}
+	return nil
+}
+
+// UpdateZone changes a zone on the source, at a cutover that may.
+var UpdateZone = agent.Register(agent.Def[UpdateZoneInput, agent.Result]{
+	Name:    "migration.UpdateZone",
+	Summary: "Change a zone on a source",
+	Description: "Writes a zone file on a server a migration imports from and has its BIND reload the zone, for a cutover that " +
+		"lowers the zone's TTLs or points its names at this server while the domain's name servers are still the old ones.",
+	Sensitive: true,
+	Effects: func(in UpdateZoneInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectNetwork, Action: "update", Target: in.Zone, Detail: "on the source, " + in.Path}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in UpdateZoneInput) (agent.Result, error) {
+		effect := system.Effect{Type: system.EffectNetwork, Action: "update", Target: in.Zone, Detail: "on the source, " + in.Path}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		out, code, err := runSSH(ctx, env, &in.Conn, []string{"/usr/bin/tee", "--", in.Path}, in.Content, 64<<10, runTimeout)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if code != 0 {
+			return agent.Result{}, fmt.Errorf("writing %s on the source failed: %s", in.Path, trimStderr(out.Stderr))
+		}
+		out, code, err = runSSH(ctx, env, &in.Conn, []string{"/usr/sbin/rndc", "reload", in.Zone}, nil, 64<<10, runTimeout)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if code != 0 {
+			return agent.Result{}, fmt.Errorf("the source's name server didn't load %s: %s", in.Zone, trimStderr(out.Stderr))
+		}
+		return agent.Changed(effect), nil
+	},
+})

@@ -1,0 +1,5 @@
+$TTL 14400
+@	IN	SOA	ns1.cwp.example.net. admin.example.net. ( 2024010101 3600 7200 1209600 86400 )
+@	IN	NS	ns1.cwp.example.net.
+@	IN	A	203.0.113.10
+www	IN	CNAME	example.net.

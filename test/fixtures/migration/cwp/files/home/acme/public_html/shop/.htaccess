@@ -1,0 +1,11 @@
+RewriteEngine On
+RewriteCond %{HTTP_USER_AGENT} ^BadBot [NC]
+RewriteRule .* - [F,L]
+RewriteRule ^product/([0-9]+)$ product.php?id=$1 [QSA,L]
+<Files "config.ini">
+  Require all denied
+</Files>
+AuthType Basic
+AuthName "Staff"
+AuthUserFile /home/acme/.htpasswds/shop
+Require valid-user

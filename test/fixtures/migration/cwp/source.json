@@ -1,0 +1,8 @@
+{
+  "hostname": "cwp.example.net",
+  "hostKeySeed": "cwp.example.net synthetic host key",
+  "passwords": {
+    "root": "cwp-demo-password"
+  },
+  "php": "PHP 7.4.33 (cli) (built: Nov  8 2022 11:10:12) ( NTS )\nCopyright (c) The PHP Group\n"
+}
