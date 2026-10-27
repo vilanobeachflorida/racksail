@@ -205,6 +205,15 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 					to = append(to, a.String())
 				}
 			}
+			var target netip.Addr
+			if op.Forward != nil {
+				target = op.Forward.Address
+			}
+			if !familiesMeet(from, to, target) {
+				// It lets nobody in, and rendering it would fail the whole
+				// firewall.
+				continue
+			}
 			if op.Forward != nil {
 				fw := system.PortForward{
 					Protocol: op.Protocol, Ports: ports, From: from, To: to, Address: op.Forward.Address.Unmap().String(),
@@ -300,6 +309,32 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 	p.Outbound = c.outbound(in.Accounts)
 	p.LogDrops = spec.LogDrops
 	return p, open
+}
+
+// familiesMeet reports whether an opening can let anyone in: whether some
+// of the networks it lets in, the addresses it opens on and, for a
+// forward, the address it forwards to are of one family. A side that
+// names nothing takes every family. An opening of IPv6 networks alone on
+// an account reached only at IPv4 addresses, say, lets nobody in.
+func familiesMeet(from, to []string, target netip.Addr) bool {
+	families := func(list []string) (v4, v6 bool) {
+		if len(list) == 0 {
+			return true, true
+		}
+		for _, s := range list {
+			if p, ok := parseAddrOrPrefix(s); ok {
+				v4, v6 = v4 || p.Addr().Is4(), v6 || p.Addr().Is6()
+			}
+		}
+		return v4, v6
+	}
+	from4, from6 := families(from)
+	to4, to6 := families(to)
+	if target.IsValid() {
+		target = target.Unmap()
+		to4, to6 = to4 && target.Is4(), to6 && target.Is6()
+	}
+	return (from4 && to4) || (from6 && to6)
 }
 
 // ownedPort is an owner's opening as the firewall lets it in, with the

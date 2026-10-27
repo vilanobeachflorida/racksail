@@ -564,3 +564,67 @@ func TestTenantOpeningsStayOnTheirAddresses(t *testing.T) {
 		t.Errorf("the ruleset leaves out the account's own address:\n%s", ruleset)
 	}
 }
+
+// An opening whose networks none of its addresses is reached from lets
+// nobody in. It is left out, rather than failing the whole firewall, as an
+// account's IPv6 networks would on an account reached at IPv4 addresses
+// alone.
+func TestOpeningsNobodyCanReachAreLeftOut(t *testing.T) {
+	acme := store.ID("acct_acme")
+	lan6 := netip.MustParsePrefix("2001:db8:1::/48")
+	opening := func(id string, owner store.ID, o capabilities.FirewallOpening) *store.Object[OpeningSpec, OpeningStatus] {
+		o.Protocol, o.Description = "tcp", string(owner)
+		return obj(Opening, id, OpeningSpec{Owner: owner, OwnerKind: "containers.app", Openings: []capabilities.FirewallOpening{o}})
+	}
+	c := &netConfig{
+		addresses: []*store.Object[AddressSpec, AddressStatus]{
+			obj(Address, "01s", AddressSpec{Address: "203.0.113.10", Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared}),
+			obj(Address, "01s6", AddressSpec{Address: "2001:db8::10", Prefix: 64, Interface: "eth0", Role: capabilities.AddressShared}),
+			obj(Address, "01d", AddressSpec{Address: "10.0.0.11", Public: "198.51.100.11", Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated, Owner: acme}),
+		},
+		openings: []*store.Object[OpeningSpec, OpeningStatus]{
+			// The account is reached at its IPv4 address alone.
+			opening("01a", "app_acme", capabilities.FirewallOpening{Name: "acme-57300-tcp", Port: 57300, From: []netip.Prefix{lan6}}),
+			opening("01b", "app_server", capabilities.FirewallOpening{Name: "web-8443-tcp", Port: 8443, From: []netip.Prefix{lan6}, To: []netip.Addr{netip.MustParseAddr("203.0.113.10")}}),
+			opening("01c", "vm_acme", capabilities.FirewallOpening{
+				Name: "vm-2222-tcp", Port: 2222, From: []netip.Prefix{lan6}, To: []netip.Addr{netip.MustParseAddr("198.51.100.11")},
+				Forward: &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5"), Port: 22},
+			}),
+			// Both families on one side meet the other's.
+			opening("01d", "app_both", capabilities.FirewallOpening{
+				Name: "both-8920-tcp", Port: 8920, From: []netip.Prefix{lan6, netip.MustParsePrefix("192.168.1.0/24")},
+				To: []netip.Addr{netip.MustParseAddr("203.0.113.10")},
+			}),
+			opening("01e", "app_server6", capabilities.FirewallOpening{Name: "web6-8444-tcp", Port: 8444, From: []netip.Prefix{lan6}}),
+		},
+		owners: map[store.ID]ownerInfo{
+			"app_acme":    {Scope: store.AccountScope(acme)},
+			"vm_acme":     {Scope: store.AccountScope(acme)},
+			"app_server":  {Scope: store.ServerScope()},
+			"app_both":    {Scope: store.ServerScope()},
+			"app_server6": {Scope: store.ServerScope()},
+		},
+	}
+	p, open := c.firewallPolicy(firewallInputs{})
+	ruleset, err := p.Render()
+	if err != nil {
+		t.Fatalf("an opening nobody can reach fails the firewall: %v", err)
+	}
+	text := string(ruleset)
+	for _, port := range []string{"57300", "8443", "2222"} {
+		if strings.Contains(text, " "+port+" ") || slices.ContainsFunc(open, func(o OpenPort) bool { return o.Ports == port }) {
+			t.Errorf("port %s, which nobody can reach, is open:\n%s", port, text)
+		}
+	}
+	for _, want := range []string{
+		`ip saddr { 192.168.1.0/24 } ip daddr { 203.0.113.10 } tcp dport 8920 accept comment "both-8920-tcp"`,
+		`ip6 saddr { 2001:db8:1::/48 } tcp dport 8444 accept comment "web6-8444-tcp"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the ruleset lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "ip6 saddr { 2001:db8:1::/48 } ip6 daddr { 203.0.113.10 }") {
+		t.Errorf("an IPv6 network is let in on an IPv4 address:\n%s", text)
+	}
+}
