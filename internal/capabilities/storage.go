@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -173,4 +174,64 @@ type StorageVolume struct {
 	Path       string `json:"path" doc:"Where the volume is on the server" example:"/mnt/racksail/tank/apps/app_01j9x3k4m5n6p7q8r9s0t1u2v3/data"`
 	QuotaBytes int64  `json:"quotaBytes,omitempty" doc:"Its quota in bytes; none when left out"`
 	UsedBytes  int64  `json:"usedBytes" doc:"What its data takes, in bytes"`
+	// Snapshots says how the volume takes snapshots: btrfs for a Btrfs
+	// subvolume, zfs for a ZFS dataset. It is empty for a directory, which
+	// takes none, such as a volume made from data in place or one on a
+	// parity pool.
+	Snapshots string `json:"snapshots,omitempty" enum:"btrfs,zfs" doc:"How the volume takes snapshots: as a Btrfs subvolume or a ZFS dataset; none when left out"`
+	// Dataset is a ZFS volume's dataset, mounted at Path, which shows its
+	// snapshots read-only in the .zfs/snapshot directory of Path.
+	Dataset string `json:"dataset,omitempty" doc:"A ZFS volume's dataset, mounted at its path" example:"tank/shares/share_01j9x3k4m5n6p7q8r9s0t1u2v3/data"`
+}
+
+// VolumeSnapshotter is what a provider of storage.pools may also offer:
+// snapshots of the volumes it made, taken and deleted when their owner's
+// module asks, for owners that keep snapshots on a schedule of their own,
+// as shares do for Windows' previous versions. Consumers check for it and
+// go without those snapshots where it is missing.
+type VolumeSnapshotter interface {
+	// SnapshotSteps returns the agent steps that take the snapshot Take of
+	// a volume made for an owner, when Take isn't empty, and delete the
+	// snapshots named in Delete. Taking one that is there already, or
+	// deleting one that is gone, does nothing. It refuses a volume that
+	// takes no snapshots (StorageVolume.Snapshots) and one on a pool that
+	// is read-only.
+	SnapshotSteps(ctx context.Context, rd store.Reader, req VolumeSnapshotRequest) ([]agent.Step, error)
+}
+
+// VolumeSnapshotRequest asks for snapshots of a volume to be taken or
+// deleted.
+type VolumeSnapshotRequest struct {
+	// Owner and Name are the volume's, as Allocate was asked for it.
+	Owner store.ID
+	Name  string
+	// Take names the snapshot to take, and Delete those to delete.
+	Take   string
+	Delete []string
+}
+
+// maxSnapshotDeletes bounds how many snapshots one request deletes.
+const maxSnapshotDeletes = 1000
+
+// Validate checks the volume and the snapshots' names, which ZFS and the
+// storage module's Btrfs snapshots both take.
+func (req VolumeSnapshotRequest) Validate() error {
+	switch {
+	case !req.Owner.Valid():
+		return fmt.Errorf("the volume's owner %q isn't a resource's ID", req.Owner)
+	case req.Name == "":
+		return fmt.Errorf("name the volume of %s to snapshot", req.Owner)
+	case req.Take == "" && len(req.Delete) == 0:
+		return fmt.Errorf("name a snapshot of %s to take or delete", req.Owner)
+	case len(req.Delete) > maxSnapshotDeletes:
+		return fmt.Errorf("delete at most %d snapshots at once", maxSnapshotDeletes)
+	case req.Take != "" && !system.ValidZSnapshot(req.Take):
+		return fmt.Errorf("a snapshot can't be called %q", req.Take)
+	}
+	for _, name := range req.Delete {
+		if !system.ValidZSnapshot(name) {
+			return fmt.Errorf("a snapshot can't be called %q", name)
+		}
+	}
+	return nil
 }

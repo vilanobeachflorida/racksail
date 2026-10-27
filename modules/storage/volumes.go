@@ -220,8 +220,31 @@ func (r *volumeReconciler) ApplyAction(ctx context.Context, req reconcile.Action
 // volumeView is a volume as the capability answers with it.
 func volumeView(obj *store.Object[VolumeSpec, VolumeStatus], pool *store.Object[PoolSpec, PoolStatus]) capabilities.StorageVolume {
 	p := path.Clean(volumeLocation(pool.Spec, obj.Labels[capabilities.OwnerLabel], obj.Spec))
-	return capabilities.StorageVolume{
+	v := capabilities.StorageVolume{
 		ID: obj.ID, Owner: store.ID(obj.Labels[capabilities.OwnerLabel]), Name: obj.Spec.Name, Pool: obj.Spec.Pool,
 		Path: p, QuotaBytes: obj.Spec.QuotaBytes, UsedBytes: obj.Status.UsedBytes,
 	}
+	// A kept volume is out of reach of what used it, snapshots included.
+	if obj.Spec.Kept {
+		return v
+	}
+	switch place := placeOf(obj, pool); place.kind {
+	case "zfs":
+		v.Snapshots, v.Dataset = "zfs", place.dataset
+	case "btrfs":
+		v.Snapshots = "btrfs"
+	}
+	return v
+}
+
+// volumeSnapshotStep is the step that takes or deletes a snapshot of a
+// volume where its pool keeps them: a ZFS dataset's own, or a read-only
+// subvolume in the pool's snapshot directory.
+func volumeSnapshotStep(p volumePlace, obj *store.Object[VolumeSpec, VolumeStatus], action, name string) agent.Step {
+	if p.kind == "zfs" {
+		return agent.DatasetSnapshot.Titled(snapshotTitle(action, obj.Spec.Name, name), agent.DatasetSnapshotInput{Dataset: p.dataset, Snapshot: name, Action: action})
+	}
+	return agent.VolumeSnapshot.Titled(snapshotTitle(action, obj.Spec.Name, name), agent.VolumeSnapshotInput{
+		Path: p.path, SnapshotDir: snapshotDir(p.pool.Spec.Name, obj.ID), Name: name, Action: action,
+	})
 }
