@@ -5,7 +5,7 @@ description: "SMB, NFS and WebDAV shares, share users, permissions, Time Machine
 
 The shares module shares folders with the computers, phones and TVs on your network. A share is reached over SMB, which Windows, macOS, Linux, Android and iOS all speak, over NFS for Linux and other Unix machines, and over WebDAV through the edge, with HTTPS, from anywhere you let in. Each share keeps its data in a volume of its own in a storage pool, so it has its own quota and snapshots.
 
-The module needs the storage module, and a pool to keep shares in. Samba is installed the first time a share is reached over SMB, the kernel's NFS server the first time one is reached over NFS, and Apache, which serves WebDAV, the first time one is reached over WebDAV. Each stops while no share uses it.
+The module needs the storage module, and a pool to keep shares in. Its software is installed the first time a share needs it: Samba, with Avahi and wsdd, which announce the server to Macs and to Windows, for the first share reached over SMB; the kernel's NFS server for the first reached over NFS; and Apache, which serves WebDAV, for the first reached over WebDAV. Each stops while no share uses it.
 
 ## Adding a share
 
@@ -28,11 +28,18 @@ The share's page shows how to reach it, each address ready to copy:
 - **NFS**: the `mount -t nfs4` command for the share's path.
 - **WebDAV**: the share's `https://` address on the WebDAV host name.
 
-`nas` stands for the server's host name. The server doesn't announce itself to the computers around it, so open a share by its address; once connected, computers remember it.
+`nas` stands for the server's host name.
+
+While a share is reached over SMB, the computers on your network find the server without anyone typing its address:
+
+- **Macs** list it in Finder's sidebar under **Network**, drawn as a rack server, and list its Time Machine shares in Time Machine's settings, through Bonjour, which Avahi answers for.
+- **Windows** lists it under **Network** in File Explorer, in the workgroup in the module's settings, through WS-Discovery, which wsdd answers for.
+
+Both are on unless you turn them off under **Settings → Shares**, as you might on a network you don't trust, such as a data center's. Then open a share by its address; once connected, computers remember it. Hidden Time Machine shares aren't listed in Time Machine's settings either: they open by name only.
 
 ## Share users and groups
 
-Share users are the people who sign in to shares, each with a name and password of their own. They aren't people who sign in to the panel, and they can't sign in to the server any other way. **Shares → Share users** adds them, sets new passwords, changes their groups, and turns them off without removing them. Names are up to 17 lowercase letters, digits, dots, dashes and underscores, starting with a letter, and passwords are at least 8 characters; Samba and the WebDAV server take a new password once the change is applied.
+Share users are the people who sign in to shares, each with a name and password of their own. They aren't people who sign in to the panel, and they can't sign in to the server any other way. **Shares → Share users** adds them, sets new passwords, changes their groups, and turns them off without removing them. Names are up to 17 lowercase letters, digits, dots, dashes and underscores, starting with a letter. Passwords are at least 8 characters and at most 72 bytes, on one line: the WebDAV server reads no more than 72 bytes of a password, which is 72 letters without accents and fewer with them. A password outside those is refused in the preview, whether it comes from the screens, the API, the command line or the assistant, before anything is made. Samba and the WebDAV server take a new password once the change is applied.
 
 Share groups give access to people together, such as `family` or `accounts`. Give a group access to a share and every member has it; add someone to the group later and they get it too.
 
@@ -52,7 +59,7 @@ Each share user or group with access to a share may **read**, or **read and chan
 
 Turn on **Time Machine** for a share and Macs on the network can back up to it. Give each Mac's owner access to read and change files, and set the most the backups may take: Time Machine thins out its oldest backups as it gets there. Without a limit of its own it uses the share's quota, and its limit can't be more than the quota.
 
-On the Mac, connect to the share once in Finder, then choose it in Time Machine's settings. A Time Machine share needs SMB and a share user's sign-in, so it can't be read-only or open to guests.
+On the Mac, choose the share in Time Machine's settings, which lists it while the server is announced to Macs; otherwise connect to it once in Finder first. A Time Machine share needs SMB and a share user's sign-in, so it can't be read-only or open to guests.
 
 ## Recycle bin
 
@@ -66,7 +73,7 @@ Turn on **snapshots** and the share is snapshotted every hour, day or week, keep
 
 On Windows, right-click a file or folder in the share and choose **Restore previous versions** to open, copy or restore it as it was in any snapshot. **Take a snapshot** on the share's page takes one now, such as before reorganizing a folder, and the page lists the snapshots there are. When a scheduled snapshot can't be taken, the share's page says why, and it's tried again an hour later.
 
-Snapshots need a pool that keeps its files on Btrfs: a Btrfs pool, or an mdadm array formatted with Btrfs.
+Snapshots need a pool that takes them: a Btrfs or ZFS pool, or an mdadm array formatted with Btrfs. On Btrfs a share's snapshots are kept beside it, out of its quota; on ZFS the share is a dataset of its own, whose snapshots the storage module takes, and they also show among the volume's snapshots on the storage screen. A share a migration took in place keeps its files in a folder rather than a volume of its own, so it takes none, and a share on a pool that is read-only takes none until the pool is made writable.
 
 ## NFS
 
@@ -76,7 +83,7 @@ NFS has no passwords: it trusts the machines you name. List the addresses or net
 - **Only root acts as the guest**: other users keep their user IDs, so files belong to whoever made them on their own machine.
 - **Users keep who they are**, root too, for a machine you trust completely.
 
-The server speaks NFS version 4 only, on port 2049. Only the server's own shares are reached over NFS, since NFS can't tell an account's people from anyone else on a trusted machine.
+The server speaks NFS version 4 only, on port 2049. Only the server's own shares are reached over NFS, since NFS can't tell an account's people from anyone else on a trusted machine. The shares of a Btrfs pool are folders of one filesystem, so the NFS server checks that every file a machine asks for is in the share it mounted; a share on ZFS is a filesystem of its own, which needs no such check.
 
 ## WebDAV
 
@@ -84,7 +91,16 @@ WebDAV shares are served through the edge with HTTPS, at the WebDAV host name, a
 
 ## The firewall
 
-SMB and NFS are opened in the firewall while a share uses them, only from the networks in the module's settings: the private and link-local networks unless you name others. WebDAV comes through the edge, on its HTTPS port.
+The firewall lets in what shares need while a share uses it, only from the networks in the module's settings: the private and link-local networks unless you name others.
+
+| Port | For |
+|---|---|
+| 445/tcp | SMB, while a share is reached over it |
+| 2049/tcp | NFS, while a share is reached over it |
+| 5353/udp | Bonjour, while a share is reached over SMB and the server is announced to Macs |
+| 3702/udp and 5357/tcp | WS-Discovery, while a share is reached over SMB and the server is announced to Windows |
+
+The change that first needs a port says so in its preview. WebDAV comes through the edge, on its HTTPS port. None of these is opened to everyone, which is why turning the module on names no ports of its own.
 
 ## Quotas and space
 
@@ -94,7 +110,7 @@ A share's quota is its volume's, so the share can't hold more whichever way file
 
 Shares, share users and share groups are part of the server's backups, and so is the data of each share, without its recycle bin. Snapshots and the recycle bin are not backups: they live on the same disks as the share.
 
-An account's portable archive carries its share users, with their passwords, and its shares with their data, so importing it, or migrating the account from another server, brings them back. A share user that comes without a password is turned off with a new one until someone sets theirs.
+An account's portable archive carries its share users, with their passwords, its share groups with their members, and its shares with their data and the users and groups who may reach them, so importing it, or migrating the account from another server, brings them back. A share user that comes without a password, or with one Samba and the WebDAV server can't take, is turned off with a new one until someone sets theirs.
 
 A migration from a home server, such as an Unraid server whose disks move into this one, can take its shares in place: each share's folder stays where it is on those disks and becomes the share's volume, without copying. While the pool they make stays read-only, so do the shares, and their files are read as they are; once you make the pool writable, turn **Read-only** off in each share's settings.
 
@@ -108,10 +124,12 @@ Under **Settings → Shares**:
 | Server description | How computers on the network describe the server, `Racksail` unless changed |
 | Networks that may reach SMB and NFS | The addresses and networks the firewall lets reach SMB and NFS shares; the private and link-local networks when left empty |
 | WebDAV host name | The host name WebDAV shares are served at; a name under the server's own when left empty |
+| Announce to Macs | Whether Avahi announces the server and its Time Machine shares over Bonjour; on unless turned off |
+| Announce to Windows | Whether wsdd announces the server with WS-Discovery; on unless turned off |
 
 ## Health, metrics and events
 
-The module's health checks say whether Samba, the NFS server and the WebDAV server's socket are up while shares use them, and which shares failed. Its metrics give what each share takes, its quota, its snapshots and what its recycle bin holds, the number of share users, and whether each server is up. It sends events when a snapshot is taken or fails, when a recycle bin is cleaned and when a share reaches its quota.
+The module's health checks say whether Samba, the NFS server and the WebDAV server's socket are up while shares use them, whether Avahi and wsdd are while they announce the server, and which shares failed. Its metrics give what each share takes, its quota, its snapshots and what its recycle bin holds, the number of share users, and whether each service is up. It sends events when a snapshot is taken or fails, when a recycle bin is cleaned and when a share reaches its quota.
 
 ## For add-ons
 
@@ -119,4 +137,4 @@ Add-ons patch Samba's settings through two hook points: `system.samba.global` fo
 
 ## Turning the module off
 
-Turning the module off stops Samba, the NFS server and the WebDAV server and keeps everything; turning it on again starts those its shares use. Removing it uninstalls them, with the configuration Racksail wrote and the Linux users and groups made for share users, and deletes the shares, share users and groups with the shares' data unless you choose to keep them. Kept share users and groups get their Linux users and groups again, and kept shares their files, when the module is added again.
+Turning the module off stops Samba, the NFS server, the WebDAV server, and Avahi and wsdd, which stop announcing the server, and keeps everything; turning it on again starts those its shares use. Removing it uninstalls them, with the configuration Racksail wrote and the Linux users and groups made for share users, and deletes the shares, share users and groups with the shares' data unless you choose to keep them. Kept share users and groups get their Linux users and groups again, and kept shares their files, when the module is added again.
