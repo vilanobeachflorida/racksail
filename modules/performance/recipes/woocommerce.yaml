@@ -1,0 +1,45 @@
+format: 1
+kind: tuning-preset
+id: woocommerce
+name: WooCommerce
+version: "1.0.0"
+summary: PHP, OPcache and page cache settings for a WooCommerce shop, within its account's plan.
+description: >-
+  512 MiB per request covers WooCommerce's reports, exports and checkout with payment and shipping plugins,
+  which reach well past WordPress's own needs. Requests may run three minutes for imports and order
+  exports, and 10000 form fields fit products with many variations. An OPcache of 256 MiB holding 32531
+  scripts keeps WordPress, WooCommerce and its extensions compiled, checking for changes as plugins update
+  in place. The page cache answers visitors without a cart or a sign-in for ten minutes and never caches
+  the cart, the checkout, the account pages or WooCommerce's own AJAX requests.
+license: MIT
+licenseClass: open-source
+homepage: https://woocommerce.com/document/server-requirements/
+categories: [performance, wordpress, ecommerce]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [performance, web]}
+inputs:
+  - {name: site, type: resource, label: Site, kind: web.site, required: true, description: The WooCommerce shop to tune.}
+resources:
+  - name: preset
+    kind: performance.preset
+    spec:
+      site: "${inputs.site}"
+      app: woocommerce
+      php:
+        memoryLimitMB: 512
+        maxExecutionSeconds: 180
+        maxInputVars: 10000
+        uploadMaxMB: 128
+        opcacheMB: 256
+        opcacheMaxFiles: 32531
+        opcacheCheckFiles: true
+      pageCache:
+        enabled: true
+        ttlSeconds: 600
+        bypassCookies: [wordpress_logged_in_, wp-postpass_, comment_author_, woocommerce_items_in_cart, woocommerce_cart_hash, wp_woocommerce_session_]
+        exclude: [/wp-admin, /wp-login.php, /wp-json, /xmlrpc.php, /cart, /checkout, /my-account, /?wc-ajax]
+health:
+  - {type: resource, target: preset}
+tests:
+  inputs: {site: site_01h455vb4pex5vsknk084sn02q}
+  timeoutSeconds: 120

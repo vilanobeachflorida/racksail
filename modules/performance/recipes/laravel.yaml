@@ -1,0 +1,37 @@
+format: 1
+kind: tuning-preset
+id: laravel
+name: Laravel
+version: "1.0.0"
+summary: PHP and OPcache settings for a Laravel app deployed in releases, within its account's plan.
+description: >-
+  256 MiB per request and a minute per script suit a Laravel app's web requests; queues and scheduled jobs
+  run as workers of their own. An OPcache of 192 MiB holding 32531 scripts keeps the framework and the
+  vendor directory compiled, and it stops checking scripts for changes, since every deploy is a new release
+  whose switch clears the cache. The page cache stays as the site has it: Laravel's pages are usually made
+  for each visitor.
+license: MIT
+licenseClass: open-source
+homepage: https://laravel.com/docs/deployment#optimization
+categories: [performance, laravel]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [performance, web]}
+inputs:
+  - {name: site, type: resource, label: Site, kind: web.site, required: true, description: The Laravel app to tune.}
+resources:
+  - name: preset
+    kind: performance.preset
+    spec:
+      site: "${inputs.site}"
+      app: laravel
+      php:
+        memoryLimitMB: 256
+        maxExecutionSeconds: 60
+        opcacheMB: 192
+        opcacheMaxFiles: 32531
+        opcacheCheckFiles: false
+health:
+  - {type: resource, target: preset}
+tests:
+  inputs: {site: site_01h455vb4pex5vsknk084sn02q}
+  timeoutSeconds: 120

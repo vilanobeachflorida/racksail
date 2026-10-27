@@ -1,0 +1,266 @@
+package performance
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+func init() {
+	Profile.WithValidator(validateProfile)
+	Preset.WithValidator(validatePreset)
+	Comparison.WithValidator(validateComparison)
+	CapacityTest.WithValidator(validateCapacityTest)
+	ObjectCache.WithValidator(validateObjectCache)
+	ImageOptimization.WithValidator(validateImages)
+}
+
+// fieldErrors gathers what is wrong with a spec, by field.
+type fieldErrors []i18n.FieldError
+
+func (f *fieldErrors) add(path string, d *i18n.Def, params ...any) {
+	*f = append(*f, i18n.Field(path, d, params...))
+}
+
+func (f *fieldErrors) bad(path, reason string) { f.add(path, i18n.ErrBadValue, "reason", reason) }
+
+func (f fieldErrors) err() error {
+	if len(f) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(f, func(a, b i18n.FieldError) int { return strings.Compare(a.Path, b.Path) })
+	return i18n.Invalid(f...)
+}
+
+// immutable refuses a change of a field that can't change once set.
+func (f *fieldErrors) immutable(path string, changed bool) {
+	if changed {
+		f.add(path, i18n.ErrImmutable)
+	}
+}
+
+// targetOf reads what a resource of the module is about, as the change set
+// leaves it, and holds it to the resource's own owner: a site or a server
+// of another account is reported as such, never read.
+func targetOf(ctx context.Context, id store.ID, scope store.Scope, field string, kinds ...string) (*store.Resource, error) {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil, nil
+	}
+	r, err := rd.Get(ctx, id)
+	if store.ErrNotFound.Is(err) || err == nil && r.Deleted() {
+		return nil, i18n.Invalid(i18n.Field(field, store.ErrNotFound, "what", string(id)))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(kinds, r.Kind) {
+		return nil, i18n.Invalid(ErrNotTarget.New("what", string(id)).At(field))
+	}
+	if r.Scope != scope {
+		return nil, i18n.Invalid(ErrOtherAccount.New("what", string(id)).At(field))
+	}
+	return r, nil
+}
+
+func validateProfile(ctx context.Context, obj, old *profileObj) error {
+	s := obj.Spec
+	var f fieldErrors
+	if s.Target == "" {
+		f.add("spec.target", i18n.ErrRequired)
+	}
+	if old != nil {
+		f.immutable("spec.target", old.Spec.Target != s.Target)
+	}
+	for i, id := range s.Ignore {
+		if _, ok := ruleByID(id); !ok {
+			f = append(f, ErrUnknownRule.New("rule", id).At(fmt.Sprintf("spec.ignore[%d]", i)))
+		}
+	}
+	for i, id := range s.AutoTune.Rules {
+		r, ok := ruleByID(id)
+		switch {
+		case !ok:
+			f = append(f, ErrUnknownRule.New("rule", id).At(fmt.Sprintf("spec.autoTune.rules[%d]", i)))
+		case !r.AutoTune:
+			f.bad(fmt.Sprintf("spec.autoTune.rules[%d]", i), "auto-tune can't apply what "+id+" suggests on its own")
+		}
+	}
+	if err := f.err(); err != nil {
+		return err
+	}
+	_, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer)
+	return err
+}
+
+func validatePreset(ctx context.Context, obj, old *presetObj) error {
+	s := obj.Spec
+	var f fieldErrors
+	if s.Site == "" {
+		f.add("spec.site", i18n.ErrRequired)
+	}
+	if old != nil {
+		f.immutable("spec.site", old.Spec.Site != s.Site)
+	}
+	checkPageCache(&f, "spec.pageCache", s.PageCache)
+	if err := f.err(); err != nil {
+		return err
+	}
+	r, err := targetOf(ctx, s.Site, obj.Scope, "spec.site", kindSite)
+	if err != nil || r == nil {
+		return err
+	}
+	site := &site{res: r}
+	if err := decodeJSON(r.Spec, &site.spec); err != nil {
+		return err
+	}
+	if !site.php() {
+		return i18n.Invalid(ErrNotPHP.New("site", site.name(), "what", "PHP settings for "+appTitle(s.App)).At("spec.site"))
+	}
+	return nil
+}
+
+// checkPageCache holds a preset's page cache to what the edge takes.
+func checkPageCache(f *fieldErrors, path string, pc PresetPageCache) {
+	for i, p := range pc.Exclude {
+		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\r\n") || len(p) > 256 {
+			f.bad(fmt.Sprintf("%s.exclude[%d]", path, i), "use a path that starts with /")
+		}
+	}
+	for i, c := range pc.BypassCookies {
+		if c == "" || len(c) > 128 || strings.ContainsAny(c, " \t\r\n;,=") {
+			f.bad(fmt.Sprintf("%s.bypassCookies[%d]", path, i), "use the start of a cookie's name")
+		}
+	}
+}
+
+func validateComparison(ctx context.Context, obj, old *comparisonObj) error {
+	s := obj.Spec
+	var f fieldErrors
+	if s.Target == "" {
+		f.add("spec.target", i18n.ErrRequired)
+	}
+	for i, c := range s.Changes {
+		if !settingPathPattern.MatchString(c.Path) {
+			f.bad(fmt.Sprintf("spec.changes[%d].path", i), "use a setting's path in the target's settings, such as php.workers")
+		}
+	}
+	for i, name := range s.Metrics {
+		if _, ok := metricInfo[name]; !ok {
+			f.bad(fmt.Sprintf("spec.metrics[%d]", i), "there is no measurement called "+name)
+		}
+	}
+	if s.Rule != "" {
+		if _, ok := ruleByID(s.Rule); !ok && s.Rule != "page-cache" && s.Rule != "object-cache" {
+			f = append(f, ErrUnknownRule.New("rule", s.Rule).At("spec.rule"))
+		}
+	}
+	if old != nil {
+		o := old.Spec
+		f.immutable("spec.target", o.Target != s.Target)
+		f.immutable("spec.source", o.Source != s.Source)
+		f.immutable("spec.rule", o.Rule != s.Rule)
+		f.immutable("spec.changes", !sameValue(mustJSON(o.Changes), mustJSON(s.Changes)))
+		f.immutable("spec.resources", !slices.Equal(o.Resources, s.Resources))
+		// What a rollback says can't be rewritten; undoing the rollback,
+		// which puts the change back, clears it.
+		f.immutable("spec.rolledBack", o.RolledBack != nil && s.RolledBack != nil && *s.RolledBack != *o.RolledBack)
+	}
+	if err := f.err(); err != nil {
+		return err
+	}
+	if old != nil {
+		// The target may be gone since; the record of what changed stays.
+		return nil
+	}
+	_, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer)
+	return err
+}
+
+func validateCapacityTest(ctx context.Context, obj, old *capacityObj) error {
+	s := obj.Spec
+	var f fieldErrors
+	if s.Site == "" {
+		f.add("spec.site", i18n.ErrRequired)
+	}
+	if old != nil {
+		f.immutable("spec.site", old.Spec.Site != s.Site)
+	}
+	if s.Host != "" && !loadHostPattern.MatchString(s.Host) {
+		f.bad("spec.host", "use one of the names the site is served at, such as www.example.com")
+	}
+	if s.StepSeconds > 0 && s.StepSeconds < minStepSeconds {
+		f.bad("spec.stepSeconds", fmt.Sprintf("a step lasts at least %d seconds", minStepSeconds))
+	}
+	if err := f.err(); err != nil {
+		return err
+	}
+	r, err := targetOf(ctx, s.Site, obj.Scope, "spec.site", kindSite)
+	if err != nil || r == nil || s.Host == "" {
+		return err
+	}
+	site, err := siteOfSpec(r)
+	if err != nil {
+		return err
+	}
+	if !servedAt(site, s.Host) {
+		return i18n.Invalid(ErrNoHost.New("site", site.name(), "host", s.Host).At("spec.host"))
+	}
+	return nil
+}
+
+func validateObjectCache(ctx context.Context, obj, old *objectCacheObj) error {
+	s := obj.Spec
+	var f fieldErrors
+	if s.Site == "" {
+		f.add("spec.site", i18n.ErrRequired)
+	}
+	if old != nil {
+		f.immutable("spec.site", old.Spec.Site != s.Site)
+		f.immutable("spec.engine", old.Spec.engine() != s.engine())
+		f.immutable("spec.server", old.Spec.Server != "" && old.Spec.Server != s.Server)
+	}
+	if err := f.err(); err != nil {
+		return err
+	}
+	_, err := targetOf(ctx, s.Site, obj.Scope, "spec.site", kindSite)
+	return err
+}
+
+func validateImages(ctx context.Context, obj, old *imagesObj) error {
+	s := obj.Spec
+	var f fieldErrors
+	if s.Site == "" {
+		f.add("spec.site", i18n.ErrRequired)
+	}
+	if old != nil {
+		f.immutable("spec.site", old.Spec.Site != s.Site)
+	}
+	for i, p := range s.Paths {
+		if _, err := cleanSitePath(p); err != nil {
+			f.bad(fmt.Sprintf("spec.paths[%d]", i), "use a folder of the site's files, such as wp-content/uploads")
+		}
+	}
+	if s.Quality < 0 || s.Quality > 100 {
+		f.bad("spec.quality", "use a quality from 1 to 100")
+	}
+	if err := f.err(); err != nil {
+		return err
+	}
+	_, err := targetOf(ctx, s.Site, obj.Scope, "spec.site", kindSite)
+	return err
+}
+
+// siteOfSpec reads a site's settings and status, without its account.
+func siteOfSpec(r *store.Resource) (*site, error) {
+	s := &site{res: r}
+	if err := decodeJSON(r.Spec, &s.spec); err != nil {
+		return nil, err
+	}
+	_ = decodeJSON(r.Status, &s.status)
+	return s, nil
+}

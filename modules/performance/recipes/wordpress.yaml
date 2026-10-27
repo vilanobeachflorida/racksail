@@ -1,0 +1,45 @@
+format: 1
+kind: tuning-preset
+id: wordpress
+name: WordPress
+version: "1.0.0"
+summary: PHP, OPcache and page cache settings for a WordPress site, within its account's plan.
+description: >-
+  256 MiB per request covers WordPress with a page builder and a dozen plugins, which peak at about 180 MiB
+  when they render the editor. 5000 form fields fit large menus and settings pages, which WordPress sends
+  whole. An OPcache of 192 MiB holding 16229 scripts keeps WordPress, a theme and around forty plugins
+  compiled, and it checks scripts for changes because plugins and themes update in place. The page cache
+  answers visitors who aren't signed in for ten minutes, and never caches the dashboard, the sign-in page,
+  the REST API or anyone with WordPress's sign-in or comment cookies.
+license: MIT
+licenseClass: open-source
+homepage: https://developer.wordpress.org/advanced-administration/performance/optimization/
+categories: [performance, wordpress]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [performance, web]}
+inputs:
+  - {name: site, type: resource, label: Site, kind: web.site, required: true, description: The WordPress site to tune.}
+resources:
+  - name: preset
+    kind: performance.preset
+    spec:
+      site: "${inputs.site}"
+      app: wordpress
+      php:
+        memoryLimitMB: 256
+        maxExecutionSeconds: 120
+        maxInputVars: 5000
+        uploadMaxMB: 128
+        opcacheMB: 192
+        opcacheMaxFiles: 16229
+        opcacheCheckFiles: true
+      pageCache:
+        enabled: true
+        ttlSeconds: 600
+        bypassCookies: [wordpress_logged_in_, wp-postpass_, comment_author_]
+        exclude: [/wp-admin, /wp-login.php, /wp-json, /xmlrpc.php]
+health:
+  - {type: resource, target: preset}
+tests:
+  inputs: {site: site_01h455vb4pex5vsknk084sn02q}
+  timeoutSeconds: 120

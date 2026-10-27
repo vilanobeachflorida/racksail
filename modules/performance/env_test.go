@@ -1,0 +1,363 @@
+package performance
+
+import (
+	"context"
+	"encoding/json"
+	"path"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The tests stand in for web hosting's sites and the databases module's
+// servers with kinds of the same names and the settings the module reads,
+// whose reconcilers keep what the tests set in their status.
+
+var testSite = store.Define[siteSpec, siteStatus](store.KindInfo{
+	Name: kindSite, Prefix: "site", Scope: store.ScopeAccount, Title: "Site", Plural: "sites", Description: "A site the tests make.",
+})
+
+var testServer = store.Define[serverSpec, serverStatus](store.KindInfo{
+	Name: kindServer, Prefix: "dbserver", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeAccount},
+	Title: "Database server", Plural: "servers", Description: "A database server the tests make.",
+})
+
+type testDatabaseSpec struct {
+	Server store.ID `json:"server" doc:"The database's server"`
+	Name   string   `json:"name" doc:"The database's name"`
+}
+
+var testDatabase = store.Define[testDatabaseSpec, store.Status](store.KindInfo{
+	Name: kindDatabase, Prefix: "db", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeAccount},
+	Title: "Database", Plural: "databases", Description: "A database the tests make.",
+})
+
+// keepStatus is the stand-ins' reconciler: it leaves the status the tests
+// wrote and says the resource is ready.
+type keepStatus[S, T any] struct {
+	status func(*T) *store.Status
+}
+
+func (k keepStatus[S, T]) Plan(context.Context, *store.Object[S, T], reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (k keepStatus[S, T]) Apply(ctx context.Context, obj *store.Object[S, T], plan reconcile.Plan, ex reconcile.Executor) (T, error) {
+	st := obj.Status
+	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, k.status(&st), time.Now())
+	return st, err
+}
+
+// fakeEdge is a routing table whose edge says what it answered for each
+// owner, as the tests set it.
+type fakeEdge struct {
+	*edge.Table
+	mu      sync.Mutex
+	entries map[store.ID][]edge.AccessEntry
+}
+
+// AccessLog implements edge.AccessLogReader.
+func (f *fakeEdge) AccessLog(_ context.Context, owner store.ID, q edge.AccessQuery) ([]edge.AccessEntry, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []edge.AccessEntry
+	list := f.entries[owner]
+	for i := len(list) - 1; i >= 0; i-- {
+		e := list[i]
+		if !q.Since.IsZero() && e.Time.Before(q.Since) {
+			continue
+		}
+		out = append(out, e)
+		if q.Limit > 0 && len(out) == q.Limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeEdge) answered(owner store.ID, entries ...edge.AccessEntry) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.entries[owner] = append(f.entries[owner], entries...)
+}
+
+// env is a panel with the performance module on, web hosting and the
+// databases module standing in, and the hosting module's plans and the
+// backups module's snapshots as fakes.
+type env struct {
+	*modulestest.Env
+	m     *Module
+	db    *capabilitiestest.Databases
+	plans *capabilitiestest.Plans
+	snaps *capabilitiestest.Snapshots
+	edge  *fakeEdge
+	clock *testClock
+	scope store.Scope
+	slug  string
+}
+
+// testClock is the module's clock, which the tests move.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) Add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	m := New()
+	clock := &testClock{now: time.Now().UTC().Truncate(time.Minute)}
+	m.now = clock.Now
+	db := capabilitiestest.NewDatabases(
+		capabilities.DatabaseEngine{Engine: capabilities.EngineMariaDB, Family: capabilities.DatabaseMySQL, Version: "11.8", Installed: true, Default: true},
+		capabilities.DatabaseEngine{Engine: capabilities.EngineValkey, Family: capabilities.DatabaseKeyValue, Version: "8.1", Default: true},
+		capabilities.DatabaseEngine{Engine: capabilities.EngineMemcached, Family: capabilities.DatabaseKeyValue, Version: "1.6"},
+	)
+	plans := capabilitiestest.NewPlans()
+	snaps := capabilitiestest.NewSnapshots()
+	e := modulestest.New(t, modulestest.Options{
+		Kinds: []store.Kind{testSite, testServer, testDatabase},
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			return []reconcile.Reconciler{
+				reconcile.Typed(testSite, keepStatus[siteSpec, siteStatus]{status: func(s *siteStatus) *store.Status { return &s.Status }}),
+				reconcile.Typed(testServer, keepStatus[serverSpec, serverStatus]{status: func(s *serverStatus) *store.Status { return &s.Status }}),
+				reconcile.Typed(testDatabase, keepStatus[testDatabaseSpec, store.Status]{status: func(s *store.Status) *store.Status { return s }}),
+			}
+		},
+	},
+		modulestest.StandIn("web"),
+		modulestest.StandIn("databases", capabilities.Databases.Provide(db)),
+		modulestest.StandIn("hosting", capabilities.Plans.Provide(plans)),
+		modulestest.StandIn("backups", capabilities.Snapshots.Provide(snaps)),
+		m,
+	)
+	fe := &fakeEdge{Table: edge.NewTable(), entries: map[store.ID][]edge.AccessEntry{}}
+	e.Services.Edge = fe
+	te := &env{Env: e, m: m, db: db, plans: plans, snaps: snaps, edge: fe, clock: clock}
+	te.scope, te.slug = te.account(t)
+	e.TurnOn(t, "web")
+	e.TurnOn(t, "databases")
+	e.TurnOn(t, "hosting")
+	e.TurnOn(t, "backups")
+	e.TurnOn(t, moduleID)
+	return te
+}
+
+// account makes an account and its user on the server.
+func (e *env) account(t *testing.T) (store.Scope, string) {
+	t.Helper()
+	ctx := context.Background()
+	scope := e.Account(t)
+	r, err := e.Store.Get(ctx, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec account.AccountSpec
+	if err := json.Unmarshal(r.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	steps, err := account.Steps(spec, system.AccountUIDMin+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.Execute(ctx, e.Agent, steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return scope, spec.Slug
+}
+
+// limitAccount sets what the test account's processes may use.
+func (e *env) limitAccount(t *testing.T, limits account.AccountLimits) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, e.scope.ID)
+		if err != nil {
+			return err
+		}
+		var spec account.AccountSpec
+		if err := json.Unmarshal(r.Spec, &spec); err != nil {
+			return err
+		}
+		spec.Limits = limits
+		r.Spec = modulestest.JSON(t, spec)
+		return tx.Update(ctx, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// site makes a PHP site of the test account, served by the edge at
+// <name>.example.com, and returns it once reconciled. spec adds to its
+// settings, as web hosting's sites have them.
+func (e *env) site(t *testing.T, name string, spec map[string]any) *store.Object[siteSpec, siteStatus] {
+	t.Helper()
+	doc := map[string]any{"name": name, "stack": "php", "domains": []map[string]any{{"name": name + ".example.com"}}}
+	for k, v := range spec {
+		doc[k] = v
+	}
+	id := store.NewID("site")
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: kindSite, ID: id, Scope: e.scope, Spec: modulestest.JSON(t, doc)}}})
+	e.setStatus(t, id, func(r *store.Resource) {
+		var st siteStatus
+		_ = json.Unmarshal(r.Status, &st)
+		st.Hosts = []string{name + ".example.com"}
+		st.URL = "https://" + name + "-" + e.slug + ".srv.example.com"
+		r.Status = modulestest.JSON(t, st)
+	})
+	return e.getSite(t, id)
+}
+
+func (e *env) getSite(t *testing.T, id store.ID) *store.Object[siteSpec, siteStatus] {
+	t.Helper()
+	obj, err := testSite.Get(context.Background(), e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj
+}
+
+// server makes a database server.
+func (e *env) server(t *testing.T, scope store.Scope, spec serverSpec) *store.Object[serverSpec, serverStatus] {
+	t.Helper()
+	id := store.NewID("dbserver")
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: kindServer, ID: id, Scope: scope, Spec: modulestest.JSON(t, spec)}}})
+	obj, err := testServer.Get(context.Background(), e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj
+}
+
+// setStatus changes a resource's status as its module would.
+func (e *env) setStatus(t *testing.T, id store.ID, fn func(*store.Resource)) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		fn(r)
+		return tx.UpdateStatus(ctx, id, r.Status)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runPHP starts a site's PHP-FPM on the simulated server, as web hosting
+// would, with its workers and OPcache.
+func (e *env) runPHP(t *testing.T, s *store.Object[siteSpec, siteStatus], workers, opcacheMB int) {
+	t.Helper()
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	conf := path.Join("/etc/racksail/generated", string(s.ID))
+	stem := e.slug + "-" + s.Spec.Name
+	unit := "racksail-site-" + stem + ".service"
+	for _, dir := range []string{"/etc/racksail", "/etc/racksail/generated", conf} {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !strings.Contains(err.Error(), "exist") {
+			t.Fatal(err)
+		}
+	}
+	write := func(p, content string) {
+		if err := files.WriteFile(ctx, p, []byte(content), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path.Join(conf, "php-fpm.conf"), "[www]\npm = ondemand\npm.max_children = "+itoa(workers)+"\n")
+	write(path.Join(conf, "php.ini"), "[opcache]\nopcache.enable = 1\nopcache.memory_consumption = "+itoa(opcacheMB)+"\nopcache.max_accelerated_files = 20000\n")
+	write(path.Join(system.UnitDir, unit), "[Service]\nType=notify\nExecStart=/usr/sbin/php-fpm8.4 --nodaemonize --fpm-config "+path.Join(conf, "php-fpm.conf")+" --php-ini "+path.Join(conf, "php.ini")+"\n")
+	if err := e.Machine.Backend().Units.Start(ctx, unit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runServer starts a database server's unit on the simulated server.
+func (e *env) runServer(t *testing.T, name string) {
+	t.Helper()
+	ctx := context.Background()
+	unit := "racksail-db-" + name + ".service"
+	if err := e.Machine.Backend().Files.WriteFile(ctx, path.Join(system.UnitDir, unit), []byte("[Service]\nExecStart=/usr/sbin/mariadbd\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Machine.Backend().Units.Start(ctx, unit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// record keeps samples of a target as rounds would have taken them, one
+// every five minutes up to now, with the values fn gives the i-th.
+func (e *env) record(t *testing.T, target store.ID, from, to time.Time, fn func(i int, at time.Time) map[string]float64) {
+	t.Helper()
+	data := e.m.store()
+	for i, at := 0, from; !at.After(to); i, at = i+1, at.Add(5*time.Minute) {
+		if err := data.Record(context.Background(), target, Sample{At: at, Values: fn(i, at)}, collectorState{At: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// findings reads what the module keeps of a target.
+func (e *env) findings(t *testing.T, target store.ID) Findings {
+	t.Helper()
+	f, ok, err := e.m.store().Findings(context.Background(), target)
+	if err != nil || !ok {
+		t.Fatalf("no findings of %s: %v", target, err)
+	}
+	return f
+}
+
+// suggestion finds what a rule suggests for a target.
+func (e *env) suggestion(t *testing.T, target store.ID, rule string) Suggestion {
+	t.Helper()
+	for _, s := range e.findings(t, target).Suggestions {
+		if s.Rule == rule {
+			return s
+		}
+	}
+	t.Fatalf("%s suggests nothing for %s; it suggests %+v", rule, target, e.findings(t, target).Suggestions)
+	return Suggestion{}
+}
+
+// comparisonsOf lists the comparisons of a target.
+func (e *env) comparisonsOf(t *testing.T, target store.ID) []*comparisonObj {
+	t.Helper()
+	list, err := listIndexed(context.Background(), e.Store, Comparison, "target", string(target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// round runs a round of the module.
+func (e *env) round(t *testing.T) {
+	t.Helper()
+	if err := e.m.Round(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+}
