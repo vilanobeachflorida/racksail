@@ -90,6 +90,8 @@ Apps that speak OpenID Connect, such as Nextcloud, Grafana or Immich, can sign p
 
 Apps get the person's username, name and email address as they ask, and with the `groups` scope their roles on the server and on the app. Only the people the app is given to sign in to it, as for apps behind sign-in, with the permission `home.oidc_client.use`; an add-on's hook can refuse others. Tokens last an hour; apps sign people in again after that, which takes no input while their panel session lasts.
 
+A sign-in finishes in the browser it started in: the app sends the browser to the panel, which remembers it with a cookie of its own, and only that browser goes back to the app signed in. Someone who opens a link to a sign-in another person started is told to start it again from the app, so nobody can be signed in to an app as you with a link. An app has five minutes to trade the code it gets for tokens.
+
 Other modules use the same provider for the apps they run, through the `home.sso` capability.
 
 ## For other modules and add-ons

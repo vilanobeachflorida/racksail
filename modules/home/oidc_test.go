@@ -7,14 +7,17 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -94,9 +97,27 @@ func newOIDCEnv(t *testing.T) *oidcEnv {
 	return oe
 }
 
-// do sends a request to the provider, signed in as user unless it's empty,
-// from the panel's own pages.
+// browser is a browser of its own, which keeps the cookies the provider
+// sets.
+func (oe *oidcEnv) browser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar, CheckRedirect: oe.client.CheckRedirect}
+}
+
+// do sends a request to the provider as an app would, with no cookies,
+// signed in as user unless it's empty.
 func (oe *oidcEnv) do(t *testing.T, method, target, user string, form url.Values, header http.Header) *http.Response {
+	t.Helper()
+	return oe.send(t, oe.client, method, target, user, form, header)
+}
+
+// send sends a request to the provider from a browser, signed in as user
+// unless it's empty.
+func (oe *oidcEnv) send(t *testing.T, c *http.Client, method, target, user string, form url.Values, header http.Header) *http.Response {
 	t.Helper()
 	if strings.HasPrefix(target, "/") {
 		target = oe.srv.URL + target
@@ -118,7 +139,7 @@ func (oe *oidcEnv) do(t *testing.T, method, target, user string, form url.Values
 	if user != "" {
 		req.Header.Set(testSignedIn, user)
 	}
-	resp, err := oe.client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,9 +150,9 @@ func (oe *oidcEnv) do(t *testing.T, method, target, user string, form url.Values
 // sameSite is what a browser sends coming from the panel's own pages.
 var sameSite = http.Header{"Sec-Fetch-Site": {"same-origin"}}
 
-// authorize starts a sign-in as the app would and answers with where the
-// provider sends the browser to sign in.
-func (oe *oidcEnv) authorize(t *testing.T, clientID, redirect, challenge string) string {
+// authorize starts a sign-in in a browser, as the app would send it, and
+// answers with where the provider sends the browser to sign in.
+func (oe *oidcEnv) authorize(t *testing.T, b *http.Client, clientID, redirect, challenge string) string {
 	t.Helper()
 	q := url.Values{
 		"client_id": {clientID}, "redirect_uri": {redirect}, "response_type": {"code"},
@@ -141,7 +162,7 @@ func (oe *oidcEnv) authorize(t *testing.T, clientID, redirect, challenge string)
 		q.Set("code_challenge", challenge)
 		q.Set("code_challenge_method", "S256")
 	}
-	resp := oe.do(t, http.MethodGet, oe.issuer+"/authorize?"+q.Encode(), "", nil, nil)
+	resp := oe.send(t, b, http.MethodGet, oe.issuer+"/authorize?"+q.Encode(), "", nil, nil)
 	login := resp.Header.Get("Location")
 	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(login, oidcLogin+"?id=") {
 		body, _ := io.ReadAll(resp.Body)
@@ -190,40 +211,37 @@ func TestOIDCCodeFlow(t *testing.T) {
 	verifier := "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-a-long-verifier"
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	login := oe.authorize(t, "wiki", redirect, challenge)
+	annBrowser := oe.browser(t)
+	login := oe.authorize(t, annBrowser, "wiki", redirect, challenge)
 
 	// Coming from the app's site, the panel's strict cookie isn't sent, so
 	// the browser comes again from the panel's own page.
-	resp := oe.do(t, http.MethodGet, login, "", nil, nil)
+	resp := oe.send(t, annBrowser, http.MethodGet, login, "", nil, nil)
 	page, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), "again=1") {
 		t.Errorf("from the app's site: %d %s", resp.StatusCode, page)
 	}
 	// Not signed in to the panel, the browser goes to its sign-in, which
 	// comes back here.
-	resp = oe.do(t, http.MethodGet, login+"&again=1", "", nil, sameSite)
+	resp = oe.send(t, annBrowser, http.MethodGet, login+"&again=1", "", nil, sameSite)
 	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != "/#continue="+url.QueryEscape(login) {
 		t.Errorf("not signed in: %d %s", resp.StatusCode, loc)
 	}
 
 	// Someone who may not use the app goes back to it refused.
-	refused := oe.authorize(t, "wiki", redirect, challenge)
-	resp = oe.do(t, http.MethodGet, refused, string(bob.ID), nil, sameSite)
+	bobBrowser := oe.browser(t)
+	refused := oe.authorize(t, bobBrowser, "wiki", redirect, challenge)
+	resp = oe.send(t, bobBrowser, http.MethodGet, refused, string(bob.ID), nil, sameSite)
 	back, _ := url.Parse(resp.Header.Get("Location"))
 	if back == nil || !strings.HasPrefix(back.String(), redirect) || back.Query().Get("error") != "access_denied" || back.Query().Get("state") != "st-1" {
 		t.Errorf("bob: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	// Ann may, and comes back to the app with a code.
-	resp = oe.do(t, http.MethodGet, login, string(ann.ID), nil, sameSite)
-	callback := resp.Header.Get("Location")
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(callback, oe.issuer+"/authorize/callback?id=") {
-		t.Fatalf("ann's sign-in: %d %s", resp.StatusCode, callback)
-	}
-	resp = oe.do(t, http.MethodGet, callback, "", nil, nil)
+	// Ann may, and her browser goes back to the app with a code.
+	resp = oe.send(t, annBrowser, http.MethodGet, login, string(ann.ID), nil, sameSite)
 	back, _ = url.Parse(resp.Header.Get("Location"))
 	code := back.Query().Get("code")
-	if !strings.HasPrefix(back.String(), redirect) || code == "" || back.Query().Get("state") != "st-1" {
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(back.String(), redirect) || code == "" || back.Query().Get("state") != "st-1" {
 		t.Fatalf("back to the app: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if got := oe.eventsOf(t, EventAppSignIn); len(got) != 1 || !strings.Contains(got[0], "ann signed in to Wiki") {
@@ -325,9 +343,9 @@ func TestOIDCPublicClient(t *testing.T) {
 	}
 	verifier := strings.Repeat("v", 50)
 	sum := sha256.Sum256([]byte(verifier))
-	login := oe.authorize(t, "phone", redirect, base64.RawURLEncoding.EncodeToString(sum[:]))
-	resp = oe.do(t, http.MethodGet, login, string(admin.ID), nil, sameSite)
-	resp = oe.do(t, http.MethodGet, resp.Header.Get("Location"), "", nil, nil)
+	phone := oe.browser(t)
+	login := oe.authorize(t, phone, "phone", redirect, base64.RawURLEncoding.EncodeToString(sum[:]))
+	resp = oe.send(t, phone, http.MethodGet, login, string(admin.ID), nil, sameSite)
 	back, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil || back.Query().Get("code") == "" {
 		t.Fatalf("back to the app: %s", resp.Header.Get("Location"))
@@ -344,6 +362,229 @@ func TestOIDCPublicClient(t *testing.T) {
 	if _, err := oe.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, OIDCClient.Name(), "",
 		OIDCClientSpec{Name: "Web app", ClientID: "web", RedirectURIs: []string{"http://wiki.example.com/cb"}}, map[string]string{"secret": "s3cret-s3cret-s3cret"})}}); err == nil {
 		t.Error("an app with a secret was let back to plain http")
+	}
+}
+
+// wikiApp sets up an app ann may sign in to, and answers with the PKCE
+// challenge its sign-ins use.
+func (oe *oidcEnv) wikiApp(t *testing.T, people ...auth.DirectoryUser) (redirect, challenge string) {
+	t.Helper()
+	wiki := store.NewID(OIDCClient.Info().Prefix)
+	for _, p := range people {
+		p.Grants = append(p.Grants, auth.Grant{Role: auth.RoleCollaborator, Scope: store.ServerScope(), Object: wiki, Permissions: []auth.Permission{PermSignIn}})
+		oe.people.set(p)
+	}
+	redirect = "https://wiki.example.com/callback"
+	oe.apply(t, "Let the wiki sign in with Racksail", create(t, OIDCClient.Name(), wiki,
+		OIDCClientSpec{Name: "Wiki", ClientID: "wiki", RedirectURIs: []string{redirect}}, map[string]string{"secret": "wiki-client-secret"}))
+	sum := sha256.Sum256([]byte(strings.Repeat("w", 50)))
+	return redirect, base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// codeOf is the code a browser went back to the app with, or empty.
+func codeOf(resp *http.Response) string {
+	back, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		return ""
+	}
+	return back.Query().Get("code")
+}
+
+// A sign-in is finished only by the browser that started it, which alone
+// gets the code: a link to a sign-in someone else started signs nobody in
+// for them, and nothing hands out a code without that browser.
+func TestOIDCSignInStaysWithItsBrowser(t *testing.T) {
+	oe := newOIDCEnv(t)
+	ann := auth.DirectoryUser{ID: store.NewID("user"), Username: "ann"}
+	redirect, challenge := oe.wikiApp(t, ann)
+
+	// Eve starts a sign-in to the wiki and gets Ann, signed in to the
+	// panel, to open its link, from a browser with no sign-in of its own
+	// and from one that started its own.
+	eve := oe.browser(t)
+	lure := oe.authorize(t, eve, "wiki", redirect, challenge)
+	annBrowser := oe.browser(t)
+	for _, own := range []bool{false, true} {
+		if own {
+			oe.authorize(t, annBrowser, "wiki", redirect, challenge)
+		}
+		resp := oe.send(t, annBrowser, http.MethodGet, lure, string(ann.ID), nil, sameSite)
+		if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Location") != "" {
+			t.Errorf("Ann's browser finished Eve's sign-in (own sign-in %v): %d %s", own, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+	if resp := oe.do(t, http.MethodGet, lure, string(ann.ID), nil, sameSite); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a browser without the cookie finished a sign-in: %d", resp.StatusCode)
+	}
+	if got := oe.eventsOf(t, EventAppSignIn); len(got) != 0 {
+		t.Errorf("sign-ins: %v", got)
+	}
+
+	// The library's callback hands out no code for the sign-in, to Eve or
+	// to anyone else.
+	started, _ := url.Parse(lure)
+	id := started.Query().Get("id")
+	for _, c := range []*http.Client{eve, annBrowser, oe.client} {
+		if resp := oe.send(t, c, http.MethodGet, oe.issuer+"/authorize/callback?id="+url.QueryEscape(id), "", nil, nil); codeOf(resp) != "" {
+			t.Errorf("the callback handed out a code: %s", resp.Header.Get("Location"))
+		}
+	}
+
+	// Ann's own sign-in goes back to the app with a code, and still the
+	// callback has none to give for it.
+	mine := oe.authorize(t, annBrowser, "wiki", redirect, challenge)
+	resp := oe.send(t, annBrowser, http.MethodGet, mine, string(ann.ID), nil, sameSite)
+	if codeOf(resp) == "" {
+		t.Fatalf("Ann's sign-in: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	p, err := oe.m.provider(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.storage.mu.Lock()
+	finished := []string{}
+	for id := range p.storage.requests {
+		finished = append(finished, id)
+	}
+	p.storage.mu.Unlock()
+	if len(finished) != 1 {
+		t.Fatalf("the provider keeps %d sign-ins", len(finished))
+	}
+	minesURL, _ := url.Parse(mine)
+	for _, id := range append(finished, minesURL.Query().Get("id")) {
+		if resp := oe.send(t, annBrowser, http.MethodGet, oe.issuer+"/authorize/callback?id="+url.QueryEscape(id), "", nil, nil); codeOf(resp) != "" {
+			t.Errorf("the callback handed out a code for a finished sign-in: %s", resp.Header.Get("Location"))
+		}
+	}
+
+	// A sign-in whose ID was changed, or whose time ran out, signs nobody
+	// in.
+	b := []byte(id)
+	b[len(b)/2] = map[bool]byte{true: 'A', false: 'B'}[b[len(b)/2] != 'A']
+	if resp := oe.send(t, eve, http.MethodGet, oidcLogin+"?id="+string(b), string(ann.ID), nil, sameSite); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a changed sign-in: %d", resp.StatusCode)
+	}
+	var eveValue string
+	issuerURL, _ := url.Parse(oe.issuer + "/")
+	for _, c := range eve.Jar.Cookies(issuerURL) {
+		if c.Name == browserCookie {
+			eveValue = c.Value
+		}
+	}
+	if !browserValue.MatchString(eveValue) {
+		t.Fatalf("Eve's browser has no cookie of the provider's: %q", eveValue)
+	}
+	old, err := p.storage.seal(&authRequest{
+		clientID: "wiki", redirectURI: redirect, responseType: "code", browser: browserHash(eveValue),
+		challenge: &oidc.CodeChallenge{Challenge: challenge, Method: oidc.CodeChallengeMethodS256}, expires: time.Now().Add(-time.Second),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := oe.send(t, eve, http.MethodGet, oidcLogin+"?id="+old, string(ann.ID), nil, sameSite); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("an expired sign-in: %d", resp.StatusCode)
+	}
+
+	// An address the app stopped taking people back to while a sign-in
+	// was under way gets neither a code nor an error.
+	moving := oe.authorize(t, annBrowser, "wiki", redirect, challenge)
+	apps, _, err := OIDCClient.List(context.Background(), oe.Store, store.Query{Index: map[string]string{"clientId": "wiki"}})
+	if err != nil || len(apps) != 1 {
+		t.Fatalf("the wiki: %v", err)
+	}
+	moved := apps[0].Spec
+	moved.RedirectURIs = []string{"https://wiki.example.com/oidc/callback"}
+	oe.apply(t, "Move the wiki's callback", changeset.Change{Op: changeset.OpUpdate, Kind: OIDCClient.Name(), ID: apps[0].ID, Spec: mustJSON(moved)})
+	if resp := oe.send(t, annBrowser, http.MethodGet, moving, string(ann.ID), nil, sameSite); resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" {
+		t.Errorf("a sign-in to a moved app: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+// Nothing is kept of a sign-in until someone finishes it, and each person
+// keeps only their newest codes and tokens, so nobody fills the provider's
+// memory and keeps everyone else from signing in.
+func TestOIDCKeepsLittle(t *testing.T) {
+	oe := newOIDCEnv(t)
+	ann := auth.DirectoryUser{ID: store.NewID("user"), Username: "ann"}
+	bob := auth.DirectoryUser{ID: store.NewID("user"), Username: "bob"}
+	redirect, challenge := oe.wikiApp(t, ann, bob)
+	p, err := oe.m.provider(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func() (requests, codes, anns int) {
+		p.storage.mu.Lock()
+		defer p.storage.mu.Unlock()
+		return len(p.storage.requests), len(p.storage.codes), len(p.storage.pendingOf[ann.ID])
+	}
+
+	for range 50 {
+		oe.authorize(t, oe.client, "wiki", redirect, challenge)
+	}
+	if r, c, _ := kept(); r != 0 || c != 0 {
+		t.Fatalf("sign-ins nobody finished left %d requests and %d codes", r, c)
+	}
+
+	// Ann finishes more sign-ins than she may have codes waiting; her
+	// oldest stop working.
+	annBrowser := oe.browser(t)
+	var codes []string
+	for range maxCodesEach + 4 {
+		login := oe.authorize(t, annBrowser, "wiki", redirect, challenge)
+		code := codeOf(oe.send(t, annBrowser, http.MethodGet, login, string(ann.ID), nil, sameSite))
+		if code == "" {
+			t.Fatal("Ann's sign-in got no code")
+		}
+		codes = append(codes, code)
+	}
+	if r, c, anns := kept(); r != maxCodesEach || c != maxCodesEach || anns != maxCodesEach {
+		t.Errorf("the provider keeps %d sign-ins, %d codes, %d of Ann's", r, c, anns)
+	}
+	trade := func(code string) string {
+		var out struct {
+			IDToken string `json:"id_token"`
+			Error   string `json:"error"`
+		}
+		form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect}, "code_verifier": {strings.Repeat("w", 50)}}
+		basic := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte("wiki:wiki-client-secret"))}}
+		readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", form, basic), &out)
+		if out.IDToken != "" {
+			return ""
+		}
+		return out.Error
+	}
+	if got := trade(codes[0]); got != "invalid_grant" {
+		t.Errorf("Ann's oldest code traded: %q", got)
+	}
+	if got := trade(codes[len(codes)-1]); got != "" {
+		t.Errorf("Ann's newest code didn't trade: %s", got)
+	}
+
+	// Bob signs in all the same.
+	bobBrowser := oe.browser(t)
+	login := oe.authorize(t, bobBrowser, "wiki", redirect, challenge)
+	if code := codeOf(oe.send(t, bobBrowser, http.MethodGet, login, string(bob.ID), nil, sameSite)); code == "" || trade(code) != "" {
+		t.Error("Bob couldn't sign in")
+	}
+
+	// Each person keeps their newest tokens.
+	ctx := context.Background()
+	first := ""
+	for i := range maxTokensEach + 3 {
+		id, _, err := p.storage.CreateAccessToken(ctx, &authRequest{clientID: "wiki", subject: string(ann.ID), person: ann.ID, scopes: []string{"openid"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = id
+		}
+	}
+	p.storage.mu.Lock()
+	_, kept0 := p.storage.tokens[first]
+	anns := len(p.storage.tokensOf[ann.ID])
+	p.storage.mu.Unlock()
+	if kept0 || anns != maxTokensEach {
+		t.Errorf("Ann keeps %d tokens, the first among them: %v", anns, kept0)
 	}
 }
 

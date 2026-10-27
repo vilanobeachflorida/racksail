@@ -2,12 +2,17 @@ package home
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -16,6 +21,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -31,22 +37,49 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
-// The panel answers as an OpenID Connect provider below oidcPath, with the
-// sign-in step of its own at oidcLogin.
+// The panel answers as an OpenID Connect provider below oidcPath. An app
+// sends the browser to oidcAuthorize, which hands it to the sign-in step of
+// the panel's own at oidcLogin; that step sends it back to the app with a
+// code once the person is signed in and may use the app.
+//
+// Nothing is kept of a sign-in until someone finishes it: its ID carries
+// it, sealed with a key of the provider's, so requests from anyone can't
+// fill the panel's memory. A cookie set at oidcAuthorize ties it to the
+// browser that started it, and only that browser finishes it and gets the
+// code, so a link to a sign-in someone else started signs nobody in for
+// them.
 const (
-	oidcPath  = "/api/v1/home/oidc"
-	oidcLogin = oidcPath + "/login"
+	oidcPath      = "/api/v1/home/oidc"
+	oidcAuthorize = oidcPath + "/authorize"
+	oidcLogin     = oidcPath + "/login"
 )
 
-// How long what the provider hands out lasts.
+// How long what the provider hands out lasts, and how much of it it keeps.
 const (
+	// authRequestLife is how long someone has to sign in once an app sent
+	// them, and codeLife how long the app then has to trade the code.
 	authRequestLife = 10 * time.Minute
+	codeLife        = 5 * time.Minute
 	accessTokenLife = time.Hour
 	idTokenLife     = time.Hour
-	// maxPending bounds the sign-ins under way and the tokens kept, so
-	// many requests can't fill the panel's memory.
-	maxPending = 10_000
+	// maxPending bounds the codes waiting for their apps and the tokens
+	// kept, so many sign-ins can't fill the panel's memory; each person
+	// keeps their newest maxCodesEach codes and maxTokensEach tokens at
+	// most, so nobody fills it with sign-ins of their own and keeps
+	// everyone else out.
+	maxPending    = 10_000
+	maxCodesEach  = 16
+	maxTokensEach = 64
+	// maxSealed bounds a sign-in's sealed ID, which grows with the state,
+	// nonce and redirect address the app sends.
+	maxSealed = 8192
 )
+
+// browserCookie ties the sign-ins a browser starts to it, for the paths of
+// the provider alone. Its value is random, made the first time.
+const browserCookie = "racksail_oidc_browser"
+
+var browserValue = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // panelBase is where browsers and apps reach the panel: its host name with
 // HTTPS, which the edge serves it under, or its own address and port.
@@ -94,7 +127,10 @@ type oidcProvider struct {
 	issuer   string
 	provider *op.Provider
 	storage  *oidcStorage
-	handler  http.Handler
+	// endpoints are the library's, below oidcPath; handler adds the
+	// provider's own steps in front of them.
+	endpoints http.Handler
+	handler   http.Handler
 }
 
 // provider returns the OpenID Connect provider, made the first time it is
@@ -116,7 +152,14 @@ func (m *Module) provider(ctx context.Context) (*oidcProvider, error) {
 		return nil, err
 	}
 	sum := sha256.Sum256([]byte(crypto))
-	storage := newOIDCStorage(m, key)
+	sealKey, err := hkdf.Key(sha256.New, []byte(crypto), nil, "racksail oidc sign-in requests", 32)
+	if err != nil {
+		return nil, err
+	}
+	storage, err := newOIDCStorage(m, key, sealKey)
+	if err != nil {
+		return nil, err
+	}
 	cfg := &op.Config{
 		CryptoKey: sum, CodeMethodS256: true, AuthMethodPost: true,
 		SupportedScopes: []string{oidc.ScopeOpenID, oidc.ScopeProfile, oidc.ScopeEmail, scopeGroups},
@@ -130,10 +173,11 @@ func (m *Module) provider(ctx context.Context) (*oidcProvider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("starting the OpenID Connect provider: %w", err)
 	}
-	p = &oidcProvider{m: m, issuer: issuer, provider: provider, storage: storage}
+	p = &oidcProvider{m: m, issuer: issuer, provider: provider, storage: storage, endpoints: http.StripPrefix(oidcPath, provider)}
 	mux := http.NewServeMux()
+	mux.HandleFunc(oidcAuthorize, p.authorize)
 	mux.HandleFunc("GET "+oidcLogin, p.login)
-	mux.Handle(oidcPath+"/", http.StripPrefix(oidcPath, provider))
+	mux.Handle(oidcPath+"/", p.endpoints)
 	p.handler = mux
 	m.mu.Lock()
 	m.oidc = p
@@ -199,18 +243,67 @@ func (m *Module) signingKey(ctx context.Context) (*rsa.PrivateKey, error) {
 	return k, nil
 }
 
+// authorize is where an app sends a browser to sign in. The library reads
+// the request and starts the sign-in with the value of the browser's
+// cookie, made the first time the browser comes, so only this browser
+// finishes it. A browser posting the request from another site doesn't
+// send the cookie, since it is SameSite=Lax, and gets a new value, which
+// leaves sign-ins it started before to be started again.
+func (p *oidcProvider) authorize(w http.ResponseWriter, r *http.Request) {
+	value := ""
+	if c, err := r.Cookie(browserCookie); err == nil && browserValue.MatchString(c.Value) {
+		value = c.Value
+	} else {
+		value = newBrowserValue()
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: browserCookie, Value: value, Path: oidcPath, MaxAge: int(authRequestLife / time.Second),
+		HttpOnly: true, Secure: auth.ClientFrom(r.Context()).Secure || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	p.endpoints.ServeHTTP(w, r.WithContext(withBrowser(r.Context(), value)))
+}
+
+func newBrowserValue() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+type browserKey struct{}
+
+// withBrowser carries the value of the browser's cookie to the storage,
+// which seals it into the sign-in the request starts.
+func withBrowser(ctx context.Context, value string) context.Context {
+	return context.WithValue(ctx, browserKey{}, value)
+}
+
+func browserFrom(ctx context.Context) (string, bool) {
+	v, ok := ctx.Value(browserKey{}).(string)
+	return v, ok && v != ""
+}
+
+// browserHash is what a sign-in keeps of its browser's cookie.
+func browserHash(value string) []byte {
+	sum := sha256.Sum256([]byte(value))
+	return sum[:]
+}
+
 // login is where a browser comes once an app asked it to sign in: signed in
 // to the panel and allowed to use the app, the person goes back to the app
 // with a code; not signed in, to the panel's screens, which come back here.
+// It goes on only for the browser that started the sign-in.
 func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	q := r.URL.Query()
-	id := q.Get("id")
-	req, ok := p.storage.request(id)
+	req, ok := p.storage.open(q.Get("id"), time.Now())
 	if !ok {
 		http.Error(w, "This sign-in expired. Start it again from the app.", http.StatusBadRequest)
+		return
+	}
+	if !req.startedBy(r) {
+		http.Error(w, "This sign-in was started in another browser. Start it again from the app in this one.", http.StatusForbidden)
 		return
 	}
 	actor, signedIn := auth.ActorFrom(ctx)
@@ -232,13 +325,20 @@ func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 		op.AuthRequestError(w, r, req, oidc.ErrServerError().WithDescription("the app isn't set up any more"), p.provider)
 		return
 	}
+	// The app's addresses may have changed since the sign-in started, and
+	// one it no longer has isn't trusted with a code or an error.
+	if err := op.ValidateAuthReqRedirectURI(&oidcClient{spec: client.Spec}, req.redirectURI, req.responseType); err != nil {
+		http.Error(w, "The app no longer takes people back to where this sign-in started. Start it again from the app.", http.StatusBadRequest)
+		return
+	}
 	if err := p.allowed(ctx, actor, client); err != nil {
 		denied := oidc.ErrAccessDenied().WithDescription("%s", i18n.From(err).Message)
 		op.AuthRequestError(w, r, req, denied, p.provider)
 		return
 	}
-	if !p.storage.complete(id, string(actor.ID), time.Now()) {
-		http.Error(w, "This sign-in expired. Start it again from the app.", http.StatusBadRequest)
+	done, err := p.storage.complete(req, actor, time.Now())
+	if err != nil {
+		op.AuthRequestError(w, r, req, err, p.provider)
 		return
 	}
 	svc := p.m.services()
@@ -246,8 +346,9 @@ func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 		Type: EventAppSignIn, Subject: client.ID, Kind: OIDCClient.Name(), Scope: client.Scope, Actor: actor,
 		Message: actor.Name + " signed in to " + client.Spec.Name + ".",
 	}, SignInData{App: client.Spec.Name, ClientID: client.Spec.ClientID, Username: actor.Name})
-	back := op.AuthCallbackURL(p.provider)(op.ContextWithIssuer(ctx, p.issuer), id)
-	http.Redirect(w, r, back, http.StatusSeeOther)
+	// The code goes back to the app from here, through this browser; the
+	// library's own callback hands out none.
+	op.AuthResponse(done, p.provider, w, r.WithContext(op.ContextWithIssuer(ctx, p.issuer)))
 }
 
 // allowed says whether someone may sign in to an app: they need the
@@ -283,40 +384,68 @@ func refresh(w http.ResponseWriter, target string) {
 		"<title>Signing in</title></head><body><p><a href=\"%s\">Continue signing in</a></p></body></html>\n", link, link)
 }
 
-// oidcStorage is what the provider keeps: the sign-ins under way and the
-// access tokens it handed out, in memory, since both last minutes; the apps
-// are the module's resources, and the signing key one of its secrets.
+// oidcStorage is what the provider keeps: the sign-ins people finished,
+// until their apps trade the codes, and the access tokens it handed out, in
+// memory, since both last minutes; the apps are the module's resources, and
+// the signing key one of its secrets. Sign-ins nobody finished yet are kept
+// nowhere, since their IDs carry them.
 type oidcStorage struct {
 	m   *Module
 	key *rsa.PrivateKey
 	kid string
+	// sealer seals the sign-ins that started into their IDs.
+	sealer cipher.AEAD
 
-	mu       sync.Mutex
-	requests map[string]*authRequest
-	codes    map[string]string
+	mu sync.Mutex
+	// requests are the finished sign-ins by ID, codes their IDs by code,
+	// and pendingOf each person's, oldest first.
+	requests  map[string]*authRequest
+	codes     map[string]string
+	pendingOf map[store.ID][]string
+	// tokens are the access tokens by ID, and tokensOf each person's,
+	// oldest first.
 	tokens   map[string]*accessToken
+	tokensOf map[store.ID][]string
 }
 
-func newOIDCStorage(m *Module, key *rsa.PrivateKey) *oidcStorage {
+func newOIDCStorage(m *Module, key *rsa.PrivateKey, sealKey []byte) (*oidcStorage, error) {
 	der, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	sum := sha256.Sum256(der)
-	return &oidcStorage{
-		m: m, key: key, kid: hex.EncodeToString(sum[:8]),
-		requests: map[string]*authRequest{}, codes: map[string]string{}, tokens: map[string]*accessToken{},
+	block, err := aes.NewCipher(sealKey)
+	if err != nil {
+		return nil, err
 	}
+	sealer, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return &oidcStorage{
+		m: m, key: key, kid: hex.EncodeToString(sum[:8]), sealer: sealer,
+		requests: map[string]*authRequest{}, codes: map[string]string{}, pendingOf: map[store.ID][]string{},
+		tokens: map[string]*accessToken{}, tokensOf: map[store.ID][]string{},
+	}, nil
 }
 
-// authRequest is a sign-in under way.
+// authRequest is a sign-in: one that started, as its sealed ID carries it,
+// or one someone finished, which the storage keeps under an ID of its own
+// until the app trades its code.
 type authRequest struct {
 	id, clientID, redirectURI, state, nonce string
 	responseType                            oidc.ResponseType
 	responseMode                            oidc.ResponseMode
 	scopes                                  []string
 	challenge                               *oidc.CodeChallenge
-	subject                                 string
-	authTime                                time.Time
-	done                                    bool
-	expires                                 time.Time
+	// browser is the hash of the cookie of the browser that started it.
+	browser []byte
+	subject string
+	// person is who stands behind the sign-in, whoever impersonates the
+	// subject or the subject themselves, whose share of what the storage
+	// keeps it counts against.
+	person   store.ID
+	code     string
+	authTime time.Time
+	done     bool
+	expires  time.Time
 }
 
 func (a *authRequest) GetID() string                         { return a.id }
@@ -335,9 +464,93 @@ func (a *authRequest) GetState() string                      { return a.state }
 func (a *authRequest) GetSubject() string                    { return a.subject }
 func (a *authRequest) Done() bool                            { return a.done }
 
+// startedBy reports whether a request comes from the browser that started
+// the sign-in.
+func (a *authRequest) startedBy(r *http.Request) bool {
+	c, err := r.Cookie(browserCookie)
+	if err != nil || !browserValue.MatchString(c.Value) || len(a.browser) == 0 {
+		return false
+	}
+	return subtle.ConstantTimeCompare(browserHash(c.Value), a.browser) == 1
+}
+
+// sealedRequest is a sign-in that started, as its ID carries it.
+type sealedRequest struct {
+	ClientID     string            `json:"c"`
+	RedirectURI  string            `json:"r"`
+	State        string            `json:"s,omitempty"`
+	Nonce        string            `json:"n,omitempty"`
+	ResponseType oidc.ResponseType `json:"t"`
+	ResponseMode oidc.ResponseMode `json:"m,omitempty"`
+	Scopes       []string          `json:"o,omitempty"`
+	// Challenge is the PKCE challenge, always S256.
+	Challenge string `json:"h,omitempty"`
+	Browser   []byte `json:"b"`
+	Expires   int64  `json:"e"`
+}
+
+// sealLabel is what every sealed sign-in is bound to besides its contents.
+var sealLabel = []byte("racksail oidc sign-in")
+
+// seal makes a sign-in that started into its ID, which only the provider
+// reads and nobody can change.
+func (s *oidcStorage) seal(a *authRequest) (string, error) {
+	sr := sealedRequest{
+		ClientID: a.clientID, RedirectURI: a.redirectURI, State: a.state, Nonce: a.nonce,
+		ResponseType: a.responseType, ResponseMode: a.responseMode, Scopes: a.scopes,
+		Browser: a.browser, Expires: a.expires.Unix(),
+	}
+	if a.challenge != nil {
+		sr.Challenge = a.challenge.Challenge
+	}
+	plain, err := json.Marshal(sr)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, s.sealer.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(s.sealer.Seal(nonce, nonce, plain, sealLabel)), nil
+}
+
+// open reads a sign-in that started back from its ID, while it lasts.
+func (s *oidcStorage) open(id string, now time.Time) (*authRequest, bool) {
+	if id == "" || len(id) > maxSealed {
+		return nil, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(id)
+	n := s.sealer.NonceSize()
+	if err != nil || len(raw) < n {
+		return nil, false
+	}
+	plain, err := s.sealer.Open(nil, raw[:n], raw[n:], sealLabel)
+	if err != nil {
+		return nil, false
+	}
+	var sr sealedRequest
+	if err := json.Unmarshal(plain, &sr); err != nil {
+		return nil, false
+	}
+	expires := time.Unix(sr.Expires, 0)
+	if !now.Before(expires) {
+		return nil, false
+	}
+	a := &authRequest{
+		id: id, clientID: sr.ClientID, redirectURI: sr.RedirectURI, state: sr.State, nonce: sr.Nonce,
+		responseType: sr.ResponseType, responseMode: sr.ResponseMode, scopes: sr.Scopes,
+		browser: sr.Browser, expires: expires,
+	}
+	if sr.Challenge != "" {
+		a.challenge = &oidc.CodeChallenge{Challenge: sr.Challenge, Method: oidc.CodeChallengeMethodS256}
+	}
+	return a, true
+}
+
 // accessToken is an access token the provider handed out.
 type accessToken struct {
 	id, clientID, subject string
+	person                store.ID
 	audience, scopes      []string
 	expires               time.Time
 }
@@ -348,46 +561,83 @@ func newSecretID() string {
 	return hex.EncodeToString(b)
 }
 
-// prune drops what expired, and when the maps are still full, the oldest.
-// The caller holds s.mu.
+// personOf is who stands behind what an actor does.
+func personOf(actor *auth.Actor) store.ID {
+	if actor.Impersonator != "" {
+		return actor.Impersonator
+	}
+	return actor.ID
+}
+
+// without takes id out of a person's list, if it is there, dropping the
+// person once they have nothing left.
+func without(lists map[store.ID][]string, person store.ID, id string) {
+	list := slices.DeleteFunc(lists[person], func(x string) bool { return x == id })
+	if len(list) == 0 {
+		delete(lists, person)
+		return
+	}
+	lists[person] = list
+}
+
+// dropRequest forgets a finished sign-in and its code. The caller holds
+// s.mu, as for dropToken and prune.
+func (s *oidcStorage) dropRequest(id string) {
+	r, ok := s.requests[id]
+	if !ok {
+		return
+	}
+	delete(s.requests, id)
+	if r.code != "" {
+		delete(s.codes, r.code)
+	}
+	without(s.pendingOf, r.person, id)
+}
+
+// dropToken forgets an access token.
+func (s *oidcStorage) dropToken(id string) {
+	t, ok := s.tokens[id]
+	if !ok {
+		return
+	}
+	delete(s.tokens, id)
+	without(s.tokensOf, t.person, id)
+}
+
+// prune drops what expired.
 func (s *oidcStorage) prune(now time.Time) {
 	for id, r := range s.requests {
-		if now.After(r.expires) {
-			delete(s.requests, id)
-		}
-	}
-	for code, id := range s.codes {
-		if _, ok := s.requests[id]; !ok {
-			delete(s.codes, code)
+		if !now.Before(r.expires) {
+			s.dropRequest(id)
 		}
 	}
 	for id, t := range s.tokens {
-		if now.After(t.expires) {
-			delete(s.tokens, id)
+		if !now.Before(t.expires) {
+			s.dropToken(id)
 		}
 	}
 }
 
-func (s *oidcStorage) request(id string) (*authRequest, bool) {
+// complete keeps a sign-in someone finished, under an ID of its own, until
+// its app trades the code, making room among the person's own first.
+func (s *oidcStorage) complete(started *authRequest, actor *auth.Actor, now time.Time) (*authRequest, error) {
+	done := *started
+	done.id, done.subject, done.person = newSecretID(), string(actor.ID), personOf(actor)
+	done.authTime, done.done, done.expires = now.UTC(), true, now.Add(codeLife)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.requests[id]
-	if !ok || time.Now().After(r.expires) {
-		return nil, false
+	s.prune(now)
+	for len(s.pendingOf[done.person]) >= maxCodesEach {
+		oldest := s.pendingOf[done.person][0]
+		s.dropRequest(oldest)
+		without(s.pendingOf, done.person, oldest)
 	}
-	return r, true
-}
-
-// complete marks a sign-in as done by a person.
-func (s *oidcStorage) complete(id, subject string, now time.Time) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.requests[id]
-	if !ok || now.After(r.expires) {
-		return false
+	if len(s.requests) >= maxPending {
+		return nil, oidc.ErrServerError().WithDescription("too many sign-ins are under way; try again in a few minutes")
 	}
-	r.subject, r.authTime, r.done = subject, now.UTC(), true
-	return true
+	s.requests[done.id] = &done
+	s.pendingOf[done.person] = append(s.pendingOf[done.person], done.id)
+	return &done, nil
 }
 
 // clientResource reads the app with a client ID.
@@ -415,6 +665,8 @@ type notFound struct{}
 func (notFound) Error() string { return "not found" }
 func (notFound) IsNotFound()   {}
 
+// CreateAuthRequest starts a sign-in for the browser whose cookie the
+// request carries, keeping nothing: the sign-in's ID carries it.
 func (s *oidcStorage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, userID string) (op.AuthRequest, error) {
 	// PKCE is S256 alone, since a plain challenge is the verifier itself,
 	// and an app without a secret has nothing else to prove itself with.
@@ -430,48 +682,62 @@ func (s *oidcStorage) CreateAuthRequest(ctx context.Context, req *oidc.AuthReque
 			return nil, oidc.ErrInvalidRequest().WithDescription("an app without a secret must use PKCE with code_challenge_method S256")
 		}
 	}
-	now := time.Now()
+	browser, ok := browserFrom(ctx)
+	if !ok {
+		return nil, oidc.ErrInvalidRequest().WithDescription("start signing in at " + oidcAuthorize)
+	}
 	a := &authRequest{
-		id: newSecretID(), clientID: req.ClientID, redirectURI: req.RedirectURI, state: req.State, nonce: req.Nonce,
+		clientID: req.ClientID, redirectURI: req.RedirectURI, state: req.State, nonce: req.Nonce,
 		responseType: req.ResponseType, responseMode: req.ResponseMode, scopes: slices.Clone([]string(req.Scopes)),
-		expires: now.Add(authRequestLife),
+		browser: browserHash(browser), expires: time.Now().Add(authRequestLife),
 	}
 	if req.CodeChallenge != "" {
 		a.challenge = &oidc.CodeChallenge{Challenge: req.CodeChallenge, Method: req.CodeChallengeMethod}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.prune(now)
-	if len(s.requests) >= maxPending {
-		return nil, oidc.ErrServerError().WithDescription("too many sign-ins are under way; try again in a few minutes")
+	id, err := s.seal(a)
+	if err != nil {
+		return nil, err
 	}
-	s.requests[a.id] = a
+	if len(id) > maxSealed {
+		return nil, oidc.ErrInvalidRequest().WithDescription("the state, nonce and redirect address are too long")
+	}
+	a.id = id
 	return a, nil
 }
 
+// AuthRequestByID finds nothing: the provider hands out codes from its own
+// sign-in step alone, to the browser that started the sign-in, so the
+// library's callback, which would hand one to anyone with a finished
+// sign-in's ID, has none to give.
 func (s *oidcStorage) AuthRequestByID(ctx context.Context, id string) (op.AuthRequest, error) {
-	if r, ok := s.request(id); ok {
-		return r, nil
-	}
 	return nil, errNotFound
 }
 
 func (s *oidcStorage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRequest, error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	id, ok := s.codes[code]
-	s.mu.Unlock()
 	if !ok {
 		return nil, errNotFound
 	}
-	return s.AuthRequestByID(ctx, id)
+	r, ok := s.requests[id]
+	if !ok || !time.Now().Before(r.expires) {
+		return nil, errNotFound
+	}
+	return r, nil
 }
 
 func (s *oidcStorage) SaveAuthCode(ctx context.Context, id, code string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.requests[id]; !ok {
+	r, ok := s.requests[id]
+	if !ok {
 		return errNotFound
 	}
+	if r.code != "" {
+		delete(s.codes, r.code)
+	}
+	r.code = code
 	s.codes[code] = id
 	return nil
 }
@@ -479,32 +745,32 @@ func (s *oidcStorage) SaveAuthCode(ctx context.Context, id, code string) error {
 func (s *oidcStorage) DeleteAuthRequest(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.requests, id)
-	for code, rid := range s.codes {
-		if rid == id {
-			delete(s.codes, code)
-		}
-	}
+	s.dropRequest(id)
 	return nil
 }
 
 func (s *oidcStorage) CreateAccessToken(ctx context.Context, req op.TokenRequest) (string, time.Time, error) {
-	clientID := ""
-	if a, ok := req.(*authRequest); ok {
-		clientID = a.clientID
-	}
 	now := time.Now()
 	t := &accessToken{
-		id: newSecretID(), clientID: clientID, subject: req.GetSubject(),
+		id: newSecretID(), subject: req.GetSubject(), person: store.ID(req.GetSubject()),
 		audience: slices.Clone(req.GetAudience()), scopes: slices.Clone(req.GetScopes()), expires: now.Add(accessTokenLife),
+	}
+	if a, ok := req.(*authRequest); ok {
+		t.clientID, t.person = a.clientID, a.person
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(now)
+	for len(s.tokensOf[t.person]) >= maxTokensEach {
+		oldest := s.tokensOf[t.person][0]
+		s.dropToken(oldest)
+		without(s.tokensOf, t.person, oldest)
+	}
 	if len(s.tokens) >= maxPending {
 		return "", time.Time{}, oidc.ErrServerError().WithDescription("too many tokens are in use")
 	}
 	s.tokens[t.id] = t
+	s.tokensOf[t.person] = append(s.tokensOf[t.person], t.id)
 	return t.id, t.expires, nil
 }
 
@@ -526,7 +792,7 @@ func (s *oidcStorage) TerminateSession(ctx context.Context, userID, clientID str
 	defer s.mu.Unlock()
 	for id, t := range s.tokens {
 		if t.subject == userID && (clientID == "" || t.clientID == clientID) {
-			delete(s.tokens, id)
+			s.dropToken(id)
 		}
 	}
 	return nil
@@ -542,7 +808,7 @@ func (s *oidcStorage) RevokeToken(ctx context.Context, tokenOrID, userID, client
 	if t.clientID != clientID {
 		return oidc.ErrInvalidClient().WithDescription("the token was handed to another app")
 	}
-	delete(s.tokens, tokenOrID)
+	s.dropToken(tokenOrID)
 	return nil
 }
 

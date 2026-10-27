@@ -93,4 +93,26 @@ func TestOIDCProviderThroughThePanel(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("another site's page changed the developer's profile: %d", resp.StatusCode)
 	}
+
+	// A browser an app sends to sign in gets the cookie that ties its
+	// sign-ins to it, for the provider's paths alone; the library's own
+	// callback hands out no code, and a sign-in the panel didn't seal is
+	// refused.
+	q := url.Values{"client_id": {"no-such-app"}, "redirect_uri": {"https://app.example.com/callback"}, "response_type": {"code"}, "scope": {"openid"}}
+	resp = fromApp(http.MethodGet, "/api/v1/home/oidc/authorize?"+q.Encode(), "", "")
+	var browser *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "racksail_oidc_browser" {
+			browser = c
+		}
+	}
+	if browser == nil || browser.Path != "/api/v1/home/oidc" || !browser.HttpOnly || browser.SameSite != http.SameSiteLaxMode || len(browser.Value) != 43 {
+		t.Errorf("the authorize endpoint set %+v", resp.Cookies())
+	}
+	for _, path := range []string{"/api/v1/home/oidc/authorize/callback?id=0a1b2c", "/api/v1/home/oidc/login?id=0a1b2c"} {
+		resp = fromApp(http.MethodGet, path, "", "")
+		if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusBadRequest || strings.Contains(loc, "code=") {
+			t.Errorf("%s answered %d %s", path, resp.StatusCode, loc)
+		}
+	}
 }
