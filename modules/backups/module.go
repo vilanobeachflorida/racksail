@@ -33,10 +33,9 @@ type Module struct {
 	queue jobs.Queue
 	// ceremonies are keys shown once, waiting to be typed back.
 	ceremonies *ceremonies
-	// slots holds back runs past the module's concurrency, and busy the
-	// destinations and policies something runs at now.
-	slots chan struct{}
-	busy  map[string]bool
+	// busy holds the slots of work running now, which the module's
+	// concurrency limits, and the destinations and policies it runs at.
+	busy map[string]bool
 	// loop stops the scheduler, and lastTick is when it last looked at
 	// what is due.
 	stop     context.CancelFunc

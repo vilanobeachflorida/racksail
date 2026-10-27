@@ -739,8 +739,3 @@ func (m *Module) publishRun(ctx context.Context, svc *modules.Services, pol *sto
 	publish(ctx, svc, e, RunEvent{Run: rec.ID, Policy: pol.Spec.Name, Outcome: rec.Outcome, Added: rec.Added, Processed: rec.Processed, Message: rec.Message,
 		Duration: rec.Finished.Sub(rec.Started).Round(time.Second).String()})
 }
-
-// ensurePath is a step that makes sure a directory of root's exists.
-func ensurePath(dir string) agent.Step {
-	return agent.EnsureDir.Titled("Make "+dir, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true})
-}

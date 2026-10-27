@@ -3,7 +3,6 @@ package backups
 import (
 	"context"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -435,10 +434,4 @@ func validateReplication(ctx context.Context, obj, old *store.Object[Replication
 	}
 	fields = append(fields, checkTarget(ctx, "spec.target", s.Target, "replication")...)
 	return invalid(fields)
-}
-
-// cleanJoin joins a path below a root, refusing one that leaves it.
-func cleanJoin(root, rel string) (string, bool) {
-	p := path.Join(root, rel)
-	return p, p == root || strings.HasPrefix(p, root+"/")
 }

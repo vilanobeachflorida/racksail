@@ -27,10 +27,6 @@ import (
 // restore points, or the whole account from one of its backups, download
 // an archive of it and import one.
 
-type accountInput struct {
-	Account store.ID `path:"account" doc:"The account"`
-}
-
 type backUpAccountInput struct {
 	Account store.ID `path:"account" doc:"The account"`
 	api.KeyedParams

@@ -58,10 +58,8 @@ var (
 	prefixPattern          = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$`)
 	regionPattern          = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 	hostKeyPattern         = regexp.MustCompile(`^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-rsa) [A-Za-z0-9+/]+={0,3}$`)
-	envNamePattern         = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	snapshotIDPattern      = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 	tagPattern             = regexp.MustCompile(`^[a-z][a-z0-9]*:[A-Za-z0-9_.-]{1,80}$|^racksail$`)
-	unitNamePattern        = regexp.MustCompile(`^racksail-backup-[a-z0-9-]{1,80}$`)
 )
 
 // restic reads credentials only from these, so a destination can't set
@@ -126,7 +124,7 @@ func (s SSHAccess) Validate() error {
 	case !userPattern.MatchString(s.User):
 		return fmt.Errorf("user %q", s.User)
 	case !hostKeyPattern.MatchString(s.HostKey):
-		return fmt.Errorf("the host key must be one key as ssh-keyscan prints it, such as ssh-ed25519 AAAA...")
+		return fmt.Errorf("the host key must be one key as ssh-keyscan prints it, such as ssh-ed25519 AAAA")
 	case !strings.Contains(s.PrivateKey, "PRIVATE KEY-----") || len(s.PrivateKey) > 16<<10:
 		return fmt.Errorf("the private key must be in OpenSSH's or PEM format")
 	}
