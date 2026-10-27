@@ -121,8 +121,8 @@ func (m *Module) Events() []events.Type {
 // Hints implements modules.HintProvider.
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
-		{Kind: AppKind.Name(), Description: "A container app runs one image with its ports, data volumes and environment. Account apps run in the account's rootless Podman; the server's in Docker Engine or Podman.",
-			Examples: []string{"Run jellyfin/jellyfin with its web interface on media.example.com", "Give Home Assistant its own address on the LAN", "Why does my app keep restarting?"}},
+		{Kind: AppKind.Name(), Description: "A container app runs one image with its ports, data volumes and environment. Account apps run in the account's rootless Podman, when the account's hosting plan includes container images; the server's in Docker Engine or Podman. A port open in the firewall lets everyone in, or only the networks its from lists.",
+			Examples: []string{"Run jellyfin/jellyfin with its web interface on media.example.com", "Let only my LAN reach Jellyfin's port 8920", "Give Home Assistant its own address on the LAN", "Why does my app keep restarting?"}},
 		{Kind: AppKind.Name(), Action: "apply_update", Description: "Pulls the newest image of the app's tag after a snapshot of its data; roll_back goes back to the image before.",
 			Examples: []string{"Update Nextcloud", "Which apps have updates?"}},
 		{Kind: AppKind.Name(), Action: "roll_back", Description: "Pins the app to the image it ran before its last update, and can put its data back as the snapshot before the update had it.",
