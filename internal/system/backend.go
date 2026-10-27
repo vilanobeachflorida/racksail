@@ -35,7 +35,9 @@ type Backend struct {
 	Journal   Journal
 	Metrics   Metrics
 	Exec      Exec
-	Probe     Probe
+	// Virt runs virtual machines and system containers with Incus.
+	Virt  Virt
+	Probe Probe
 }
 
 // Check reports areas the backend doesn't provide. The agent refuses to start

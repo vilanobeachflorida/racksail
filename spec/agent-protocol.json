@@ -314,6 +314,44 @@
         ],
         "type": "object"
       },
+      "AssembleInput": {
+        "additionalProperties": false,
+        "properties": {
+          "chunks": {
+            "description": "How many pieces it has",
+            "format": "int64",
+            "type": "integer"
+          },
+          "have": {
+            "$ref": "#/components/schemas/MediaFile",
+            "description": "The file as it was when it was last checked; when it is there unchanged, it isn't read again"
+          },
+          "path": {
+            "description": "Where to keep the file, in the ISO library",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The whole file's SHA-256, checked when given",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The size of the whole file, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "upload": {
+            "description": "The upload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload",
+          "chunks",
+          "sizeBytes",
+          "path"
+        ],
+        "type": "object"
+      },
       "AuditFilter": {
         "additionalProperties": false,
         "properties": {
@@ -1580,6 +1618,35 @@
         "required": [
           "name",
           "action"
+        ],
+        "type": "object"
+      },
+      "Checksum": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "description": "sha256 or sha512",
+            "enum": [
+              "sha256",
+              "sha512"
+            ],
+            "type": "string"
+          },
+          "list": {
+            "description": "A list of checksums published beside the file, such as SHA256SUMS",
+            "type": "string"
+          },
+          "name": {
+            "description": "The file's name in the list",
+            "type": "string"
+          },
+          "value": {
+            "description": "The checksum, in hexadecimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm"
         ],
         "type": "object"
       },
@@ -3126,6 +3193,31 @@
         ],
         "type": "object"
       },
+      "DiskImageInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "fileBytes": {
+            "description": "What the file takes, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "format": {
+            "description": "raw, qcow2, vmdk, vdi or vhdx",
+            "type": "string"
+          },
+          "virtualBytes": {
+            "description": "The size of the disk it holds, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "virtualBytes",
+          "fileBytes"
+        ],
+        "type": "object"
+      },
       "DiskInput": {
         "additionalProperties": false,
         "properties": {
@@ -3174,6 +3266,65 @@
         ],
         "type": "object"
       },
+      "DiskRead": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "description": "root, or one of its volumes",
+            "type": "string"
+          },
+          "format": {
+            "description": "raw or qcow2",
+            "enum": [
+              "raw",
+              "qcow2"
+            ],
+            "type": "string"
+          },
+          "instance": {
+            "description": "The instance",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where to write the disk",
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The snapshot to read the disk as it has it; the disk as it is, while the instance is stopped, when left out",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance",
+          "disk",
+          "path",
+          "format"
+        ],
+        "type": "object"
+      },
+      "DiskReadInput": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "$ref": "#/components/schemas/DiskRead",
+            "description": "The disk and where to write it"
+          },
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "disk",
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
       "DiskState": {
         "additionalProperties": false,
         "properties": {
@@ -3193,6 +3344,68 @@
         },
         "required": [
           "power"
+        ],
+        "type": "object"
+      },
+      "DiskWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "description": "root, or one of its volumes",
+            "type": "string"
+          },
+          "format": {
+            "description": "The image's format",
+            "enum": [
+              "raw",
+              "qcow2",
+              "vmdk",
+              "vdi",
+              "vhdx"
+            ],
+            "type": "string"
+          },
+          "image": {
+            "description": "The disk image to write",
+            "type": "string"
+          },
+          "instance": {
+            "description": "The instance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance",
+          "disk",
+          "image",
+          "format"
+        ],
+        "type": "object"
+      },
+      "DiskWriteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "$ref": "#/components/schemas/DiskWrite",
+            "description": "The disk and the image to write into it"
+          },
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The image's SHA-256, checked before it is written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "disk",
+          "name",
+          "owner"
         ],
         "type": "object"
       },
@@ -4300,6 +4513,39 @@
         ],
         "type": "object"
       },
+      "ExportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file to write the backup to",
+            "type": "string"
+          },
+          "volumes": {
+            "description": "The volumes made for the instance to back up beside it, each to a file of its own",
+            "items": {
+              "$ref": "#/components/schemas/VolumeFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
       "ExtractArchiveInput": {
         "additionalProperties": false,
         "properties": {
@@ -4398,6 +4644,37 @@
           "freeBytes",
           "inodesTotal",
           "inodesFree"
+        ],
+        "type": "object"
+      },
+      "FetchMediaInput": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "$ref": "#/components/schemas/Checksum",
+            "description": "What the file is checked against"
+          },
+          "have": {
+            "$ref": "#/components/schemas/MediaFile",
+            "description": "The file as it was when it was last checked; when it is there unchanged, it is neither read nor downloaded again"
+          },
+          "path": {
+            "description": "Where to keep it, in the ISO library",
+            "type": "string"
+          },
+          "public": {
+            "description": "Whether to download only from public addresses, for URLs an account gave",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "Where the file comes from, over https",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "path",
+          "checksum"
         ],
         "type": "object"
       },
@@ -4589,9 +4866,11 @@
         "additionalProperties": false,
         "properties": {
           "secureBoot": {
+            "description": "Whether UEFI Secure Boot is on",
             "type": "boolean"
           },
           "uefi": {
+            "description": "Whether the server booted with UEFI",
             "type": "boolean"
           }
         },
@@ -4878,6 +5157,27 @@
         ],
         "type": "object"
       },
+      "HugepagesFact": {
+        "additionalProperties": false,
+        "properties": {
+          "free": {
+            "description": "How many of them nothing uses",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pageBytes": {
+            "description": "The size of a huge page, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many huge pages the kernel keeps",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "IDRange": {
         "additionalProperties": false,
         "properties": {
@@ -4893,6 +5193,89 @@
         "required": [
           "start",
           "count"
+        ],
+        "type": "object"
+      },
+      "ImportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "path": {
+            "description": "The backup, one ExportInstance wrote or another Incus server's",
+            "type": "string"
+          },
+          "pool": {
+            "description": "The storage pool its disks go in",
+            "type": "string"
+          },
+          "replace": {
+            "description": "Whether to replace the instance when it is there, as a restore does; otherwise it is left as it is",
+            "type": "boolean"
+          },
+          "volumes": {
+            "description": "Backups of the volumes made for it, made into its volumes first",
+            "items": {
+              "$ref": "#/components/schemas/VolumeFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "waitForFile": {
+            "description": "Whether to answer that the backup isn't there yet rather than fail",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pool",
+          "path",
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
+      "ImportOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "dropped": {
+            "description": "What the backup had that Racksail doesn't give an instance and was left out, such as config raw.lxc or device hostfs",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "waiting": {
+            "description": "Whether the backup isn't there yet, when the import was asked to wait for it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "changed"
         ],
         "type": "object"
       },
@@ -5044,6 +5427,508 @@
         "required": [
           "changed"
         ],
+        "type": "object"
+      },
+      "Instance": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "Its network addresses, as the guest reports them",
+            "items": {
+              "$ref": "#/components/schemas/InstanceAddress"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "config": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its config keys, Racksail's own and those Incus keeps",
+            "type": "object"
+          },
+          "consoles": {
+            "description": "The consoles it has",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "description": "When it was made",
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "description": "What the instance is for",
+            "type": "string"
+          },
+          "devices": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Its devices",
+            "type": "object"
+          },
+          "guest": {
+            "$ref": "#/components/schemas/InstanceGuestAgent",
+            "description": "What the guest's agent reports, when it runs one"
+          },
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "pool": {
+            "description": "The storage pool of its root disk",
+            "type": "string"
+          },
+          "profiles": {
+            "description": "The Incus profiles it takes config and devices from",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "snapshots": {
+            "description": "Its snapshots, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/InstanceSnapshot"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "description": "When it last started",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "Running, Stopped, Frozen or Error",
+            "type": "string"
+          },
+          "type": {
+            "description": "A virtual machine or a system container",
+            "enum": [
+              "virtual-machine",
+              "container"
+            ],
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/InstanceUsage",
+            "description": "What it uses now, while it runs"
+          },
+          "volumes": {
+            "description": "The volumes made for it",
+            "items": {
+              "$ref": "#/components/schemas/VolumeSpec"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "state"
+        ],
+        "type": "object"
+      },
+      "InstanceAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address",
+            "format": "ip",
+            "type": "string"
+          },
+          "nic": {
+            "description": "The network card, as the guest names it",
+            "type": "string"
+          },
+          "prefix": {
+            "description": "The length of its network's prefix",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "description": "global, or link for link-local addresses",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nic",
+          "address"
+        ],
+        "type": "object"
+      },
+      "InstanceGuestAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "hostname": {
+            "description": "Its host name",
+            "type": "string"
+          },
+          "os": {
+            "description": "The guest's operating system",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its version",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "InstanceInput": {
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/InstanceSpec",
+            "description": "The instance as it should be"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "InstanceList": {
+        "additionalProperties": false,
+        "properties": {
+          "instances": {
+            "description": "The instances",
+            "items": {
+              "$ref": "#/components/schemas/Instance"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "problem": {
+            "description": "Why Incus couldn't be asked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instances"
+        ],
+        "type": "object"
+      },
+      "InstanceName": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
+      "InstanceSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "description": "When it was taken",
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When it is deleted by itself",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The snapshot's name",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "What keeping it takes, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "stateful": {
+            "description": "Whether it holds the running state, memory included",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "InstanceSnapshotInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/SnapshotRequest",
+            "description": "The snapshot"
+          }
+        },
+        "required": [
+          "snapshot",
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
+      "InstanceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "description": "The image's alias on the server",
+            "examples": [
+              "debian/13/cloud"
+            ],
+            "type": "string"
+          },
+          "instance": {
+            "description": "The instance a copy is made from",
+            "type": "string"
+          },
+          "server": {
+            "description": "The image server",
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The snapshot a copy is made from",
+            "type": "string"
+          },
+          "type": {
+            "description": "image, empty, copy, or backup for one made from a backup, which only importing it makes",
+            "enum": [
+              "image",
+              "empty",
+              "copy",
+              "backup"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "InstanceSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Incus config keys",
+            "type": "object"
+          },
+          "description": {
+            "description": "What the instance is for",
+            "type": "string"
+          },
+          "devices": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Incus devices, by name",
+            "type": "object"
+          },
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "pool": {
+            "description": "The storage pool its disks are in",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/InstanceSource",
+            "description": "What the instance is made from"
+          },
+          "type": {
+            "description": "A virtual machine or a system container",
+            "enum": [
+              "virtual-machine",
+              "container"
+            ],
+            "type": "string"
+          },
+          "volumes": {
+            "description": "Disks beside the root disk, made for the instance",
+            "items": {
+              "$ref": "#/components/schemas/VolumeSpec"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "owner",
+          "pool",
+          "source"
+        ],
+        "type": "object"
+      },
+      "InstanceStateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "description": "Whether to stop without asking the guest to shut down",
+            "type": "boolean"
+          },
+          "ifPresent": {
+            "description": "Whether to leave an instance that isn't there alone rather than fail",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "seenRunning": {
+            "description": "When the panel last saw the instance running: one the server stopped as it restarted since is left to Incus, which starts those that autostart, in their order",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "running, stopped or paused",
+            "enum": [
+              "running",
+              "stopped",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "How long a clean stop waits for the guest, in seconds",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
+      "InstanceStatusInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "InstanceStatusOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "description": "Whether the instance is there",
+            "type": "boolean"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/Instance",
+            "description": "The instance, when it is there"
+          },
+          "problem": {
+            "description": "Why Incus couldn't be asked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "type": "object"
+      },
+      "InstanceUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cpuSeconds": {
+            "description": "CPU time used since it started, in seconds",
+            "format": "double",
+            "type": "number"
+          },
+          "diskBytes": {
+            "description": "What its root disk takes in the pool, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryBytes": {
+            "description": "Memory in use, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "processes": {
+            "description": "How many processes run in it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rxBytes": {
+            "description": "Bytes its network cards received",
+            "format": "int64",
+            "type": "integer"
+          },
+          "txBytes": {
+            "description": "Bytes its network cards sent",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "Interface": {
@@ -5214,6 +6099,24 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "KeepBackupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The backup, such as one an account's archive holds",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where to keep it, in the imports directory",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
         "type": "object"
       },
       "KernelDefaultsInput": {
@@ -5552,6 +6455,10 @@
           "hostname": {
             "type": "string"
           },
+          "hugepages": {
+            "$ref": "#/components/schemas/HugepagesFact",
+            "description": "The huge pages the kernel keeps"
+          },
           "iommu": {
             "description": "An IOMMU is active, so devices can be passed through to VMs",
             "type": "boolean"
@@ -5582,6 +6489,16 @@
           "os": {
             "$ref": "#/components/schemas/OSRelease"
           },
+          "pci": {
+            "description": "PCI devices, with their IOMMU groups",
+            "items": {
+              "$ref": "#/components/schemas/PCIDeviceFact"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "swapBytes": {
             "format": "int64",
             "type": "integer"
@@ -5596,6 +6513,16 @@
           "tpmVersion": {
             "description": "Major version of the TPM, such as 2",
             "type": "string"
+          },
+          "usb": {
+            "description": "USB devices plugged in",
+            "items": {
+              "$ref": "#/components/schemas/USBDeviceFact"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "virtualization": {
             "type": "string"
@@ -6587,6 +7514,70 @@
         ],
         "type": "object"
       },
+      "MediaFile": {
+        "additionalProperties": false,
+        "properties": {
+          "modTime": {
+            "description": "When it was last written",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Its SHA-256",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "Its size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "sizeBytes",
+          "modTime"
+        ],
+        "type": "object"
+      },
+      "MediaOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "modTime": {
+            "description": "When the file was last written",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The file's SHA-256",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The file's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "sizeBytes",
+          "changed"
+        ],
+        "type": "object"
+      },
       "MemberState": {
         "additionalProperties": false,
         "properties": {
@@ -6678,6 +7669,53 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "MigrationSend": {
+        "additionalProperties": false,
+        "properties": {
+          "listen": {
+            "description": "Where Incus answers the receiving server: the server's address in the cluster with port 8446, such as 10.0.0.2:8446",
+            "type": "string"
+          },
+          "live": {
+            "description": "Whether to move a running virtual machine without stopping it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listen"
+        ],
+        "type": "object"
+      },
+      "MigrationSource": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate": {
+            "description": "The sending Incus's certificate, in PEM",
+            "type": "string"
+          },
+          "live": {
+            "description": "Whether the instance moves while it runs",
+            "type": "boolean"
+          },
+          "operation": {
+            "description": "The sending server's migration, as a URL",
+            "type": "string"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The secrets of the migration's connections",
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation",
+          "certificate",
+          "secrets"
+        ],
         "type": "object"
       },
       "Mount": {
@@ -7529,6 +8567,92 @@
         },
         "type": "object"
       },
+      "PCIDeviceFact": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The device's place on the PCI bus",
+            "examples": [
+              "0000:01:00.0"
+            ],
+            "type": "string"
+          },
+          "bootVga": {
+            "description": "Whether the server's console is on this graphics card",
+            "type": "boolean"
+          },
+          "class": {
+            "description": "The device's class, four hexadecimal digits",
+            "examples": [
+              "0300"
+            ],
+            "type": "string"
+          },
+          "deviceId": {
+            "description": "The device's ID, four hexadecimal digits",
+            "examples": [
+              "2684"
+            ],
+            "type": "string"
+          },
+          "driver": {
+            "description": "The kernel driver bound to the device",
+            "examples": [
+              "nvidia"
+            ],
+            "type": "string"
+          },
+          "hostUses": {
+            "description": "What the server itself uses behind the device: its disks in use and its network cards that are up",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "iommuGroup": {
+            "description": "The IOMMU group the device is in; -1 when there is none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The device's name",
+            "examples": [
+              "AD102 [GeForce RTX 4090]"
+            ],
+            "type": "string"
+          },
+          "numaNode": {
+            "description": "The NUMA node it is attached to",
+            "format": "int64",
+            "type": "integer"
+          },
+          "vendor": {
+            "description": "The vendor's name",
+            "examples": [
+              "NVIDIA Corporation"
+            ],
+            "type": "string"
+          },
+          "vendorId": {
+            "description": "The vendor's ID, four hexadecimal digits",
+            "examples": [
+              "10de"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "vendorId",
+          "deviceId",
+          "class",
+          "iommuGroup"
+        ],
+        "type": "object"
+      },
       "Package": {
         "additionalProperties": false,
         "properties": {
@@ -7917,6 +9041,19 @@
         },
         "required": [
           "binary"
+        ],
+        "type": "object"
+      },
+      "PoolInput": {
+        "additionalProperties": false,
+        "properties": {
+          "pool": {
+            "$ref": "#/components/schemas/VirtPool",
+            "description": "The storage pool"
+          }
+        },
+        "required": [
+          "pool"
         ],
         "type": "object"
       },
@@ -8586,6 +9723,24 @@
         ],
         "type": "object"
       },
+      "ReceiveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/MigrationSource",
+            "description": "What the sending server answered"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/InstanceSpec",
+            "description": "The instance as it should be here"
+          }
+        },
+        "required": [
+          "spec",
+          "source"
+        ],
+        "type": "object"
+      },
       "RemovePackagesInput": {
         "additionalProperties": false,
         "properties": {
@@ -8644,6 +9799,73 @@
         },
         "required": [
           "path"
+        ],
+        "type": "object"
+      },
+      "RepackInput": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "amd64 or ARM64",
+            "enum": [
+              "amd64",
+              "ARM64"
+            ],
+            "type": "string"
+          },
+          "drivers": {
+            "description": "The virtio drivers' ISO image",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where to write the image with the drivers in it",
+            "type": "string"
+          },
+          "source": {
+            "description": "The Windows ISO image",
+            "type": "string"
+          },
+          "version": {
+            "description": "The Windows version: w11, w10, 2k25, 2k22, 2k19 or 2k16",
+            "enum": [
+              "w11",
+              "w10",
+              "2k25",
+              "2k22",
+              "2k19",
+              "2k16"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "drivers",
+          "path",
+          "version",
+          "arch"
+        ],
+        "type": "object"
+      },
+      "RestartInput": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "description": "Whether to restart without asking the guest to shut down",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "owner"
         ],
         "type": "object"
       },
@@ -9095,6 +10317,29 @@
         ],
         "type": "object"
       },
+      "SendInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "send": {
+            "$ref": "#/components/schemas/MigrationSend",
+            "description": "Where Incus answers the receiving server, and whether the instance moves while it runs"
+          }
+        },
+        "required": [
+          "send",
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
       "ServiceSpec": {
         "additionalProperties": false,
         "properties": {
@@ -9457,6 +10702,29 @@
         ],
         "type": "object"
       },
+      "SnapshotName": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The instance's name",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the instance belongs to",
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The snapshot's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot",
+          "name",
+          "owner"
+        ],
+        "type": "object"
+      },
       "SnapshotPathsInput": {
         "additionalProperties": false,
         "properties": {
@@ -9478,6 +10746,27 @@
         "required": [
           "paths",
           "label"
+        ],
+        "type": "object"
+      },
+      "SnapshotRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expiry": {
+            "description": "When to delete the snapshot by itself, such as 7d",
+            "type": "string"
+          },
+          "name": {
+            "description": "The snapshot's name",
+            "type": "string"
+          },
+          "stateful": {
+            "description": "Whether to keep a running virtual machine's memory too",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -9592,6 +10881,37 @@
         },
         "required": [
           "disks"
+        ],
+        "type": "object"
+      },
+      "StateOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rebooted": {
+            "description": "Whether the instance was left stopped because the server restarted since it was last seen running",
+            "type": "boolean"
+          },
+          "waiting": {
+            "description": "The bridge a network card waits for, when the instance couldn't start because it isn't there yet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
         ],
         "type": "object"
       },
@@ -9837,6 +11157,74 @@
             "$ref": "#/components/schemas/TimeSync"
           }
         },
+        "type": "object"
+      },
+      "USBDeviceFact": {
+        "additionalProperties": false,
+        "properties": {
+          "bus": {
+            "description": "The USB bus it is on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "device": {
+            "description": "Its number on the bus, which changes when it is plugged in again",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hub": {
+            "description": "Whether it is a hub",
+            "type": "boolean"
+          },
+          "manufacturer": {
+            "description": "Who made it, as it says",
+            "examples": [
+              "Silicon Labs"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the device is plugged in, such as 1-2.3",
+            "type": "string"
+          },
+          "product": {
+            "description": "What it is, as it says",
+            "examples": [
+              "Sonoff Zigbee 3.0 USB Dongle Plus"
+            ],
+            "type": "string"
+          },
+          "productId": {
+            "description": "The product's ID, four hexadecimal digits",
+            "examples": [
+              "ea60"
+            ],
+            "type": "string"
+          },
+          "serial": {
+            "description": "Its serial number, when it has one",
+            "type": "string"
+          },
+          "speedMbps": {
+            "description": "Its link speed, in Mbit/s",
+            "format": "int64",
+            "type": "integer"
+          },
+          "vendorId": {
+            "description": "The vendor's ID, four hexadecimal digits",
+            "examples": [
+              "10c4"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "bus",
+          "device",
+          "vendorId",
+          "productId"
+        ],
         "type": "object"
       },
       "UnattendedUpgrades": {
@@ -10130,6 +11518,10 @@
       "UnitsInput": {
         "additionalProperties": false,
         "properties": {
+          "ifPresent": {
+            "description": "Leave out units that aren't installed instead of failing on them",
+            "type": "boolean"
+          },
           "names": {
             "description": "Unit names",
             "items": {
@@ -10139,6 +11531,10 @@
               "array",
               "null"
             ]
+          },
+          "now": {
+            "description": "Start the units as well as they are enabled, or stop them as they are disabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -10411,6 +11807,106 @@
         ],
         "type": "object"
       },
+      "VirtPool": {
+        "additionalProperties": false,
+        "properties": {
+          "driver": {
+            "description": "How the pool keeps disks: btrfs, or dir for any other filesystem; picked from the source when empty",
+            "enum": [
+              "btrfs",
+              "dir",
+              ""
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The pool's name in Incus",
+            "examples": [
+              "racksail"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "description": "The directory the pool keeps disks in",
+            "examples": [
+              "/srv/racksail/vms/pool"
+            ],
+            "type": "string"
+          },
+          "usedBy": {
+            "description": "How many instances and volumes it holds",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "type": "object"
+      },
+      "VirtPoolName": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The storage pool's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "VirtStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate": {
+            "description": "The certificate Incus answers other servers with, in PEM",
+            "type": "string"
+          },
+          "listen": {
+            "description": "Where Incus answers other servers, such as 10.0.0.2:8443",
+            "type": "string"
+          },
+          "pools": {
+            "description": "The storage pools",
+            "items": {
+              "$ref": "#/components/schemas/VirtPool"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The version of Incus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "VolumeFile": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Its backup's file",
+            "type": "string"
+          },
+          "volume": {
+            "description": "The volume's name in the pool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "volume",
+          "path"
+        ],
+        "type": "object"
+      },
       "VolumeInput": {
         "additionalProperties": false,
         "properties": {
@@ -10499,6 +11995,28 @@
           "snapshotDir",
           "name",
           "action"
+        ],
+        "type": "object"
+      },
+      "VolumeSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "description": "Whether it is a disk for a virtual machine rather than a directory for a container",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The volume's name in the pool",
+            "type": "string"
+          },
+          "size": {
+            "description": "The volume's size, such as 100GiB",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "size"
         ],
         "type": "object"
       },
@@ -39474,6 +40992,2831 @@
         ]
       }
     },
+    "/v1/ops/vms.AbortSend": {
+      "post": {
+        "description": "Gives up a migration of an instance that hasn't finished, keeping the instance on this server.",
+        "operationId": "vms.AbortSend",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stop moving a machine away",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.AssembleUpload": {
+      "post": {
+        "description": "Puts the pieces of an upload together, in order, into a file in the ISO library or the imports directory, checks its size and its SHA-256 when given, and removes the pieces. Nothing happens when the file is there with that size.",
+        "operationId": "vms.AssembleUpload",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssembleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put an uploaded file together",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.CompleteSend": {
+      "post": {
+        "description": "Waits for the receiving server to have pulled an instance, then removes the copy on this server.",
+        "operationId": "vms.CompleteSend",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Finish moving a machine away",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.CreateSnapshot": {
+      "post": {
+        "description": "Takes a snapshot of an instance's disks, and of a running virtual machine's memory when asked. Nothing happens when a snapshot of that name is there.",
+        "operationId": "vms.CreateSnapshot",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceSnapshotInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Take a snapshot of a machine",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.DeleteInstance": {
+      "post": {
+        "description": "Stops and removes an instance with its disks, snapshots and the volumes made for it. An instance that isn't there is left alone.",
+        "operationId": "vms.DeleteInstance",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove a machine",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.DeletePool": {
+      "post": {
+        "description": "Removes an Incus storage pool that no machine and no volume uses any more. A pool that isn't there is left alone; one still in use is refused.",
+        "operationId": "vms.DeletePool",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VirtPoolName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove a storage pool for machines' disks",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.DeleteSnapshot": {
+      "post": {
+        "description": "Removes one of an instance's snapshots. A snapshot that isn't there is left alone.",
+        "operationId": "vms.DeleteSnapshot",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove a snapshot of a machine",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.DiskImage": {
+      "post": {
+        "description": "Says what format a disk image file is in and how large the disk it holds is, with qemu-img.",
+        "operationId": "vms.DiskImage",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiskImageInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read what a disk image holds",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.EnsureInstance": {
+      "post": {
+        "description": "Makes an Incus virtual machine or system container from an image, empty or as a copy, or gives an existing one the config, devices and volumes asked for. Only the config keys and devices Racksail sets are allowed: nothing makes an instance privileged or gives it raw settings. A running virtual machine whose change needs a reboot, such as a new PCI device, is restarted. Nothing happens when the instance is as asked.",
+        "operationId": "vms.EnsureInstance",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make or change a machine",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.EnsurePool": {
+      "post": {
+        "description": "Makes an Incus storage pool that keeps machines' disks in a directory under the VMs module's own or on a data disk. Nothing happens when the pool is there.",
+        "operationId": "vms.EnsurePool",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make a storage pool for machines' disks",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.ExportInstance": {
+      "post": {
+        "description": "Writes a backup of an instance, its config and root disk without its snapshots, as a compressed tarball inside a location Racksail manages, and one of each of the volumes made for it that are asked for beside it.",
+        "operationId": "vms.ExportInstance",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write a machine's backup",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.FetchMedia": {
+      "post": {
+        "description": "Downloads a file over https into the ISO library and checks it against its SHA-256 or SHA-512, given or read from the list of checksums published beside it. A file that doesn't match is thrown away. Nothing is downloaded when the file is there and matches, and nothing is read when it is there as it was last checked. A download for an account only reaches public addresses.",
+        "operationId": "vms.FetchMedia",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchMediaInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Download an ISO image",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.ImportInstance": {
+      "post": {
+        "description": "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, and a backup without a root disk, or of a container that would map the server's root user, is refused. An instance of the machine already there is left as it is, or replaced when asked, as a restore does, and brought back as it was when the backup can't replace it; a backup that isn't there yet is answered as such when asked to wait for it.",
+        "operationId": "vms.ImportInstance",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restore a machine from its backup",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.InstanceStatus": {
+      "post": {
+        "description": "Reports an instance as Incus has it: its state, what it uses, its addresses, its snapshots and what its guest says. An instance that isn't there, or an Incus that doesn't answer, is reported as such.",
+        "operationId": "vms.InstanceStatus",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceStatusInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceStatusOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Report a machine's state",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.KeepBackup": {
+      "post": {
+        "description": "Copies a machine's backup, such as one an account's archive holds, into the imports directory machines are made from. Nothing happens when a file of the same size is there.",
+        "operationId": "vms.KeepBackup",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepBackupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep a machine's backup to make it from",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.ListInstances": {
+      "post": {
+        "description": "Lists every instance Racksail manages on the server with its state and what it uses. An Incus that doesn't answer is reported as such.",
+        "operationId": "vms.ListInstances",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List the machines",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.ReadDisk": {
+      "post": {
+        "description": "Writes one of a virtual machine's disks to a file inside a location Racksail manages, as raw or qcow2, for archives other hypervisors read: as it is while the machine is stopped, or as one of its snapshots has it while it runs.",
+        "operationId": "vms.ReadDisk",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiskReadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write a machine's disk to a file",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.ReceiveInstance": {
+      "post": {
+        "description": "Pulls an instance from the server that is sending it, with the migration's URL, certificate and secrets that server answered, and makes it here as its spec says.",
+        "operationId": "vms.ReceiveInstance",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Receive a machine from another server",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.RepackWindowsMedia": {
+      "post": {
+        "description": "Injects the virtio drivers into the boot and install images of a Windows ISO image with distrobuilder, as Incus's virtual machines need. Nothing happens when the repacked image is there.",
+        "operationId": "vms.RepackWindowsMedia",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put the virtio drivers into Windows installation media",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.RestartInstance": {
+      "post": {
+        "description": "Restarts a running instance, asking the guest to shut down first unless forced. An instance that isn't running is started.",
+        "operationId": "vms.RestartInstance",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestartInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restart a machine",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.RestoreSnapshot": {
+      "post": {
+        "description": "Puts an instance's disks back as one of its snapshots has them, and its memory when the snapshot holds it. What changed since the snapshot is lost.",
+        "operationId": "vms.RestoreSnapshot",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restore a machine from a snapshot",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.SendInstance": {
+      "post": {
+        "description": "Has Incus answer other servers on the address given and starts a migration of the instance, which the receiving server pulls with what this answers: the migration's URL, Incus's certificate and the migration's secrets.",
+        "operationId": "vms.SendInstance",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationSource"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Get a machine ready to move to another server",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.SetInstanceState": {
+      "post": {
+        "description": "Brings an instance to the state asked for: running, stopped or paused. A clean stop asks the guest to shut down and cuts its power when it doesn't in time. An instance whose network card's bridge isn't there yet waits for it, which the answer says. Nothing happens when the instance is in that state, or when it should run but the server restarted since it was last seen running, since Incus starts the instances that autostart as the server boots.",
+        "operationId": "vms.SetInstanceState",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceStateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Start, stop or pause a machine",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.Status": {
+      "post": {
+        "description": "Reports Incus's version, its storage pools and where it answers other servers.",
+        "operationId": "vms.Status",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VirtStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Report Incus's state",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.WriteDisk": {
+      "post": {
+        "description": "Converts a disk image, raw, qcow2, vmdk, vdi or vhdx, into one of a stopped virtual machine's disks with qemu-img, replacing what the disk held. The image is checked against its SHA-256 first when one is given.",
+        "operationId": "vms.WriteDisk",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiskWriteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write a disk image into a machine's disk",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
     "/v1/ops/web.Build": {
       "post": {
         "description": "Runs a release's build commands, or its deploy hooks, one after another as the site's account in transient units with the site's sandbox and the build's limits, and keeps what they print in the site's deploy log.",
@@ -42296,6 +46639,64 @@
         "summary": "Write a site's secrets",
         "tags": [
           "web"
+        ]
+      }
+    },
+    "/v1/streams/Console": {
+      "post": {
+        "description": "Upgrades the connection to the console of an instance Racksail manages, with Upgrade: racksail-console. The agent then sends what the console shows; the panel sends frames of a type byte, i for what is typed or r for the terminal's size as two big-endian 16-bit numbers, columns then rows, after the frame's length as a big-endian 32-bit number.",
+        "operationId": "streamConsole",
+        "parameters": [
+          {
+            "description": "The instance",
+            "in": "query",
+            "name": "instance",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The resource the instance belongs to",
+            "in": "query",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "serial, or vga for the screen",
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "serial",
+                "vga"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The console, on the upgraded connection"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Connect to a machine's console",
+        "tags": [
+          "streams"
         ]
       }
     },

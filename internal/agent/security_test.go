@@ -812,6 +812,28 @@ func TestTheAgentStaysEnabled(t *testing.T) {
 	if res, err := DisableUnits.Call(ctx, c, edge, CallOptions{}); err != nil || !res.Changed {
 		t.Errorf("disabling the edge = %+v, %v", res, err)
 	}
+	// A unit that isn't installed is left out when asked, and otherwise
+	// fails the call.
+	AllowUnit("racksail-test-missing.service")
+	if _, err := EnableUnits.Call(ctx, c, UnitsInput{Names: []string{"racksail-test-missing.service"}}, CallOptions{}); err == nil {
+		t.Error("enabling a unit that isn't installed worked")
+	}
+	missing := UnitsInput{Names: []string{system.EdgeUnit, "racksail-test-missing.service"}, IfPresent: true, Now: true}
+	if res, err := EnableUnits.Call(ctx, c, missing, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("enabling what is installed = %+v, %v", res, err)
+	}
+	if st, _ := m.Backend().Units.Status(ctx, system.EdgeUnit); st.UnitFileState != "enabled" || !st.Active() {
+		t.Errorf("enabled now, %s = %+v", system.EdgeUnit, st)
+	}
+	if res, err := EnableUnits.Call(ctx, c, missing, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("enabling it again = %+v, %v", res, err)
+	}
+	if _, err := DisableUnits.Call(ctx, c, missing, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := m.Backend().Units.Status(ctx, system.EdgeUnit); st.UnitFileState == "enabled" || st.Active() {
+		t.Errorf("disabled now, %s = %+v", system.EdgeUnit, st)
+	}
 }
 
 // A Btrfs pool needs btrfs-progs, which Debian 13 only installs with a

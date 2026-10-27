@@ -317,6 +317,17 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		}},
 		"createDnsReverseZone": {body: map[string]any{"scope": map[string]any{"level": "account", "id": account.ID}, "block": "203.0.113.0/24"}},
 
+		// The virtual machines module's.
+		"getVmsHost":            {},
+		"listVmsCatalog":        {query: url.Values{"owner": {"account:" + string(account.ID)}}},
+		"inspectVmsImport":      {body: map[string]any{"definition": "<domain><name>a</name></domain>"}},
+		"openVmsMachineConsole": {path: ids},
+		"listVmsMachineTargets": {path: ids},
+		"startVmsUpload":        {body: map[string]any{"name": "tools.iso", "sizeBytes": 10}},
+		"getVmsUpload":          {path: map[string]string{"upload": "0123456789abcdef"}},
+		"putVmsUploadChunk":     {path: map[string]string{"upload": "0123456789abcdef", "index": "0"}, body: "a piece"},
+		"cancelVmsUpload":       {path: map[string]string{"upload": "0123456789abcdef"}},
+		"keepVmsUpload":         {path: map[string]string{"upload": "0123456789abcdef"}},
 		// The network module: the server's network is its admins'.
 		"getNetworkInventory":     {},
 		"getNetworkPendingChange": {},

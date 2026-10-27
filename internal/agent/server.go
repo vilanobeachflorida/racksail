@@ -102,6 +102,7 @@ func NewServerWith(opts ServerOptions) *Server {
 		e.register(s.api, s)
 	}
 	s.registerStreams()
+	s.registerConsole()
 	s.registerEvents()
 	return s
 }

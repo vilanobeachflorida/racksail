@@ -162,6 +162,16 @@ type BridgeAllocation interface {
 	Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error)
 }
 
+// BridgeLeaver is what a provider of network.bridges may also offer:
+// taking an owner off one of its bridges while it stays on the others, as
+// a machine that drops one of its network cards. Consumers check for it,
+// and release every bridge only when the owner keeps none.
+type BridgeLeaver interface {
+	// Leave returns the changes that take an owner off one bridge, and
+	// remove the bridge when nothing else uses it.
+	Leave(ctx context.Context, rd store.Reader, owner, bridge store.ID) ([]changeset.Change, error)
+}
+
 // BridgeMode is how a bridge reaches the network.
 type BridgeMode string
 
@@ -201,6 +211,13 @@ type BridgeRequest struct {
 	// IPv6 asks for a nat or isolated bridge that also hands out IPv6
 	// addresses.
 	IPv6 bool
+	// Separate asks for a nat or isolated bridge that only resources of the
+	// owner's scope attach to, apart from those of the server's own and of
+	// other accounts, so none of them shares a network with another
+	// tenant's. The network module keeps every scope's nat and isolated
+	// bridges apart whether asked or not; consumers that rely on it check
+	// that the answer's other users are of the owner's scope.
+	Separate bool
 }
 
 // BridgePlan is what Ensure answers.

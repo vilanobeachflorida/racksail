@@ -14,7 +14,7 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -42,7 +42,15 @@ type Exception struct {
 	License string `yaml:"license"`
 	Allow   bool   `yaml:"allow"`
 	Reason  string `yaml:"reason"`
+	// Text names the license's text in texts/, which the notices copy for
+	// a dependency that ships without a license file of its own.
+	Text string `yaml:"text"`
 }
+
+// licenseTexts are the license texts exceptions name.
+//
+//go:embed texts
+var licenseTexts embed.FS
 
 // Exceptions are the entries of exceptions.yaml.
 type Exceptions struct {
@@ -64,6 +72,11 @@ func parseExceptions(data []byte) (Exceptions, error) {
 		}
 		if _, err := spdx.Parse(e.License); err != nil {
 			return ex, fmt.Errorf("exceptions.yaml: %s: %w", name, err)
+		}
+		if e.Text != "" {
+			if _, err := licenseTexts.ReadFile("texts/" + e.Text); err != nil || strings.ContainsAny(e.Text, "/\\") {
+				return ex, fmt.Errorf("exceptions.yaml: %s: no license text %s in packaging/licenses/texts", name, e.Text)
+			}
 		}
 	}
 	return ex, nil
@@ -244,6 +257,10 @@ func writeNotices(ctx context.Context, uiDir, out string) error {
 	if err != nil {
 		return err
 	}
+	ex, err := parseExceptions(exceptionsYAML)
+	if err != nil {
+		return err
+	}
 	var missing []string
 	for _, m := range mods {
 		license, files, err := ModuleLicense(m)
@@ -251,6 +268,13 @@ func writeNotices(ctx context.Context, uiDir, out string) error {
 			return err
 		}
 		if len(files) == 0 {
+			// A module without a license file of its own ships with the
+			// text of the license its sources state.
+			if e, ok := findException(ex.Go, m.Path); ok && e.Text != "" {
+				text, _ := licenseTexts.ReadFile("texts/" + e.Text)
+				fmt.Fprintf(&b, "\n%s\n%s %s\nLicense: %s\n\n%s\n", strings.Repeat("=", 78), m.Path, m.Version, e.License, strings.TrimRight(string(text), "\n"))
+				continue
+			}
 			missing = append(missing, m.Path)
 			continue
 		}
