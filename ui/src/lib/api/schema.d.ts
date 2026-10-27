@@ -23502,6 +23502,8 @@ export interface components {
              * @enum {string}
              */
             fileSystem?: "xfs" | "btrfs" | "ext4" | "zfs";
+            /** @description Whether the disk joined a Btrfs or ZFS pool taken in after it was taken in, so the pool formats it: encrypted with the pool's key when its disks are */
+            joined?: boolean;
             /**
              * Format: int64
              * @description The partition that holds an imported disk's data; 0 for the whole disk

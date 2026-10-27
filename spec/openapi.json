@@ -29102,6 +29102,10 @@
             ],
             "type": "string"
           },
+          "joined": {
+            "description": "Whether the disk joined a Btrfs or ZFS pool taken in after it was taken in, so the pool formats it: encrypted with the pool's key when its disks are",
+            "type": "boolean"
+          },
           "partition": {
             "description": "The partition that holds an imported disk's data; 0 for the whole disk",
             "format": "int64",

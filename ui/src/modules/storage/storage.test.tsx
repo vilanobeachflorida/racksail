@@ -361,6 +361,77 @@ describe("the storage screens", () => {
     expect(apply).toBeEnabled();
   });
 
+  it("change the disks of an encrypted pool taken in, which encrypts those that join", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    const cache = resource(
+      "pool_1",
+      "storage.pool",
+      {
+        name: "cache",
+        type: "btrfs",
+        layout: "raid1",
+        import: { source: "btrfs" },
+        encryptionKey: "secret:pool_1/encryptionKey",
+        disks: [
+          { serial: "H0001", role: "data", partition: 1, encrypted: true },
+          { serial: "H0002", role: "data", partition: 1, encrypted: true },
+          { serial: "H0003", role: "data", encrypted: true, joined: true },
+        ],
+      },
+      {
+        phase: "ready",
+        health: "healthy",
+        mounted: true,
+        mount: "/mnt/racksail/cache",
+        redundancy: 1,
+        devices: ["H0001", "H0002", "H0003"].map((serial) => ({
+          serial,
+          role: "data",
+          present: true,
+          state: "online",
+        })),
+      },
+    );
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [cache] }),
+        "GET /api/v1/storage/pools/pool_1": () => json(cache),
+        "POST /api/v1/storage/pools/pool_1/actions/add_disk": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({
+              id: "chg_add",
+              title: "Add N0001 to cache",
+              risk: "high",
+              changes: [
+                {
+                  op: "action",
+                  action: "add_disk",
+                  kind: "storage.pool",
+                  id: "pool_1",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    const row = (await screen.findByRole("link", { name: "Bay 1" })).closest("tr") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Replace" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Take out" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a disk" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("The disk is encrypted with the pool's key");
+    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(body).toMatchObject({ serial: "N0001" }));
+  });
+
   it("make a parity pool only once its name is typed after the preview", async () => {
     let body: unknown;
     const user = userEvent.setup();
