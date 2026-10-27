@@ -27,6 +27,8 @@ type fakes struct {
 	snapshots *capabilitiestest.Snapshots
 	databases *capabilitiestest.Databases
 	passwords *keptPasswords
+	// plans, when set, stands in for the hosting module's plans.
+	plans *capabilitiestest.Plans
 }
 
 // keptPasswords is the databases fake with the passwords the databases
@@ -80,9 +82,14 @@ func (f *fakes) standIns() []modules.Module {
 }
 
 // core are the fakes of what the panel provides itself: publishing
-// through the edge.
+// through the edge; and of the hosting module's plans, when a test has
+// them.
 func (f *fakes) core() map[string][]capabilities.Provision {
-	return map[string][]capabilities.Provision{"core": {capabilities.Edge.Provide(f.edge)}}
+	out := map[string][]capabilities.Provision{"core": {capabilities.Edge.Provide(f.edge)}}
+	if f.plans != nil {
+		out["hosting"] = []capabilities.Provision{capabilities.Plans.Provide(f.plans)}
+	}
+	return out
 }
 
 func spec(t testing.TB, v any) json.RawMessage {
