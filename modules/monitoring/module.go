@@ -294,29 +294,23 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 }
 
 // Stop implements modules.Stopper. Nothing the module does reaches the
-// world once it returns, and tables of its own, which it keeps when the
-// panel's state is in memory, are closed.
+// world once it returns. Its tables stay open: the screens still read what
+// it recorded while it is off.
 func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	stop, done := m.stop, m.done
 	m.stop, m.done = nil, nil
 	m.mu.Unlock()
-	if stop != nil {
-		stop()
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if stop == nil {
+		return nil
 	}
-	m.dataMu.Lock()
-	defer m.dataMu.Unlock()
-	if m.data != nil && m.data.own {
-		err := m.data.db.Close()
-		m.data = nil
-		return err
+	stop()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return nil
 }
 
 // running reports whether the module's background work runs, which is

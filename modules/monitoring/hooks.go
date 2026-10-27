@@ -246,6 +246,11 @@ func (m *Module) clearIfRemoved(ctx context.Context) error {
 			return nil
 		}
 	}
+	return m.forget(ctx)
+}
+
+// forget drops everything the module recorded once it was removed.
+func (m *Module) forget(ctx context.Context) error {
 	ds, err := m.store(ctx)
 	if err != nil {
 		return err

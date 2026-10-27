@@ -115,9 +115,9 @@ func (w *warner) round(ctx context.Context, now time.Time) error {
 		if _, still := found[a.ID]; still {
 			continue
 		}
-		// A warning of a kind that wasn't looked for this time, as when its
-		// check failed, stays until it is.
-		if checked[a.Kind] && !w.failedKind(errs, a.Kind) {
+		// A warning of a kind that couldn't be looked for this time stays
+		// until it is; one the settings turned off clears.
+		if !s.warningOn(a.Kind) || (checked[a.Kind] && !w.failedKind(errs, a.Kind)) {
 			if err := clearWarning(ctx, ds.db, a.ID, now); err != nil {
 				errs = append(errs, err)
 				continue
