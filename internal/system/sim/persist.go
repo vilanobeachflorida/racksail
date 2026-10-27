@@ -306,6 +306,9 @@ type snapshot struct {
 	Activity map[string]time.Time            `json:"activity"`
 	Stats    *statsState                     `json:"stats,omitempty"`
 	Virt     *virtState                      `json:"virt,omitempty"`
+	// OfferOrigins are where offered upgrades come from, when it isn't
+	// the main archive.
+	OfferOrigins map[string]string `json:"offerOrigins,omitempty"`
 }
 
 type fileJSON struct {
@@ -342,7 +345,7 @@ func (m *Machine) snapshot() snapshot {
 	s := snapshot{
 		Version: snapshotVersion, Facts: m.facts, Files: map[string]fileJSON{}, Users: m.users, Groups: m.groups,
 		Units: map[string]unitJSON{}, Enabled: m.enabled, Builtin: m.builtin, Reloads: m.reloads,
-		Packages: m.packages, Offers: m.offers, Sources: m.sources, Archives: m.archives, Subvols: m.subvols,
+		Packages: m.packages, Offers: m.offers, OfferOrigins: m.offerOrigins, Sources: m.sources, Archives: m.archives, Subvols: m.subvols,
 		Quotas: m.quotas, NextSub: m.nextSub, BtrfsFS: map[string]btrfsJSON{}, Mounts: m.mounts, Disks: m.disks,
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
@@ -384,7 +387,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		clock: opts.Clock, realistic: opts.Realistic, facts: s.Facts,
 		files: map[string]*node{}, users: s.Users, groups: s.Groups, units: map[string]*unitRuntime{},
 		enabled: orEmpty(s.Enabled), builtin: orEmpty(s.Builtin), reloads: s.Reloads,
-		packages: s.Packages, offers: s.Offers, sources: s.Sources, archives: s.Archives,
+		packages: s.Packages, offers: s.Offers, offerOrigins: s.OfferOrigins, sources: s.Sources, archives: s.Archives,
 		subvols: s.Subvols, quotas: s.Quotas, nextSub: s.NextSub, btrfsFS: map[string]*btrfsFS{},
 		mounts: s.Mounts, disks: s.Disks, ruleset: s.Ruleset, sets: s.Sets, ifaces: s.Ifaces, routes: s.Routes,
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),

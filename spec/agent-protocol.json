@@ -7008,6 +7008,127 @@
         ],
         "type": "object"
       },
+      "MonitoringConfigureJournalsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "namespaces": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Each account's journal namespace's [Journal] settings, by namespace",
+            "type": "object"
+          },
+          "system": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The system journal's [Journal] settings; left out, Racksail's drop-in is removed",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "MonitoringFetchCountryDataResult": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "contentEncoding": "base64",
+            "description": "The networks of every country, sorted and compressed",
+            "type": "string"
+          },
+          "failed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Registries whose file couldn't be downloaded, with why",
+            "type": "object"
+          },
+          "ranges": {
+            "description": "How many ranges of addresses there are",
+            "format": "int64",
+            "type": "integer"
+          },
+          "registries": {
+            "description": "The registries whose files were read",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "registries",
+          "ranges"
+        ],
+        "type": "object"
+      },
+      "MonitoringPendingUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "description": "The version an upgrade installs",
+            "type": "string"
+          },
+          "installed": {
+            "description": "The version installed",
+            "type": "string"
+          },
+          "name": {
+            "description": "The package",
+            "examples": [
+              "openssl"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "description": "The archive the update comes from, as apt names it",
+            "type": "string"
+          },
+          "security": {
+            "description": "Whether it comes from Debian's security archive",
+            "type": "boolean"
+          },
+          "seen": {
+            "description": "When it was first seen waiting",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "installed",
+          "candidate",
+          "security",
+          "seen"
+        ],
+        "type": "object"
+      },
+      "MonitoringPendingUpdatesResult": {
+        "additionalProperties": false,
+        "properties": {
+          "packages": {
+            "description": "The packages with updates waiting, by name",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringPendingUpdate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "packages"
+        ],
+        "type": "object"
+      },
       "Mount": {
         "additionalProperties": false,
         "properties": {
@@ -37341,6 +37462,345 @@
         "summary": "Write mail configuration",
         "tags": [
           "mail"
+        ]
+      }
+    },
+    "/v1/ops/monitoring.ConfigureJournals": {
+      "post": {
+        "description": "Writes the system journal's settings as a drop-in, /etc/systemd/journald.conf.d/racksail.conf, and every account's journal namespace's as /etc/systemd/journald@\u003cnamespace\u003e.conf, removes the files it wrote that aren't asked for any more, and restarts the journals that run whose settings changed. Files it didn't write are left alone.",
+        "operationId": "monitoring.ConfigureJournals",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoringConfigureJournalsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set how much and how long the journals keep",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/ops/monitoring.FetchCountryData": {
+      "post": {
+        "description": "Downloads the statistics files of AFRINIC, APNIC, ARIN, LACNIC and the RIPE NCC, checks each against the MD5 checksum published beside it and that it names its registry, and answers with every country's networks, sorted and compressed, for visitors' countries. It changes nothing on the server.",
+        "operationId": "monitoring.FetchCountryData",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringFetchCountryDataResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Download the countries' address lists",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/ops/monitoring.PendingUpdates": {
+      "post": {
+        "description": "Lists the packages a full upgrade would update, with the version installed, the version it would install and the archive the update comes from, marking those from Debian's security archive. It reads what apt knows and changes nothing.",
+        "operationId": "monitoring.PendingUpdates",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringPendingUpdatesResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List the updates waiting, security updates among them",
+        "tags": [
+          "monitoring"
         ]
       }
     },

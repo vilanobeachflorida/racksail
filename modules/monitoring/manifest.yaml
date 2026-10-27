@@ -7,7 +7,13 @@ description: >-
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
-dependencies: {}
+dependencies:
+  uses: [web, hosting]
+  note: >-
+    Site analytics, bot controls and the access log archive need web hosting's sites, and an account's
+    analytics follow its hosting plan when the hosting module is on. Every module that runs something,
+    databases and mail among them, gives monitoring its services, health checks and metrics while it
+    is on; what is off is simply not watched.
 profiles: [all-in-one, web-hosting, home-server, virtualization-host, mail-server, dns-server]
 hardware:
   arch: [amd64, arm64]
@@ -15,7 +21,39 @@ cost:
   idleMemoryMB: 10
   activeMemoryMB: 40
   diskMB: 500
-  notes: "Metrics are kept per minute for 2 days, per hour for 90 days and per day after that."
-upstream: []
+  notes: >-
+    Runs inside the panel and installs no software. Metrics are kept per minute for 2 days, per hour
+    for 90 days and per day after that, in the panel's database. Access logs are kept as compressed
+    daily files for 30 days unless the settings say otherwise. While the module is on it downloads the
+    regional internet registries' address lists, about 25 MB checked against their published MD5
+    checksums, once a week for visitors' countries, and asks osv.dev about the runtimes sites use
+    once a day. It makes no network calls while it is off.
+upstream:
+  - id: systemd-journald
+    name: systemd-journald
+    license: LGPL-2.1-or-later
+    homepage: https://systemd.io/
+    source:
+      type: present
+      packages: [systemd]
+    install: >-
+      Part of every Debian install. Every account's services log to a journal namespace of their own;
+      once the monitoring settings exist, Racksail writes how long and how much each journal keeps.
 capabilities:
   provides: [monitoring.metrics, monitoring.logs, monitoring.alerts, monitoring.analytics]
+permissions:
+  - name: monitoring.server.read
+    description: >-
+      See the server's own metrics, services, logs, security events, pending security updates and the
+      vulnerabilities known in its runtimes.
+  - name: monitoring.metrics.read
+    description: Read every metric in the Prometheus format, as a Prometheus server scraping the panel does.
+hooks:
+  - point: system.journald.config
+    description: >-
+      Patches to the journal settings Racksail writes: the system journal's and those of every account's
+      namespace, as journald.conf settings and their values.
+  - point: monitoring.alert.notify
+    description: >-
+      An alert is about to notify people. Validate hooks can hold its notifications back, as for a
+      maintenance window; the alert still fires and shows in the panel.

@@ -85,6 +85,9 @@ type Machine struct {
 	failures  map[string][]error
 	// virt is what the simulated Incus keeps, once something asked it.
 	virt *virtState
+	// offerOrigins are the archives offered upgrades come from when it
+	// isn't the main one, such as Debian's security archive.
+	offerOrigins map[string]string
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store

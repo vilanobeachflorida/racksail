@@ -516,6 +516,9 @@ func (p simPackages) Upgradable(ctx context.Context, full bool) ([]system.Packag
 		if v := m.newestVersion(name); v != pkg.Version {
 			up := catalogEntry(name).pkg(name, m.facts.Arch)
 			up.Version = v
+			if origin := m.offerOrigins[name]; origin != "" {
+				up.Origin = origin
+			}
 			out = append(out, up)
 		}
 	}
@@ -713,6 +716,25 @@ func (m *Machine) OfferUpgrade(name, version string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.offers[name] = version
+	delete(m.offerOrigins, name)
+	m.changed()
+}
+
+// securityOrigin is how apt names Debian's security archive as the origin
+// of an upgrade.
+const securityOrigin = "Debian-Security:13/stable-security"
+
+// OfferSecurityUpgrade publishes a newer version of a package in the
+// simulated security archive, as a Debian security advisory does, so the
+// upgrades listed say where they come from.
+func (m *Machine) OfferSecurityUpgrade(name, version string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.offers[name] = version
+	if m.offerOrigins == nil {
+		m.offerOrigins = map[string]string{}
+	}
+	m.offerOrigins[name] = securityOrigin
 	m.changed()
 }
 

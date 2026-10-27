@@ -1,0 +1,217 @@
+package monitoring
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/notify"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// rule makes an alert rule of the server's and returns its ID.
+func (e *testEnv) rule(t *testing.T, spec AlertRuleSpec) store.ID {
+	t.Helper()
+	cs := e.MustApply(t, changeset.Request{Title: "Add " + spec.Name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: AlertRule.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+	}}})
+	return cs.Changes[0].ID
+}
+
+func (e *testEnv) ruleStatus(t *testing.T, id store.ID) AlertRuleStatus {
+	t.Helper()
+	obj, err := AlertRule.Get(context.Background(), e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj.Status
+}
+
+// channel puts a notification channel in the store, as adding one would.
+func (e *testEnv) channel(t *testing.T) store.ID {
+	t.Helper()
+	ctx := context.Background()
+	id := store.NewID(notify.ChannelKind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: id, Kind: notify.ChannelKind.Name(), Scope: store.ServerScope()}, Spec: json.RawMessage(`{}`)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestMetricAlertsFireAndResolve(t *testing.T) {
+	e := newTestEnvWith(t, notify.ChannelKind)
+	ctx := context.Background()
+	ops := e.channel(t)
+	id := e.rule(t, AlertRuleSpec{
+		Name: "Memory in use", Severity: events.SeverityError, ForMinutes: 2, RepeatMinutes: 5, Channels: []store.ID{ops},
+		Note:      "Look at what takes it on the services screen.",
+		Condition: AlertCondition{Type: CondMetric, Metric: MetricMemoryPercent, Operator: "above", Threshold: 0.001, WindowMinutes: 1},
+	})
+
+	// It holds from the first minute and fires once it held for two.
+	e.minutes(t, 2)
+	if st := e.ruleStatus(t, id); st.Firing {
+		t.Fatalf("the alert fired before its minutes: %+v", st)
+	}
+	e.minutes(t, 1)
+	st := e.ruleStatus(t, id)
+	if !st.Firing || st.Value == nil || st.Fired != 1 || st.Notified == nil || !strings.Contains(st.Detail, "above the threshold") {
+		t.Fatalf("status = %+v", st)
+	}
+	fired := e.eventsOf(t, EventAlertFired)
+	if len(fired) != 1 || fired[0].Subject != id || fired[0].Severity != events.SeverityError {
+		t.Fatalf("fired events = %+v", fired)
+	}
+	sent := e.sent.messages()
+	if len(sent) != 1 || sent[0].To.Channel != ops || !strings.HasPrefix(sent[0].Msg.Title, "Alert: Memory in use") || !strings.Contains(sent[0].Msg.Body, "services screen") {
+		t.Fatalf("sent = %+v", sent)
+	}
+
+	// It reminds its channels on its schedule while it keeps firing.
+	e.minutes(t, 5)
+	if sent := e.sent.messages(); len(sent) != 2 || !strings.HasPrefix(sent[1].Msg.Title, "Still firing") {
+		t.Errorf("reminders = %+v", sent)
+	}
+
+	// Raising the threshold resolves it.
+	obj, err := AlertRule.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := obj.Spec
+	spec.Condition.Threshold = 101
+	e.MustApply(t, changeset.Request{Title: "Raise", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: AlertRule.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, id); st.Firing || st.LastResolved == nil {
+		t.Errorf("after raising the threshold = %+v", st)
+	}
+	if got := e.eventsOf(t, EventAlertResolved); len(got) != 1 {
+		t.Errorf("resolved events = %+v", got)
+	}
+	if sent := e.sent.messages(); len(sent) != 3 || !strings.HasPrefix(sent[2].Msg.Title, "Resolved") {
+		t.Errorf("the resolution sent = %+v", sent)
+	}
+
+	// The alerts view has its history.
+	resp := e.api(t, e.Admin).Get("/api/v1/monitoring/alerts")
+	view := decode[AlertsView](t, resp.Body.Bytes())
+	if resp.Code != http.StatusOK || len(view.Firing) != 0 || len(view.History) != 1 || view.History[0].Resolved == nil {
+		t.Errorf("alerts = %d %s", resp.Code, resp.Body)
+	}
+	// Someone who may see no rule gets no alerts at all.
+	if resp := e.api(t, nobody()).Get("/api/v1/monitoring/alerts"); resp.Code != http.StatusForbidden {
+		t.Errorf("alerts without a grant = %d %s", resp.Code, resp.Body)
+	}
+}
+
+func TestAlertsCanBeHeldBack(t *testing.T) {
+	e := newTestEnvWith(t, notify.ChannelKind)
+	ops := e.channel(t)
+	muted := e.clock().Add(time.Hour)
+	quiet := e.rule(t, AlertRuleSpec{
+		Name: "Muted", Channels: []store.ID{ops}, MutedUntil: &muted,
+		Condition: AlertCondition{Type: CondMetric, Metric: MetricLoad, Operator: "above", Threshold: -1},
+	})
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, quiet); !st.Firing || !st.Held || len(e.sent.messages()) != 0 {
+		t.Errorf("a muted rule = %+v, sent %+v", st, e.sent.messages())
+	}
+
+	// A hook at monitoring.alert.notify holds notifications back, as for a
+	// maintenance window; the alert still fires.
+	if err := e.Hooks.Registry.Register(hooks.Registration{
+		Point: pointAlertNotify, Kind: hooks.Validate, Owner: "addon:maintenance",
+		OnValidate: func(ctx context.Context, c *hooks.Context) error {
+			return i18n.ErrForbidden.New()
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	held := e.rule(t, AlertRuleSpec{
+		Name: "In maintenance", Channels: []store.ID{ops},
+		Condition: AlertCondition{Type: CondMetric, Metric: MetricLoad, Operator: "above", Threshold: -1},
+	})
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, held); !st.Firing || !st.Held || len(e.sent.messages()) != 0 {
+		t.Errorf("a held rule = %+v, sent %+v", st, e.sent.messages())
+	}
+}
+
+func TestAlertRulesWatchChecksEventsAndWarnings(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	failed := e.rule(t, AlertRuleSpec{
+		Name: "Backups fail", Condition: AlertCondition{Type: CondEvent, Events: []string{"backups.run.failed"}, WindowMinutes: 30},
+	})
+	if err := e.Events.Publish(ctx, events.Event{Type: "backups.run.failed", Severity: events.SeverityError, Scope: store.ServerScope(), Message: "The nightly backup failed."}); err != nil {
+		t.Fatal(err)
+	}
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, failed); !st.Firing || !strings.Contains(st.Detail, "nightly backup") {
+		t.Errorf("an event rule = %+v", st)
+	}
+	// Alerts never feed rules, so a rule that watches everything that
+	// fails doesn't fire on its own alerts.
+	all := e.rule(t, AlertRuleSpec{Name: "Anything", Condition: AlertCondition{Type: CondEvent, Events: []string{"monitoring.alert.*"}}})
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, all); st.Firing {
+		t.Errorf("a rule fired on alerts: %+v", st)
+	}
+
+	// The test of a rule without channels has nowhere to go.
+	_, err := e.Submit(t, changeset.Request{Title: "Test", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: AlertRule.Name(), ID: failed, Action: ActionTest}}})
+	if !ErrNoChannels.Is(err) {
+		t.Errorf("testing a rule without channels = %v", err)
+	}
+}
+
+func TestAlertRulesAreValidated(t *testing.T) {
+	e := newTestEnv(t)
+	shop := e.site(t, "shop", "shop.example.com")
+	other := e.Account(t)
+	cases := []struct {
+		name  string
+		scope store.Scope
+		spec  AlertRuleSpec
+		field string
+	}{
+		{"a metric nobody records", store.ServerScope(), AlertRuleSpec{Name: "x", Condition: AlertCondition{Type: CondMetric, Metric: "system.fun"}}, "spec.condition.metric"},
+		{"an account watching the server", e.scope, AlertRuleSpec{Name: "x", Condition: AlertCondition{Type: CondMetric, Metric: MetricCPU, Target: string(shop.ID)}}, "spec.condition.metric"},
+		{"an account's rule without a target", e.scope, AlertRuleSpec{Name: "x", Condition: AlertCondition{Type: CondMetric, Metric: MetricResCPU}}, "spec.condition.target"},
+		{"someone else's resource", other, AlertRuleSpec{Name: "x", Condition: AlertCondition{Type: CondMetric, Metric: MetricResCPU, Target: string(shop.ID)}}, "spec.condition.target"},
+		{"no events", store.ServerScope(), AlertRuleSpec{Name: "x", Condition: AlertCondition{Type: CondEvent}}, "spec.condition.events"},
+		{"a bad pattern", store.ServerScope(), AlertRuleSpec{Name: "x", Condition: AlertCondition{Type: CondEvent, Events: []string{"Not A Type"}}}, "spec.condition.events[0]"},
+		{"an account's security rule", e.scope, AlertRuleSpec{Name: "x", Condition: AlertCondition{Type: CondSecurity, Security: "updates"}}, "spec.condition.type"},
+		{"an account naming channels", e.scope, AlertRuleSpec{Name: "x", Channels: []store.ID{store.NewID("chan")}, Condition: AlertCondition{Type: CondWarning}}, "spec.channels"},
+		{"a channel that isn't one", store.ServerScope(), AlertRuleSpec{Name: "x", Channels: []store.ID{shop.ID}, Condition: AlertCondition{Type: CondWarning}}, "spec.channels[0]"},
+		{"info", store.ServerScope(), AlertRuleSpec{Name: "x", Severity: events.SeverityInfo, Condition: AlertCondition{Type: CondWarning}}, "spec.severity"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := e.Submit(t, changeset.Request{Title: c.name, DryRun: true, Changes: []changeset.Change{{
+				Op: changeset.OpCreate, Kind: AlertRule.Name(), Scope: c.scope, Spec: modulestest.JSON(t, c.spec),
+			}}})
+			if !slices.ContainsFunc(i18n.From(err).Fields, func(f i18n.FieldError) bool { return strings.HasSuffix(f.Path, c.field) }) {
+				t.Errorf("%v %+v", err, i18n.From(err).Fields)
+			}
+		})
+	}
+	// An account's rule on its own site's metric is fine.
+	if _, err := e.Submit(t, changeset.Request{Title: "Own", DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: AlertRule.Name(), Scope: e.scope,
+		Spec: modulestest.JSON(t, AlertRuleSpec{Name: "Slow shop", Condition: AlertCondition{Type: CondMetric, Metric: MetricLatency, Target: string(shop.ID), Threshold: 500}}),
+	}}}); err != nil {
+		t.Errorf("an account's own rule = %v", err)
+	}
+}

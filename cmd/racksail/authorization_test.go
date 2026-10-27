@@ -390,6 +390,29 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getMailAppleProfile":     {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailSieve":            {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailClientSetup":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
+
+		// Monitoring: the overview, the series, services and warnings list
+		// what the caller may see, and the metrics Racksail records and its
+		// pulses are the same for everyone; the server's metrics, logs and
+		// security are its admins', and a site's analytics, bots and access
+		// log are for who may see or change the site.
+		"getMonitoringOverview":      {open: true},
+		"streamMonitoring":           {open: true},
+		"listMonitoringMetrics":      {open: true},
+		"listMonitoringSeries":       {open: true},
+		"listMonitoringServices":     {open: true},
+		"listMonitoringWarnings":     {open: true},
+		"queryMonitoringMetrics":     {query: url.Values{"name": {"system.cpu"}}},
+		"readMonitoringLogs":         {},
+		"streamMonitoringLogs":       {},
+		"listMonitoringAlerts":       {},
+		"getMonitoringSecurity":      {},
+		"checkMonitoringSecurity":    {},
+		"getMonitoringPrometheus":    {},
+		"searchMonitoringSiteAccess": {path: ids},
+		"getMonitoringSiteReport":    {path: ids},
+		"getMonitoringSiteBots":      {path: ids},
+		"setMonitoringSiteBots":      {path: ids, body: map[string]any{"rules": map[string]any{"ai": "block"}}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

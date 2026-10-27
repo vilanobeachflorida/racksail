@@ -6736,6 +6736,658 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/monitoring/alert-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List alert rules
+         * @description When to raise an alert and who hears about it: a metric above or below a threshold for a while, a check or a service down, an early warning, events of some types, or security updates and vulnerabilities. A firing alert publishes monitoring.alert.fired, which reaches people and notification channels by their own settings, quiet hours included, and goes to the channels the rule names. An account's rules only see the account's own. Lists the alert rules you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMonitoringAlertRules"];
+        put?: never;
+        /**
+         * Create an alert rule
+         * @description When to raise an alert and who hears about it: a metric above or below a threshold for a while, a check or a service down, an early warning, events of some types, or security updates and vulnerabilities. A firing alert publishes monitoring.alert.fired, which reaches people and notification channels by their own settings, quiet hours included, and goes to the channels the rule names. An account's rules only see the account's own. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMonitoringAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/alert-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an alert rule
+         * @description Returns one alert rule: its settings (spec), and what Racksail last saw of it (status). When to raise an alert and who hears about it: a metric above or below a threshold for a while, a check or a service down, an early warning, events of some types, or security updates and vulnerabilities. A firing alert publishes monitoring.alert.fired, which reaches people and notification channels by their own settings, quiet hours included, and goes to the channels the rule names. An account's rules only see the account's own.
+         */
+        get: operations["getMonitoringAlertRule"];
+        /**
+         * Change an alert rule
+         * @description Replaces the alert rule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMonitoringAlertRule"];
+        post?: never;
+        /**
+         * Delete an alert rule
+         * @description Deletes the alert rule and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMonitoringAlertRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/alert-rules/{id}/actions/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test of an alert
+         * @description Sends the channels the rule names a test notification of the alert, right away, so you can see where it arrives and what it says. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["testMonitoringAlertRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/alert-rules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an alert rule's history
+         * @description Returns every recorded version of the alert rule's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMonitoringAlertRuleHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the alerts that fire, and when alerts fired
+         * @description Lists the alerts that fire now and when alerts fired and resolved over the days asked for, of the alert rules the caller may see.
+         */
+        get: operations["listMonitoringAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List checks
+         * @description A health check the panel runs on a schedule: that a page answers, with the status and text it should, that a port takes connections, that a TLS certificate is valid and not about to expire, that a DNS name resolves, or that a systemd unit runs. It is down after the failures in a row it allows, which fires the alert rules that watch it. An account's checks may only reach public addresses. Lists the checks you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMonitoringChecks"];
+        put?: never;
+        /**
+         * Create a check
+         * @description A health check the panel runs on a schedule: that a page answers, with the status and text it should, that a port takes connections, that a TLS certificate is valid and not about to expire, that a DNS name resolves, or that a systemd unit runs. It is down after the failures in a row it allows, which fires the alert rules that watch it. An account's checks may only reach public addresses. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMonitoringCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/checks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a check
+         * @description Returns one check: its settings (spec), and what Racksail last saw of it (status). A health check the panel runs on a schedule: that a page answers, with the status and text it should, that a port takes connections, that a TLS certificate is valid and not about to expire, that a DNS name resolves, or that a systemd unit runs. It is down after the failures in a row it allows, which fires the alert rules that watch it. An account's checks may only reach public addresses.
+         */
+        get: operations["getMonitoringCheck"];
+        /**
+         * Change a check
+         * @description Replaces the check's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMonitoringCheck"];
+        post?: never;
+        /**
+         * Delete a check
+         * @description Deletes the check and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMonitoringCheck"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/checks/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a check now
+         * @description Runs the check once, right away, and answers with what it found. Its state changes only on its schedule. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["runMonitoringCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/checks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a check's history
+         * @description Returns every recorded version of the check's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMonitoringCheckHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read and search logs
+         * @description Reads the server's journal, which needs monitoring.server.read, or an account's journal namespace, which every service of the account logs to, which needs reading the account: only some units' lines, at least a level, with some text, in a time range, newest first or carrying on after a line.
+         */
+        get: operations["readMonitoringLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow logs
+         * @description Sends new lines of the server's journal or an account's, with the filters of reading them, as Server-Sent Events as they are written. The stream ends after a few minutes; reconnect with Last-Event-ID to carry on.
+         */
+        get: operations["streamMonitoringLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the metrics Racksail records
+         * @description Lists every metric the module records itself, with its unit and what its series are about, and the modules' own metrics it has recorded.
+         */
+        get: operations["listMonitoringMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get monitoring at a glance
+         * @description Answers with the server now, its CPU, memory and filesystems, for those who may see the server's metrics, how many services and checks there are and how many are down, how many alerts fire and early warnings hold, the security updates and vulnerabilities waiting, and what uses the most CPU and memory, as far as the caller may see.
+         */
+        get: operations["getMonitoringOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/prometheus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read every metric for Prometheus
+         * @description Answers with the latest value of every metric in the Prometheus text format, for a Prometheus server to scrape with an API token that holds monitoring.metrics.read: the server's, every resource's, every module's own, the checks', and how monitoring itself does.
+         */
+        get: operations["getMonitoringPrometheus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chart metrics over a time range
+         * @description Answers with the values of metrics about one target over a range, each point the average, lowest and highest value over a step: per minute for the last two days, per hour for 90 days and per day after that. The server's own metrics need monitoring.server.read; a resource's, reading the resource.
+         */
+        get: operations["queryMonitoringMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the server's security at a glance
+         * @description Answers with what happened that matters to security over the days asked for, failed sign-ins to the panel and over SSH, lockouts, bans, firewall changes and malware found, the package updates waiting with Debian's security updates first, and the vulnerabilities osv.dev knows in the runtimes sites use.
+         */
+        get: operations["getMonitoringSecurity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/security/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for security updates and vulnerabilities now
+         * @description Lists the package updates waiting and asks osv.dev about the runtimes sites use right away, rather than on their schedule, and answers with what they found. It runs only while the module is on. With dryRun=true it checks the request and answers with what the last checks found, looking for nothing.
+         */
+        post: operations["checkMonitoringSecurity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the series of metrics
+         * @description Lists the series of metrics the caller may see, each a metric about one target, optionally only those about one target or resource, or of metrics with names that start with some text.
+         */
+        get: operations["listMonitoringSeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the services that run
+         * @description Lists Racksail's own services and what every module that is on runs, as far as the caller may see: each with the state of its systemd units, how its health checks go, the CPU and memory it uses and the resources it depends on.
+         */
+        get: operations["listMonitoringServices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List settings
+         * @description How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMonitoringSettings"];
+        put?: never;
+        /**
+         * Create a monitoring settings
+         * @description How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMonitoringSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/settings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a monitoring settings
+         * @description Returns one monitoring settings: its settings (spec), and what Racksail last saw of it (status). How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default.
+         */
+        get: operations["getMonitoringSettings"];
+        /**
+         * Change a monitoring settings
+         * @description Replaces the monitoring settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMonitoringSettings"];
+        post?: never;
+        /**
+         * Delete a monitoring settings
+         * @description Deletes the monitoring settings and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMonitoringSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/settings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a monitoring settings's history
+         * @description Returns every recorded version of the monitoring settings's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMonitoringSettingsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/site-analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List site analytics
+         * @description Visitor analytics for one site: who visits it, counted once a day each by a hash of their address and browser with a salt that changes every day, which pages they look at, where they come from, which countries they are in and what devices they use. They come from the edge's access log, with no tracking script and no cookie. An account's sites have them when its hosting plan includes analytics. Deleting it stops counting and forgets what was counted of the site's visitors; requests, bandwidth, response times and bots are recorded for every site either way. Lists the site analytics you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMonitoringSiteAnalytics"];
+        put?: never;
+        /**
+         * Create a site analytics
+         * @description Visitor analytics for one site: who visits it, counted once a day each by a hash of their address and browser with a salt that changes every day, which pages they look at, where they come from, which countries they are in and what devices they use. They come from the edge's access log, with no tracking script and no cookie. An account's sites have them when its hosting plan includes analytics. Deleting it stops counting and forgets what was counted of the site's visitors; requests, bandwidth, response times and bots are recorded for every site either way. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMonitoringSiteAnalytics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/site-analytics/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a site analytics
+         * @description Returns one site analytics: its settings (spec), and what Racksail last saw of it (status). Visitor analytics for one site: who visits it, counted once a day each by a hash of their address and browser with a salt that changes every day, which pages they look at, where they come from, which countries they are in and what devices they use. They come from the edge's access log, with no tracking script and no cookie. An account's sites have them when its hosting plan includes analytics. Deleting it stops counting and forgets what was counted of the site's visitors; requests, bandwidth, response times and bots are recorded for every site either way.
+         */
+        get: operations["getMonitoringSiteAnalytics"];
+        /**
+         * Change a site analytics
+         * @description Replaces the site analytics's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMonitoringSiteAnalytics"];
+        post?: never;
+        /**
+         * Delete a site analytics
+         * @description Deletes the site analytics and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMonitoringSiteAnalytics"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/site-analytics/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a site analytics's history
+         * @description Returns every recorded version of the site analytics's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMonitoringSiteAnalyticsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/sites/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search a site's access log
+         * @description Searches the compressed daily files a site's access log is kept in, newest first: requests in a range, of a status class or status, with some text in their path, host, address, referrer or user agent. It also lists the days the archive keeps.
+         */
+        get: operations["searchMonitoringSiteAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/sites/{id}/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a site's traffic and visitor analytics
+         * @description Answers with a site's requests, bandwidth, response times and status codes over a range, by hour or by day, which are recorded for every site, and, while visitor analytics are on for it, its visitors, page views, top pages, referrers, countries, devices, browsers and systems. They come from the edge's access log: no tracking script, no cookie. A visitor counts once a day, by a hash of their address and browser with a salt that changes every day and is thrown away after it, so nobody can be followed from one day to the next.
+         */
+        get: operations["getMonitoringSiteReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/sites/{id}/bots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See who crawls a site
+         * @description Answers with a site's requests over a range by class of client, people, search engines, AI crawlers and other bots, the bots that asked the most, and what the edge does with each class now: lets it through, limits how often one address may ask, or blocks it, and what robots.txt says.
+         */
+        get: operations["getMonitoringSiteBots"];
+        put?: never;
+        /**
+         * Change what the edge does with a site's bots
+         * @description Changes a site's rules for search engines, AI crawlers and other bots, each allowed, limited to some requests a minute per address or blocked, and optionally its robots.txt, as a change of the site: previewed with dryRun=true, applied by the edge without a reload, and undone like any change.
+         */
+        post: operations["setMonitoringSiteBots"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow what monitoring records
+         * @description Sends a pulse as Server-Sent Events whenever monitoring records something new: every minute's metrics, a check or a service going down or coming back, an alert firing or resolving and an early warning raised or cleared, so screens read what they show again. The stream ends after a few minutes; reconnect with Last-Event-ID to carry on.
+         */
+        get: operations["streamMonitoring"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/warnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the early warnings
+         * @description Lists the early warnings that hold, and those that cleared in the last week, as far as the caller may see: disks forecast to fill up, memory that keeps growing, services restarting over and over, spikes of server errors, attacks on sign-ins and sudden rises of outgoing mail.
+         */
+        get: operations["listMonitoringWarnings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/network/addresses": {
         parameters: {
             query?: never;
@@ -19563,6 +20215,1868 @@ export interface components {
             uninstalled?: boolean;
             /** @description What uses the module */
             usage: components["schemas"]["Usage"];
+        };
+        MonitoringAccessEntry: {
+            /** @description The class of client: human, search, ai or other */
+            bot?: string;
+            /**
+             * Format: int64
+             * @description The bytes of the answer's body
+             */
+            bytes: number;
+            /** @description What the page cache did: hit, miss or bypass */
+            cache?: string;
+            /**
+             * Format: double
+             * @description How long the answer took, in milliseconds
+             */
+            durationMs: number;
+            /** @description The host asked for */
+            host: string;
+            /** @description The client's address */
+            ip: string;
+            /** @description The request's method */
+            method: string;
+            /** @description The path asked for, without the query */
+            path: string;
+            /** @description The page that linked to it */
+            referer?: string;
+            /**
+             * Format: int64
+             * @description The status of the answer
+             */
+            status: number;
+            /**
+             * Format: date-time
+             * @description When the request arrived
+             */
+            time: string;
+            /** @description The client's user agent */
+            userAgent?: string;
+            /** @description What the firewall did: detected or blocked */
+            waf?: string;
+        };
+        MonitoringAccessSearch: {
+            /** @description The days the archive keeps, oldest first */
+            days: components["schemas"]["MonitoringArchiveDay"][] | null;
+            /** @description The entries, newest first */
+            entries: components["schemas"]["MonitoringAccessEntry"][] | null;
+        };
+        MonitoringAlertCondition: {
+            /**
+             * @description For metric: how the window's values are summed up; avg when left out
+             * @enum {string}
+             */
+            aggregate?: "" | "avg" | "max" | "min" | "last";
+            /** @description For check: the check; any check of the rule's owner when left out */
+            check?: string;
+            /**
+             * Format: int64
+             * @description For event: how many of them in the window fire the alert; 1 when left out
+             */
+            count?: number;
+            /**
+             * @description For event: the event types, as patterns such as backups.run.failed or *.failed
+             * @example [
+             *       "backups.run.failed"
+             *     ]
+             */
+            events?: string[] | null;
+            /**
+             * @description For metric: the metric, such as system.cpu, system.fs.percent or resource.memory
+             * @example system.fs.percent
+             */
+            metric?: string;
+            /**
+             * @description For event: only events at least this urgent
+             * @enum {string}
+             */
+            minSeverity?: "" | "info" | "notice" | "warning" | "error" | "critical";
+            /**
+             * @description For metric: whether the value has to be above or below the threshold; above when left out
+             * @enum {string}
+             */
+            operator?: "" | "above" | "below";
+            /** @description For service: the resource whose service is watched; any of the rule's owner's when left out */
+            resource?: string;
+            /**
+             * @description For security: security updates waiting to be installed, or known vulnerabilities in runtimes
+             * @enum {string}
+             */
+            security?: "" | "updates" | "vulnerabilities";
+            /**
+             * @description For metric: what it is about, such as a resource's ID, a mount point or a network interface; the server when left out
+             * @example /
+             */
+            target?: string;
+            /**
+             * Format: double
+             * @description For metric: the value the metric is compared with, in its own unit
+             * @example 90
+             */
+            threshold?: number;
+            /**
+             * @description metric compares a metric with a threshold; check fires while a check is down; service while a service is down; warning on an early warning; event on events of some types; security on security updates or known vulnerabilities
+             * @enum {string}
+             */
+            type: "metric" | "check" | "service" | "warning" | "event" | "security";
+            /**
+             * @description For warning: the early warning; any when left out
+             * @enum {string}
+             */
+            warning?: "" | "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume";
+            /**
+             * Format: int64
+             * @description For metric and event: how many minutes are looked at; 5 when left out
+             */
+            windowMinutes?: number;
+        };
+        MonitoringAlertRecord: {
+            /** @description What made it fire, in English */
+            detail: string;
+            /**
+             * Format: date-time
+             * @description When it fired
+             */
+            fired: string;
+            /**
+             * Format: int64
+             * @description The record's number
+             */
+            id: number;
+            /**
+             * Format: date-time
+             * @description When it resolved; left out while it fires
+             */
+            resolved?: string;
+            /** @description The alert rule */
+            rule: string;
+            /** @description Who the rule belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How urgent it was
+             * @enum {string}
+             */
+            severity: "info" | "notice" | "warning" | "error" | "critical";
+            /**
+             * Format: double
+             * @description The value it fired with
+             */
+            value?: number;
+        };
+        /** @description Alert rule: When to raise an alert and who hears about it: a metric above or below a threshold for a while, a check or a service down, an early warning, events of some types, or security updates and vulnerabilities. A firing alert publishes monitoring.alert.fired, which reaches people and notification channels by their own settings, quiet hours included, and goes to the channels the rule names. An account's rules only see the account's own. */
+        MonitoringAlertRule: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the alert rule should be: its settings */
+            spec: components["schemas"]["MonitoringAlertRuleSpec"];
+            /** @description What Racksail last saw of the alert rule, as its reconciler reports */
+            status?: components["schemas"]["MonitoringAlertRuleStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new alert rule. */
+        MonitoringAlertRuleCreateRequest: {
+            /** @description An ID chosen up front, starting with monalert_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new alert rule's settings */
+            spec: components["schemas"]["MonitoringAlertRuleSpec"];
+        };
+        /** @description One page of alert rules. */
+        MonitoringAlertRuleList: {
+            /** @description The alert rules on this page */
+            items: components["schemas"]["MonitoringAlertRule"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MonitoringAlertRuleSpec: {
+            /** @description Notification channels the alert goes to, besides the people and channels whose own settings pick up monitoring.alert.* events */
+            channels?: string[] | null;
+            /** @description When the alert fires */
+            condition: components["schemas"]["MonitoringAlertCondition"];
+            /** @description Stop evaluating the rule without forgetting it */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description How many minutes a metric's condition must hold before the alert fires; at once when left out
+             */
+            forMinutes?: number;
+            /**
+             * Format: date-time
+             * @description Hold back the alert's notifications until then; it still fires and shows in the panel
+             */
+            mutedUntil?: string;
+            /**
+             * @description What the alert is called
+             * @example Disk almost full
+             */
+            name: string;
+            /** @description What to do when the alert fires, for whoever gets it */
+            note?: string;
+            /** @description Don't tell the channels when the alert resolves */
+            quietResolve?: boolean;
+            /**
+             * Format: int64
+             * @description Send the alert again every this many minutes while it keeps firing; once when left out
+             */
+            repeatMinutes?: number;
+            /**
+             * @description How urgent the alert is, which decides who hears about it and whether quiet hours hold it back; warning when left out
+             * @enum {string}
+             */
+            severity?: "" | "notice" | "warning" | "error" | "critical";
+        };
+        MonitoringAlertRuleStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description What made it fire, in English */
+            detail?: string;
+            /**
+             * Format: int64
+             * @description How many times it fired
+             */
+            fired?: number;
+            /** @description Whether the alert fires now */
+            firing?: boolean;
+            /** @description Whether a hook held its notifications back */
+            held?: boolean;
+            /**
+             * Format: date-time
+             * @description When it last fired
+             */
+            lastFired?: string;
+            /**
+             * Format: date-time
+             * @description When it last resolved
+             */
+            lastResolved?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When its channels were last sent it
+             */
+            notified?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: date-time
+             * @description Since when it fires, or since when it doesn't
+             */
+            since?: string;
+            /**
+             * Format: double
+             * @description The value the condition was last evaluated with
+             */
+            value?: number;
+        };
+        /** @description New settings for a alert rule. */
+        MonitoringAlertRuleUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The alert rule's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MonitoringAlertRuleSpec"];
+        };
+        MonitoringAlertsView: {
+            /** @description The alerts that fire now */
+            firing: components["schemas"]["MonitoringFiringAlert"][] | null;
+            /** @description When alerts fired, newest first */
+            history: components["schemas"]["MonitoringAlertRecord"][] | null;
+        };
+        MonitoringAnalyticsPoint: {
+            /**
+             * Format: double
+             * @description How long answers took on average, in milliseconds
+             */
+            avgMs: number;
+            /**
+             * Format: int64
+             * @description Requests from bots
+             */
+            bots: number;
+            /**
+             * Format: int64
+             * @description What the site sent, in bytes
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Answers with a server error, 500 or more
+             */
+            errors: number;
+            /**
+             * Format: int64
+             * @description Pages people looked at
+             */
+            pageviews: number;
+            /**
+             * Format: int64
+             * @description Requests the site answered
+             */
+            requests: number;
+            /**
+             * Format: int64
+             * @description When the hour or day starts, in milliseconds since 1970
+             */
+            t: number;
+            /**
+             * Format: int64
+             * @description Visitors first seen that day in this hour or day
+             */
+            visitors: number;
+        };
+        MonitoringAnalyticsReport: {
+            /** @description The site's analytics, while visitor analytics are on for it */
+            analytics?: string;
+            /** @description Visitors' browsers */
+            browsers: components["schemas"]["MonitoringBreakdown"][] | null;
+            /** @description Whether visitors are counted now: analytics are on for the site, the settings don't turn them off for every site, and the module is on */
+            counting: boolean;
+            /** @description Where visitors are, by the country their address is held in */
+            countries: components["schemas"]["MonitoringBreakdown"][] | null;
+            /** @description What visitors use: desktop, mobile, tablet or other */
+            devices: components["schemas"]["MonitoringBreakdown"][] | null;
+            /**
+             * Format: date-time
+             * @description Where the range starts
+             */
+            from: string;
+            /** @description Whether the monitoring settings turn visitor analytics off for every site */
+            off?: boolean;
+            /** @description The pages looked at most */
+            pages: components["schemas"]["MonitoringBreakdown"][] | null;
+            /** @description Where visitors came from; empty for direct visits */
+            referrers: components["schemas"]["MonitoringBreakdown"][] | null;
+            /** @description The traffic by hour or by day */
+            series: components["schemas"]["MonitoringAnalyticsPoint"][] | null;
+            /**
+             * Format: date-time
+             * @description Since when the site's visitors are counted
+             */
+            since?: string;
+            /** @description The site */
+            site: string;
+            /** @description The statuses the site answered with */
+            statuses: components["schemas"]["MonitoringBreakdown"][] | null;
+            /**
+             * @description Whether the series is by hour or by day
+             * @enum {string}
+             */
+            step: "hour" | "day";
+            /** @description Visitors' operating systems */
+            systems: components["schemas"]["MonitoringBreakdown"][] | null;
+            /**
+             * Format: date-time
+             * @description Where the range ends
+             */
+            to: string;
+            /** @description The figures over the whole range */
+            totals: components["schemas"]["MonitoringAnalyticsTotals"];
+        };
+        MonitoringAnalyticsSettings: {
+            /**
+             * @description Addresses or networks whose visits aren't counted, such as your office's
+             * @example [
+             *       "203.0.113.0/24"
+             *     ]
+             */
+            ignore?: string[] | null;
+            /** @description Stop counting visitors on every site */
+            off?: boolean;
+        };
+        MonitoringAnalyticsTotals: {
+            /**
+             * Format: double
+             * @description How long answers took on average, in milliseconds
+             */
+            avgMs: number;
+            /**
+             * Format: int64
+             * @description What the site sent bots, in bytes
+             */
+            botBytes: number;
+            /**
+             * Format: int64
+             * @description Requests from bots
+             */
+            bots: number;
+            /**
+             * Format: int64
+             * @description What the site sent, in bytes
+             */
+            bytes: number;
+            /**
+             * Format: double
+             * @description How long half the answers took at most, in milliseconds
+             */
+            p50Ms: number;
+            /**
+             * Format: double
+             * @description How long 95 in 100 answers took at most, in milliseconds
+             */
+            p95Ms: number;
+            /**
+             * Format: int64
+             * @description Pages people looked at
+             */
+            pageviews: number;
+            /**
+             * Format: int64
+             * @description Every request the site answered, bots' included
+             */
+            requests: number;
+            /**
+             * Format: int64
+             * @description Answers with a 2xx status
+             */
+            s2xx: number;
+            /**
+             * Format: int64
+             * @description Answers with a 3xx status
+             */
+            s3xx: number;
+            /**
+             * Format: int64
+             * @description Answers with a 4xx status
+             */
+            s4xx: number;
+            /**
+             * Format: int64
+             * @description Answers with a 5xx status
+             */
+            s5xx: number;
+            /**
+             * Format: int64
+             * @description Visitors, counted once a day each, added up over the days
+             */
+            visitors: number;
+        };
+        MonitoringArchiveDay: {
+            /**
+             * @description The day, as YYYY-MM-DD in UTC
+             * @example 2026-10-19
+             */
+            day: string;
+            /**
+             * Format: int64
+             * @description The file's size, compressed, in bytes
+             */
+            size: number;
+        };
+        MonitoringBotPoint: {
+            /**
+             * Format: int64
+             * @description Requests from AI crawlers
+             */
+            ai: number;
+            /**
+             * Format: int64
+             * @description Requests from people
+             */
+            human: number;
+            /**
+             * Format: int64
+             * @description Requests from other automated clients
+             */
+            other: number;
+            /**
+             * Format: int64
+             * @description Requests from search engines
+             */
+            search: number;
+            /**
+             * Format: int64
+             * @description When the day starts, in milliseconds since 1970
+             */
+            t: number;
+        };
+        MonitoringBotRules: {
+            /**
+             * @description AI crawlers, which collect pages for training and answering questions: allow, limit or block; allowed when left out
+             * @enum {string}
+             */
+            ai?: "" | "allow" | "limit" | "block";
+            /**
+             * @description Other automated clients, such as scrapers and scripts: allow, limit or block; allowed when left out
+             * @enum {string}
+             */
+            other?: "" | "allow" | "limit" | "block";
+            /**
+             * Format: int64
+             * @description How many requests a minute one address of a limited class may make; 60 when left out
+             */
+            perMinute?: number;
+            /**
+             * @description Search engines such as Google and Bing: allow, limit or block; allowed when left out
+             * @enum {string}
+             */
+            search?: "" | "allow" | "limit" | "block";
+        };
+        MonitoringBotTraffic: {
+            /**
+             * Format: int64
+             * @description What it was sent, in bytes
+             */
+            bytes: number;
+            /**
+             * @description The class of client the edge told it apart as
+             * @enum {string}
+             */
+            class: "human" | "search" | "ai" | "other";
+            /** @description The bot's name, from its user agent; left out for a whole class */
+            name?: string;
+            /**
+             * Format: int64
+             * @description Requests it made
+             */
+            requests: number;
+            /**
+             * Format: double
+             * @description Its share of every request to the site, in percent
+             */
+            share: number;
+        };
+        MonitoringBotsChange: {
+            /**
+             * Format: int64
+             * @description The site's revision the change was made against; a newer one refuses the change with a conflict
+             */
+            revision?: number;
+            /**
+             * @description The robots.txt to serve: site for the site's own, block-ai to keep AI crawlers out, block-all to keep every crawler out; unchanged when left out
+             * @enum {string}
+             */
+            robots?: "" | "site" | "block-ai" | "block-all";
+            /** @description What the edge does with each class of bot */
+            rules: components["schemas"]["MonitoringBotRules"];
+        };
+        MonitoringBreakdown: {
+            /**
+             * Format: int64
+             * @description What was sent, in bytes, for bots
+             */
+            bytes?: number;
+            /**
+             * Format: int64
+             * @description Page views for pages, referrers, countries, devices, browsers and systems; requests for status codes and bots
+             */
+            hits: number;
+            /** @description The value: a page's path, a referring site, a country's code, a device, a browser, a system, a status code or a bot; empty for a page reached directly or a country the registries don't know */
+            key: string;
+            /**
+             * Format: int64
+             * @description Visitors, counted once a day each
+             */
+            visitors: number;
+        };
+        MonitoringCertificateInfo: {
+            /**
+             * Format: int64
+             * @description How many days it has left
+             */
+            days: number;
+            /** @description Who issued it */
+            issuer: string;
+            /**
+             * Format: date-time
+             * @description When it expires
+             */
+            notAfter: string;
+            /** @description The name the certificate was issued to */
+            subject: string;
+        };
+        MonitoringChart: {
+            /**
+             * Format: date-time
+             * @description Where the range starts
+             */
+            from: string;
+            /**
+             * Format: int64
+             * @description The resolution the values were kept at, in seconds: 60, 3600 or 86400
+             */
+            resolution: number;
+            /** @description The series of the metrics asked for */
+            series: components["schemas"]["MonitoringChartSeries"][] | null;
+            /**
+             * Format: int64
+             * @description How many seconds each point sums up
+             */
+            step: number;
+            /**
+             * Format: date-time
+             * @description Where the range ends
+             */
+            to: string;
+        };
+        MonitoringChartSeries: {
+            /** @description What tells it apart from the metric's other series */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The metric */
+            name: string;
+            /** @description Its values, oldest first */
+            points: components["schemas"]["MonitoringPoint"][] | null;
+            /** @description What it is about */
+            target?: string;
+            /** @description What its values count */
+            unit: string;
+        };
+        /** @description Check: A health check the panel runs on a schedule: that a page answers, with the status and text it should, that a port takes connections, that a TLS certificate is valid and not about to expire, that a DNS name resolves, or that a systemd unit runs. It is down after the failures in a row it allows, which fires the alert rules that watch it. An account's checks may only reach public addresses. */
+        MonitoringCheck: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the check should be: its settings */
+            spec: components["schemas"]["MonitoringCheckSpec"];
+            /** @description What Racksail last saw of the check, as its reconciler reports */
+            status?: components["schemas"]["MonitoringCheckStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new check. */
+        MonitoringCheckCreateRequest: {
+            /** @description An ID chosen up front, starting with moncheck_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new check's settings */
+            spec: components["schemas"]["MonitoringCheckSpec"];
+        };
+        /** @description One page of checks. */
+        MonitoringCheckList: {
+            /** @description The checks on this page */
+            items: components["schemas"]["MonitoringCheck"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        MonitoringCheckResult: {
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            at: string;
+            /** @description The certificate an https or tls run was answered with */
+            certificate?: components["schemas"]["MonitoringCertificateInfo"];
+            /** @description What was found, such as the status code or the addresses */
+            detail?: string;
+            /** @description Why it failed */
+            error?: string;
+            /**
+             * Format: double
+             * @description How long the answer took, in milliseconds
+             */
+            latencyMs: number;
+            /** @description Whether it passed */
+            up: boolean;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MonitoringCheckSpec: {
+            /**
+             * Format: int64
+             * @description For https and tls checks, fail when the certificate expires within this many days; 7 when left out
+             */
+            certificateDays?: number;
+            /** @description Text the page of an http check must contain */
+            contains?: string;
+            /** @description What passes: the status code an http check expects (any below 400 when empty), an address a dns name must resolve to, the name a tls certificate must be valid for, or the state a unit must be in (active when empty) */
+            expect?: string;
+            /**
+             * Format: int64
+             * @description How many failures in a row count as down; 2 when left out
+             */
+            failures?: number;
+            /**
+             * Format: int64
+             * @description How often it runs, in seconds; every minute when left out, and never more often than every 15 seconds
+             */
+            intervalSeconds?: number;
+            /**
+             * @description What the check is called
+             * @example Shop checkout
+             */
+            name: string;
+            /** @description Notes for whoever looks at the check */
+            note?: string;
+            /** @description Stop running the check without forgetting it */
+            paused?: boolean;
+            /** @description The resource the check watches, such as a site, whose screens show it */
+            resource?: string;
+            /**
+             * @description A URL for http, host:port for tcp and tls, a name for dns, a unit for unit
+             * @example https://example.com/checkout
+             */
+            target: string;
+            /**
+             * Format: int64
+             * @description How long it waits for an answer, in seconds; 10 when left out
+             */
+            timeoutSeconds?: number;
+            /**
+             * @description What it checks: a page over HTTP or HTTPS, that a port answers, a TLS certificate, a DNS name, or a systemd unit
+             * @enum {string}
+             */
+            type: "http" | "tcp" | "tls" | "dns" | "unit";
+        };
+        MonitoringCheckStatus: {
+            /** @description The certificate the last https or tls run was answered with */
+            certificate?: components["schemas"]["MonitoringCertificateInfo"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the last run failed */
+            lastError?: string;
+            /**
+             * Format: date-time
+             * @description When it last ran
+             */
+            lastRun?: string;
+            /**
+             * Format: double
+             * @description How long the last answer took, in milliseconds
+             */
+            latencyMs?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: date-time
+             * @description Since when it is in its state
+             */
+            since?: string;
+            /**
+             * @description up, down, paused, or unknown until it first runs
+             * @enum {string}
+             */
+            state?: "" | "up" | "down" | "paused" | "unknown";
+            /** @description How much of the last day, week and month it was up */
+            uptime?: components["schemas"]["MonitoringUptime"];
+        };
+        /** @description New settings for a check. */
+        MonitoringCheckUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The check's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MonitoringCheckSpec"];
+        };
+        MonitoringExportSettings: {
+            /** @description Send metrics to an OpenTelemetry collector */
+            otel?: components["schemas"]["MonitoringOTelExport"];
+        };
+        MonitoringExportStatus: {
+            /**
+             * Format: date-time
+             * @description Since when exports fail
+             */
+            failingAt?: string;
+            /**
+             * Format: date-time
+             * @description When metrics last reached the collector
+             */
+            lastAt?: string;
+            /** @description Why the last export failed */
+            lastError?: string;
+            /**
+             * Format: int64
+             * @description How many values the last export sent
+             */
+            points?: number;
+        };
+        MonitoringFilesystemOverview: {
+            /** @description Where it is mounted */
+            mount: string;
+            /**
+             * Format: double
+             * @description The share in use, in percent
+             */
+            percent: number;
+            /**
+             * Format: int64
+             * @description Space it has for files, in bytes
+             */
+            size: number;
+            /**
+             * Format: int64
+             * @description Space in use, in bytes
+             */
+            used: number;
+        };
+        MonitoringFiringAlert: {
+            /** @description What made it fire, in English */
+            detail?: string;
+            /** @description Whether a hook held its notifications back */
+            held?: boolean;
+            /** @description The rule's name */
+            name: string;
+            /** @description The alert rule */
+            rule: string;
+            /** @description Who the rule belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description How urgent it is */
+            severity: string;
+            /**
+             * Format: date-time
+             * @description When it started firing
+             */
+            since?: string;
+            /**
+             * Format: double
+             * @description The value it fires with
+             */
+            value?: number;
+        };
+        MonitoringForecast: {
+            /**
+             * Format: double
+             * @description How well the trend fits what was measured, from 0 to 1
+             */
+            confidence: number;
+            /**
+             * Format: double
+             * @description How many days that is from now
+             */
+            days: number;
+            /**
+             * Format: date-time
+             * @description When it is forecast to be full
+             */
+            fullAt: string;
+            /**
+             * Format: double
+             * @description How many bytes it grows by a day
+             */
+            perDay: number;
+        };
+        MonitoringLogLine: {
+            /** @description Where it is in the journal, to carry on after it */
+            cursor: string;
+            /** @description The program that logged it */
+            identifier?: string;
+            /**
+             * @description How serious it is
+             * @enum {string}
+             */
+            level: "emergency" | "alert" | "critical" | "error" | "warning" | "notice" | "info" | "debug";
+            /** @description What it says */
+            message: string;
+            /**
+             * Format: int64
+             * @description The process that logged it
+             */
+            pid?: number;
+            /**
+             * Format: date-time
+             * @description When it was logged
+             */
+            time: string;
+            /** @description The unit that logged it, or that systemd logged it about */
+            unit?: string;
+        };
+        MonitoringLogPage: {
+            /** @description Carries on after the last line of the page */
+            cursor?: string;
+            /** @description The lines, oldest first, or newest first when asked */
+            lines: components["schemas"]["MonitoringLogLine"][] | null;
+            /** @description The account's journal namespace, when the lines are an account's */
+            namespace?: string;
+        };
+        MonitoringLogSettings: {
+            /**
+             * Format: int64
+             * @description How many days of sites' access logs are kept, as compressed daily files; 30 when left out
+             */
+            accessDays?: number;
+            /**
+             * Format: int64
+             * @description How many days of each account's logs are kept; 14 when left out
+             */
+            accountDays?: number;
+            /**
+             * Format: int64
+             * @description The most disk each account's journal takes, in MB; 256 when left out
+             */
+            accountMaxMb?: number;
+            /** @description Also pass the server's own logs to a syslog daemon, when one is installed */
+            forwardSyslog?: boolean;
+            /**
+             * Format: int64
+             * @description How many days of the server's own logs are kept; 30 when left out
+             */
+            systemDays?: number;
+            /**
+             * Format: int64
+             * @description The most disk the server's own journal takes, in MB; 2048 when left out
+             */
+            systemMaxMb?: number;
+        };
+        MonitoringMetricInfo: {
+            /** @description What it measures, in English */
+            description: string;
+            /**
+             * @description The metric's name
+             * @example system.cpu
+             */
+            name: string;
+            /**
+             * @description What its series are about: the server, a disk, a mount point, a network interface, a resource or a check
+             * @enum {string}
+             */
+            of: "server" | "disk" | "mount" | "interface" | "resource" | "check";
+            /**
+             * @description What its values count
+             * @enum {string}
+             */
+            unit: "percent" | "bytes" | "bytes_per_second" | "per_second" | "count" | "milliseconds" | "seconds" | "load";
+        };
+        MonitoringMetricsCatalog: {
+            /** @description Every metric the module records itself, and the modules' own it has recorded */
+            metrics: components["schemas"]["MonitoringMetricInfo"][] | null;
+        };
+        MonitoringOTelExport: {
+            /** @description Stop sending without forgetting the collector */
+            disabled?: boolean;
+            /**
+             * @description The collector's OTLP/HTTP address; metrics go to its /v1/metrics
+             * @example https://otel.example.com:4318
+             */
+            endpoint: string;
+            /** @description A reference to the headers sent with every export, one Name: value a line, such as an API key; the value is kept as a secret */
+            headers?: string;
+            /**
+             * Format: int64
+             * @description How often metrics are sent, in seconds; every minute when left out
+             */
+            intervalSeconds?: number;
+        };
+        MonitoringOverview: {
+            /**
+             * Format: int64
+             * @description How many alerts fire
+             */
+            alertsFiring: number;
+            /**
+             * Format: int64
+             * @description How many checks there are
+             */
+            checks: number;
+            /**
+             * Format: int64
+             * @description How many checks are down
+             */
+            checksDown: number;
+            /**
+             * Format: date-time
+             * @description When metrics were last recorded
+             */
+            collected?: string;
+            /** @description Whether the module records metrics now */
+            running: boolean;
+            /**
+             * Format: int64
+             * @description How many Debian security updates are waiting, for those who may see the server's
+             */
+            securityUpdates?: number;
+            /**
+             * Format: int64
+             * @description How many services there are
+             */
+            services: number;
+            /**
+             * Format: int64
+             * @description How many services are down or degraded
+             */
+            servicesDown: number;
+            /** @description The server now, for those who may see it */
+            system?: components["schemas"]["MonitoringSystemOverview"];
+            /** @description What uses the most CPU and memory */
+            top: components["schemas"]["MonitoringTopUser"][] | null;
+            /**
+             * Format: int64
+             * @description How many known vulnerabilities the runtimes have, for those who may see the server's
+             */
+            vulnerabilities?: number;
+            /**
+             * Format: int64
+             * @description How many early warnings hold
+             */
+            warnings: number;
+        };
+        MonitoringPendingUpdate: {
+            /** @description The version an upgrade installs */
+            candidate: string;
+            /** @description The version installed */
+            installed: string;
+            /**
+             * @description The package
+             * @example openssl
+             */
+            name: string;
+            /** @description The archive the update comes from, as apt names it */
+            origin?: string;
+            /** @description Whether it comes from Debian's security archive */
+            security: boolean;
+            /**
+             * Format: date-time
+             * @description When it was first seen waiting
+             */
+            seen: string;
+        };
+        MonitoringPoint: {
+            /**
+             * Format: double
+             * @description The average value over the step
+             */
+            avg: number;
+            /**
+             * Format: double
+             * @description The highest value over the step
+             */
+            max: number;
+            /**
+             * Format: double
+             * @description The lowest value over the step
+             */
+            min: number;
+            /**
+             * Format: int64
+             * @description When the step starts, in milliseconds since 1970
+             */
+            t: number;
+        };
+        MonitoringPulse: {
+            /**
+             * Format: date-time
+             * @description When it was recorded
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description Counts the pulses since the panel started
+             */
+            seq: number;
+        };
+        MonitoringRetentionSettings: {
+            /**
+             * Format: int64
+             * @description How many days of daily metrics are kept; for good when left out
+             */
+            dayDays?: number;
+            /**
+             * Format: int64
+             * @description How many days of hourly metrics are kept; 90 when left out
+             */
+            hourDays?: number;
+            /**
+             * Format: int64
+             * @description How many hours of per-minute metrics are kept; 48 when left out
+             */
+            minuteHours?: number;
+        };
+        MonitoringRobotsRule: {
+            /** @description The robots.txt served in custom mode */
+            content?: string;
+            /**
+             * @description site serves the site's own file, block-ai keeps AI crawlers out, block-all keeps every crawler out, custom serves its content
+             * @enum {string}
+             */
+            mode?: "" | "site" | "block-ai" | "block-all" | "custom";
+        };
+        MonitoringRuntimeInfo: {
+            /** @description Where osv.dev knows the package from */
+            ecosystem?: string;
+            /**
+             * @description The runtime's name
+             * @example php
+             */
+            name: string;
+            /** @description The package osv.dev knows it by */
+            package?: string;
+            /** @description Why osv.dev isn't asked about it, when it isn't */
+            reason?: string;
+            /** @description The runtime, by its name and line, such as php/8.4 */
+            ref: string;
+            /** @description The version installed */
+            version?: string;
+        };
+        MonitoringSecurityCheck: {
+            /** @description What couldn't be checked, and why */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Debian security updates among them
+             */
+            securityUpdates: number;
+            /**
+             * Format: int64
+             * @description Package updates waiting
+             */
+            updates: number;
+            /**
+             * Format: int64
+             * @description Known vulnerabilities in the runtimes sites use
+             */
+            vulnerabilities: number;
+        };
+        MonitoringSecurityEvent: {
+            /**
+             * Format: int64
+             * @description How many times it happened, for what is counted together
+             */
+            count?: number;
+            /**
+             * @description What it is: failed sign-ins to the panel, a lockout, a ban, an SSH sign-in, a firewall change, requests the web application firewall stopped, malware found, or an early warning
+             * @enum {string}
+             */
+            kind: "sign_in" | "lockout" | "ban" | "ssh" | "firewall" | "waf" | "malware" | "alert";
+            /** @description What happened, in English */
+            message: string;
+            /**
+             * @description How urgent it is
+             * @enum {string}
+             */
+            severity: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description The address it came from, when known */
+            source?: string;
+            /** @description The resource it is about */
+            subject?: string;
+            /**
+             * Format: date-time
+             * @description When it happened
+             */
+            time: string;
+        };
+        MonitoringSecurityReport: {
+            /** @description What happened that matters to security, newest first */
+            events: components["schemas"]["MonitoringSecurityEvent"][] | null;
+            /** @description The runtimes osv.dev is asked about, and those it can't be */
+            runtimes: components["schemas"]["MonitoringRuntimeInfo"][] | null;
+            /** @description Package updates waiting, security updates first */
+            updates: components["schemas"]["MonitoringPendingUpdate"][] | null;
+            /**
+             * Format: date-time
+             * @description When the updates were last listed
+             */
+            updatesChecked?: string;
+            /** @description Known vulnerabilities in the runtimes sites use */
+            vulnerabilities: components["schemas"]["MonitoringVulnerability"][] | null;
+            /**
+             * Format: date-time
+             * @description When osv.dev was last asked
+             */
+            vulnerabilitiesChecked?: string;
+            /** @description Why osv.dev couldn't be asked last time */
+            vulnerabilitiesError?: string;
+        };
+        MonitoringSecuritySettings: {
+            /** @description Don't look for Debian's security updates waiting to be installed */
+            noUpdates?: boolean;
+            /** @description Don't ask osv.dev about known vulnerabilities in the runtimes sites use */
+            noVulnerabilities?: boolean;
+        };
+        MonitoringSeriesInfo: {
+            /** @description What tells the metric's series apart, for modules' own metrics */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: date-time
+             * @description When it was last written
+             */
+            last: string;
+            /**
+             * @description The metric
+             * @example resource.memory
+             */
+            name: string;
+            /** @description The resource the series is about */
+            resource?: string;
+            /** @description Who may see it */
+            scope: components["schemas"]["Scope"];
+            /** @description What the series is about: a disk, a mount point, an interface, a resource's ID or a check's; the server when empty */
+            target?: string;
+        };
+        MonitoringSeriesList: {
+            /** @description The series the caller may see */
+            series: components["schemas"]["MonitoringSeriesInfo"][] | null;
+        };
+        MonitoringService: {
+            /** @description Its health checks */
+            checks: components["schemas"]["MonitoringServiceCheck"][] | null;
+            /**
+             * Format: double
+             * @description The CPU it took over the last minute, in percent of one CPU
+             */
+            cpu?: number;
+            /** @description The resources it needs working */
+            dependsOn?: string[] | null;
+            /** @description What the service's metrics are about: its resource's ID, or its unit or slice */
+            key: string;
+            /** @description The resource's kind */
+            kind?: string;
+            /**
+             * Format: double
+             * @description The memory it uses, in bytes
+             */
+            memory?: number;
+            /** @description The module that runs it; core for Racksail's own */
+            module: string;
+            /** @description What it is */
+            name: string;
+            /** @description The resource it runs for */
+            resource?: string;
+            /** @description Who it belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description ok, degraded when part of it fails, down, stopped, sleeping until a request wakes it, or unknown
+             * @enum {string}
+             */
+            state: "ok" | "degraded" | "down" | "stopped" | "sleeping" | "unknown";
+            /** @description Its systemd units */
+            units: components["schemas"]["MonitoringServiceUnit"][] | null;
+        };
+        MonitoringServiceCheck: {
+            /** @description Why the last run failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When it last ran
+             */
+            lastRun?: string;
+            /**
+             * Format: double
+             * @description How long the last answer took, in milliseconds
+             */
+            latencyMs?: number;
+            /** @description What the check confirms */
+            name: string;
+            /**
+             * @description up, down, or unknown until it first runs
+             * @enum {string}
+             */
+            state: "up" | "down" | "unknown";
+            /** @description What it checks */
+            target: string;
+            /** @description How it checks: http, tcp, tls, dns or unit */
+            type: string;
+        };
+        MonitoringServiceList: {
+            /** @description What runs, as far as the caller may see */
+            services: components["schemas"]["MonitoringService"][] | null;
+        };
+        MonitoringServiceUnit: {
+            /** @description active, inactive, failed, activating, deactivating or reloading */
+            activeState: string;
+            /**
+             * @description The unit
+             * @example racksail-site-shop.service
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description How many times systemd restarted it
+             */
+            restarts?: number;
+            /**
+             * Format: date-time
+             * @description When it last became active
+             */
+            since?: string;
+            /** @description What systemd says it is doing, such as running or listening */
+            subState?: string;
+        };
+        /** @description Monitoring settings: How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. */
+        MonitoringSettings: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the monitoring settings should be: its settings */
+            spec: components["schemas"]["MonitoringSettingsSpec"];
+            /** @description What Racksail last saw of the monitoring settings, as its reconciler reports */
+            status?: components["schemas"]["MonitoringSettingsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new monitoring settings. */
+        MonitoringSettingsCreateRequest: {
+            /** @description An ID chosen up front, starting with monset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: export.otel.headers */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new monitoring settings's settings */
+            spec: components["schemas"]["MonitoringSettingsSpec"];
+        };
+        /** @description One page of settings. */
+        MonitoringSettingsList: {
+            /** @description The settings on this page */
+            items: components["schemas"]["MonitoringSettings"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MonitoringSettingsSpec: {
+            /** @description How visitors of sites are counted */
+            analytics?: components["schemas"]["MonitoringAnalyticsSettings"];
+            /** @description Where metrics are sent besides the panel */
+            export?: components["schemas"]["MonitoringExportSettings"];
+            /** @description How much and how long the journals and access logs keep */
+            logs?: components["schemas"]["MonitoringLogSettings"];
+            /** @description How long metrics are kept at each resolution */
+            retention?: components["schemas"]["MonitoringRetentionSettings"];
+            /** @description Which security checks run */
+            security?: components["schemas"]["MonitoringSecuritySettings"];
+            /** @description Which early warnings are raised, and when */
+            warnings?: components["schemas"]["MonitoringWarningSettings"];
+        };
+        MonitoringSettingsStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description How sending metrics to OpenTelemetry goes */
+            export?: components["schemas"]["MonitoringExportStatus"];
+            /** @description The accounts' journal namespaces whose retention Racksail sets */
+            journals?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a monitoring settings. */
+        MonitoringSettingsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: export.otel.headers */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The monitoring settings's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MonitoringSettingsSpec"];
+        };
+        /** @description Site analytics: Visitor analytics for one site: who visits it, counted once a day each by a hash of their address and browser with a salt that changes every day, which pages they look at, where they come from, which countries they are in and what devices they use. They come from the edge's access log, with no tracking script and no cookie. An account's sites have them when its hosting plan includes analytics. Deleting it stops counting and forgets what was counted of the site's visitors; requests, bandwidth, response times and bots are recorded for every site either way. */
+        MonitoringSiteAnalytics: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the site analytics should be: its settings */
+            spec: components["schemas"]["MonitoringSiteAnalyticsSpec"];
+            /** @description What Racksail last saw of the site analytics, as its reconciler reports */
+            status?: components["schemas"]["MonitoringSiteAnalyticsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new site analytics. */
+        MonitoringSiteAnalyticsCreateRequest: {
+            /** @description An ID chosen up front, starting with monsa_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new site analytics's settings */
+            spec: components["schemas"]["MonitoringSiteAnalyticsSpec"];
+        };
+        /** @description One page of site analytics. */
+        MonitoringSiteAnalyticsList: {
+            /** @description The site analytics on this page */
+            items: components["schemas"]["MonitoringSiteAnalytics"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MonitoringSiteAnalyticsSpec: {
+            /**
+             * @description Addresses or networks whose visits to this site aren't counted, such as the site owner's office
+             * @example [
+             *       "198.51.100.0/24"
+             *     ]
+             */
+            ignore?: string[] | null;
+            /** @description The site whose visitors are counted */
+            site: string;
+        };
+        MonitoringSiteAnalyticsStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: date-time
+             * @description Since when the site's visitors are counted
+             */
+            since?: string;
+        };
+        /** @description New settings for a site analytics. */
+        MonitoringSiteAnalyticsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The site analytics's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MonitoringSiteAnalyticsSpec"];
+        };
+        MonitoringSiteBots: {
+            /** @description The bots that asked the most */
+            bots: components["schemas"]["MonitoringBotTraffic"][] | null;
+            /** @description Requests by class of client */
+            classes: components["schemas"]["MonitoringBotTraffic"][] | null;
+            /**
+             * Format: date-time
+             * @description Where the range starts
+             */
+            from: string;
+            /**
+             * Format: int64
+             * @description The site's revision, to change its rules against
+             */
+            revision: number;
+            /** @description What the site's robots.txt is now */
+            robots: components["schemas"]["MonitoringRobotsRule"];
+            /** @description What the edge does with each class of bot now */
+            rules: components["schemas"]["MonitoringBotRules"];
+            /** @description Requests by class of client, by day */
+            series: components["schemas"]["MonitoringBotPoint"][] | null;
+            /** @description The site */
+            site: string;
+            /**
+             * Format: date-time
+             * @description Where the range ends
+             */
+            to: string;
+        };
+        MonitoringSystemOverview: {
+            /**
+             * Format: double
+             * @description The share of CPU time spent working over the last minute, in percent
+             */
+            cpu?: number;
+            /**
+             * Format: int64
+             * @description How many CPUs the server has
+             */
+            cpus: number;
+            /** @description Every filesystem with its use */
+            filesystems: components["schemas"]["MonitoringFilesystemOverview"][] | null;
+            /**
+             * Format: double
+             * @description The run queue averaged over a minute
+             */
+            load?: number;
+            /**
+             * Format: double
+             * @description The share of memory in use, in percent
+             */
+            memoryPercent?: number;
+            /**
+             * Format: int64
+             * @description How much memory the server has, in bytes
+             */
+            memoryTotal: number;
+            /**
+             * Format: double
+             * @description Memory in use, in bytes
+             */
+            memoryUsed?: number;
+            /**
+             * Format: double
+             * @description Swap in use, in bytes
+             */
+            swap?: number;
+            /**
+             * Format: double
+             * @description How long the server has been up, in seconds
+             */
+            uptime: number;
+        };
+        MonitoringTestOutput: {
+            /** @description The channels a test notification was queued for */
+            channels: string[] | null;
+        };
+        MonitoringTopUser: {
+            /**
+             * Format: double
+             * @description The CPU it took over the last minute, in percent of one CPU
+             */
+            cpu: number;
+            /** @description What its metrics are about */
+            key: string;
+            /** @description Its kind */
+            kind?: string;
+            /**
+             * Format: double
+             * @description The memory it uses, in bytes
+             */
+            memory: number;
+            /** @description What it is */
+            name: string;
+            /** @description The resource */
+            resource?: string;
+            /** @description Who it belongs to */
+            scope: components["schemas"]["Scope"];
+        };
+        MonitoringUptime: {
+            /**
+             * Format: double
+             * @description Over the last 24 hours, in percent
+             */
+            day?: number;
+            /**
+             * Format: double
+             * @description Over the last 30 days, in percent
+             */
+            month?: number;
+            /**
+             * Format: double
+             * @description Over the last 7 days, in percent
+             */
+            week?: number;
+        };
+        MonitoringVulnerability: {
+            /** @description Its other IDs, such as its CVE */
+            aliases?: string[] | null;
+            /** @description Where osv.dev knows the package from, such as Bitnami or Debian:13 */
+            ecosystem: string;
+            /** @description The first version that fixes it, when osv.dev says */
+            fixed?: string;
+            /**
+             * @description The vulnerability's ID at osv.dev
+             * @example CVE-2026-1234
+             */
+            id: string;
+            /** @description The package osv.dev knows the runtime by */
+            package: string;
+            /** @description The runtime it is in, by its name and line, such as php/8.4 */
+            runtime: string;
+            /**
+             * Format: date-time
+             * @description When it was first found
+             */
+            seen: string;
+            /** @description How severe it is, as its advisory rates it, such as HIGH or a CVSS vector */
+            severity?: string;
+            /** @description What it is */
+            summary?: string;
+            /** @description The version installed */
+            version: string;
+        };
+        MonitoringWarning: {
+            /**
+             * Format: date-time
+             * @description When it stopped holding
+             */
+            cleared?: string;
+            /** @description For a disk filling up, when it is forecast to be full */
+            forecast?: components["schemas"]["MonitoringForecast"];
+            /** @description The warning's ID, the same while it holds */
+            id: string;
+            /**
+             * @description What it warns about
+             * @enum {string}
+             */
+            kind: "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume";
+            /** @description What was found and what to do, in English */
+            message: string;
+            /** @description The resource it is about */
+            resource?: string;
+            /** @description Who may see it */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How urgent it is
+             * @enum {string}
+             */
+            severity: "info" | "notice" | "warning" | "error" | "critical";
+            /**
+             * Format: date-time
+             * @description When it was first raised
+             */
+            since: string;
+            /** @description What it is about: a mount point, a resource's ID or a unit */
+            target?: string;
+            /** @description What it warns about, in English */
+            title: string;
+            /**
+             * Format: date-time
+             * @description When it was last found to hold
+             */
+            updated: string;
+            /** @description The figures it was raised on, by name */
+            values?: {
+                [key: string]: number;
+            };
+        };
+        MonitoringWarningList: {
+            /** @description The early warnings that hold, and those that cleared in the last week */
+            warnings: components["schemas"]["MonitoringWarning"][] | null;
+        };
+        MonitoringWarningSettings: {
+            /**
+             * Format: int64
+             * @description Warn when a disk is forecast to fill up within this many days; 7 when left out
+             */
+            diskDays?: number;
+            /**
+             * Format: int64
+             * @description How many times a site's usual rate of server errors counts as a spike; 5 when left out
+             */
+            errorFactor?: number;
+            /**
+             * Format: int64
+             * @description How many failed sign-ins in ten minutes count as an attack; 30 when left out
+             */
+            loginFailures?: number;
+            /**
+             * Format: int64
+             * @description How many times the usual volume of outgoing mail counts as sudden; 4 when left out
+             */
+            mailFactor?: number;
+            /** @description Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume */
+            off?: string[] | null;
         };
         MyPreferences: {
             /** @description Send notifications to my email address */
@@ -46897,6 +49411,1811 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SoftwareOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringAlertRules: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, condition, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose condition.type is this value */
+                condition?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of alert rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringAlertRuleList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMonitoringAlertRule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringAlertRuleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringAlertRule: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The alert rule's ID, which starts with monalert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alert rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringAlertRule"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMonitoringAlertRule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The alert rule's ID, which starts with monalert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringAlertRuleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMonitoringAlertRule: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the alert rule since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The alert rule's ID, which starts with monalert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the alert rule from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    testMonitoringAlertRule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The alert rule's ID, which starts with monalert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringAlertRuleHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The alert rule's ID, which starts with monalert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringAlerts: {
+        parameters: {
+            query?: {
+                /** @description How many days of history; 7 when left out */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringAlertsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringChecks: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, type, resource, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Only those whose resource is this value */
+                resource?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of checks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringCheckList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMonitoringCheck: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringCheckCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringCheck: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The check's ID, which starts with moncheck_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMonitoringCheck: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The check's ID, which starts with moncheck_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringCheckUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMonitoringCheck: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the check since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The check's ID, which starts with moncheck_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the check from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runMonitoringCheck: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The check's ID, which starts with moncheck_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringCheckHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The check's ID, which starts with moncheck_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readMonitoringLogs: {
+        parameters: {
+            query?: {
+                /** @description An account whose journal to read; the server's own when left out */
+                account?: string;
+                /** @description Only these units' lines, separated by commas */
+                unit?: string[] | null;
+                /** @description Only lines at least this serious */
+                level?: "" | "emergency" | "alert" | "critical" | "error" | "warning" | "notice" | "info" | "debug";
+                /** @description Only lines that contain this text, ignoring case */
+                grep?: string;
+                /** @description Only lines from this time on */
+                since?: string;
+                /** @description Only lines before this time */
+                until?: string;
+                /** @description Carry on after this line's cursor */
+                after?: string;
+                /** @description How many lines; 200 when left out */
+                limit?: number;
+                /** @description The newest lines first */
+                newest?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringLogPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamMonitoringLogs: {
+        parameters: {
+            query?: {
+                /** @description An account whose journal to read; the server's own when left out */
+                account?: string;
+                /** @description Only these units' lines, separated by commas */
+                unit?: string[] | null;
+                /** @description Only lines at least this serious */
+                level?: "" | "emergency" | "alert" | "critical" | "error" | "warning" | "notice" | "info" | "debug";
+                /** @description Only lines that contain this text, ignoring case */
+                grep?: string;
+                /** @description Only lines from this time on */
+                since?: string;
+                /** @description Only lines before this time */
+                until?: string;
+            };
+            header?: {
+                /** @description The last line the client got, to resume after it */
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one line of the journal per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description The line */
+                        data: components["schemas"]["MonitoringLogLine"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "line";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringMetricsCatalog"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringPrometheus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The metrics in the Prometheus text format, version 0.0.4 */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    queryMonitoringMetrics: {
+        parameters: {
+            query?: {
+                /** @description Where the range starts; a day before its end when left out */
+                from?: string;
+                /** @description Where the range ends; now when left out */
+                to?: string;
+                /** @description The metrics to chart, separated by commas */
+                name?: string[] | null;
+                /** @description What the series are about: a resource's ID, a mount point, a disk, an interface or a check's ID; the server when left out */
+                target?: string;
+                /** @description How many seconds each point sums up; chosen for about 300 points when left out */
+                step?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringChart"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringSecurity: {
+        parameters: {
+            query?: {
+                /** @description How many days of security events; 7 when left out */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSecurityReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkMonitoringSecurity: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the last checks found, without looking again, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSecurityCheck"];
+                };
+            };
+            /** @description What the checks found just now */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSecurityCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringSeries: {
+        parameters: {
+            query?: {
+                /** @description Only the series about this: a resource's ID, a mount point, a disk, an interface or a check's ID */
+                target?: string;
+                /** @description Only the series about this resource */
+                resource?: string;
+                /** @description Only metrics whose names start with this, such as system. or resource. */
+                prefix?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSeriesList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringServices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringServiceList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringSettings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSettingsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMonitoringSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringSettingsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringSettings: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The monitoring settings's ID, which starts with monset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The monitoring settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSettings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMonitoringSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The monitoring settings's ID, which starts with monset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMonitoringSettings: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the monitoring settings since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The monitoring settings's ID, which starts with monset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the monitoring settings from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringSettingsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The monitoring settings's ID, which starts with monset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringSiteAnalytics: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of site analytics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSiteAnalyticsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMonitoringSiteAnalytics: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringSiteAnalyticsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringSiteAnalytics: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The site analytics's ID, which starts with monsa_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The site analytics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSiteAnalytics"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMonitoringSiteAnalytics: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site analytics's ID, which starts with monsa_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringSiteAnalyticsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMonitoringSiteAnalytics: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the site analytics since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site analytics's ID, which starts with monsa_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the site analytics from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringSiteAnalyticsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site analytics's ID, which starts with monsa_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchMonitoringSiteAccess: {
+        parameters: {
+            query?: {
+                /** @description Where the range starts; a day before its end when left out */
+                from?: string;
+                /** @description Where the range ends; now when left out */
+                to?: string;
+                /** @description Only entries whose path, host, address, referrer or user agent contain this, ignoring case */
+                grep?: string;
+                /** @description Only answers of one class, 1 to 5 for 1xx to 5xx, or one status */
+                status?: number;
+                /** @description How many entries; 200 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringAccessSearch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringSiteReport: {
+        parameters: {
+            query?: {
+                /** @description Where the range starts; a day before its end when left out */
+                from?: string;
+                /** @description Where the range ends; now when left out */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringAnalyticsReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMonitoringSiteBots: {
+        parameters: {
+            query?: {
+                /** @description Where the range starts; a day before its end when left out */
+                from?: string;
+                /** @description Where the range ends; now when left out */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSiteBots"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setMonitoringSiteBots: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringBotsChange"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the site's settings */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamMonitoring: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The last pulse the client got; a newer one is sent at once */
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one pulse per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description The pulse */
+                        data: components["schemas"]["MonitoringPulse"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "pulse";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMonitoringWarnings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringWarningList"];
                 };
             };
             /** @description Error */
