@@ -24,6 +24,7 @@ const one = (base: string) => (id: string) => `${base}/${encodeURIComponent(id)}
 export const paths = {
   overview: "/home",
   sensorReadings: "/home/sensor-readings",
+  signIn: "/home/sign-in",
   ups: "/home/ups",
   vpns: "/home/vpns",
   peers: "/home/vpn-peers",

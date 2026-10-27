@@ -28,6 +28,7 @@ import screensOwn from "./messages/screens/en.json";
 import Overview from "./overview";
 import Peer from "./peer";
 import Sensors from "./sensors";
+import SignIn from "./sign-in";
 import UPS from "./ups";
 import Peers from "./vpn-peers";
 
@@ -633,6 +634,91 @@ describe("who may use an app", () => {
     expect(screen.getByText("No access")).toBeInTheDocument();
     expect(screen.getByText("Through their role")).toBeInTheDocument();
     expect(screen.getByText(/home.sso_app.use/)).toBeInTheDocument();
+  });
+});
+
+describe("app sign-in", () => {
+  it("lists the apps behind sign-in and those that sign in with Racksail, with how to add each", async () => {
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/sso-apps": () =>
+        json({
+          items: [
+            resource(
+              "ssoapp_01",
+              "home.sso_app",
+              { name: "Home Assistant", upstream: "192.168.1.20:8123", host: "ha.example.com" },
+              { phase: "ready", url: "https://ha.example.com/", host: "ha.example.com" },
+            ),
+          ],
+        }),
+      "GET /api/v1/home/oidc-clients": () =>
+        json({
+          items: [
+            resource(
+              "oidc_01",
+              "home.oidc_client",
+              {
+                name: "Nextcloud",
+                clientId: "nextcloud",
+                redirectUris: ["https://cloud.example.com/apps/user_oidc/code"],
+              },
+              { phase: "ready" },
+            ),
+            resource(
+              "oidc_02",
+              "home.oidc_client",
+              { name: "Phone app", clientId: "phone-app", public: true, redirectUris: ["app:/cb"] },
+              { phase: "pending" },
+            ),
+          ],
+        }),
+      "GET /api/v1/home/oidc-provider": () =>
+        json({
+          issuer: "https://panel.example.com/api/v1/home/oidc",
+          discovery: "https://panel.example.com/api/v1/home/oidc/.well-known/openid-configuration",
+          authorization: "https://panel.example.com/api/v1/home/oidc/authorize",
+          token: "https://panel.example.com/api/v1/home/oidc/oauth/token",
+          userinfo: "https://panel.example.com/api/v1/home/oidc/userinfo",
+          keys: "https://panel.example.com/api/v1/home/oidc/keys",
+          endSession: "https://panel.example.com/api/v1/home/oidc/end_session",
+          scopes: ["openid", "profile", "email", "groups"],
+        }),
+    });
+    renderPart(SignIn, {}, api);
+    expect(await screen.findByRole("link", { name: "Home Assistant" })).toHaveAttribute(
+      "href",
+      "/home/sso-apps/ssoapp_01",
+    );
+    expect(screen.getByRole("link", { name: "https://ha.example.com/" })).toBeInTheDocument();
+    expect(screen.getByText("192.168.1.20:8123")).toBeInTheDocument();
+    expect(await screen.findByText("nextcloud")).toBeInTheDocument();
+    expect(screen.getByText("Its client secret")).toBeInTheDocument();
+    expect(screen.getByText("PKCE, without a secret")).toBeInTheDocument();
+    expect(
+      await screen.findByText("https://panel.example.com/api/v1/home/oidc"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Put an app behind sign-in" })).toHaveAttribute(
+      "href",
+      "/home/sso-apps/new",
+    );
+    expect(screen.getByRole("link", { name: "Add an app" })).toHaveAttribute(
+      "href",
+      "/home/oidc-clients/new",
+    );
+  });
+
+  it("says what to do while no app is set up", async () => {
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/sso-apps": () => json({ items: [] }),
+      "GET /api/v1/home/oidc-clients": () => json({ items: [] }),
+      "GET /api/v1/home/oidc-provider": () =>
+        json({ issuer: "https://localhost/api/v1/home/oidc", scopes: [] }),
+    });
+    renderPart(SignIn, {}, api);
+    expect(await screen.findByText("No app is behind sign-in yet")).toBeInTheDocument();
+    expect(await screen.findByText("No app signs in with Racksail yet")).toBeInTheDocument();
   });
 });
 

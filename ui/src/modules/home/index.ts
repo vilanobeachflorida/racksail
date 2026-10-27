@@ -75,7 +75,7 @@ export default defineModule({
       id: "apps",
       label: m("home.nav.apps"),
       icon: AppWindow,
-      to: "/sso-apps",
+      to: "/sign-in",
       order: 8,
       permission: "home.sso_app.read",
     },
@@ -83,6 +83,7 @@ export default defineModule({
   routes: [
     { path: "/", title: m("home.overview.title"), screen: () => import("./overview") },
     { path: "/sensor-readings", title: m("home.sensors.title"), screen: () => import("./sensors") },
+    { path: "/sign-in", title: m("home.signIn.title"), screen: () => import("./sign-in") },
   ],
   homeCards: [
     {

@@ -402,12 +402,18 @@ function AppsSection({
   pending: boolean;
 }) {
   const intl = useIntl();
+  const allowed = usePermission();
   return (
     <Section
       id="home-apps"
       title={intl.formatMessage(m("home.overview.apps"))}
       icon={AppWindow}
-      to={paths.apps}
+      to={paths.signIn}
+      add={
+        allowed("home.sso_app.create")
+          ? { label: intl.formatMessage(m("home.overview.addApp")), to: `${paths.apps}/new` }
+          : undefined
+      }
     >
       {pending ? <Skeleton className="h-10 w-full" /> : null}
       {!pending && apps.length === 0 && clients.length === 0 ? (
