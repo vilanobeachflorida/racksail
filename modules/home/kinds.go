@@ -94,6 +94,7 @@ var UPS = store.Define[UPSSpec, UPSStatus](store.KindInfo{
 			Description: "Starts the shutdown a low battery would: machines watching the UPS through this server shut down, then this server, and the UPS turns its outlets off a little later. " +
 				"Use it before a long power cut. The server stays off until the power comes back.",
 			Risk: store.RiskCritical, Destructive: true, Past: "server_shut_down",
+			ChangeTitle: "Shut the server down for a UPS",
 		},
 	},
 	UI: store.UIHints{
@@ -351,6 +352,7 @@ var WakeDevice = store.Define[WakeDeviceSpec, WakeDeviceStatus](store.KindInfo{
 		Name: "wake", Title: "Wake up", Summary: "Wake the machine up",
 		Description: "Sends the machine's Wake-on-LAN magic packet as a broadcast on its network, three times a moment apart, as network cards can miss one. It changes no settings.",
 		Risk:        store.RiskLow, Past: "woken", Output: WakeOutput{},
+		ChangeTitle: "Wake a machine up",
 	}},
 	UI: store.UIHints{
 		Icon: "power", TitleField: "name", SubtitleField: "mac",
@@ -410,6 +412,7 @@ var DynamicDNS = store.Define[DynamicDNSSpec, DynamicDNSStatus](store.KindInfo{
 		Name: "check", Title: "Check now", Summary: "Check the public address now",
 		Description: "Asks what address the internet sees this server at and updates the name's records when it changed, without waiting for the next check.",
 		Risk:        store.RiskLow, Past: "checked", Output: CheckOutput{},
+		ChangeTitle: "Check a dynamic DNS name's address",
 	}},
 	UI: store.UIHints{
 		Icon: "refresh-cw", TitleField: "name", SubtitleField: "ipv4",
