@@ -155,6 +155,12 @@ func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.I
 	return p, nil
 }
 
+// changing reports whether a reconcile carries out what the one before it
+// didn't: a new generation, a delete, or one whose apply failed.
+func changing(st store.Status, generation int64, deleted bool) bool {
+	return deleted || st.ObservedGeneration != generation || st.Phase != store.PhaseReady
+}
+
 // rebuilt brings the statuses of zones whose files were published again
 // for a change beyond their own, such as other name servers, secondaries
 // or settings, in line with what their files hold now: the name servers
@@ -206,8 +212,12 @@ func (m *Module) rebuilt(ctx context.Context, list []*built) {
 
 // republishElsewhere has the primary zones placed on other servers than
 // server published again, by their own reconciles on their servers, for a
-// change that reaches every zone.
-func (m *Module) republishElsewhere(ctx context.Context, rd store.Reader, server store.ID, reason string) error {
+// change that reaches every zone. A reconcile that carries out nothing new,
+// as the resync's, leaves them to their own resync.
+func (m *Module) republishElsewhere(ctx context.Context, rd store.Reader, server store.ID, changed bool, reason string) error {
+	if !changed {
+		return nil
+	}
 	zones, err := allZones(ctx, rd)
 	if err != nil {
 		return err
@@ -621,7 +631,8 @@ func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request,
 		return st, err
 	}
 	r.m.rebuilt(ctx, builds)
-	if err := r.m.republishElsewhere(ctx, req.Read, req.Resource.Server, "The name servers it names changed."); err != nil || obj.Deleted() {
+	changed := changing(obj.Status.Status, obj.Generation, obj.Deleted())
+	if err := r.m.republishElsewhere(ctx, req.Read, req.Resource.Server, changed, "The name servers it names changed."); err != nil || obj.Deleted() {
 		return st, err
 	}
 	env, err := r.m.environment(ctx, req.Read, req.Facts)
@@ -717,7 +728,8 @@ func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, _
 	r.m.rebuilt(ctx, builds)
 	// The zones' own servers tell the secondary about them, and those it
 	// stopped copying name it no longer.
-	if err := r.m.republishElsewhere(ctx, req.Read, req.Resource.Server, "Its secondaries changed, which its server tells them about."); err != nil {
+	changed := changing(obj.Status.Status, obj.Generation, obj.Deleted())
+	if err := r.m.republishElsewhere(ctx, req.Read, req.Resource.Server, changed, "Its secondaries changed, which its server tells them about."); err != nil {
 		return st, err
 	}
 	zones, err := allZones(ctx, req.Read)
@@ -825,7 +837,8 @@ func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, _ 
 		return st, err
 	}
 	r.m.rebuilt(ctx, builds)
-	if err := r.m.republishElsewhere(ctx, req.Read, "", "The server's DNS settings changed."); err != nil || obj.Deleted() {
+	changed := changing(obj.Status.Status, obj.Generation, obj.Deleted())
+	if err := r.m.republishElsewhere(ctx, req.Read, "", changed, "The server's DNS settings changed."); err != nil || obj.Deleted() {
 		return st, err
 	}
 	env, err := r.m.environment(ctx, req.Read, req.Facts)

@@ -94,3 +94,26 @@ func TestPublishingEveryZoneReadsTheOthersOnce(t *testing.T) {
 		}
 	}
 }
+
+// Zones on other servers are published again for a change being carried
+// out, not at every resync of the name servers, secondaries or settings.
+func TestWhatReachesZonesOnOtherServers(t *testing.T) {
+	ready := store.Status{Phase: store.PhaseReady, ObservedGeneration: 3}
+	for _, c := range []struct {
+		what       string
+		st         store.Status
+		generation int64
+		deleted    bool
+		want       bool
+	}{
+		{"the resync", ready, 3, false, false},
+		{"a new generation", ready, 4, false, true},
+		{"a delete", ready, 3, true, true},
+		{"a retry of a failed apply", store.Status{Phase: store.PhaseFailed, ObservedGeneration: 3}, 3, false, true},
+		{"the first reconcile", store.Status{}, 1, false, true},
+	} {
+		if got := changing(c.st, c.generation, c.deleted); got != c.want {
+			t.Errorf("%s: changing is %v", c.what, got)
+		}
+	}
+}
