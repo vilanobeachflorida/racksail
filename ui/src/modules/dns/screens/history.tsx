@@ -112,7 +112,9 @@ export function ZoneHistory({ zone }: { zone: Zone }) {
                     <TableHead scope="col">{intl.formatMessage(m("dns.history.when"))}</TableHead>
                     <TableHead scope="col">{intl.formatMessage(m("dns.history.state"))}</TableHead>
                     <TableHead scope="col" className="text-end">
-                      <span className="sr-only">{intl.formatMessage(m("dns.records.actions"))}</span>
+                      <span className="sr-only">
+                        {intl.formatMessage(m("dns.records.actions"))}
+                      </span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
