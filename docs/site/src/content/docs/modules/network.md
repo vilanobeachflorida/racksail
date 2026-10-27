@@ -110,7 +110,7 @@ The firewall is nftables, in a table of its own, `inet racksail`. It drops incom
 | Forwards | Ports of the server's addresses sent on to a VM or container behind NAT. What VMs and containers send to the same port elsewhere goes where it was going. |
 | Log drops | Logs what is dropped, a few lines a minute at most. |
 
-Forwarded traffic passes the same deny list, bans, countries, rate limits and rules as traffic for the server itself, which see the port and address it arrived for.
+Forwarded traffic passes the same deny list, bans, countries, rate limits and rules as traffic for the server itself, which see the port and address it arrived for. What a container engine running beside Racksail forwards into a container, as Docker Engine does for an app's published port, is held to the networks the port's opening names too, as the server's own ports are.
 
 A change that would shut out the address you are connected from is refused: denying it or a network it is in, a rule that drops it, blocking the country it is in, and banning it by hand. Make it from somewhere else, or leave that address out. Blocking a country before the country lists are downloaded is refused too, since the panel can't yet tell where you are.
 

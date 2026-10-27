@@ -13,6 +13,8 @@ The server's own apps run in **Docker Engine**, or in **Podman** when you choose
 
 An account's apps always run in the account's own **rootless Podman**, as the account's user, inside the account's slice, so they share the account's CPU and memory limits and never see other accounts' containers. It is set up the first time the account runs a container. An account's apps can't have the server's graphics, its devices, every privilege or the server's own network, and they mount directories of the account only.
 
+On a server that sells hosting with the **Hosting business** module, an account runs apps and stacks only while its hosting plan includes container images. Installing an app or a stack for an account whose plan leaves them out is refused, and so is starting one that is stopped, whether with **Start** or by changing its settings. What an account ran before it moved to such a plan keeps running, and its settings can still change, until someone stops it. No plan holds back an account without hosting, nor any account of a server without the Hosting business module.
+
 ## Installing an app
 
 **Install an app** offers three ways in. In each, **Owner** says whose app it is: the server's, or one of the accounts you can manage.
@@ -21,7 +23,7 @@ An account's apps always run in the account's own **rootless Podman**, as the ac
 
 Name the image and its tag, such as `jellyfin/jellyfin:10.10` or `ghcr.io/home-assistant/home-assistant:stable`; the app's name is suggested from it. The name names the container and the app's data directory, so it can't change later. Then add what the app needs:
 
-- **Ports** it publishes on the server. **Open in the firewall** lets other devices reach a port; the API also takes the networks to let in, such as `192.168.1.0/24`. A port that isn't open is published on the server's loopback address only, for the server itself, as [Ports and the firewall](#ports-and-the-firewall) explains. An account's apps and stacks publish ports from 57000 to 61999, a range nothing else on the server hands out, so one account can't take a port that sites, the server's services, accounts' database servers or another account's apps are reached at.
+- **Ports** it publishes on the server. **Open in the firewall** lets other devices reach a port: everyone, or only the networks you name beside it, such as `192.168.1.0/24, 10.8.0.0/24`. A port that isn't open is published on the server's loopback address only, for the server itself, as [Ports and the firewall](#ports-and-the-firewall) explains. An account's apps and stacks publish ports from 57000 to 61999, a range nothing else on the server hands out, so one account can't take a port that sites, the server's services, accounts' database servers or another account's apps are reached at.
 - **Volumes**. **App data** is a directory kept in the app's data directory and backed up with it, unless it is left out of backups, as for caches. A **server directory** mounts a path below `/srv/racksail` or on a data disk under `/mnt/racksail`, such as a media library, read-only if you like. **Memory** is a tmpfs that is gone when the app stops. A **file share** mounts one of the Shares module's shares while that module is on, wherever the share's data is; an account's apps mount the account's own shares.
 - **Environment variables**, one `NAME=value` per line, and **secret variables** for passwords and API keys, which are kept as secrets, never shown again and left out of change previews.
 - Its **web interface**: the port it listens on inside the container, and whether to publish it, as below.
@@ -36,7 +38,7 @@ Paste a template from `/boot/config/plugins/dockerMan/templates-user` on an Unra
 
 ### From a compose file
 
-**From a compose file** makes a compose stack: paste the file, add the values for the `${NAME}` variables it refers to, and **Check the file**. The panel reads it as the stack would run it and lists its services, their images, ports and mounts, and what the stack does without, such as `build:`, which needs images that already exist. Named volumes and relative paths become directories in the stack's data directory, so backups cover them. Choose which services' web interfaces to publish and which published ports to open in the firewall. A port the file publishes on one address, such as `127.0.0.1:9000:9000`, stays there, and one on the loopback address is the server's alone, so there's nothing to open.
+**From a compose file** makes a compose stack: paste the file, add the values for the `${NAME}` variables it refers to, and **Check the file**. The panel reads it as the stack would run it and lists its services, their images, ports and mounts, and what the stack does without, such as `build:`, which needs images that already exist. Named volumes and relative paths become directories in the stack's data directory, so backups cover them. Choose which services' web interfaces to publish and which published ports to open in the firewall, to everyone or only the networks you name. A port the file publishes on one address, such as `127.0.0.1:9000:9000`, stays there, and one on the loopback address is the server's alone, so there's nothing to open.
 
 The stack's data directory is the compose file's directory, so what a file keeps next to it lives there:
 
@@ -80,10 +82,12 @@ Networks can have IPv6 ranges too, and the default network gets IPv6 when the en
 
 The server's engine forwards what reaches a published port into the container itself, so a published port is reachable wherever its address is, and the firewall is what decides who reaches it:
 
-- A port that is **open in the firewall** is published on the address you choose, every one of the server's when you choose none, and the firewall lets others reach it there.
+- A port that is **open in the firewall** is published on the address you choose, every one of the server's when you choose none, and the firewall lets everyone in, or only the networks you name. It holds what the engine forwards to those networks too, so a media server's port opened to `192.168.1.0/24` answers the devices of your LAN and nobody on the internet. The server's deny list and bans still keep out whoever they name, and its allow list lets in whoever it names.
 - A port that isn't open is published on the server's loopback address, `127.0.0.1`, so only the server itself reaches it, such as a site's code, a backup job or an SSH tunnel, whatever the firewall says.
 
-Containers on a bridge reach other networks through the server, which hides them behind its own address, and the firewall lets their traffic out and the answers back in. An account's apps run in its rootless Podman, which publishes their ports as the account's user, and those ports are let in like any of the server's own.
+Containers on a bridge reach other networks through the server, which hides them behind its own address, and the firewall lets their traffic out and the answers back in. An account's apps run in its rootless Podman, which publishes their ports as the account's user, and the firewall opens them, to everyone or only the networks you name, on the addresses the account is reached at: its own dedicated addresses, or the server's shared ones.
+
+An app with an address of its own on the LAN, on a macvlan or ipvlan network, is reached at that address without passing the server's firewall, so its own settings decide who may use it.
 
 ## Web interfaces
 
@@ -117,7 +121,7 @@ Choose an app in the list to open its screen. Its header says what it is doing a
 - **Settings**: the same settings as when it was installed, to change. Its name can't change. Secret variables are never shown: leave them empty to keep them, type them all again to replace them, or remove them. Changing the settings starts the container again with them, and its data stays. If someone else changes the app while you edit, the screen says so and starts you again from their settings rather than undo their change.
 - **History** and **Events**: every version of its settings, with undo, and what happened to it.
 
-A compose stack's screen has the same, with its services in the overview, a **Compose file** tab to edit the file, and **Settings** for its variables, secret variables, its private registry, the web interfaces of its services, the ports the firewall opens and its update policy. A stack whose file names a secret variable has to be given its value: a change that names one without setting it is refused, rather than running the stack with it empty.
+A compose stack's screen has the same, with its services and the ports the firewall opens in the overview, a **Compose file** tab to edit the file, and **Settings** for its variables, secret variables, its private registry, the web interfaces of its services, the ports the firewall opens and who they let in, and its update policy. A stack whose file names a secret variable has to be given its value: a change that names one without setting it is refused, rather than running the stack with it empty.
 
 An account's screen has an **Apps** tab with the apps and compose stacks the account runs in its own rootless Podman, and links to install more for it.
 
