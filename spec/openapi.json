@@ -2730,53 +2730,6 @@
         ],
         "type": "object"
       },
-      "ChmodInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "dirMode": {
-            "description": "The permission bits of folders inside, when recursive",
-            "format": "int32",
-            "maximum": 511,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "fileMode": {
-            "description": "The permission bits of files inside, when recursive",
-            "format": "int32",
-            "maximum": 511,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "mode": {
-            "description": "The permission bits, such as 420 for 0644",
-            "format": "int32",
-            "maximum": 511,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "paths": {
-            "description": "What to change",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "minItems": 1,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "recursive": {
-            "description": "Change what is inside folders too",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "paths",
-          "mode"
-        ],
-        "type": "object"
-      },
       "CloneInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2830,46 +2783,6 @@
         },
         "required": [
           "field"
-        ],
-        "type": "object"
-      },
-      "CompressInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "dest": {
-            "description": "The archive to make, within the account's files",
-            "maxLength": 4096,
-            "type": "string"
-          },
-          "dir": {
-            "description": "The folder the entries are in",
-            "maxLength": 4096,
-            "type": "string"
-          },
-          "format": {
-            "description": "The archive's format; zip when left out",
-            "enum": [
-              "zip",
-              "tar.gz",
-              "tar.zst",
-              "tar"
-            ],
-            "type": "string"
-          },
-          "names": {
-            "description": "The entries of the folder to compress; all of them when left out",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 10000,
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "dest"
         ],
         "type": "object"
       },
@@ -2990,33 +2903,6 @@
         "required": [
           "source",
           "summary"
-        ],
-        "type": "object"
-      },
-      "CopyInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "paths": {
-            "description": "What to copy, within the account's files",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "minItems": 1,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "to": {
-            "description": "The folder the copies go into; a name that is taken there gets a number",
-            "maxLength": 4096,
-            "type": "string"
-          }
-        },
-        "required": [
-          "paths",
-          "to"
         ],
         "type": "object"
       },
@@ -9278,30 +9164,6 @@
         ],
         "type": "object"
       },
-      "ExtractInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "archive": {
-            "description": "The archive to extract: zip, tar, tar.gz or tar.zst",
-            "maxLength": 4096,
-            "type": "string"
-          },
-          "dest": {
-            "description": "The folder it goes into, made when it isn't there",
-            "maxLength": 4096,
-            "type": "string"
-          },
-          "merge": {
-            "description": "Extract into a folder that isn't empty, replacing files with the same names",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "archive",
-          "dest"
-        ],
-        "type": "object"
-      },
       "Failure": {
         "additionalProperties": false,
         "properties": {
@@ -9544,6 +9406,53 @@
         ],
         "type": "object"
       },
+      "FilesChmodInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "dirMode": {
+            "description": "The permission bits of folders inside, when recursive",
+            "format": "int32",
+            "maximum": 511,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fileMode": {
+            "description": "The permission bits of files inside, when recursive",
+            "format": "int32",
+            "maximum": 511,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "description": "The permission bits, such as 420 for 0644",
+            "format": "int32",
+            "maximum": 511,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paths": {
+            "description": "What to change",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "recursive": {
+            "description": "Change what is inside folders too",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paths",
+          "mode"
+        ],
+        "type": "object"
+      },
       "FilesChmodResult": {
         "additionalProperties": false,
         "properties": {
@@ -9575,6 +9484,73 @@
         "required": [
           "count",
           "changed"
+        ],
+        "type": "object"
+      },
+      "FilesCompressInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "dest": {
+            "description": "The archive to make, within the account's files",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "dir": {
+            "description": "The folder the entries are in",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "format": {
+            "description": "The archive's format; zip when left out",
+            "enum": [
+              "zip",
+              "tar.gz",
+              "tar.zst",
+              "tar"
+            ],
+            "type": "string"
+          },
+          "names": {
+            "description": "The entries of the folder to compress; all of them when left out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dest"
+        ],
+        "type": "object"
+      },
+      "FilesCopyInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "What to copy, within the account's files",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "The folder the copies go into; a name that is taken there gets a number",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "paths",
+          "to"
         ],
         "type": "object"
       },
@@ -9783,6 +9759,30 @@
         ],
         "type": "object"
       },
+      "FilesExtractInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "description": "The archive to extract: zip, tar, tar.gz or tar.zst",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "dest": {
+            "description": "The folder it goes into, made when it isn't there",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "merge": {
+            "description": "Extract into a folder that isn't empty, replacing files with the same names",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archive",
+          "dest"
+        ],
+        "type": "object"
+      },
       "FilesFileText": {
         "additionalProperties": false,
         "properties": {
@@ -9831,6 +9831,20 @@
           "modTime",
           "content",
           "writable"
+        ],
+        "type": "object"
+      },
+      "FilesFolderInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The new folder, within the account's files",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
         ],
         "type": "object"
       },
@@ -10025,6 +10039,37 @@
         ],
         "type": "object"
       },
+      "FilesMoveInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "What to move, within the account's files",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "replace": {
+            "description": "Replace files with the same names there",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "The folder they go into",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "paths",
+          "to"
+        ],
+        "type": "object"
+      },
       "FilesMoved": {
         "additionalProperties": false,
         "properties": {
@@ -10042,6 +10087,90 @@
         "required": [
           "entries"
         ],
+        "type": "object"
+      },
+      "FilesOpenRootInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "cols": {
+            "description": "The terminal's width in columns; 80 when left out",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "The terminal's height in rows; 24 when left out",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "FilesOpenShellInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The account whose shell opens",
+            "type": "string"
+          },
+          "cols": {
+            "description": "The terminal's width in columns; 80 when left out",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dir": {
+            "description": "Where the shell starts, within the account's files; its folder when left out",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "rows": {
+            "description": "The terminal's height in rows; 24 when left out",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "type": "object"
+      },
+      "FilesRenameInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Its new name, in the same folder",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "description": "What to rename",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FilesRestoreInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "to": {
+            "description": "Where it goes back to; where it was when left out",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "FilesSFTPUserSpec": {
@@ -10194,6 +10323,35 @@
         "required": [
           "name",
           "publicKey"
+        ],
+        "type": "object"
+      },
+      "FilesSaveInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "What it holds now",
+            "maxLength": 16777216,
+            "type": "string"
+          },
+          "create": {
+            "description": "Make a new file, refusing one that is there",
+            "type": "boolean"
+          },
+          "expect": {
+            "description": "The SHA-256 of what the file held when it was opened; when it holds something else now, nothing is saved",
+            "pattern": "^([0-9a-f]{64})?$",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file, within the account's files",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
         ],
         "type": "object"
       },
@@ -10689,6 +10847,31 @@
         ],
         "type": "object"
       },
+      "FilesStartUploadInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Where the file goes, within the account's files",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "replace": {
+            "description": "Replace a file that is there",
+            "type": "boolean"
+          },
+          "size": {
+            "description": "The file's size, in bytes",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size"
+        ],
+        "type": "object"
+      },
       "FilesTerminalSession": {
         "additionalProperties": false,
         "properties": {
@@ -10860,6 +11043,27 @@
           "items",
           "bytes",
           "changed"
+        ],
+        "type": "object"
+      },
+      "FilesTrashInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "What to delete, within the account's files",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "paths"
         ],
         "type": "object"
       },
@@ -11180,20 +11384,6 @@
         },
         "required": [
           "fix"
-        ],
-        "type": "object"
-      },
-      "FolderInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "path": {
-            "description": "The new folder, within the account's files",
-            "maxLength": 4096,
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
         ],
         "type": "object"
       },
@@ -22117,37 +22307,6 @@
         ],
         "type": "object"
       },
-      "MoveInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "paths": {
-            "description": "What to move, within the account's files",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "minItems": 1,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "replace": {
-            "description": "Replace files with the same names there",
-            "type": "boolean"
-          },
-          "to": {
-            "description": "The folder they go into",
-            "maxLength": 4096,
-            "type": "string"
-          }
-        },
-        "required": [
-          "paths",
-          "to"
-        ],
-        "type": "object"
-      },
       "MyPreferences": {
         "additionalProperties": false,
         "properties": {
@@ -25857,58 +26016,6 @@
         ],
         "type": "object"
       },
-      "OpenRootInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "cols": {
-            "description": "The terminal's width in columns; 80 when left out",
-            "format": "int64",
-            "maximum": 1000,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "rows": {
-            "description": "The terminal's height in rows; 24 when left out",
-            "format": "int64",
-            "maximum": 1000,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "OpenShellInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "account": {
-            "description": "The account whose shell opens",
-            "type": "string"
-          },
-          "cols": {
-            "description": "The terminal's width in columns; 80 when left out",
-            "format": "int64",
-            "maximum": 1000,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "dir": {
-            "description": "Where the shell starts, within the account's files; its folder when left out",
-            "maxLength": 1024,
-            "type": "string"
-          },
-          "rows": {
-            "description": "The terminal's height in rows; 24 when left out",
-            "format": "int64",
-            "maximum": 1000,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "account"
-        ],
-        "type": "object"
-      },
       "OpenedAccount": {
         "additionalProperties": false,
         "properties": {
@@ -27623,27 +27730,6 @@
         ],
         "type": "object"
       },
-      "RenameInputBody1": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "description": "Its new name, in the same folder",
-            "maxLength": 255,
-            "minLength": 1,
-            "type": "string"
-          },
-          "path": {
-            "description": "What to rename",
-            "maxLength": 4096,
-            "type": "string"
-          }
-        },
-        "required": [
-          "path",
-          "name"
-        ],
-        "type": "object"
-      },
       "Requirements": {
         "additionalProperties": false,
         "properties": {
@@ -27937,17 +28023,6 @@
             "description": "The most memory, in MB",
             "format": "int64",
             "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "RestoreInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "to": {
-            "description": "Where it goes back to; where it was when left out",
-            "maxLength": 4096,
-            "type": "string"
           }
         },
         "type": "object"
@@ -28471,35 +28546,6 @@
         },
         "required": [
           "active"
-        ],
-        "type": "object"
-      },
-      "SaveInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "content": {
-            "description": "What it holds now",
-            "maxLength": 16777216,
-            "type": "string"
-          },
-          "create": {
-            "description": "Make a new file, refusing one that is there",
-            "type": "boolean"
-          },
-          "expect": {
-            "description": "The SHA-256 of what the file held when it was opened; when it holds something else now, nothing is saved",
-            "pattern": "^([0-9a-f]{64})?$",
-            "type": "string"
-          },
-          "path": {
-            "description": "The file, within the account's files",
-            "maxLength": 4096,
-            "type": "string"
-          }
-        },
-        "required": [
-          "path",
-          "content"
         ],
         "type": "object"
       },
@@ -29862,31 +29908,6 @@
         "type": "object"
       },
       "StartUploadInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "path": {
-            "description": "Where the file goes, within the account's files",
-            "maxLength": 4096,
-            "type": "string"
-          },
-          "replace": {
-            "description": "Replace a file that is there",
-            "type": "boolean"
-          },
-          "size": {
-            "description": "The file's size, in bytes",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "path",
-          "size"
-        ],
-        "type": "object"
-      },
-      "StartUploadInputBody1": {
         "additionalProperties": false,
         "properties": {
           "for": {
@@ -32833,27 +32854,6 @@
           "secret",
           "uri",
           "qr"
-        ],
-        "type": "object"
-      },
-      "TrashInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "paths": {
-            "description": "What to delete, within the account's files",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "minItems": 1,
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "paths"
         ],
         "type": "object"
       },
@@ -60780,7 +60780,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompressInputBody"
+                "$ref": "#/components/schemas/FilesCompressInputBody"
               }
             }
           },
@@ -60942,7 +60942,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SaveInputBody"
+                "$ref": "#/components/schemas/FilesSaveInputBody"
               }
             }
           },
@@ -61028,7 +61028,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CopyInputBody"
+                "$ref": "#/components/schemas/FilesCopyInputBody"
               }
             }
           },
@@ -61416,7 +61416,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExtractInputBody"
+                "$ref": "#/components/schemas/FilesExtractInputBody"
               }
             }
           },
@@ -61502,7 +61502,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FolderInputBody"
+                "$ref": "#/components/schemas/FilesFolderInputBody"
               }
             }
           },
@@ -61588,7 +61588,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MoveInputBody"
+                "$ref": "#/components/schemas/FilesMoveInputBody"
               }
             }
           },
@@ -61674,7 +61674,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChmodInputBody"
+                "$ref": "#/components/schemas/FilesChmodInputBody"
               }
             }
           },
@@ -61760,7 +61760,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RenameInputBody1"
+                "$ref": "#/components/schemas/FilesRenameInputBody"
               }
             }
           },
@@ -62133,7 +62133,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TrashInputBody"
+                "$ref": "#/components/schemas/FilesTrashInputBody"
               }
             }
           },
@@ -62318,7 +62318,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RestoreInputBody"
+                "$ref": "#/components/schemas/FilesRestoreInputBody"
               }
             }
           },
@@ -62404,7 +62404,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StartUploadInputBody"
+                "$ref": "#/components/schemas/FilesStartUploadInputBody"
               }
             }
           },
@@ -64240,7 +64240,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OpenShellInputBody"
+                "$ref": "#/components/schemas/FilesOpenShellInputBody"
               }
             }
           },
@@ -64295,7 +64295,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OpenRootInputBody"
+                "$ref": "#/components/schemas/FilesOpenRootInputBody"
               }
             }
           },
@@ -94101,7 +94101,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StartUploadInputBody1"
+                "$ref": "#/components/schemas/StartUploadInputBody"
               }
             }
           },

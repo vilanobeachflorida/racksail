@@ -209,7 +209,7 @@ type TerminalSize struct {
 	Rows int `json:"rows,omitempty" minimum:"0" maximum:"1000" doc:"The terminal's height in rows; 24 when left out"`
 }
 
-type openShellInput struct {
+type filesOpenShellInput struct {
 	Body struct {
 		Account store.ID `json:"account" doc:"The account whose shell opens"`
 		Dir     string   `json:"dir,omitempty" maxLength:"1024" doc:"Where the shell starts, within the account's files; its folder when left out"`
@@ -217,7 +217,7 @@ type openShellInput struct {
 	}
 }
 
-type openRootInput struct {
+type filesOpenRootInput struct {
 	Body struct {
 		TerminalSize
 	}
@@ -244,7 +244,7 @@ func (m *Module) registerTerminals(a huma.API) {
 			"and the terminal log; it closes after the idle time the module's settings give.",
 	}
 	api.Describe(&open, api.Info{Kind: kindShell, Operation: "terminal", Permission: string(PermTerminal), Risk: store.RiskMedium, Session: true})
-	huma.Register(a, open, func(ctx context.Context, in *openShellInput) (*ticketOutput, error) {
+	huma.Register(a, open, func(ctx context.Context, in *filesOpenShellInput) (*ticketOutput, error) {
 		svc := m.services()
 		actor, err := api.Actor(ctx)
 		if err != nil {
@@ -278,7 +278,7 @@ func (m *Module) registerTerminals(a huma.API) {
 			"log, without what is typed, so no password is.",
 	}
 	api.Describe(&root, api.Info{Operation: "root terminal", Permission: string(PermRootTerminal), Risk: store.RiskCritical, Session: true, StepUp: true})
-	huma.Register(a, root, func(ctx context.Context, in *openRootInput) (*ticketOutput, error) {
+	huma.Register(a, root, func(ctx context.Context, in *filesOpenRootInput) (*ticketOutput, error) {
 		svc := m.services()
 		actor, err := api.Actor(ctx)
 		if err != nil {
@@ -321,6 +321,11 @@ func (m *Module) registerTerminals(a huma.API) {
 			if err != nil {
 				return nil, err
 			}
+			// Someone who may open no such terminal anywhere hears so from
+			// the authorizer before any ticket is looked at.
+			if err := holdsAnywhere(ctx, svc.Authorizer, actor, perm); err != nil {
+				return nil, err
+			}
 			tk, ok := m.terminals.take(in.Ticket, actor, time.Now())
 			if !ok || tk.kind != kind {
 				return nil, ErrTicket.New()
@@ -342,6 +347,19 @@ func (m *Module) registerTerminals(a huma.API) {
 			}}, nil
 		})
 	}
+}
+
+// holdsAnywhere answers as the authorizer does unless the actor holds perm
+// on a scope one of their grants names, the server's included.
+func holdsAnywhere(ctx context.Context, authz auth.Authorizer, actor *auth.Actor, perm auth.Permission) error {
+	if authz != nil {
+		for _, g := range actor.Grants {
+			if g.Object == "" && authz.Authorize(ctx, actor, perm, auth.Target{Scope: g.Scope}) == nil {
+				return nil
+			}
+		}
+	}
+	return api.Authorize(ctx, authz, perm, auth.Target{Scope: store.ServerScope()})
 }
 
 // accountFor reads an account the caller may use with perm, answering one

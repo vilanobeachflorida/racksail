@@ -469,7 +469,7 @@ func (m *Module) stream(ctx context.Context, hc huma.Context, f fileOp, p, versi
 
 // Change bodies.
 
-type saveInput struct {
+type filesSaveInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -481,7 +481,7 @@ type saveInput struct {
 	}
 }
 
-type folderInput struct {
+type filesFolderInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -489,7 +489,7 @@ type folderInput struct {
 	}
 }
 
-type moveInput struct {
+type filesMoveInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -499,7 +499,7 @@ type moveInput struct {
 	}
 }
 
-type renameInput struct {
+type filesRenameInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -508,7 +508,7 @@ type renameInput struct {
 	}
 }
 
-type copyInput struct {
+type filesCopyInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -517,7 +517,7 @@ type copyInput struct {
 	}
 }
 
-type chmodInput struct {
+type filesChmodInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -529,7 +529,7 @@ type chmodInput struct {
 	}
 }
 
-type compressInput struct {
+type filesCompressInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -540,7 +540,7 @@ type compressInput struct {
 	}
 }
 
-type extractInput struct {
+type filesExtractInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -581,7 +581,7 @@ func (m *Module) registerChanges(a huma.API) {
 		"Saves a text file whole, as the account's user, as the editor does. With expect, a file that changed since it was opened is left as it is, "+
 			"so nobody's changes are lost unseen.", "save file", false)
 	save.MaxBodyBytes = maxWrite + 64<<10
-	huma.Register(a, save, func(ctx context.Context, in *saveInput) (*entryOutput, error) {
+	huma.Register(a, save, func(ctx context.Context, in *filesSaveInput) (*entryOutput, error) {
 		f, err := m.begin(ctx, in.Account, PermWrite)
 		if err != nil {
 			return nil, err
@@ -605,7 +605,7 @@ func (m *Module) registerChanges(a huma.API) {
 
 	huma.Register(a, change("createFilesFolder", http.MethodPost, "/files/accounts/{account}/folders", "Make a folder in an account's files",
 		"Makes a folder, and the folders above it that aren't there, as the account's user.", "make folder", false),
-		func(ctx context.Context, in *folderInput) (*entryOutput, error) {
+		func(ctx context.Context, in *filesFolderInput) (*entryOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -632,7 +632,7 @@ func (m *Module) registerChanges(a huma.API) {
 
 	huma.Register(a, change("moveFiles", http.MethodPost, "/files/accounts/{account}/move", "Move an account's files into a folder",
 		"Moves files and folders into another folder of the account's files, keeping their names.", "move files", false),
-		func(ctx context.Context, in *moveInput) (*movedOutput, error) {
+		func(ctx context.Context, in *filesMoveInput) (*movedOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -664,7 +664,7 @@ func (m *Module) registerChanges(a huma.API) {
 
 	huma.Register(a, change("renameFilesEntry", http.MethodPost, "/files/accounts/{account}/rename", "Rename a file of an account",
 		"Gives a file or folder another name in the same folder.", "rename file", false),
-		func(ctx context.Context, in *renameInput) (*entryOutput, error) {
+		func(ctx context.Context, in *filesRenameInput) (*entryOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -692,7 +692,7 @@ func (m *Module) registerChanges(a huma.API) {
 	huma.Register(a, change("copyFiles", http.MethodPost, "/files/accounts/{account}/copy", "Copy an account's files into a folder",
 		"Copies files and folders into a folder of the account's files, as the account's user; a name taken there gets a number, such as index (2).php.",
 		"copy files", false),
-		func(ctx context.Context, in *copyInput) (*movedOutput, error) {
+		func(ctx context.Context, in *filesCopyInput) (*movedOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -728,7 +728,7 @@ func (m *Module) registerChanges(a huma.API) {
 	huma.Register(a, change("changeFilesPermissions", http.MethodPost, "/files/accounts/{account}/permissions", "Change the permissions of an account's files",
 		"Sets the permission bits of files and folders the account's user owns, and with recursive of what is inside folders. Set-ID bits are never set.",
 		"change permissions", false),
-		func(ctx context.Context, in *chmodInput) (*chmodOutput, error) {
+		func(ctx context.Context, in *filesChmodInput) (*chmodOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -758,7 +758,7 @@ func (m *Module) registerChanges(a huma.API) {
 
 	huma.Register(a, change("compressFiles", http.MethodPost, "/files/accounts/{account}/compress", "Compress an account's files",
 		"Makes a zip or tar archive of entries of a folder, as the account's user, without following symbolic links.", "compress files", false),
-		func(ctx context.Context, in *compressInput) (*archiveOutput, error) {
+		func(ctx context.Context, in *filesCompressInput) (*archiveOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -794,7 +794,7 @@ func (m *Module) registerChanges(a huma.API) {
 
 	huma.Register(a, change("extractFiles", http.MethodPost, "/files/accounts/{account}/extract", "Extract an archive of an account",
 		"Unpacks a zip or tar archive into a folder, as the account's user. Nothing in it can land outside the folder.", "extract archive", false),
-		func(ctx context.Context, in *extractInput) (*archiveOutput, error) {
+		func(ctx context.Context, in *filesExtractInput) (*archiveOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -868,7 +868,7 @@ func (m *Module) freeName(ctx context.Context, f fileOp, dir, name string) (stri
 
 type trashOutput struct{ Body TrashListing }
 
-type trashInput struct {
+type filesTrashInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -889,7 +889,7 @@ type trashItemInput struct {
 	Item string `path:"item" maxLength:"64" doc:"The item of the trash"`
 }
 
-type restoreInput struct {
+type filesRestoreInput struct {
 	api.KeyedParams
 	AccountParam
 	Item string `path:"item" maxLength:"64" doc:"The item of the trash"`
@@ -929,7 +929,7 @@ func (m *Module) registerTrash(a huma.API) {
 	huma.Register(a, op("trashFiles", http.MethodPost, "/files/accounts/{account}/trash", "Delete an account's files",
 		"Moves files and folders into the account's trash, where they stay, for restoring, until the trash is emptied or the days the module keeps them pass.",
 		"delete files", PermWrite, store.RiskLow, false),
-		func(ctx context.Context, in *trashInput) (*trashedOutput, error) {
+		func(ctx context.Context, in *filesTrashInput) (*trashedOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err
@@ -960,7 +960,7 @@ func (m *Module) registerTrash(a huma.API) {
 
 	huma.Register(a, op("restoreFilesTrash", http.MethodPost, "/files/accounts/{account}/trash/{item}/restore", "Restore an account's file from the trash",
 		"Moves an item of the trash back to where it was, or elsewhere; what is there now is never replaced.", "restore file", PermWrite, store.RiskLow, false),
-		func(ctx context.Context, in *restoreInput) (*entryOutput, error) {
+		func(ctx context.Context, in *filesRestoreInput) (*entryOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err

@@ -79,7 +79,7 @@ func uploadManifestPath(id string) string { return path.Join(UploadDir(id), "upl
 
 type uploadOutput struct{ Body *Upload }
 
-type startUploadInput struct {
+type filesStartUploadInput struct {
 	api.KeyedParams
 	AccountParam
 	Body struct {
@@ -159,7 +159,7 @@ func (m *Module) registerUploads(a huma.API) {
 	huma.Register(a, op("startFilesUpload", http.MethodPost, "/files/accounts/{account}/uploads", "Start uploading a file to an account",
 		"Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with "+
 			"finishFilesUpload. An upload left unfinished is removed after a day.", "upload file", store.RiskLow),
-		func(ctx context.Context, in *startUploadInput) (*uploadOutput, error) {
+		func(ctx context.Context, in *filesStartUploadInput) (*uploadOutput, error) {
 			f, err := m.begin(ctx, in.Account, PermWrite)
 			if err != nil {
 				return nil, err

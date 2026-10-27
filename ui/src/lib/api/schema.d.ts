@@ -12059,27 +12059,6 @@ export interface components {
             /** @description The version running now */
             running: string;
         };
-        ChmodInputBody: {
-            /**
-             * Format: int32
-             * @description The permission bits of folders inside, when recursive
-             */
-            dirMode?: number;
-            /**
-             * Format: int32
-             * @description The permission bits of files inside, when recursive
-             */
-            fileMode?: number;
-            /**
-             * Format: int32
-             * @description The permission bits, such as 420 for 0644
-             */
-            mode: number;
-            /** @description What to change */
-            paths: string[] | null;
-            /** @description Change what is inside folders too */
-            recursive?: boolean;
-        };
         CloneInputBody: {
             /** @description Whether the original's users get the same access to the copy */
             copyGrants?: boolean;
@@ -12100,19 +12079,6 @@ export interface components {
             field: string;
             /** @description How the value is shown: text, date, bytes, duration, status, badge or link */
             format?: string;
-        };
-        CompressInputBody: {
-            /** @description The archive to make, within the account's files */
-            dest: string;
-            /** @description The folder the entries are in */
-            dir?: string;
-            /**
-             * @description The archive's format; zip when left out
-             * @enum {string}
-             */
-            format?: "zip" | "tar.gz" | "tar.zst" | "tar";
-            /** @description The entries of the folder to compress; all of them when left out */
-            names?: string[] | null;
         };
         Condition: {
             /** @description The error code that translates the message, when it has one */
@@ -12158,12 +12124,6 @@ export interface components {
             source: components["schemas"]["Source"];
             /** @description What they contributed, in English */
             summary: string;
-        };
-        CopyInputBody: {
-            /** @description What to copy, within the account's files */
-            paths: string[] | null;
-            /** @description The folder the copies go into; a name that is taken there gets a number */
-            to: string;
         };
         /** @description Account: A customer or tenant: the sites, mail, databases and files that belong together, and the people who manage them. On the server an account is a Linux user with a home under /srv/racksail/accounts and a systemd slice, so the kernel enforces its limits and its services can't see other accounts. */
         CoreAccount: {
@@ -15319,14 +15279,6 @@ export interface components {
             /** @description Fields that refer to secrets, which the export leaves out */
             withheld?: string[] | null;
         };
-        ExtractInputBody: {
-            /** @description The archive to extract: zip, tar, tar.gz or tar.zst */
-            archive: string;
-            /** @description The folder it goes into, made when it isn't there */
-            dest: string;
-            /** @description Extract into a folder that isn't empty, replacing files with the same names */
-            merge?: boolean;
-        };
         Failure: {
             /** @description The error's code, for the panel to translate */
             code: string;
@@ -15422,6 +15374,27 @@ export interface components {
             /** @description What was packed or unpacked */
             stats: components["schemas"]["ArchiveStats"];
         };
+        FilesChmodInputBody: {
+            /**
+             * Format: int32
+             * @description The permission bits of folders inside, when recursive
+             */
+            dirMode?: number;
+            /**
+             * Format: int32
+             * @description The permission bits of files inside, when recursive
+             */
+            fileMode?: number;
+            /**
+             * Format: int32
+             * @description The permission bits, such as 420 for 0644
+             */
+            mode: number;
+            /** @description What to change */
+            paths: string[] | null;
+            /** @description Change what is inside folders too */
+            recursive?: boolean;
+        };
         FilesChmodResult: {
             /** @description Whether anything changed, or in check mode would change */
             changed: boolean;
@@ -15437,6 +15410,25 @@ export interface components {
              * @description How many files and folders inside were left as they were, since the account's user doesn't own them
              */
             skipped?: number;
+        };
+        FilesCompressInputBody: {
+            /** @description The archive to make, within the account's files */
+            dest: string;
+            /** @description The folder the entries are in */
+            dir?: string;
+            /**
+             * @description The archive's format; zip when left out
+             * @enum {string}
+             */
+            format?: "zip" | "tar.gz" | "tar.zst" | "tar";
+            /** @description The entries of the folder to compress; all of them when left out */
+            names?: string[] | null;
+        };
+        FilesCopyInputBody: {
+            /** @description What to copy, within the account's files */
+            paths: string[] | null;
+            /** @description The folder the copies go into; a name that is taken there gets a number */
+            to: string;
         };
         FilesDiff: {
             /**
@@ -15544,6 +15536,14 @@ export interface components {
             /** @description Whether the account's user may change it */
             writable: boolean;
         };
+        FilesExtractInputBody: {
+            /** @description The archive to extract: zip, tar, tar.gz or tar.zst */
+            archive: string;
+            /** @description The folder it goes into, made when it isn't there */
+            dest: string;
+            /** @description Extract into a folder that isn't empty, replacing files with the same names */
+            merge?: boolean;
+        };
         FilesFileText: {
             /** @description Whether it holds something other than text */
             binary?: boolean;
@@ -15569,6 +15569,10 @@ export interface components {
             version?: string;
             /** @description Whether the account's user may change it */
             writable: boolean;
+        };
+        FilesFolderInputBody: {
+            /** @description The new folder, within the account's files */
+            path: string;
         };
         FilesKeyInfo: {
             /** @description Whether the key signs in now */
@@ -15654,9 +15658,55 @@ export interface components {
             /** @description The line, cut to 240 characters */
             text: string;
         };
+        FilesMoveInputBody: {
+            /** @description What to move, within the account's files */
+            paths: string[] | null;
+            /** @description Replace files with the same names there */
+            replace?: boolean;
+            /** @description The folder they go into */
+            to: string;
+        };
         FilesMoved: {
             /** @description Where everything is now */
             entries: components["schemas"]["FilesEntry"][] | null;
+        };
+        FilesOpenRootInputBody: {
+            /**
+             * Format: int64
+             * @description The terminal's width in columns; 80 when left out
+             */
+            cols?: number;
+            /**
+             * Format: int64
+             * @description The terminal's height in rows; 24 when left out
+             */
+            rows?: number;
+        };
+        FilesOpenShellInputBody: {
+            /** @description The account whose shell opens */
+            account: string;
+            /**
+             * Format: int64
+             * @description The terminal's width in columns; 80 when left out
+             */
+            cols?: number;
+            /** @description Where the shell starts, within the account's files; its folder when left out */
+            dir?: string;
+            /**
+             * Format: int64
+             * @description The terminal's height in rows; 24 when left out
+             */
+            rows?: number;
+        };
+        FilesRenameInputBody: {
+            /** @description Its new name, in the same folder */
+            name: string;
+            /** @description What to rename */
+            path: string;
+        };
+        FilesRestoreInputBody: {
+            /** @description Where it goes back to; where it was when left out */
+            to?: string;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         FilesSFTPUserSpec: {
@@ -15727,6 +15777,16 @@ export interface components {
              * @example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 ada@laptop
              */
             publicKey: string;
+        };
+        FilesSaveInputBody: {
+            /** @description What it holds now */
+            content: string;
+            /** @description Make a new file, refusing one that is there */
+            create?: boolean;
+            /** @description The SHA-256 of what the file held when it was opened; when it holds something else now, nothing is saved */
+            expect?: string;
+            /** @description The file, within the account's files */
+            path: string;
         };
         FilesSearchResult: {
             /** @description What was found, in the order the folders were walked */
@@ -15960,6 +16020,17 @@ export interface components {
             /** @description The shell access's new settings, which replace the old ones whole */
             spec: components["schemas"]["FilesShellSpec"];
         };
+        FilesStartUploadInputBody: {
+            /** @description Where the file goes, within the account's files */
+            path: string;
+            /** @description Replace a file that is there */
+            replace?: boolean;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            size: number;
+        };
         FilesTerminalSession: {
             /** @description The account whose shell it was */
             account?: string;
@@ -16045,6 +16116,10 @@ export interface components {
              * @description How many items were deleted for good
              */
             items: number;
+        };
+        FilesTrashInputBody: {
+            /** @description What to delete, within the account's files */
+            paths: string[] | null;
         };
         FilesTrashItem: {
             /**
@@ -16188,10 +16263,6 @@ export interface components {
              * @enum {string}
              */
             fix: "publish_records" | "dkim_on" | "dmarc_quarantine" | "mta_sts_testing" | "tls_reports_on";
-        };
-        FolderInputBody: {
-            /** @description The new folder, within the account's files */
-            path: string;
         };
         FoundSoftware: {
             /**
@@ -21137,14 +21208,6 @@ export interface components {
             /** @description What uses the module */
             usage: components["schemas"]["Usage"];
         };
-        MoveInputBody: {
-            /** @description What to move, within the account's files */
-            paths: string[] | null;
-            /** @description Replace files with the same names there */
-            replace?: boolean;
-            /** @description The folder they go into */
-            to: string;
-        };
         MyPreferences: {
             /** @description Send notifications to my email address */
             email: boolean;
@@ -22888,34 +22951,6 @@ export interface components {
              */
             slug: string;
         };
-        OpenRootInputBody: {
-            /**
-             * Format: int64
-             * @description The terminal's width in columns; 80 when left out
-             */
-            cols?: number;
-            /**
-             * Format: int64
-             * @description The terminal's height in rows; 24 when left out
-             */
-            rows?: number;
-        };
-        OpenShellInputBody: {
-            /** @description The account whose shell opens */
-            account: string;
-            /**
-             * Format: int64
-             * @description The terminal's width in columns; 80 when left out
-             */
-            cols?: number;
-            /** @description Where the shell starts, within the account's files; its folder when left out */
-            dir?: string;
-            /**
-             * Format: int64
-             * @description The terminal's height in rows; 24 when left out
-             */
-            rows?: number;
-        };
         OpenedAccount: {
             /** @description The change set that adds the account and its owner together */
             changeSet: components["schemas"]["ChangeSet"];
@@ -23634,12 +23669,6 @@ export interface components {
             /** @description The passkey's new name */
             name: string;
         };
-        RenameInputBody1: {
-            /** @description Its new name, in the same folder */
-            name: string;
-            /** @description What to rename */
-            path: string;
-        };
         Requirements: {
             /** @description The processor architectures it runs on: amd64, arm64 or both */
             arch?: string[] | null;
@@ -23786,10 +23815,6 @@ export interface components {
              * @description The most memory, in MB
              */
             memoryMB?: number;
-        };
-        RestoreInputBody: {
-            /** @description Where it goes back to; where it was when left out */
-            to?: string;
         };
         ResyncNotice: {
             /**
@@ -23996,16 +24021,6 @@ export interface components {
             active: boolean;
             /** @description What turned it on; it stays on until every one is gone */
             sources?: components["schemas"]["SafeModeSource"][] | null;
-        };
-        SaveInputBody: {
-            /** @description What it holds now */
-            content: string;
-            /** @description Make a new file, refusing one that is there */
-            create?: boolean;
-            /** @description The SHA-256 of what the file held when it was opened; when it holds something else now, nothing is saved */
-            expect?: string;
-            /** @description The file, within the account's files */
-            path: string;
         };
         Schedule: {
             /**
@@ -24580,17 +24595,6 @@ export interface components {
             name?: string;
         };
         StartUploadInputBody: {
-            /** @description Where the file goes, within the account's files */
-            path: string;
-            /** @description Replace a file that is there */
-            replace?: boolean;
-            /**
-             * Format: int64
-             * @description The file's size, in bytes
-             */
-            size: number;
-        };
-        StartUploadInputBody1: {
             /**
              * @description What the file is for: iso, the default, for the ISO library, or import for a disk image or backup to make machines from, kept in the owner's imports directory with keepVmsUpload
              * @enum {string}
@@ -25941,10 +25945,6 @@ export interface components {
             secret: string;
             /** @description The otpauth:// link the QR code holds */
             uri: string;
-        };
-        TrashInputBody: {
-            /** @description What to delete, within the account's files */
-            paths: string[] | null;
         };
         TypeListBody: {
             /** @description The channel types: those built in, then those modules and add-ons provide */
@@ -39862,7 +39862,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompressInputBody"];
+                "application/json": components["schemas"]["FilesCompressInputBody"];
             };
         };
         responses: {
@@ -39941,7 +39941,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SaveInputBody"];
+                "application/json": components["schemas"]["FilesSaveInputBody"];
             };
         };
         responses: {
@@ -39983,7 +39983,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CopyInputBody"];
+                "application/json": components["schemas"]["FilesCopyInputBody"];
             };
         };
         responses: {
@@ -40171,7 +40171,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExtractInputBody"];
+                "application/json": components["schemas"]["FilesExtractInputBody"];
             };
         };
         responses: {
@@ -40213,7 +40213,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FolderInputBody"];
+                "application/json": components["schemas"]["FilesFolderInputBody"];
             };
         };
         responses: {
@@ -40255,7 +40255,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MoveInputBody"];
+                "application/json": components["schemas"]["FilesMoveInputBody"];
             };
         };
         responses: {
@@ -40297,7 +40297,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChmodInputBody"];
+                "application/json": components["schemas"]["FilesChmodInputBody"];
             };
         };
         responses: {
@@ -40339,7 +40339,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenameInputBody1"];
+                "application/json": components["schemas"]["FilesRenameInputBody"];
             };
         };
         responses: {
@@ -40486,7 +40486,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TrashInputBody"];
+                "application/json": components["schemas"]["FilesTrashInputBody"];
             };
         };
         responses: {
@@ -40608,7 +40608,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RestoreInputBody"];
+                "application/json": components["schemas"]["FilesRestoreInputBody"];
             };
         };
         responses: {
@@ -40650,7 +40650,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StartUploadInputBody"];
+                "application/json": components["schemas"]["FilesStartUploadInputBody"];
             };
         };
         responses: {
@@ -41574,7 +41574,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OpenShellInputBody"];
+                "application/json": components["schemas"]["FilesOpenShellInputBody"];
             };
         };
         responses: {
@@ -41607,7 +41607,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OpenRootInputBody"];
+                "application/json": components["schemas"]["FilesOpenRootInputBody"];
             };
         };
         responses: {
@@ -57307,7 +57307,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StartUploadInputBody1"];
+                "application/json": components["schemas"]["StartUploadInputBody"];
             };
         };
         responses: {

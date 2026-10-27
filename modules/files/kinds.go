@@ -300,11 +300,15 @@ func keyFingerprint(line string) (string, error) {
 				return "", fmt.Errorf("an RSA key needs at least 2048 bits")
 			}
 		}
-	case ssh.KeyAlgoDSA:
+	case keyAlgoDSA:
 		return "", fmt.Errorf("DSA keys aren't safe any more")
 	}
 	return ssh.FingerprintSHA256(pub), nil
 }
+
+// keyAlgoDSA names DSA keys, which OpenSSH no longer takes; the ssh
+// package's own name for it is deprecated with them.
+const keyAlgoDSA = "ssh-dss"
 
 // authorizedLine is a key as the keys file of a login has it: the key
 // alone, without its comment, which only the panel shows.
