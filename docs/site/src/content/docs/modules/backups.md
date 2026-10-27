@@ -3,4 +3,131 @@ title: "Backups"
 description: "Snapshot schedules, restic repositories, policies, restores, the key ceremony, restore tests and portable archives."
 ---
 
-Snapshot schedules, restic repositories, policies, restores, the key ceremony, restore tests and portable archives.
+The backups module keeps copies of everything on the server and brings back whatever you lose: one file, a site, a database, a whole account or the whole server. It takes read-only Btrfs snapshots for quick restores, and backs up with [restic](https://restic.net/) to places away from the server, encrypted before anything leaves it. Open **Backups** in the rail: the overview says what is backed up, when the last backups ran and how they went, and puts whatever needs attention first.
+
+Nothing is backed up until you set it up. The overview walks you through it in three steps:
+
+1. **Make the backup key**, which encrypts every backup.
+2. **Add a destination**, where backups go.
+3. **Choose what to back up**, how often and for how long.
+
+Racksail installs restic the first time a destination needs it, from restic's own release, checked against the checksum Racksail pins and restic's signed list of checksums.
+
+## The backup key
+
+Backups are encrypted with the backup key. It is the one thing you must keep to restore the server if its panel is gone, since it opens every destination's backups and the passwords and keys in them. Without it nobody can restore them, Racksail included.
+
+**Backups → Backup key → Make the backup key** shows a new key once, in groups of four characters such as `7G2K-QW9D-…`. Save it in a password manager or on paper, somewhere that survives losing this server, tick that you saved it, and type it back. The panel keeps the key only once what you type matches, so a key nobody saved is never used. Case, spaces and dashes don't matter, and the last group is a checksum, so a mistyped key is caught before it is kept.
+
+Making the key, and replacing it, asks you to confirm it's you, and the panel never shows it again: the key's screen only shows its fingerprint, such as `7f3a-91c2`, to tell keys apart.
+
+### Replace the key
+
+Replace the key when someone who knew it leaves, or once a year, which the attention inbox suggests (the backups settings change how often). **Make a new key** runs the same ceremony. Once you type the new key back, every destination moves to it: restic adds the new key to each repository and removes the old one, so the backups stay as they are and only the new key opens them. Until every destination has moved, the key's screen lists those still opening with the old key, so keep the old one until then.
+
+## Destinations
+
+A destination is a restic repository. **Backups → Destinations → Add a destination** offers:
+
+| Type | Where the backups go |
+|---|---|
+| This server | A folder on a data disk under `/mnt/racksail`, a volume of its own on a storage pool, or `/srv/racksail/backups/<name>`. Quick to restore, but lost with the server. |
+| S3-compatible storage | A bucket of Amazon S3, MinIO, Wasabi or any storage that speaks S3, with an access key. |
+| SFTP server | A folder on any server you reach over SSH, such as another Racksail server or a NAS, signing in with a private key. |
+| rest-server | A [rest-server](https://github.com/restic/rest-server) over HTTPS. |
+| Backblaze B2 | A B2 bucket, with an application key. |
+
+For an SFTP server, **Read the server's keys** asks it for its host keys with their fingerprints. Compare the fingerprint with what the server's owner says before you choose one: every connection must find that key, so nobody can pretend to be the server. Credentials such as an S3 secret, a private key or a password are kept with the panel's secrets, never in the destination's settings.
+
+Under **Bandwidth and compression** you can limit what backups send and what restores and checks read, in KiB a second, so backups never fill your connection, and choose how hard restic compresses.
+
+A destination's page shows where the repository is, how much it takes, its last backup and its checks. **Check now** runs an integrity check and a restore test at once, **Give back space** forgets the backups no policy keeps and removes the data only they used, which runs on its own every few days anyway, and **Unlock** removes the locks a stopped backup left behind. Deleting a destination stops backups going there and leaves its repository and the backups in it where they are.
+
+Keep backups in more than one place, such as a disk of this server and storage elsewhere, so losing the server or a provider never takes every copy.
+
+## Policies
+
+A policy says what is backed up, how often, where to and how long backups are kept. **Backups → Choose what to back up** asks for:
+
+- **What**: the server itself, which takes the panel's settings, people and secrets and the data that belongs to the server rather than an account, so the whole server can be restored; every account, those opened later too, or some of them; further folders under `/srv/racksail` or on a data disk; and patterns of what to leave out, such as `*.tmp`, beside the caches each module already leaves out.
+- **How often**: every hour, every day or every week.
+- **How long**: how many hourly, daily, weekly, monthly and yearly backups are kept, and how many of the newest whatever their age. A daily policy keeps 7 daily, 4 weekly and 6 monthly backups unless you say otherwise.
+- **Where**: one or more destinations, each of which gets every backup.
+
+Each backup takes every resource's data as its module says: a site's files without its caches, a mailbox's mail, an app's volumes, a VM's disks. Databases are dumped first, each with its engine's own tool, so a database comes back consistent rather than as files copied while they changed. The settings of an account's resources go with its backup too, so a site deleted since can be made again.
+
+Data on Btrfs is read from a read-only snapshot taken for the backup, so a backup sees every file as it was at one moment, and writes are paused only for the moment the snapshot takes, as each module asks, such as a database's tables locked while its files are snapshotted.
+
+**Back up now** on a policy's page starts a backup beside its schedule. Its page lists the backups it ran, how each went at every destination, what it added, and what it couldn't take, such as a file that couldn't be read. **Pause** stops a policy's backups without forgetting any.
+
+### When backups run
+
+Backups run at the lowest CPU and disk priority, in a sandbox that can only write to the backups' own folders, so sites and services always come first. They are spread out: each policy's hourly backup has a minute of its own within the hour, and daily and weekly backups a moment of their own within the backup window, from 01:00 UTC for five hours unless the settings say otherwise, so they never all start at once and the same policy starts at the same time every day. The settings also say how many backups run at once, one unless you raise it.
+
+### Hosting plans
+
+On a server with [hosting plans](../hosting/), an account's plan says how often its account is backed up and how many backups are kept. A policy that takes accounts on a plan backs them up no more often, and keeps no more of their backups, than their plan allows; an account whose plan takes no backups is left out. Turn on **Follow the hosting plans** and the policy backs each account up exactly as its plan says. Changing a policy to ask more of an account than its plan allows is refused, saying which plan leaves it out. An account's own people see their plan's backup policy on their overview.
+
+## Snapshot schedules
+
+A snapshot schedule takes read-only Btrfs snapshots of what it targets every few minutes, every hour by default, and keeps 24 hourly and 7 daily ones unless you say otherwise. A snapshot takes no time and only the space of what changed since, so it's the quickest way back from a mistake: a file deleted ten minutes ago comes back from the last snapshot. Snapshots stay on the server's own disks, so they don't replace backups. Find them under **Backups → More → Snapshot schedules**.
+
+Racksail also snapshots on its own before risky work: before a change that deletes something, before an app's update, before a restore replaces what is there. These snapshots are restore points too, kept for a week, or as long as the change is kept.
+
+## Restore
+
+**Backups → Restore** is the time browser. Choose a moment on the left, newest first, or **Go back to** a date to see older ones; narrow the list to backups, snapshots or what was taken before changes and updates. A moment shows what it holds:
+
+- **Sites, databases and more**: tick one to put its data back. A database is loaded from its dump. **Back into itself** can instead be another resource of the same kind, such as a new database for a copy you want to look at.
+- **Files and folders**: open folders as you would in a file manager, and tick what to bring back.
+
+By default only what is missing comes back and everything else stays as it is; **Replace what is there** puts it all back as it was. **Restore to another folder** brings files back below another folder, keeping the paths they had, so you can compare before replacing anything.
+
+Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it.
+
+A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, and every resource's data is put back, in one change you preview first.
+
+Every site, database, mailbox, app and VM has a **Backups** tab listing the moments it can be restored from, and the command bar offers **Restore … from a backup** on its page.
+
+### Restores for your customers
+
+An account's own people see their account's backups, nothing else: its overview, the moments it can be restored from and its restores. They restore files and their resources' data themselves, into their own folders, and **Back up now** backs their account up beside its schedule, unless their plan takes no backups.
+
+## Account archives
+
+An archive holds every site, database, mailbox, DNS zone and setting of an account, with their data, in the portable format every Racksail server and the [migration module](../migration/) read. **Backups → Archives** makes one to download or to move the account. Its passwords and keys are:
+
+- **Encrypted** to the age recipients or SSH public keys you give, or to the backup key when an admin leaves them out, and come back as they were when the archive is imported with the key that opens them.
+- **Left out**: importing makes new ones, which you then set.
+- **In plain text**, for an archive that stays on the server.
+
+Archives are deleted after a week, or as the settings say. **Import an archive** takes in one that is on the server, such as one uploaded with the file manager, checks its manifest and every file, previews what each module makes again, and puts the data in place once you apply it. Domains can be renamed on the way, such as to import a copy of a site under a new name.
+
+## Restore tests
+
+A backup is only as good as its restore. Once a month, at a quiet time of its own, every destination's repository is checked, part of its data read back, and a sample of its newest backup restored into a scratch folder and compared with what the backup says it holds. **Backups → Restore tests** lists every check and test with what it found wrong. A failure goes to the attention inbox and your notification channels, as a failed backup does.
+
+## Replication to a standby
+
+With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Find replications under **Backups → More → Replication to a standby**.
+
+## Restore the whole server
+
+To bring a server back after reinstalling it, or onto new hardware, install Racksail, then open **Backups → More → Restore this server**. Say where the backups are, as the old server's destination had it, with its credentials and the backup key as you saved it. Nothing you give is kept. Choose a backup taken by a policy that backs up the server itself, and type the confirmation word.
+
+The panel's settings, people and secrets come back from the backup and take the place of the new panel's, which restarts as the old one. That panel then makes every account's resources again and puts their data back from the backups of the same run. What the new panel had is kept aside. Sign in again with the old server's people once it has.
+
+## Settings
+
+**Settings → Backups** changes how many backups run at once, when the backup window starts and how long it lasts, how often space is given back, whether destinations are checked and test-restored monthly and how much a test restores, how long snapshots before risky changes and account archives are kept, and how old the backup key gets before a new one is suggested.
+
+## From the command line
+
+Everything here is in the API, so the `racksail` command does it too:
+
+```sh
+racksail backups policy run POLICY-ID              # back a policy up now
+racksail backups restore points --source backup    # list the backups you can restore from
+racksail backups destination check DESTINATION-ID  # check a destination and test a restore
+racksail backups destination tests                 # how the checks and restore tests went
+```
