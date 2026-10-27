@@ -1,0 +1,673 @@
+package files
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// SearchInput finds files of an account by name or by what they hold.
+type SearchInput struct {
+	PathInput
+	// Name is part of the names to find, or a pattern with * and ?.
+	Name string `json:"name,omitempty" maxLength:"200" doc:"Part of the names to find, or a pattern with * and ?, ignoring case; any name when empty"`
+	// Text is what the files must hold.
+	Text  string `json:"text,omitempty" maxLength:"200" doc:"Text the files must hold, ignoring case; any file when empty"`
+	Limit int    `json:"limit,omitempty" doc:"How many results to return, up to 500; 200 when zero"`
+}
+
+// Validate implements agent.Input.
+func (in SearchInput) Validate() error {
+	if err := in.PathInput.Validate(); err != nil {
+		return err
+	}
+	switch {
+	case in.Name == "" && in.Text == "":
+		return fmt.Errorf("a name or a text to find is needed")
+	case len(in.Name) > 200 || len(in.Text) > 200 || strings.ContainsAny(in.Name+in.Text, "\r\n\x00"):
+		return fmt.Errorf("what to find is one line of up to 200 bytes")
+	case in.Limit < 0 || in.Limit > 500:
+		return fmt.Errorf("a search returns up to 500 results")
+	}
+	if strings.ContainsAny(in.Name, "*?[") {
+		if _, err := path.Match(in.Name, ""); err != nil {
+			return fmt.Errorf("%q isn't a pattern", in.Name)
+		}
+	}
+	return nil
+}
+
+// Match is a file a search found, with the lines that hold the text.
+type Match struct {
+	Entry
+	Lines []MatchLine `json:"lines,omitempty" doc:"The first lines that hold the text"`
+}
+
+// MatchLine is a line that holds the text searched for.
+type MatchLine struct {
+	Line int    `json:"line" doc:"The line's number, from 1"`
+	Text string `json:"text" doc:"The line, cut to 240 characters"`
+}
+
+// SearchResult is what a search found.
+type SearchResult struct {
+	Matches []Match `json:"matches" doc:"What was found, in the order the folders were walked"`
+	// Truncated says the search stopped before it looked everywhere.
+	Truncated bool `json:"truncated,omitempty" doc:"Whether the search stopped before it looked at everything: it found as many as it returns, or looked at as much as one search does"`
+	Scanned   int  `json:"scanned" doc:"How many files and folders it looked at"`
+}
+
+// Search limits.
+const (
+	searchMaxEntries  = 200000
+	searchMaxFileSize = 4 << 20
+	searchMaxLines    = 5
+	searchTimeout     = 30 * time.Second
+)
+
+// Search finds files of an account by name or by what they hold.
+var Search = agent.Register(agent.Def[SearchInput, SearchResult]{
+	Name:    "files.Search",
+	Summary: "Search an account's files",
+	Description: "Finds files and folders below a folder of an account's files whose names match, or text files that hold some text, as the " +
+		"account's user may read them, without following symbolic links. It looks at up to 200,000 entries and 30 seconds.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in SearchInput) (SearchResult, error) {
+		a, err := accountOn(ctx, env, in.Account)
+		if err != nil {
+			return SearchResult{}, err
+		}
+		info, err := a.readable(ctx, in.Path)
+		if err != nil {
+			return SearchResult{}, err
+		}
+		if !info.IsDir() {
+			return SearchResult{}, ErrNotDir.New("path", shown(in.Path))
+		}
+		limit := in.Limit
+		if limit == 0 {
+			limit = 200
+		}
+		ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+		defer cancel()
+		name, text := strings.ToLower(in.Name), []byte(strings.ToLower(in.Text))
+		out := SearchResult{Matches: []Match{}}
+		var walk func(dir string) error
+		walk = func(dir string) error {
+			children, err := a.files.ReadDir(ctx, a.abs(dir))
+			if err != nil {
+				return nil
+			}
+			sort.Slice(children, func(i, j int) bool { return children[i].Path < children[j].Path })
+			for _, c := range children {
+				if ctx.Err() != nil || len(out.Matches) >= limit || out.Scanned >= searchMaxEntries {
+					out.Truncated = true
+					return errStop
+				}
+				out.Scanned++
+				base := path.Base(c.Path)
+				rel := path.Join(dir, base)
+				if (dir == "" && base == trashDir) || strings.HasPrefix(base, system.TreeTempPrefix) {
+					continue
+				}
+				if name != "" && !nameMatches(name, strings.ToLower(base)) {
+					if c.IsDir() && a.may(c, accessRead|accessExecute) {
+						if err := walk(rel); err != nil {
+							return err
+						}
+					}
+					continue
+				}
+				m := Match{Entry: a.entryOf(rel, c)}
+				if len(text) > 0 {
+					if !c.Mode.IsRegular() || c.Size > searchMaxFileSize || !a.may(c, accessRead) {
+						if c.IsDir() && a.may(c, accessRead|accessExecute) {
+							if err := walk(rel); err != nil {
+								return err
+							}
+						}
+						continue
+					}
+					lines, err := grep(ctx, a, rel, text)
+					if err != nil || len(lines) == 0 {
+						continue
+					}
+					m.Lines = lines
+				}
+				out.Matches = append(out.Matches, m)
+				if c.IsDir() && a.may(c, accessRead|accessExecute) {
+					if err := walk(rel); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
+		if err := walk(in.Path); err != nil && !errors.Is(err, errStop) {
+			return out, err
+		}
+		return out, nil
+	},
+})
+
+var errStop = errors.New("stop")
+
+// nameMatches reports whether a lowercase name matches what was asked:
+// a pattern with * and ?, or part of the name.
+func nameMatches(want, name string) bool {
+	if strings.ContainsAny(want, "*?[") {
+		ok, _ := path.Match(want, name)
+		return ok
+	}
+	return strings.Contains(name, want)
+}
+
+// grep returns the first lines of a text file that hold text, ignoring
+// case; a file that looks binary has none.
+func grep(ctx context.Context, a accountFS, rel string, text []byte) ([]MatchLine, error) {
+	f, err := a.files.Open(ctx, a.abs(rel))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 64<<10)
+	if head, _ := r.Peek(8000); looksBinary(head) {
+		return nil, nil
+	}
+	var out []MatchLine
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for n := 1; sc.Scan(); n++ {
+		line := sc.Bytes()
+		if bytes.Contains(bytes.ToLower(line), text) {
+			shown := strings.ToValidUTF8(string(line), "�")
+			if len([]rune(shown)) > 240 {
+				shown = string([]rune(shown)[:240])
+			}
+			out = append(out, MatchLine{Line: n, Text: shown})
+			if len(out) == searchMaxLines {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// PackInput compresses some of an account's files into an archive.
+type PackInput struct {
+	accountInput
+	// Dir is the folder the entries are in, and Names the entries.
+	Dir   string   `json:"dir,omitempty" doc:"The folder the entries are in, within the account's files"`
+	Names []string `json:"names,omitempty" maxItems:"10000" doc:"The entries of the folder the archive holds; all of them when left out"`
+	Dest  string   `json:"dest" doc:"The archive to make, within the account's files"`
+	// Format is zip, tar.gz, tar.zst or tar.
+	Format system.ArchiveFormat `json:"format" enum:"zip,tar.gz,tar.zst,tar" doc:"The archive's format"`
+}
+
+// Validate implements agent.Input.
+func (in PackInput) Validate() error {
+	if err := in.check(); err != nil {
+		return err
+	}
+	if err := checkRel("dir", in.Dir); err != nil {
+		return err
+	}
+	if err := checkRel("dest", in.Dest); err != nil {
+		return err
+	}
+	if in.Dest == "" || inTrash(in.Dest) || inTrash(in.Dir) {
+		return fmt.Errorf("an archive to make, outside the trash, is needed")
+	}
+	if !in.Format.Valid() {
+		return fmt.Errorf("archive format %q", in.Format)
+	}
+	for _, n := range in.Names {
+		if n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\x00") {
+			return fmt.Errorf("%q isn't the name of an entry of the folder", n)
+		}
+	}
+	return nil
+}
+
+// ArchiveResult says what an archive holds, or what was unpacked.
+type ArchiveResult struct {
+	agent.Result
+	Entry Entry               `json:"entry" doc:"The archive made, or the folder unpacked into"`
+	Stats system.ArchiveStats `json:"stats" doc:"What was packed or unpacked"`
+}
+
+// Archive limits.
+const (
+	maxArchiveBytes   = 32 << 30
+	maxArchiveEntries = 500000
+)
+
+// Pack compresses some of an account's files into an archive.
+var Pack = agent.Register(agent.Def[PackInput, ArchiveResult]{
+	Name:    "files.Pack",
+	Summary: "Compress an account's files",
+	Description: "Makes a zip or tar archive of entries of a folder of an account's files, as the account's user, without following " +
+		"symbolic links, which it keeps as links.",
+	Effects: func(in PackInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: path.Join(system.AccountDir(in.Account), in.Dest)}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in PackInput) (ArchiveResult, error) {
+		a, err := accountOn(ctx, env, in.Account)
+		if err != nil {
+			return ArchiveResult{}, err
+		}
+		info, err := a.readable(ctx, in.Dir)
+		if err != nil {
+			return ArchiveResult{}, err
+		}
+		if !info.IsDir() {
+			return ArchiveResult{}, ErrNotDir.New("path", shown(in.Dir))
+		}
+		if err := a.writableDir(ctx, parentOf(in.Dest)); err != nil {
+			return ArchiveResult{}, err
+		}
+		if _, err := a.files.Stat(ctx, a.abs(in.Dest)); err == nil {
+			return ArchiveResult{}, ErrFileExists.New("path", in.Dest)
+		} else if !errors.Is(err, system.ErrNotFound) {
+			return ArchiveResult{}, fileErr(in.Dest, err)
+		}
+		// Everything packed must be what the account's user may read, or
+		// the archive would hand it what it can't read itself.
+		if err := a.checkReadable(ctx, in.Dir, in.Names); err != nil {
+			return ArchiveResult{}, err
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: a.abs(in.Dest)}
+		if env.Check {
+			return ArchiveResult{Result: agent.Changed(effect), Entry: Entry{Name: path.Base(in.Dest), Path: in.Dest, Type: "file"}}, nil
+		}
+		tree, err := a.files.OpenTree(ctx, a.root)
+		if err != nil {
+			return ArchiveResult{}, fileErr("", err)
+		}
+		defer tree.Close()
+		src := in.Dir
+		if src == "" {
+			src = "."
+		}
+		stats, err := system.Pack(ctx, tree, system.PackSpec{
+			Source: src, Dest: in.Dest, Format: in.Format, Only: in.Names, Exclude: []string{trashDir},
+			Perm: 0o644, Owner: a.owner(), MaxBytes: maxArchiveBytes,
+		})
+		if err != nil {
+			return ArchiveResult{}, fileErr(in.Dest, err)
+		}
+		entry, err := statEntry(ctx, a, in.Dest)
+		return ArchiveResult{Result: agent.Changed(effect), Entry: entry, Stats: stats}, err
+	},
+})
+
+// checkReadable walks entries of a folder and refuses one the account's
+// user may not read.
+func (a accountFS) checkReadable(ctx context.Context, dir string, names []string) error {
+	seen := 0
+	var walk func(rel string, info system.FileInfo) error
+	walk = func(rel string, info system.FileInfo) error {
+		if seen++; seen > maxArchiveEntries {
+			return ErrTooLarge.New("path", shown(dir), "limit", maxArchiveEntries)
+		}
+		switch {
+		case info.IsDir():
+			if !a.may(info, accessRead|accessExecute) {
+				return ErrFileDenied.New("action", "read", "path", shown(rel))
+			}
+			children, err := a.files.ReadDir(ctx, a.abs(rel))
+			if err != nil {
+				return fileErr(rel, err)
+			}
+			for _, c := range children {
+				base := path.Base(c.Path)
+				if rel == "" && base == trashDir {
+					continue
+				}
+				if rel == dir && len(names) > 0 && !slices.Contains(names, base) {
+					continue
+				}
+				if err := walk(path.Join(rel, base), c); err != nil {
+					return err
+				}
+			}
+		case info.Mode.IsRegular():
+			if !a.may(info, accessRead) {
+				return ErrFileDenied.New("action", "read", "path", shown(rel))
+			}
+		}
+		return nil
+	}
+	info, err := a.stat(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if len(names) > 0 {
+		for _, n := range names {
+			if _, err := a.stat(ctx, path.Join(dir, n)); err != nil {
+				return err
+			}
+		}
+	}
+	return walk(dir, info)
+}
+
+// UnpackInput unpacks an archive of an account's files.
+type UnpackInput struct {
+	accountInput
+	Archive string `json:"archive" doc:"The archive, within the account's files: zip, tar, tar.gz or tar.zst"`
+	Dest    string `json:"dest" doc:"The folder to unpack it into, within the account's files; made when it isn't there"`
+	// Merge unpacks into a folder that isn't empty, replacing files with
+	// the same names.
+	Merge bool `json:"merge,omitempty" doc:"Unpack into a folder that isn't empty, replacing files with the same names"`
+}
+
+// Validate implements agent.Input.
+func (in UnpackInput) Validate() error {
+	if err := in.check(); err != nil {
+		return err
+	}
+	for what, p := range map[string]string{"archive": in.Archive, "dest": in.Dest} {
+		if err := checkRel(what, p); err != nil {
+			return err
+		}
+		if inTrash(p) {
+			return fmt.Errorf("%s is in the trash", what)
+		}
+	}
+	if in.Archive == "" {
+		return fmt.Errorf("an archive is needed")
+	}
+	if system.FormatOf(in.Archive) == "" {
+		return fmt.Errorf("%s isn't a zip or tar archive by its name", in.Archive)
+	}
+	return nil
+}
+
+// Unpack unpacks an archive of an account's files into a folder.
+var Unpack = agent.Register(agent.Def[UnpackInput, ArchiveResult]{
+	Name:    "files.Unpack",
+	Summary: "Extract an archive of an account",
+	Description: "Unpacks a zip or tar archive within an account's files into a folder, as the account's user. Nothing in it can land " +
+		"outside the folder: names that climb out and links that point out are refused, and devices and set-ID bits are left out.",
+	Effects: func(in UnpackInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: path.Join(system.AccountDir(in.Account), in.Dest), Detail: path.Join(system.AccountDir(in.Account), in.Archive)}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in UnpackInput) (ArchiveResult, error) {
+		a, err := accountOn(ctx, env, in.Account)
+		if err != nil {
+			return ArchiveResult{}, err
+		}
+		info, err := a.readable(ctx, in.Archive)
+		if err != nil {
+			return ArchiveResult{}, err
+		}
+		if !info.Mode.IsRegular() {
+			return ArchiveResult{}, ErrNotFile.New("path", in.Archive)
+		}
+		dest, err := a.files.Stat(ctx, a.abs(in.Dest))
+		switch {
+		case err == nil && !dest.IsDir():
+			return ArchiveResult{}, ErrNotDir.New("path", shown(in.Dest))
+		case err == nil && !a.may(dest, accessWrite|accessExecute):
+			return ArchiveResult{}, ErrFileDenied.New("action", "write", "path", shown(in.Dest))
+		case err != nil && !errors.Is(err, system.ErrNotFound):
+			return ArchiveResult{}, fileErr(in.Dest, err)
+		case err != nil:
+			if err := a.writableDir(ctx, parentOf(in.Dest)); err != nil {
+				return ArchiveResult{}, err
+			}
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: a.abs(in.Dest), Detail: a.abs(in.Archive)}
+		if env.Check {
+			return ArchiveResult{Result: agent.Changed(effect), Entry: Entry{Name: path.Base(in.Dest), Path: in.Dest, Type: "folder"}}, nil
+		}
+		if errors.Is(err, system.ErrNotFound) {
+			if err := a.files.Mkdir(ctx, a.abs(in.Dest), 0o755, a.owner()); err != nil {
+				return ArchiveResult{}, fileErr(in.Dest, err)
+			}
+		}
+		tree, err := a.files.OpenTree(ctx, a.root)
+		if err != nil {
+			return ArchiveResult{}, fileErr("", err)
+		}
+		defer tree.Close()
+		dst := in.Dest
+		if dst == "" {
+			dst = "."
+		}
+		stats, err := system.Unpack(ctx, tree, system.UnpackSpec{
+			Archive: in.Archive, Dest: dst, Format: system.FormatOf(in.Archive), Owner: a.owner(), Merge: in.Merge,
+			MaxBytes: maxArchiveBytes, MaxEntries: maxArchiveEntries,
+		})
+		if err != nil {
+			if errors.Is(err, system.ErrInvalid) || errors.Is(err, system.ErrTooLarge) || errors.Is(err, system.ErrNotEmpty) {
+				return ArchiveResult{}, ErrArchive.Wrap(err, "path", in.Archive, "reason", err.Error())
+			}
+			return ArchiveResult{}, fileErr(in.Archive, err)
+		}
+		entry, err := statEntry(ctx, a, in.Dest)
+		return ArchiveResult{Result: agent.Changed(effect), Entry: entry, Stats: stats}, err
+	},
+})
+
+// Version is a snapshot that holds a file.
+type Version struct {
+	// ID names the snapshot to read the file from.
+	ID string `json:"id" doc:"The snapshot, as reading the file from it names it"`
+	// Taken is when the snapshot was taken.
+	Taken   time.Time `json:"taken" doc:"When the snapshot was taken"`
+	Size    int64     `json:"size" doc:"The file's size in the snapshot"`
+	ModTime time.Time `json:"modTime" doc:"When the file had last changed when the snapshot was taken"`
+}
+
+// VersionList lists the snapshots that hold a file.
+type VersionList struct {
+	Versions []Version `json:"versions" doc:"The snapshots that hold the file, the latest first"`
+}
+
+// maxVersions bounds how many snapshots a listing returns.
+const maxVersions = 100
+
+// Versions lists the snapshots that hold a file of an account.
+var Versions = agent.Register(agent.Def[PathInput, VersionList]{
+	Name:    "files.Versions",
+	Summary: "List the snapshots of an account's file",
+	Description: "Lists the Btrfs snapshots Racksail took that hold a file of an account, such as those taken before risky changes and by " +
+		"backups, the latest first, so the file can be compared with how it was.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in PathInput) (VersionList, error) {
+		out := VersionList{Versions: []Version{}}
+		if in.Path == "" {
+			return out, nil
+		}
+		a, err := accountOn(ctx, env, in.Account)
+		if err != nil {
+			return out, err
+		}
+		var roots []string
+		roots = append(roots, agent.SnapshotDir)
+		if mounts, err := env.System.Mounts.List(ctx); err == nil {
+			for _, m := range mounts {
+				if m.Target != "/" && (a.root == m.Target || strings.HasPrefix(a.root, m.Target+"/")) {
+					roots = append(roots, path.Join(m.Target, ".snapshots", "racksail"))
+				}
+			}
+		}
+		for _, root := range roots {
+			labels, err := env.System.Files.ReadDir(ctx, root)
+			if err != nil {
+				continue
+			}
+			for _, l := range labels {
+				if !l.IsDir() {
+					continue
+				}
+				for src := a.root; ; src = path.Dir(src) {
+					snap := path.Join(l.Path, agent.SnapshotOf(src))
+					if versionPattern.MatchString(snap) {
+						if v, ok := a.versionIn(ctx, env, snap, in.Path, l.ModTime); ok {
+							out.Versions = append(out.Versions, v)
+						}
+					}
+					if src == "/" {
+						break
+					}
+				}
+			}
+		}
+		sort.Slice(out.Versions, func(i, j int) bool { return out.Versions[i].Taken.After(out.Versions[j].Taken) })
+		if len(out.Versions) > maxVersions {
+			out.Versions = out.Versions[:maxVersions]
+		}
+		return out, nil
+	},
+})
+
+// versionIn describes a file as a snapshot holds it.
+func (a accountFS) versionIn(ctx context.Context, env *agent.Env, snap, rel string, taken time.Time) (Version, bool) {
+	files, dir, err := a.inVersion(env, snap)
+	if err != nil {
+		return Version{}, false
+	}
+	info, err := files.Stat(ctx, path.Join(dir, rel))
+	if err != nil || !info.Mode.IsRegular() {
+		return Version{}, false
+	}
+	return Version{ID: snap, Taken: taken.UTC(), Size: info.Size, ModTime: info.ModTime.UTC()}, true
+}
+
+// UploadsDir holds uploads' pieces until they are put together.
+const UploadsDir = "/srv/racksail/files/uploads"
+
+var uploadIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// UploadDir is where an upload's pieces wait.
+func UploadDir(id string) string { return path.Join(UploadsDir, id) }
+
+// UploadPiece is where piece i of an upload waits.
+func UploadPiece(id string, i int) string {
+	return path.Join(UploadDir(id), fmt.Sprintf("%06d.part", i))
+}
+
+// FinishUploadInput puts an upload's pieces together into a file of an
+// account.
+type FinishUploadInput struct {
+	accountInput
+	Upload string `json:"upload" doc:"The upload"`
+	Pieces int    `json:"pieces" doc:"How many pieces it has"`
+	Size   int64  `json:"size" doc:"The whole file's size, in bytes"`
+	Path   string `json:"path" doc:"Where the file goes, within the account's files"`
+	// Replace replaces a file that is there.
+	Replace bool   `json:"replace,omitempty" doc:"Replace a file that is there"`
+	Mode    uint32 `json:"mode,omitempty" doc:"The permission bits of a new file, such as 420 for 0644; a file that is there keeps its own"`
+}
+
+// maxUpload bounds one uploaded file.
+const maxUpload = 64 << 30
+
+// Validate implements agent.Input.
+func (in FinishUploadInput) Validate() error {
+	if err := in.check(); err != nil {
+		return err
+	}
+	switch {
+	case !uploadIDPattern.MatchString(in.Upload):
+		return fmt.Errorf("%q isn't an upload", in.Upload)
+	case in.Pieces < 0 || in.Pieces > 100000 || in.Size < 0 || in.Size > maxUpload:
+		return fmt.Errorf("an upload has up to 100000 pieces and %d bytes", int64(maxUpload))
+	case in.Path == "" || inTrash(in.Path):
+		return fmt.Errorf("where the file goes, outside the trash, is needed")
+	case in.Mode&^0o777 != 0:
+		return fmt.Errorf("permission bits are up to 0777")
+	}
+	return checkRel("path", in.Path)
+}
+
+// FinishUpload puts an upload's pieces together into a file of an account.
+var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
+	Name:    "files.FinishUpload",
+	Summary: "Put an uploaded file in an account's files",
+	Description: "Puts the pieces of an upload together, in order, into a file of an account as its user, checks its size, and removes " +
+		"the pieces.",
+	Effects: func(in FinishUploadInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: path.Join(system.AccountDir(in.Account), in.Path), DiskBytes: in.Size}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in FinishUploadInput) (Entry, error) {
+		a, err := accountOn(ctx, env, in.Account)
+		if err != nil {
+			return Entry{}, err
+		}
+		if err := a.writableDir(ctx, parentOf(in.Path)); err != nil {
+			return Entry{}, err
+		}
+		mode := fs.FileMode(0o644)
+		if in.Mode != 0 {
+			mode = fs.FileMode(in.Mode)
+		}
+		if there, err := a.files.Stat(ctx, a.abs(in.Path)); err == nil {
+			if !in.Replace || !there.Mode.IsRegular() {
+				return Entry{}, ErrFileExists.New("path", in.Path)
+			}
+			if !a.may(there, accessWrite) {
+				return Entry{}, ErrFileDenied.New("action", "write", "path", in.Path)
+			}
+			mode = there.Mode.Perm()
+		} else if !errors.Is(err, system.ErrNotFound) {
+			return Entry{}, fileErr(in.Path, err)
+		}
+		pieces := env.System.Files.Beneath(UploadsDir)
+		for i := range in.Pieces {
+			if _, err := pieces.Stat(ctx, UploadPiece(in.Upload, i)); err != nil {
+				return Entry{}, ErrUpload.New("reason", fmt.Sprintf("piece %d of %d isn't there", i+1, in.Pieces))
+			}
+		}
+		if env.Check {
+			return Entry{Name: path.Base(in.Path), Path: in.Path, Type: "file", Size: in.Size}, nil
+		}
+		pr, pw := io.Pipe()
+		go func() {
+			for i := range in.Pieces {
+				f, err := pieces.Open(ctx, UploadPiece(in.Upload, i))
+				if err != nil {
+					pw.CloseWithError(err)
+					return
+				}
+				_, err = io.Copy(pw, f)
+				f.Close()
+				if err != nil {
+					pw.CloseWithError(err)
+					return
+				}
+			}
+			pw.Close()
+		}()
+		counted := &countingReader{r: io.LimitReader(pr, in.Size+1)}
+		err = a.files.WriteFrom(ctx, a.abs(in.Path), counted, mode, a.owner())
+		pr.CloseWithError(io.ErrClosedPipe)
+		if err == nil && counted.n != in.Size {
+			_ = a.files.Remove(ctx, a.abs(in.Path))
+			err = ErrUpload.New("reason", fmt.Sprintf("its pieces hold %d bytes, not %d", counted.n, in.Size))
+		}
+		if err != nil {
+			return Entry{}, fileErr(in.Path, err)
+		}
+		if err := pieces.RemoveAll(ctx, UploadDir(in.Upload)); err != nil {
+			return Entry{}, err
+		}
+		return statEntry(ctx, a, in.Path)
+	},
+})
