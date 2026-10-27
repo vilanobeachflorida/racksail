@@ -473,7 +473,7 @@ func (in MeshKeyInput) Validate() error {
 // MeshKey is a pre-auth key as Headscale lists it.
 type MeshKey struct {
 	ID        uint64    `json:"id" doc:"The key's ID in Headscale"`
-	Prefix    string    `json:"prefix" doc:"The key's first characters, which tell it apart"`
+	Prefix    string    `json:"prefix" doc:"The key's first characters, which tell it apart: hskey-auth- and its prefix, as Headscale lists it"`
 	Reusable  bool      `json:"reusable,omitempty" doc:"Whether it signs in several devices"`
 	Ephemeral bool      `json:"ephemeral,omitempty" doc:"Whether its devices leave once offline"`
 	Used      bool      `json:"used,omitempty" doc:"Whether a device signed in with it"`
@@ -482,16 +482,34 @@ type MeshKey struct {
 	Tags      []string  `json:"tags,omitempty" doc:"The tags its devices get"`
 }
 
-// prefixLength is how much of a key a list shows.
-const prefixLength = 12
+// Headscale makes keys of hskey-auth-, a prefix of keyPrefixLength
+// characters and a dash, then the secret, which it keeps only a hash of: it
+// lists them as hskey-auth-<prefix>-***. Keys from before it hashed them
+// have no such form, and it lists them whole.
+const (
+	keyScheme       = "hskey-auth-"
+	keyPrefixLength = 12
+)
+
+// keyPrefix is what a list shows of a key, which tells it apart from the
+// others without what signs a device in: hskey-auth- with the key's
+// prefix, or an older key's first characters.
+func keyPrefix(key string) string {
+	if rest, ok := strings.CutPrefix(key, keyScheme); ok {
+		if len(rest) > keyPrefixLength {
+			rest = rest[:keyPrefixLength]
+		}
+		return keyScheme + strings.TrimSuffix(rest, "-***")
+	}
+	if len(key) > keyPrefixLength {
+		return key[:keyPrefixLength]
+	}
+	return key
+}
 
 func keyOf(k hsKey) MeshKey {
-	prefix := k.Key
-	if len(prefix) > prefixLength {
-		prefix = prefix[:prefixLength]
-	}
 	return MeshKey{
-		ID: k.ID, Prefix: prefix, Reusable: k.Reusable, Ephemeral: k.Ephemeral, Used: k.Used,
+		ID: k.ID, Prefix: keyPrefix(k.Key), Reusable: k.Reusable, Ephemeral: k.Ephemeral, Used: k.Used,
 		Expires: k.Expiration.time(), Created: k.CreatedAt.time(), Tags: k.ACLTags,
 	}
 }

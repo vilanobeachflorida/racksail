@@ -60,3 +60,24 @@ func TestHeadscaleRejects(t *testing.T) {
 		}
 	}
 }
+
+// A list tells keys apart by the prefix Headscale lists them by, the same
+// for a key as made and as listed, and never shows what signs a device in.
+func TestKeyPrefix(t *testing.T) {
+	const prefix = "hskey-auth-A1b2-C3d_E4f"
+	for _, tc := range []struct{ key, want string }{
+		{prefix + "-" + strings.Repeat("s3cr3t-", 9) + "x", prefix},
+		{prefix + "-***", prefix},
+		{"hskey-auth-short-***", "hskey-auth-short"},
+		// Keys from before Headscale hashed them, which it lists whole.
+		{"0123456789abcdef0123456789abcdef0123456789abcdef", "0123456789ab"},
+		{"tiny", "tiny"},
+	} {
+		if got := keyPrefix(tc.key); got != tc.want {
+			t.Errorf("keyPrefix(%q) = %q, want %q", tc.key, got, tc.want)
+		}
+	}
+	if keyPrefix(prefix+"-AAAA") == keyPrefix("hskey-auth-A1b2-C3d_E4g-AAAA") {
+		t.Error("two keys that differ in their prefix's last character look the same")
+	}
+}

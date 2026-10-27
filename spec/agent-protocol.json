@@ -4486,7 +4486,7 @@
             "type": "integer"
           },
           "prefix": {
-            "description": "The key's first characters, which tell it apart",
+            "description": "The key's first characters, which tell it apart: hskey-auth- and its prefix, as Headscale lists it",
             "type": "string"
           },
           "reusable": {
@@ -4823,7 +4823,7 @@
             "type": "string"
           },
           "prefix": {
-            "description": "The key's first characters, which tell it apart",
+            "description": "The key's first characters, which tell it apart: hskey-auth- and its prefix, as Headscale lists it",
             "type": "string"
           },
           "reusable": {

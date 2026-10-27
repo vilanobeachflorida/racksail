@@ -368,16 +368,37 @@ func TestMeshFlow(t *testing.T) {
 		made.Command != "tailscale up --login-server https://mesh.example.com --auth-key "+made.Key.Key {
 		t.Fatalf("making a key: %d %s", code, body)
 	}
+	// A second key, for a phone; Headscale lists both by their prefixes,
+	// which tell them apart and never show the keys.
+	code, body = te.post(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys", map[string]any{"hours": 24})
+	var phone struct {
+		Key NewMeshKey `json:"key"`
+	}
+	if err := json.Unmarshal(body, &phone); err != nil || code != 200 || phone.Key.Key == "" {
+		t.Fatalf("making a second key: %d %s", code, body)
+	}
 	var keys MeshKeys
 	te.getJSON(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys", &keys)
-	if len(keys.Keys) != 1 || keys.Keys[0].Prefix == made.Key.Key {
-		t.Errorf("the keys: %+v", keys)
+	listed := map[uint64]string{}
+	for _, k := range keys.Keys {
+		listed[k.ID] = k.Prefix
 	}
-	if got := te.eventsOf(t, EventMeshKey); len(got) != 1 {
+	if len(keys.Keys) != 2 || listed[made.Key.ID] != made.Key.Prefix || listed[phone.Key.ID] != phone.Key.Prefix ||
+		made.Key.Prefix == phone.Key.Prefix || !strings.HasPrefix(made.Key.Key, made.Key.Prefix+"-") ||
+		len(made.Key.Prefix) != len(keyScheme)+keyPrefixLength {
+		t.Errorf("the keys: %+v, made %+v and %+v", keys, made.Key, phone.Key)
+	}
+	shown := string(mustJSON(keys))
+	for _, k := range []NewMeshKey{made.Key, phone.Key} {
+		if secret := strings.TrimPrefix(k.Key, k.Prefix+"-"); secret == k.Key || strings.Contains(shown, secret) {
+			t.Errorf("the list shows the key %s: %s", k.Prefix, shown)
+		}
+	}
+	if got := te.eventsOf(t, EventMeshKey); len(got) != 2 {
 		t.Errorf("key events: %v", got)
 	}
 	records, _, err := te.Events.QueryAudit(ctx, eventsAudit(string(PermMeshKeys)))
-	if err != nil || len(records) != 1 || strings.Contains(records[0].Summary, made.Key.Key) {
+	if err != nil || len(records) != 2 || strings.Contains(records[0].Summary, made.Key.Key) || strings.Contains(records[1].Summary, made.Key.Key) {
 		t.Errorf("the audit log: %+v, %v", records, err)
 	}
 	code, body = te.post(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys/"+itoa(int64(made.Key.ID))+"/expire", nil)

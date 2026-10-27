@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -336,7 +337,14 @@ func simHeadscale(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 		}
 		return print(nodes)
 	case "preauthkeys list":
-		return print(state.Keys)
+		// Headscale lists a key by its prefix, never the secret after it.
+		listed := slices.Clone(state.Keys)
+		for i, k := range listed {
+			if rest, ok := strings.CutPrefix(k.Key, keyScheme); ok && len(rest) > keyPrefixLength {
+				listed[i].Key = keyScheme + rest[:keyPrefixLength] + "-***"
+			}
+		}
+		return print(listed)
 	case "users destroy":
 		i, ok := userByID(flags["--identifier"])
 		if !ok {
@@ -357,8 +365,9 @@ func simHeadscale(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 			return fail("invalid expiration")
 		}
 		user := state.Users[i]
+		secret := sha256.Sum256(fmt.Appendf(nil, "%d-%d", state.NextKey, time.Now().UnixNano()))
 		k := hsKey{
-			User: &user, ID: state.NextKey, Key: fmt.Sprintf("hskey-auth-sim%06d-%x", state.NextKey, time.Now().UnixNano()),
+			User: &user, ID: state.NextKey, Key: fmt.Sprintf("%ssim%09d-%x", keyScheme, state.NextKey, secret),
 			Reusable: flags["--reusable"] == "true", Ephemeral: flags["--ephemeral"] == "true",
 			Expiration: &hsTime{Seconds: time.Now().Add(hours).Unix()}, CreatedAt: now,
 		}

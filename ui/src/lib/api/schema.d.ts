@@ -16112,7 +16112,7 @@ export interface components {
              * @description The key's ID in Headscale
              */
             id: number;
-            /** @description The key's first characters, which tell it apart */
+            /** @description The key's first characters, which tell it apart: hskey-auth- and its prefix, as Headscale lists it */
             prefix: string;
             /** @description Whether it signs in several devices */
             reusable?: boolean;
@@ -16417,7 +16417,7 @@ export interface components {
             id: number;
             /** @description The key, which a device signs in with and which isn't shown again */
             key: string;
-            /** @description The key's first characters, which tell it apart */
+            /** @description The key's first characters, which tell it apart: hskey-auth- and its prefix, as Headscale lists it */
             prefix: string;
             /** @description Whether it signs in several devices */
             reusable?: boolean;

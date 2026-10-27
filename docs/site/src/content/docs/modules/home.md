@@ -55,7 +55,7 @@ People join devices as **mesh users**. A mesh user's **Keys** tab makes pre-auth
 tailscale up --login-server https://mesh.example.com --auth-key <the key>
 ```
 
-The mesh network's **Devices** tab lists the devices that joined, who they belong to, their addresses and whether they are online. A device that offers to route a network, such as one at home started with `tailscale up --advertise-routes=192.168.1.0/24`, routes it for the others once you approve it. Making and expiring keys, approving routes and removing devices are Headscale's own and go to the audit log rather than through change sets.
+The **Keys** tab then lists the user's keys by the part Headscale shows of them, such as `hskey-auth-Xy3kT0q9LmZa`, with whether a device used each and when it expires, and **Expire** stops one working. The mesh network's **Devices** tab lists the devices that joined, who they belong to, their addresses and whether they are online. A device that offers to route a network, such as one at home started with `tailscale up --advertise-routes=192.168.1.0/24`, routes it for the others once you approve it. Making and expiring keys, approving routes and removing devices are Headscale's own and go to the audit log rather than through change sets.
 
 ## Wake-on-LAN
 
