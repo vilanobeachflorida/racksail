@@ -46,7 +46,7 @@ func TestTheServerAndWhatRunsAreMeasured(t *testing.T) {
 		t.Errorf("Racksail's own services aren't listed: %s", resp.Body)
 	}
 
-	q := url.Values{"name": {MetricCPU + "," + MetricMemoryPercent}, "from": {start.Format(time.RFC3339)}, "to": {e.clock().Format(time.RFC3339)}}
+	q := url.Values{"name": {MetricCPU, MetricMemoryPercent}, "from": {start.Format(time.RFC3339)}, "to": {e.clock().Format(time.RFC3339)}}
 	resp = admin.Get("/api/v1/monitoring/query?" + q.Encode())
 	if resp.Code != http.StatusOK {
 		t.Fatalf("query = %d %s", resp.Code, resp.Body)
@@ -124,7 +124,7 @@ func TestWhatModulesRunIsMeasuredAndChecked(t *testing.T) {
 		t.Errorf("what the site depends on is missing: %+v", list[0])
 	}
 	// The site's resource series reach its owner.
-	resp = owner.Get("/api/v1/monitoring/query?" + url.Values{"name": {MetricResCPU + "," + MetricResMemory}, "target": {string(shop.ID)}}.Encode())
+	resp = owner.Get("/api/v1/monitoring/query?" + url.Values{"name": {MetricResCPU, MetricResMemory}, "target": {string(shop.ID)}}.Encode())
 	if resp.Code != http.StatusOK || len(decode[Chart](t, resp.Body.Bytes()).Series) != 2 {
 		t.Errorf("the owner's chart of the site = %d %s", resp.Code, resp.Body)
 	}

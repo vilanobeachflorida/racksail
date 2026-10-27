@@ -80235,7 +80235,7 @@
           },
           {
             "description": "Only these units' lines; repeat it for several",
-            "explode": false,
+            "explode": true,
             "in": "query",
             "name": "unit",
             "schema": {
@@ -80394,7 +80394,7 @@
           },
           {
             "description": "Only these units' lines; repeat it for several",
-            "explode": false,
+            "explode": true,
             "in": "query",
             "name": "unit",
             "schema": {
@@ -80703,7 +80703,7 @@
           },
           {
             "description": "The metrics to chart; repeat it for several",
-            "explode": false,
+            "explode": true,
             "in": "query",
             "name": "name",
             "schema": {

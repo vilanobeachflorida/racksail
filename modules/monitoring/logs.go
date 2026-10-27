@@ -63,7 +63,7 @@ type LogPage struct {
 // LogFilter selects journal lines.
 type LogFilter struct {
 	Account store.ID  `query:"account" doc:"An account whose journal to read; the server's own when left out"`
-	Units   []string  `query:"unit" explode:"true" maxItems:"50" doc:"Only these units' lines; repeat it for several"`
+	Units   []string  `query:"unit,explode" maxItems:"50" doc:"Only these units' lines; repeat it for several"`
 	Level   string    `query:"level" enum:",emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at least this serious"`
 	Grep    string    `query:"grep" maxLength:"256" doc:"Only lines that contain this text, ignoring case"`
 	Since   time.Time `query:"since" doc:"Only lines from this time on"`
