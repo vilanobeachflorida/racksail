@@ -331,7 +331,7 @@ describe("the monitoring screens", () => {
   });
 
   it("search the server's journal and follow it", async () => {
-    let query: URLSearchParams | null = null;
+    let query = new URLSearchParams();
     const user = userEvent.setup();
     const { live, sources } = fakeLive();
     renderShell({
@@ -369,9 +369,9 @@ describe("the monitoring screens", () => {
     await user.type(await screen.findByRole("textbox", { name: /Units/ }), "ssh.service");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Invalid user admin from 203.0.113.9")).toBeInTheDocument();
-    expect(query?.get("unit")).toBe("ssh.service");
-    expect(query?.get("newest")).toBe("true");
-    expect(query?.has("account")).toBe(false);
+    expect(query.get("unit")).toBe("ssh.service");
+    expect(query.get("newest")).toBe("true");
+    expect(query.has("account")).toBe(false);
     await user.click(screen.getByRole("switch", { name: "Follow new lines" }));
     const source = await waitFor(() => {
       const s = sources.find((x) => x.url.startsWith("/api/v1/monitoring/logs/stream"));

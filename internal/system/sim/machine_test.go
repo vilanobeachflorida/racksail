@@ -493,3 +493,26 @@ func TestCallsAreBounded(t *testing.T) {
 		t.Errorf("the latest call = %+v", last)
 	}
 }
+
+// An upgrade offered in the security archive says so, as apt names the
+// archive, and one offered again in the main archive doesn't.
+func TestSecurityUpgradesSayWhereTheyComeFrom(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	pkgs := m.Backend().Packages
+	// sudo comes with every installed server.
+	m.OfferSecurityUpgrade("sudo", "9.9.9-1+deb13u1")
+	ups, err := pkgs.Upgradable(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(ups, func(p system.Package) bool { return p.Name == "sudo" })
+	if i < 0 || ups[i].Version != "9.9.9-1+deb13u1" || ups[i].Origin != securityOrigin {
+		t.Fatalf("upgradable = %+v", ups)
+	}
+	m.OfferUpgrade("sudo", "9.9.9-2")
+	ups, _ = pkgs.Upgradable(ctx, true)
+	if i := slices.IndexFunc(ups, func(p system.Package) bool { return p.Name == "sudo" }); i < 0 || ups[i].Origin == securityOrigin {
+		t.Errorf("an upgrade from the main archive = %+v", ups)
+	}
+}

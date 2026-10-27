@@ -296,7 +296,7 @@
   "monitoring.analytics.device.mobile": "Phone",
   "monitoring.analytics.device.tablet": "Tablet",
   "monitoring.analytics.device.other": "Other",
-  "monitoring.analytics.privacy": "Each visitor counts once a day, by a hash with a salt that changes every day; no address, cookie or tracking script is used.",
+  "monitoring.analytics.privacy": "Each visitor counts once a day, by a hash with a salt that changes every day. The analytics keep no address, and need no cookie or tracking script.",
   "monitoring.bots.description": "Who crawls the site, by the classes the edge tells clients apart by, and what the edge does with each class of bot.",
   "monitoring.bots.failed": "The site's bots couldn't be loaded",
   "monitoring.bots.class.human": "People",
