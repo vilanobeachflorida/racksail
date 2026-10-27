@@ -235,6 +235,7 @@ export function StackSettings({
           description={intl.formatMessage(m.composeVarsHelp)}
           value={draft.env}
           onChange={(env) => set({ env })}
+          tried={tried}
         />
         <VarsField
           label={intl.formatMessage(m.secretEnv)}
@@ -247,6 +248,7 @@ export function StackSettings({
           }
           value={draft.secretEnv}
           onChange={(secretEnv) => set({ secretEnv })}
+          tried={tried}
           secret
         />
         {kept.length > 0 && draft.secretEnv.trim() === "" ? (

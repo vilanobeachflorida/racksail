@@ -56,6 +56,8 @@ import {
   specFromDraft,
   suggestName,
   type VolumeRow,
+  volumePathOK,
+  volumeSourceOK,
 } from "./model";
 import { AccessChoice } from "./publishing";
 
@@ -94,18 +96,22 @@ function Group({
 
 /**
  * The ports an app publishes, a row each, with who the firewall lets
- * reach those that are open.
+ * reach those that are open. A field's problem shows once the person has
+ * left it, or sent the form.
  */
 function PortRows({
   rows,
-  bad,
   badFrom,
+  seen,
+  onLeave,
   onChange,
   account,
 }: {
   rows: PortRow[];
-  bad: readonly number[];
+  /** The rows whose networks aren't ones. */
   badFrom: readonly number[];
+  seen: (field: string) => boolean;
+  onLeave: (field: string) => void;
   onChange: (rows: PortRow[]) => void;
   account: boolean;
 }) {
@@ -113,11 +119,22 @@ function PortRows({
   const set = (i: number, patch: Partial<PortRow>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const label = (field: string, row: number) => intl.formatMessage(m.rowField, { field, row });
+  const at = (row: PortRow, field: "host" | "container" | "from") => `ports.${row.key}.${field}`;
+  const badHost = rows.flatMap((r, i) =>
+    seen(at(r, "host")) && portNumber(r.host) === undefined ? [i] : [],
+  );
+  const badContainer = rows.flatMap((r, i) =>
+    seen(at(r, "container")) && portNumber(r.container) === undefined ? [i] : [],
+  );
+  const shownFrom = badFrom.filter((i) => {
+    const r = rows[i];
+    return r !== undefined && seen(at(r, "from"));
+  });
   // An account's apps publish only in the accounts' range.
   const outside = account
     ? rows.flatMap((r, i) => {
         const n = portNumber(r.host);
-        return n !== undefined && !accountPort(n) ? [i] : [];
+        return n !== undefined && !accountPort(n) && seen(at(r, "host")) ? [i] : [];
       })
     : [];
   return (
@@ -132,21 +149,23 @@ function PortRows({
           <Input
             value={row.host}
             onChange={(e) => set(i, { host: e.target.value })}
+            onBlur={() => onLeave(at(row, "host"))}
             inputMode="numeric"
             className="w-28"
             placeholder={intl.formatMessage(m.portHost)}
             aria-label={label(intl.formatMessage(m.portHost), i + 1)}
-            {...(bad.includes(i) || outside.includes(i) ? { "aria-invalid": true } : {})}
+            {...(badHost.includes(i) || outside.includes(i) ? { "aria-invalid": true } : {})}
           />
           <span aria-hidden="true">:</span>
           <Input
             value={row.container}
             onChange={(e) => set(i, { container: e.target.value })}
+            onBlur={() => onLeave(at(row, "container"))}
             inputMode="numeric"
             className="w-28"
             placeholder={intl.formatMessage(m.portContainer)}
             aria-label={label(intl.formatMessage(m.portContainer), i + 1)}
-            {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+            {...(badContainer.includes(i) ? { "aria-invalid": true } : {})}
           />
           <Select
             value={row.protocol}
@@ -172,13 +191,14 @@ function PortRows({
             <Input
               value={row.from}
               onChange={(e) => set(i, { from: e.target.value })}
+              onBlur={() => onLeave(at(row, "from"))}
               className="min-w-48 flex-1 font-mono"
               spellCheck={false}
               autoComplete="off"
               translate="no"
               placeholder={intl.formatMessage(m.portFromEveryone)}
               aria-label={label(intl.formatMessage(m.portFrom), i + 1)}
-              {...(badFrom.includes(i) ? { "aria-invalid": true } : {})}
+              {...(shownFrom.includes(i) ? { "aria-invalid": true } : {})}
             />
           ) : null}
           <Button
@@ -192,12 +212,12 @@ function PortRows({
           </Button>
         </div>
       ))}
-      {bad.length > 0 ? (
+      {badHost.length > 0 || badContainer.length > 0 ? (
         <p className="text-danger text-xs" role="alert">
           {intl.formatMessage(m.portsBad)}
         </p>
       ) : null}
-      {badFrom.length > 0 ? (
+      {shownFrom.length > 0 ? (
         <p className="text-danger text-xs" role="alert">
           {intl.formatMessage(m.portsFromBad, { max: maxNetworks })}
         </p>
@@ -234,16 +254,19 @@ interface ShareChoice {
 
 /**
  * What an app keeps and mounts, a row each. File shares are offered while
- * the module that keeps them is on.
+ * the module that keeps them is on. A field's problem shows once the
+ * person has left it, or sent the form.
  */
 function VolumeRows({
   rows,
-  bad,
+  seen,
+  onLeave,
   onChange,
   shares,
 }: {
   rows: VolumeRow[];
-  bad: readonly number[];
+  seen: (field: string) => boolean;
+  onLeave: (field: string) => void;
   onChange: (rows: VolumeRow[]) => void;
   shares: readonly ShareChoice[] | undefined;
 }) {
@@ -252,6 +275,11 @@ function VolumeRows({
   const set = (i: number, patch: Partial<VolumeRow>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const label = (field: string, row: number) => intl.formatMessage(m.rowField, { field, row });
+  const at = (row: VolumeRow, field: "source" | "share" | "path") => `volumes.${row.key}.${field}`;
+  const badSource = rows.flatMap((r, i) =>
+    !volumeSourceOK(r) && seen(at(r, r.type === "share" ? "share" : "source")) ? [i] : [],
+  );
+  const badPath = rows.flatMap((r, i) => (!volumePathOK(r) && seen(at(r, "path")) ? [i] : []));
   return (
     <div className="flex flex-col gap-3">
       {rows.map((row, i) => (
@@ -281,7 +309,7 @@ function VolumeRows({
                 <SelectTrigger
                   className="min-w-40 flex-1"
                   aria-label={label(intl.formatMessage(m.volumeShare), i + 1)}
-                  {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+                  {...(badSource.includes(i) ? { "aria-invalid": true } : {})}
                 >
                   <SelectValue placeholder={intl.formatMessage(m.volumeShareChoose)} />
                 </SelectTrigger>
@@ -303,23 +331,25 @@ function VolumeRows({
                     row.type === "data" ? { name: e.target.value } : { source: e.target.value },
                   )
                 }
+                onBlur={() => onLeave(at(row, "source"))}
                 className="min-w-40 flex-1 font-mono"
                 spellCheck={false}
                 translate="no"
                 placeholder={row.type === "data" ? "config" : "/mnt/racksail/tank/media"}
                 aria-label={label(intl.formatMessage(m.volumeSource), i + 1)}
-                {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+                {...(badSource.includes(i) ? { "aria-invalid": true } : {})}
               />
             ) : null}
             <Input
               value={row.path}
               onChange={(e) => set(i, { path: e.target.value })}
+              onBlur={() => onLeave(at(row, "path"))}
               className="min-w-40 flex-1 font-mono"
               spellCheck={false}
               translate="no"
               placeholder="/config"
               aria-label={label(intl.formatMessage(m.volumePath), i + 1)}
-              {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+              {...(badPath.includes(i) ? { "aria-invalid": true } : {})}
             />
             <Button
               type="button"
@@ -349,7 +379,7 @@ function VolumeRows({
           </div>
         </div>
       ))}
-      {bad.length > 0 ? (
+      {badSource.length > 0 || badPath.length > 0 ? (
         <p className="text-danger text-xs" role="alert">
           {intl.formatMessage(m.volumesBad)}
         </p>
@@ -424,6 +454,8 @@ export function AppForm({
   const [revision, setRevision] = useState(existing?.revision);
   const [dropSecrets, setDropSecrets] = useState(false);
   const [tried, setTried] = useState(false);
+  // The fields the person has left, whose problems show from then on.
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const networks = useResourceList(networkKind);
@@ -467,9 +499,11 @@ export function AppForm({
   const keptSecrets = was?.secretEnv ? (was.secretEnvNames ?? []) : [];
   const moved = existing !== undefined && revision !== existing.revision;
   const problems = checkDraft(draft);
-  // What is missing, and networks, which are wrong while half typed, show
-  // once the form is sent.
-  const shown = tried ? problems : { ...problems, name: undefined, image: undefined, from: [] };
+  // A field's problem shows once the person has left it, or sent the form,
+  // never while it is empty or half typed.
+  const seen = (field: string) => tried || left.has(field);
+  const leave = (field: string) =>
+    setLeft((was) => (was.has(field) ? was : new Set(was).add(field)));
   const owned = (networks.data?.items ?? []).filter(
     (n) => n.scope.level === owner.level && (owner.level === "server" || n.scope.id === owner.id),
   );
@@ -554,7 +588,7 @@ export function AppForm({
           description={intl.formatMessage(m.imageHelp)}
           required
           requiredLabel={intl.formatMessage(m.required)}
-          error={shown.image ? intl.formatMessage(m.imageMissing) : undefined}
+          error={problems.image && seen("image") ? intl.formatMessage(m.imageMissing) : undefined}
         >
           <Input
             value={draft.image}
@@ -562,6 +596,7 @@ export function AppForm({
               const image = e.target.value;
               set(named ? { image } : { image, name: suggestName(image) });
             }}
+            onBlur={() => leave("image")}
             spellCheck={false}
             autoComplete="off"
             translate="no"
@@ -575,11 +610,13 @@ export function AppForm({
           required
           requiredLabel={intl.formatMessage(m.required)}
           error={
-            shown.name === "missing"
-              ? intl.formatMessage(m.nameMissing)
-              : shown.name === "invalid"
-                ? intl.formatMessage(m.nameInvalid)
-                : undefined
+            !seen("name")
+              ? undefined
+              : problems.name === "missing"
+                ? intl.formatMessage(m.nameMissing)
+                : problems.name === "invalid"
+                  ? intl.formatMessage(m.nameInvalid)
+                  : undefined
           }
         >
           <Input
@@ -588,6 +625,7 @@ export function AppForm({
               setNamed(true);
               set({ name: e.target.value });
             }}
+            onBlur={() => leave("name")}
             readOnly={editing}
             spellCheck={false}
             autoComplete="off"
@@ -609,8 +647,9 @@ export function AppForm({
       <Group title={intl.formatMessage(m.ports)} description={intl.formatMessage(m.portsHelp)}>
         <PortRows
           rows={draft.ports}
-          bad={problems.ports}
-          badFrom={shown.from}
+          badFrom={problems.from}
+          seen={seen}
+          onLeave={leave}
           onChange={(ports) => set({ ports })}
           account={account}
         />
@@ -619,7 +658,8 @@ export function AppForm({
       <Group title={intl.formatMessage(m.volumes)} description={intl.formatMessage(m.volumesHelp)}>
         <VolumeRows
           rows={draft.volumes}
-          bad={problems.volumes}
+          seen={seen}
+          onLeave={leave}
           onChange={(volumes) => set({ volumes })}
           shares={shareChoices}
         />
@@ -631,6 +671,7 @@ export function AppForm({
           description={intl.formatMessage(m.envHelp)}
           value={draft.env}
           onChange={(env) => set({ env })}
+          tried={tried}
         />
         <VarsField
           label={intl.formatMessage(m.secretEnv)}
@@ -643,6 +684,7 @@ export function AppForm({
           }
           value={draft.secretEnv}
           onChange={(secretEnv) => set({ secretEnv })}
+          tried={tried}
           secret
         />
         {keptSecrets.length > 0 && draft.secretEnv.trim() === "" ? (
@@ -665,11 +707,14 @@ export function AppForm({
           <div className="flex flex-col gap-4 ps-1">
             <Field
               label={intl.formatMessage(m.webPort)}
-              error={problems.webPort ? intl.formatMessage(m.webPortBad) : undefined}
+              error={
+                problems.webPort && seen("web.port") ? intl.formatMessage(m.webPortBad) : undefined
+              }
             >
               <Input
                 value={draft.web.port}
                 onChange={(e) => set({ web: { ...draft.web, port: e.target.value } })}
+                onBlur={() => leave("web.port")}
                 inputMode="numeric"
                 className="w-32"
                 placeholder="8096"
@@ -791,12 +836,13 @@ export function AppForm({
             <Field
               label={intl.formatMessage(m.cpus)}
               description={intl.formatMessage(m.cpusHelp)}
-              error={problems.cpus ? intl.formatMessage(m.cpusBad) : undefined}
+              error={problems.cpus && seen("cpus") ? intl.formatMessage(m.cpusBad) : undefined}
               className="max-w-xs flex-1"
             >
               <Input
                 value={draft.cpus}
                 onChange={(e) => set({ cpus: e.target.value })}
+                onBlur={() => leave("cpus")}
                 inputMode="decimal"
                 className="w-32"
               />
@@ -804,12 +850,15 @@ export function AppForm({
             <Field
               label={intl.formatMessage(m.memory)}
               description={intl.formatMessage(m.memoryHelp)}
-              error={problems.memoryMB ? intl.formatMessage(m.memoryBad) : undefined}
+              error={
+                problems.memoryMB && seen("memoryMB") ? intl.formatMessage(m.memoryBad) : undefined
+              }
               className="max-w-xs flex-1"
             >
               <Input
                 value={draft.memoryMB}
                 onChange={(e) => set({ memoryMB: e.target.value })}
+                onBlur={() => leave("memoryMB")}
                 inputMode="numeric"
                 className="w-32"
               />
@@ -846,7 +895,7 @@ export function AppForm({
                 label={intl.formatMessage(m.healthInterval)}
                 description={intl.formatMessage(m.healthIntervalHelp)}
                 error={
-                  problems.health === "interval"
+                  problems.health === "interval" && seen("health.interval")
                     ? intl.formatMessage(m.healthIntervalBad)
                     : undefined
                 }
@@ -854,6 +903,7 @@ export function AppForm({
                 <Input
                   value={draft.health.interval}
                   onChange={(e) => set({ health: { ...draft.health, interval: e.target.value } })}
+                  onBlur={() => leave("health.interval")}
                   inputMode="numeric"
                   className="w-32"
                   placeholder="30"
@@ -910,7 +960,7 @@ export function AppForm({
                   label={intl.formatMessage(m.databaseEnv)}
                   description={intl.formatMessage(m.databaseEnvHelp)}
                   error={
-                    problems.databaseEnv.length > 0
+                    problems.databaseEnv.length > 0 && seen("database.env")
                       ? intl.formatMessage(m.databaseEnvBad, {
                           count: problems.databaseEnv.length,
                           lines: intl.formatList(problems.databaseEnv.map(String), {
@@ -923,6 +973,7 @@ export function AppForm({
                   <Textarea
                     value={draft.database.env}
                     onChange={(e) => set({ database: { ...draft.database, env: e.target.value } })}
+                    onBlur={() => leave("database.env")}
                     spellCheck={false}
                     autoComplete="off"
                     translate="no"

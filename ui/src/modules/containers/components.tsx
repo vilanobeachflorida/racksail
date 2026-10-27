@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { type IntlShape, type PrimitiveType, useIntl } from "react-intl";
 import { useSession } from "@/app/identity/session";
 import { resourceTitle, useKinds } from "@/app/screens/resources/kinds";
@@ -204,22 +204,29 @@ export function ChoiceField<T extends string>({
   );
 }
 
-/** NAME=value lines, with the lines that aren't. */
+/**
+ * NAME=value lines, with the lines that aren't once the person has left
+ * the field or sent the form, rather than while a line is half typed.
+ */
 export function VarsField({
   label,
   description,
   value,
   onChange,
+  tried = false,
   secret,
 }: {
   label: string;
   description: string;
   value: string;
   onChange: (value: string) => void;
+  /** Whether the form was sent, which shows the lines that aren't at once. */
+  tried?: boolean;
   secret?: boolean;
 }) {
   const intl = useIntl();
-  const bad = parseVars(value).bad;
+  const [left, setLeft] = useState(false);
+  const bad = left || tried ? parseVars(value).bad : [];
   return (
     <Field
       label={label}
@@ -236,6 +243,7 @@ export function VarsField({
       <Textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={() => setLeft(true)}
         spellCheck={false}
         autoComplete="off"
         translate="no"

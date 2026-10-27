@@ -529,12 +529,14 @@ export function StackForm({
           description={intl.formatMessage(m.composeVarsHelp)}
           value={env}
           onChange={setEnv}
+          tried={tried}
         />
         <VarsField
           label={intl.formatMessage(m.secretEnv)}
           description={intl.formatMessage(m.composeSecretVarsHelp)}
           value={secretEnv}
           onChange={setSecretEnv}
+          tried={tried}
           secret
         />
       </div>

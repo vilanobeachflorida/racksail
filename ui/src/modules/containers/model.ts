@@ -605,6 +605,28 @@ function databaseEnvProblems(text: string): number[] {
 }
 
 /** Checks a draft as far as the form can: the panel checks the rest. */
+/**
+ * Whether a volume row names what it mounts as its type asks: a data
+ * volume's name, a directory of the server, or a share.
+ */
+export function volumeSourceOK(v: VolumeRow): boolean {
+  switch (v.type) {
+    case "data":
+      return v.name.trim() !== "";
+    case "host":
+      return v.source.startsWith("/");
+    case "share":
+      return v.share !== "";
+    default:
+      return true;
+  }
+}
+
+/** Whether a volume row's path in the container is an absolute one. */
+export function volumePathOK(v: VolumeRow): boolean {
+  return v.path.startsWith("/");
+}
+
 export function checkDraft(draft: AppDraft): DraftProblems {
   const name = draft.name.trim();
   const spec = {
@@ -623,14 +645,7 @@ export function checkDraft(draft: AppDraft): DraftProblems {
       portNumber(p.host) === undefined || portNumber(p.container) === undefined ? [i] : [],
     ),
     from: draft.ports.flatMap((p, i) => (p.open && parseNetworks(p.from).bad ? [i] : [])),
-    volumes: draft.volumes.flatMap((v, i) =>
-      !v.path.startsWith("/") ||
-      (v.type === "host" && !v.source.startsWith("/")) ||
-      (v.type === "share" && v.share === "") ||
-      (v.type === "data" && v.name.trim() === "")
-        ? [i]
-        : [],
-    ),
+    volumes: draft.volumes.flatMap((v, i) => (!volumePathOK(v) || !volumeSourceOK(v) ? [i] : [])),
     env: parseVars(draft.env).bad,
     secretEnv: parseVars(draft.secretEnv).bad,
     ...(draft.web.enabled && portNumber(draft.web.port) === undefined ? { webPort: true } : {}),

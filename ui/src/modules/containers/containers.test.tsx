@@ -433,6 +433,9 @@ describe("installing an app from an image", () => {
     await user.type(screen.getByRole("textbox", { name: "In the container, row 1" }), "80");
     const host = screen.getByRole("textbox", { name: "On the server, row 1" });
     await user.type(host, "8080");
+    // The problem shows once the person leaves the field.
+    expect(host).not.toHaveAttribute("aria-invalid");
+    await user.tab();
     expect(host).toHaveAttribute("aria-invalid", "true");
     expect(
       screen.getByText("Choose host ports from 57000 to 61999 for the rows marked."),
@@ -450,6 +453,44 @@ describe("installing an app from an image", () => {
       },
       scope: { level: "account", id: "acct_01jq0000000000000000000001" },
     });
+  });
+
+  it("says what is wrong with a field once it is left, or the form sent", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
+    // Rows and fields that were just added aren't wrong yet.
+    await user.click(screen.getByRole("button", { name: "Add a port" }));
+    await user.click(screen.getByRole("button", { name: "Add a volume" }));
+    await user.click(screen.getByRole("switch", { name: "It has a web interface" }));
+    const container = screen.getByRole("textbox", { name: "In the container, row 1" });
+    const webPort = screen.getByRole("textbox", { name: "Its port in the container" });
+    expect(screen.queryByText(/Ports are numbers from 1 to 65535/)).toBeNull();
+    expect(screen.queryByText(/Paths start with a slash/)).toBeNull();
+    expect(screen.queryByText(/Give the port the web interface listens on/)).toBeNull();
+    expect(container).not.toHaveAttribute("aria-invalid");
+    // Leaving a field empty says so, for that field alone.
+    await user.click(container);
+    await user.tab();
+    expect(container).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("textbox", { name: "On the server, row 1" })).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    expect(screen.getByText(/Ports are numbers from 1 to 65535/)).toBeInTheDocument();
+    await user.click(webPort);
+    await user.tab();
+    expect(screen.getByText(/Give the port the web interface listens on/)).toBeInTheDocument();
+    // Sending the form shows the rest.
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByRole("textbox", { name: "On the server, row 1" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.getByText(/Paths start with a slash/)).toBeInTheDocument();
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
   });
 
   it("lets only the networks named reach an open port", async () => {
@@ -516,6 +557,8 @@ describe("installing an app from an image", () => {
       screen.getByRole("textbox", { name: /^Variables for the connection/ }),
       "PAPERLESS_DBHOST=host{enter}PAPERLESS_DBPASS=secret",
     );
+    expect(screen.queryByText(/Line 2 doesn't say what it holds/)).toBeNull();
+    await user.tab();
     expect(screen.getByText(/Line 2 doesn't say what it holds/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Review" }));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
