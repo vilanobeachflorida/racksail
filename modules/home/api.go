@@ -40,6 +40,15 @@ func init() {
 				return http.HandlerFunc(registered.ServeOIDC)
 			},
 		},
+		// Apps that run in the browser post to these from their own sites,
+		// signed in by their PKCE verifier, their token or a code, never
+		// the panel's session.
+		CrossSite: []string{
+			"POST " + oidcPath + "/oauth/token",
+			"POST " + oidcPath + "/revoke",
+			"POST " + oidcPath + "/userinfo",
+			"POST " + oidcPath + "/end_session",
+		},
 	})
 }
 

@@ -1,0 +1,96 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+	"github.com/vilanobeachflorida/racksail/internal/config"
+)
+
+// The home module's OpenID Connect provider answers apps through the
+// panel's own API server: its discovery document, and its token endpoint
+// for an app that runs in the browser and posts from its own site, whose
+// request the PKCE verifier or code signs in rather than the panel's
+// session. Other changes from other sites' pages are still refused.
+func TestOIDCProviderThroughThePanel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := shortTemp(t)
+	t.Setenv("XDG_DATA_HOME", dir)
+	cfg, err := config.Dev(dir, config.DevAddresses{Panel: "127.0.0.1:0", EdgeHTTP: "127.0.0.1:0", EdgeHTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDevServer(ctx, cfg, dir, false, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close(context.Background())
+	dev, err := d.core.identity.Developer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiServer, err := d.core.apiServer(identity.DevAuthenticator{Service: d.core.identity, User: dev}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(apiServer.Handler())
+	defer srv.Close()
+	defer apiServer.Close()
+
+	resp, err := http.Get(srv.URL + "/api/v1/home/oidc/.well-known/openid-configuration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var discovery struct {
+		Issuer        string `json:"issuer"`
+		TokenEndpoint string `json:"token_endpoint"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&discovery)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.HasSuffix(discovery.Issuer, "/api/v1/home/oidc") ||
+		!strings.HasSuffix(discovery.TokenEndpoint, "/api/v1/home/oidc/oauth/token") {
+		t.Fatalf("discovery answered %d: %+v, %v", resp.StatusCode, discovery, err)
+	}
+
+	fromApp := func(method, path string, body string, contentType string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("Origin", "https://app.example.com")
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	form := url.Values{
+		"grant_type": {"authorization_code"}, "code": {"not-a-code"}, "client_id": {"no-such-app"},
+		"redirect_uri": {"https://app.example.com/callback"}, "code_verifier": {strings.Repeat("v", 43)},
+	}
+	resp = fromApp(http.MethodPost, "/api/v1/home/oidc/oauth/token", form.Encode(), "application/x-www-form-urlencoded")
+	var answer struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil || answer.Error == "" ||
+		resp.StatusCode == http.StatusForbidden || resp.StatusCode < 400 || resp.StatusCode >= 500 {
+		t.Errorf("the token endpoint answered a browser app with %d %+v, %v", resp.StatusCode, answer, err)
+	}
+
+	resp = fromApp(http.MethodPut, "/api/v1/me", `{"name":"Someone else"}`, "application/json")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("another site's page changed the developer's profile: %d", resp.StatusCode)
+	}
+}
