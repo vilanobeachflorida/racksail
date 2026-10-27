@@ -3,7 +3,7 @@ title: "Files and terminal"
 description: "The file manager and editor, SFTP users, SSH access, SSH keys and the web terminal."
 ---
 
-The Files and terminal module works with an account's files in the browser, gives people SFTP access to one folder of them, and opens a shell in the account's sandbox, in the panel's terminal and over SSH. Find it under **Files** in the panel, or on an account's screen, which gets **Files**, **SSH keys** and **Terminal log** tabs.
+The Files and terminal module works with an account's files in the browser, gives people SFTP access to one folder of them, and opens a shell in the account's sandbox, in the panel's terminal and over SSH. Find it under **Files** in the panel, on an account's screen, which gets **Files**, **SSH keys** and **Terminal log** tabs, and on a site's, whose **Files** tab opens in the site's folder.
 
 Everything the module does to an account's files, it does as the account's own user. What that user may not read, the file manager doesn't open or download, and what it may not change, the file manager doesn't change, even for an admin. Paths stay inside the account's folder: the file manager refuses names with `..` and doesn't follow links, so nothing leads it out of the account's files.
 

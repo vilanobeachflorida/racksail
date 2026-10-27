@@ -1,4 +1,10 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -923,12 +929,46 @@ describe("what the module adds to other screens", () => {
     );
   });
 
-  it("gives accounts tabs of their files, keys and terminal log", () => {
+  it("gives accounts tabs of their files, keys and terminal log, and sites one of their folder", () => {
     expect(files.tabs?.filter((t) => t.kinds.includes("core.account")).map((t) => t.id)).toEqual([
       "files",
       "keys",
       "terminals",
     ]);
+    expect(files.tabs?.filter((t) => t.kinds.includes("web.site")).map((t) => t.id)).toEqual([
+      "site-files",
+    ]);
+  });
+
+  it("opens a site's tab in the site's folder", async () => {
+    const { default: SiteFilesTab } = await import("./tabs/site-files");
+    const { api, sent } = panel({
+      [`GET ${base}/entries`]: () =>
+        json({
+          path: "sites/example",
+          folder: folder("sites/example"),
+          entries: [entry("sites/example/index.html")],
+        }),
+    });
+    const site = resource("site_1", "web.site", { name: "example" });
+    // A tab shows inside a screen of the panel, under its router.
+    const root = createRootRoute({
+      component: () => <SiteFilesTab kind="web.site" resource={site} />,
+    });
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ["/web/sites/site_1"] }),
+    });
+    renderWithProviders(<RouterProvider router={router} />, { api, messages });
+    expect(await screen.findByRole("button", { name: "index.html" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "example", current: "page" })).toBeInTheDocument();
+    expect(
+      sent.some(
+        (s) =>
+          s.path === `${base}/entries` &&
+          new URLSearchParams(s.search).get("path") === "sites/example",
+      ),
+    ).toBe(true);
   });
 });
 

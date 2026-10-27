@@ -131,10 +131,13 @@ interface Uploading {
 export function FileBrowser({
   account,
   embedded,
+  start = "",
 }: {
   account: { id: string; slug: string };
   /** Shown inside another screen, such as an account's tab. */
   embedded?: boolean;
+  /** The folder an embedded file manager opens in, such as a site's. */
+  start?: string;
 }) {
   const intl = useIntl();
   const api = useApi();
@@ -144,7 +147,7 @@ export function FileBrowser({
   const failed = useFailure();
   const refresh = useRefreshFiles();
   const search = useSearch({ strict: false }) as { path?: unknown; view?: unknown; q?: unknown };
-  const [localPath, setLocalPath] = useState("");
+  const [localPath, setLocalPath] = useState(start);
   const [localView, setLocalView] = useState<"files" | "trash">("files");
   const path = embedded ? localPath : typeof search.path === "string" ? search.path : "";
   const view = embedded ? localView : search.view === "trash" ? "trash" : "files";

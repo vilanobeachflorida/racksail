@@ -186,6 +186,14 @@ export default defineModule({
       permission: "files.session.read",
     },
     {
+      id: "site-files",
+      kinds: ["web.site"],
+      title: m("files.tabs.files"),
+      tab: () => import("./tabs/site-files"),
+      order: 40,
+      permission: "files.file.read",
+    },
+    {
       id: "terminal",
       kinds: [kindNames.shell],
       title: m("files.tabs.terminal"),
