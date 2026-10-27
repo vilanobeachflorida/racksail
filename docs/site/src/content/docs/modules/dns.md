@@ -107,6 +107,8 @@ The server's name servers are set in **Settings → DNS**, such as `ns1.example.
 
 Resellers can have vanity name servers of their own, such as `ns1.their-brand.example`. Their customers' zones name those instead of the server's.
 
+Changing the server's or a reseller's name servers, or adding or changing a secondary, publishes every zone that names them again, and each zone's **Name servers** tab shows the new name servers and host records as soon as the change is applied. Set the new ones at the registrar once you have applied the change, and keep the old ones answering until the registrar's change has reached resolvers.
+
 **Check the delegation** asks the parent zone's name servers what they have for the zone: which name servers they name, the host records of those inside it and the DS records, and compares them with what they should be. It then asks each name server whether it answers for the zone and which serial it serves. It asks servers outside this one, so it only runs when you choose it.
 
 ```sh

@@ -386,6 +386,86 @@ func TestNameserverSets(t *testing.T) {
 	}
 }
 
+// What a zone tells people to give its registrar, and what the delegation
+// check and dns.records go by, follows the name servers and secondaries
+// as soon as the change to them is applied, not at the next resync.
+func TestZonesReportNewNameServersAtOnce(t *testing.T) {
+	e, m := newEnv(t, nil)
+	ctx := context.Background()
+	scope := e.Account(t)
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	other := zoneChange(t, scope, ZoneSpec{Name: "example.org"})
+	e.MustApply(t, changeset.Request{Title: "Create the zones", Changes: []changeset.Change{zc, other}})
+
+	type want struct {
+		names []string
+		glue  []GlueHost
+	}
+	check := func(step string, w want) {
+		t.Helper()
+		z := getZone(t, e, zc.ID)
+		if z.Status.Phase != store.PhaseReady || !slices.Equal(z.Status.Nameservers, w.names) || !sameGlue(z.Status.Glue, w.glue) {
+			t.Errorf("%s: the zone is %s with name servers %v and host records %+v, want %v and %+v",
+				step, z.Status.Phase, z.Status.Nameservers, z.Status.Glue, w.names, w.glue)
+		}
+		dns, err := capabilities.DNS.Get(e.Capabilities)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info, ok, err := dns.Zone(ctx, e.Store, "www.example.com"); err != nil || !ok || !slices.Equal(info.Nameservers, w.names) {
+			t.Errorf("%s: dns.records names %v %v %v", step, info.Nameservers, ok, err)
+		}
+		if o := getZone(t, e, other.ID); !slices.Equal(o.Status.Nameservers, w.names) {
+			t.Errorf("%s: example.org names %v", step, o.Status.Nameservers)
+		}
+	}
+
+	set := changeset.Change{Op: changeset.OpCreate, Kind: Nameservers.Name(), ID: store.NewID("nsset"), Scope: store.ServerScope(), Spec: modulestest.JSON(t, NameserversSpec{
+		Hosts: []NameserverHost{{Name: "ns1.example.com"}, {Name: "ns2.example.com", Addresses: []string{"198.51.100.53"}}},
+	})}
+	e.MustApply(t, changeset.Request{Title: "Name the server's name servers", Changes: []changeset.Change{set}})
+	inside := []GlueHost{{Name: "ns1.example.com", Addresses: []string{"203.0.113.10", "2001:db8::10"}}, {Name: "ns2.example.com", Addresses: []string{"198.51.100.53"}}}
+	check("new name servers", want{names: []string{"ns1.example.com", "ns2.example.com"}, glue: inside})
+	if file := readFile(t, e, zoneFilePath("example.com")); !strings.Contains(file, "ns2\t3600\tIN\tA\t198.51.100.53") {
+		t.Errorf("the name server's address isn't in its zone:\n%s", file)
+	}
+	// Name servers outside a zone need no host records of it.
+	if o := getZone(t, e, other.ID); len(o.Status.Glue) != 0 {
+		t.Errorf("example.org has host records %+v", o.Status.Glue)
+	}
+
+	sec := changeset.Change{Op: changeset.OpCreate, Kind: Secondary.Name(), ID: store.NewID("secondary"), Scope: store.ServerScope(), Spec: modulestest.JSON(t, SecondarySpec{
+		Title: "Hurricane Electric", Type: SecondaryExternal, Addresses: []string{"216.218.133.2"}, Nameservers: []string{"ns2.he.net", "ns3.he.net"},
+	})}
+	e.MustApply(t, changeset.Request{Title: "Add Hurricane Electric", Changes: []changeset.Change{sec}})
+	check("an outside secondary", want{names: []string{"ns1.example.com", "ns2.example.com", "ns2.he.net", "ns3.he.net"}, glue: inside})
+
+	set.Op, set.Spec = changeset.OpUpdate, modulestest.JSON(t, NameserversSpec{
+		Hosts: []NameserverHost{{Name: "ns1.example.com"}, {Name: "ns3.example.com", Addresses: []string{"198.51.100.54"}}},
+	})
+	e.MustApply(t, changeset.Request{Title: "Rename ns2", Changes: []changeset.Change{set}})
+	moved := []GlueHost{inside[0], {Name: "ns3.example.com", Addresses: []string{"198.51.100.54"}}}
+	check("a renamed name server", want{names: []string{"ns1.example.com", "ns3.example.com", "ns2.he.net", "ns3.he.net"}, glue: moved})
+
+	z := getZone(t, e, zc.ID)
+	findings, err := m.lintZone(ctx, e.Store, z, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		if f.Severity == SeverityError {
+			t.Errorf("the linter finds %+v", f)
+		}
+	}
+
+	e.MustApply(t, changeset.Request{Title: "Remove Hurricane Electric", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Secondary.Name(), ID: sec.ID}}})
+	check("the secondary removed", want{names: []string{"ns1.example.com", "ns3.example.com"}, glue: moved})
+	e.MustApply(t, changeset.Request{Title: "Forget the name servers", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Nameservers.Name(), ID: set.ID}}})
+	if z := getZone(t, e, zc.ID); slices.Contains(z.Status.Nameservers, "ns1.example.com") || len(z.Status.Glue) != 0 {
+		t.Errorf("without the server's name servers the zone still names %v with %+v", z.Status.Nameservers, z.Status.Glue)
+	}
+}
+
 // A cluster secondary copies every zone from this server through the
 // catalog zone; the server it is placed on answers on its own addresses
 // and runs no resolver of this server's.

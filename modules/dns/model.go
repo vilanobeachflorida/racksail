@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -333,89 +332,6 @@ func (s nsSet) names() []string {
 	return out
 }
 
-// nameserverSet reads the set of name servers at a scope, if one was saved.
-func nameserverSet(ctx context.Context, rd store.Reader, scope store.Scope) (*NameserversSpec, error) {
-	list, _, err := Nameservers.List(ctx, rd, store.Query{Scope: &scope, Limit: 1})
-	if err != nil || len(list) == 0 {
-		return nil, err
-	}
-	return &list[0].Spec, nil
-}
-
-// resellerOf returns the reseller an account belongs to, if any.
-func resellerOf(ctx context.Context, rd store.Reader, scope store.Scope) store.ID {
-	if scope.Level != store.ScopeAccount {
-		if scope.Level == store.ScopeReseller {
-			return scope.ID
-		}
-		return ""
-	}
-	a, err := account.Kind.Get(ctx, rd, scope.ID)
-	if err != nil {
-		return ""
-	}
-	return a.Spec.Reseller
-}
-
-// nameserversFor works out the name servers a zone names: its own, its
-// reseller's vanity ones, the server's, or names in the server's domain,
-// each with its addresses.
-func nameserversFor(ctx context.Context, rd store.Reader, scope store.Scope, own []string, zone string, env environment) (nsSet, error) {
-	var base *NameserversSpec
-	if r := resellerOf(ctx, rd, scope); r != "" {
-		set, err := nameserverSet(ctx, rd, store.ResellerScope(r))
-		if err != nil {
-			return nsSet{}, err
-		}
-		base = set
-	}
-	server, err := nameserverSet(ctx, rd, store.ServerScope())
-	if err != nil {
-		return nsSet{}, err
-	}
-	if base == nil {
-		base = server
-	}
-	var set nsSet
-	if base != nil {
-		set.hosts, set.contact = slices.Clone(base.Hosts), base.Contact
-	} else {
-		domain := env.baseDomain()
-		if domain == "" {
-			domain = zone
-		}
-		set.hosts = []NameserverHost{{Name: "ns1." + domain}, {Name: "ns2." + domain}}
-	}
-	defaults := env.nameserverAddresses()
-	known := map[string][]string{}
-	for _, list := range []*NameserversSpec{base, server} {
-		if list == nil {
-			continue
-		}
-		for _, h := range list.Hosts {
-			if _, ok := known[h.Name]; !ok {
-				known[h.Name] = h.Addresses
-			}
-		}
-	}
-	for i, h := range set.hosts {
-		if len(h.Addresses) == 0 {
-			set.hosts[i].Addresses = defaults
-		}
-	}
-	if len(own) > 0 {
-		set.hosts = nil
-		for _, name := range own {
-			addrs, ok := known[name]
-			if ok && len(addrs) == 0 {
-				addrs = defaults
-			}
-			set.hosts = append(set.hosts, NameserverHost{Name: name, Addresses: addrs})
-		}
-	}
-	return set, nil
-}
-
 // contactFor is the SOA contact of a zone.
 func contactFor(spec ZoneSpec, ns nsSet, env environment) string {
 	switch {
@@ -429,21 +345,6 @@ func contactFor(spec ZoneSpec, ns nsSet, env environment) string {
 		return "hostmaster@" + env.baseDomain()
 	}
 	return "hostmaster@" + spec.Name
-}
-
-// secondariesOf lists the secondaries that copy a zone.
-func secondariesOf(ctx context.Context, rd store.Reader, zone store.ID) ([]*store.Object[SecondarySpec, SecondaryStatus], error) {
-	all, err := listTyped(ctx, rd, Secondary, store.Query{})
-	if err != nil {
-		return nil, err
-	}
-	var out []*store.Object[SecondarySpec, SecondaryStatus]
-	for _, s := range all {
-		if len(s.Spec.Zones) == 0 || slices.Contains(s.Spec.Zones, zone) {
-			out = append(out, s)
-		}
-	}
-	return out, nil
 }
 
 // built is a zone's file with what the status reports of it.
@@ -460,20 +361,23 @@ type built struct {
 
 // buildZone works out a primary zone's file from the store.
 func (m *Module) buildZone(ctx context.Context, rd store.Reader, z *store.Object[ZoneSpec, ZoneStatus], env environment) (*built, error) {
+	set, err := readZoneSet(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
+	return m.buildIn(ctx, rd, set, z, env)
+}
+
+// buildIn works out a primary zone's file from its records and what set
+// read of the other zones, the secondaries and the name servers.
+func (m *Module) buildIn(ctx context.Context, rd store.Reader, set *zoneSet, z *store.Object[ZoneSpec, ZoneStatus], env environment) (*built, error) {
 	spec := z.Spec
-	ns, err := nameserversFor(ctx, rd, z.Scope, spec.Nameservers, spec.Name, env)
+	ns, err := set.ns.names(ctx, z.Scope, spec.Nameservers, spec.Name, env)
 	if err != nil {
 		return nil, err
 	}
-	names := ns.names()
-	secs, err := secondariesOf(ctx, rd, z.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, list := range [][]string{spec.Transfers.Nameservers} {
-		names = appendNew(names, list...)
-	}
-	for _, s := range secs {
+	names := appendNew(ns.names(), spec.Transfers.Nameservers...)
+	for _, s := range set.secondariesOf(z.ID) {
 		names = appendNew(names, s.Spec.Nameservers...)
 	}
 	ttl := spec.TTL
@@ -519,7 +423,7 @@ func (m *Module) buildZone(ctx context.Context, rd store.Reader, z *store.Object
 		}
 		addressed[rel] = true
 	}
-	if err := m.delegate(ctx, rd, z, b, env); err != nil {
+	if err := delegate(ctx, set, z, b, env); err != nil {
 		return nil, err
 	}
 	if err := m.patchZone(ctx, b); err != nil {
@@ -538,48 +442,50 @@ func addressRecord(name, addr, comment string) FileRecord {
 
 // delegate adds the NS, DS and glue records of zones this server serves
 // below a zone, unless the zone has NS records of its own there.
-func (m *Module) delegate(ctx context.Context, rd store.Reader, parent *store.Object[ZoneSpec, ZoneStatus], b *built, env environment) error {
-	zones, err := allZones(ctx, rd)
-	if err != nil {
-		return err
+func delegate(ctx context.Context, set *zoneSet, parent *store.Object[ZoneSpec, ZoneStatus], b *built, env environment) error {
+	children := set.below[parent.Spec.Name]
+	if len(children) == 0 {
+		return nil
 	}
-	hosted := map[string]bool{}
-	for _, z := range zones {
-		hosted[z.Spec.Name] = true
+	// The names the file has records at, and those with NS or CNAME
+	// records, which keep a delegation off them.
+	named, kept := map[string]bool{}, map[string]bool{}
+	add := func(r FileRecord) {
+		b.file.Records = append(b.file.Records, r)
+		named[r.Name] = true
+		if r.Type == TypeNS || r.Type == TypeCNAME {
+			kept[r.Name] = true
+		}
 	}
-	for _, child := range zones {
+	for _, r := range b.file.Records {
+		named[r.Name] = true
+		if r.Type == TypeNS || r.Type == TypeCNAME {
+			kept[r.Name] = true
+		}
+	}
+	for _, child := range children {
 		name := child.Spec.Name
-		if name == parent.Spec.Name || !inZone(name, parent.Spec.Name) || child.Spec.mode() != ModePrimary {
-			continue
-		}
-		// Only the nearest zone above delegates.
-		between := false
-		for p := parentZone(name); p != parent.Spec.Name && p != ""; p = parentZone(p) {
-			between = between || hosted[p]
-		}
 		rel, _ := relativeName(name, parent.Spec.Name)
 		// A CNAME there keeps the name: NS records can't share it, and
 		// Knot DNS would refuse the whole file.
-		if between || slices.ContainsFunc(b.file.Records, func(r FileRecord) bool {
-			return r.Name == rel && (r.Type == TypeNS || r.Type == TypeCNAME)
-		}) {
+		if kept[rel] {
 			continue
 		}
-		ns, err := nameserversFor(ctx, rd, child.Scope, child.Spec.Nameservers, name, env)
+		ns, err := set.ns.names(ctx, child.Scope, child.Spec.Nameservers, name, env)
 		if err != nil {
 			return err
 		}
 		for _, h := range ns.hosts {
-			b.file.Records = append(b.file.Records, FileRecord{Name: rel, Type: TypeNS, Value: h.Name, Comment: "delegation to " + name + ", served here"})
+			add(FileRecord{Name: rel, Type: TypeNS, Value: h.Name, Comment: "delegation to " + name + ", served here"})
 			if glueRel, ok := relativeName(h.Name, parent.Spec.Name); ok && inZone(h.Name, name) {
 				for _, a := range h.Addresses {
-					b.file.Records = append(b.file.Records, addressRecord(glueRel, a, "glue of "+h.Name))
+					add(addressRecord(glueRel, a, "glue of "+h.Name))
 				}
 			}
 		}
 		if s := child.Status.DNSSEC; s != nil && s.Signed {
 			for _, ds := range s.DS {
-				b.file.Records = append(b.file.Records, FileRecord{Name: rel, Type: TypeDS, Value: ds})
+				add(FileRecord{Name: rel, Type: TypeDS, Value: ds})
 			}
 		}
 		// The /24's zone points the reverse name of each address of a
@@ -589,10 +495,10 @@ func (m *Module) delegate(ctx context.Context, rd store.Reader, parent *store.Ob
 			comment := "classless delegation of " + block.String() + " to " + name
 			for a := block.Addr(); a.IsValid() && block.Contains(a); a = a.Next() {
 				octet := strconv.Itoa(int(a.As4()[3]))
-				if slices.ContainsFunc(b.file.Records, func(r FileRecord) bool { return r.Name == octet }) {
+				if named[octet] {
 					continue
 				}
-				b.file.Records = append(b.file.Records, FileRecord{Name: octet, Type: TypeCNAME, Value: classlessName(a, name), Comment: comment})
+				add(FileRecord{Name: octet, Type: TypeCNAME, Value: classlessName(a, name), Comment: comment})
 				comment = ""
 			}
 		}

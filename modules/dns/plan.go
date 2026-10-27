@@ -110,29 +110,115 @@ func (m *Module) replan(ctx context.Context, req reconcile.Request, plan func(co
 	return fresh, m.writing.Unlock, nil
 }
 
+// replanBuilt is replan for a plan that publishes zones again, which also
+// returns what each zone's file was built from.
+func (m *Module) replanBuilt(ctx context.Context, req reconcile.Request, plan func(context.Context, reconcile.Request) (reconcile.Plan, []*built, error)) (reconcile.Plan, []*built, func(), error) {
+	var list []*built
+	fresh, done, err := m.replan(ctx, req, func(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+		p, b, err := plan(ctx, req)
+		list = b
+		return p, err
+	})
+	return fresh, list, done, err
+}
+
+// publishing is what publishing every zone of a server takes: the steps
+// that write the zones' files, what hooks' patches to them change, and
+// what each file was built from, which the zone's status reports.
+type publishing struct {
+	steps   []agent.Step
+	effects []system.Effect
+	built   []*built
+}
+
 // publishAll publishes every primary zone placed on a server, as changes
 // that reach them all do.
-func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.ID, env environment) ([]agent.Step, []system.Effect, error) {
-	zones, err := allZones(ctx, rd)
+func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.ID, env environment) (publishing, error) {
+	set, err := readZoneSet(ctx, rd)
 	if err != nil {
-		return nil, nil, err
+		return publishing{}, err
 	}
-	var steps []agent.Step
-	var effects []system.Effect
-	for _, z := range zones {
+	var p publishing
+	for _, z := range set.zones {
 		if z.Server != server || z.Spec.mode() != ModePrimary {
 			continue
 		}
-		b, err := m.buildZone(ctx, rd, z, env)
+		b, err := m.buildIn(ctx, rd, set, z, env)
 		if err != nil {
-			return nil, nil, err
+			return publishing{}, err
 		}
-		steps = append(steps, m.publishStep(b))
+		p.steps = append(p.steps, m.publishStep(b))
 		if b.patch != nil {
-			effects = append(effects, b.patch.Effects(zoneFilePath(z.Spec.Name))...)
+			p.effects = append(p.effects, b.patch.Effects(zoneFilePath(z.Spec.Name))...)
+		}
+		p.built = append(p.built, b)
+	}
+	return p, nil
+}
+
+// rebuilt brings the statuses of zones whose files were published again
+// for a change beyond their own, such as other name servers, secondaries
+// or settings, in line with what their files hold now: the name servers
+// and host records the registrar should have, which the delegation check
+// expects and dns.records tells consumers, the TTL records without their
+// own take, and how many records there are. Otherwise only a zone's own
+// reconcile would report them, as late as the next resync. Zones that
+// were never reconciled report all of it with their first reconcile.
+func (m *Module) rebuilt(ctx context.Context, list []*built) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil || len(list) == 0 {
+		return
+	}
+	err := svc.Store.Write(ctx, store.WriteMeta{Actor: "system:dns"}, func(tx store.Tx) error {
+		for _, b := range list {
+			r, err := tx.Get(ctx, b.zone)
+			switch {
+			case store.ErrNotFound.Is(err):
+				continue
+			case err != nil:
+				return err
+			case r.Deleted():
+				continue
+			}
+			z, err := Zone.Decode(r)
+			if err != nil {
+				return err
+			}
+			st := z.Status
+			if st.ObservedGeneration == 0 || (slices.Equal(st.Nameservers, b.nameservers) && sameGlue(st.Glue, b.glue) &&
+				st.TTL == b.file.TTL && st.Records == b.records) {
+				continue
+			}
+			st.Nameservers, st.Glue, st.TTL, st.Records = b.nameservers, b.glue, b.file.TTL, b.records
+			raw, err := json.Marshal(st)
+			if err != nil {
+				return err
+			}
+			if err := tx.UpdateStatus(ctx, b.zone, raw); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil && svc.Log != nil {
+		svc.Log.Warn("reporting what zones' files were published with", "error", err)
+	}
+}
+
+// republishElsewhere has the primary zones placed on other servers than
+// server published again, by their own reconciles on their servers, for a
+// change that reaches every zone.
+func (m *Module) republishElsewhere(ctx context.Context, rd store.Reader, server store.ID, reason string) error {
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return err
+	}
+	for _, z := range zones {
+		if z.Server != server && z.Spec.mode() == ModePrimary {
+			m.republish(ctx, z.ID, reason)
 		}
 	}
-	return steps, effects, nil
+	return nil
 }
 
 func (m *Module) publishStep(b *built) agent.Step {
@@ -504,27 +590,39 @@ type nameserversReconciler struct{ m *Module }
 func (nameserversReconciler) Kind() string { return Nameservers.Name() }
 
 func (r nameserversReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
-	env, err := r.m.environment(ctx, req.Read, req.Facts)
-	if err != nil {
-		return reconcile.Plan{}, err
-	}
-	steps, effects, err := r.m.publishAll(ctx, req.Read, req.Resource.Server, env)
-	return reconcile.Plan{Steps: steps, Effects: effects}, err
+	plan, _, err := r.plan(ctx, req)
+	return plan, err
 }
 
-// Apply plans again under the module's write lock; see replan.
+// plan publishes every zone of the set's server again, and returns what
+// each zone's file was built from.
+func (r nameserversReconciler) plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, []*built, error) {
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, nil, err
+	}
+	p, err := r.m.publishAll(ctx, req.Read, req.Resource.Server, env)
+	return reconcile.Plan{Steps: p.steps, Effects: p.effects}, p.built, err
+}
+
+// Apply plans again under the module's write lock; see replan. The zones
+// published again report their new name servers and host records at once.
 func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request, _ reconcile.Plan, ex reconcile.Executor) (any, error) {
 	obj, err := Nameservers.Decode(req.Resource)
 	if err != nil {
 		return nil, err
 	}
 	st := obj.Status
-	plan, done, err := r.m.replan(ctx, req, r.Plan)
+	plan, builds, done, err := r.m.replanBuilt(ctx, req, r.plan)
 	if err != nil {
 		return st, err
 	}
 	defer done()
-	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil || obj.Deleted() {
+	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil {
+		return st, err
+	}
+	r.m.rebuilt(ctx, builds)
+	if err := r.m.republishElsewhere(ctx, req.Read, req.Resource.Server, "The name servers it names changed."); err != nil || obj.Deleted() {
 		return st, err
 	}
 	env, err := r.m.environment(ctx, req.Read, req.Facts)
@@ -544,6 +642,7 @@ func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request,
 	if err != nil {
 		return st, err
 	}
+	lookup := newNSLookup(req.Read)
 	st.Zones = 0
 	for _, z := range zones {
 		if z.Spec.mode() != ModePrimary || len(z.Spec.Nameservers) > 0 {
@@ -551,13 +650,13 @@ func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request,
 		}
 		switch obj.Scope.Level {
 		case store.ScopeReseller:
-			if resellerOf(ctx, req.Read, z.Scope) == obj.Scope.ID {
+			if lookup.resellerOf(ctx, z.Scope) == obj.Scope.ID {
 				st.Zones++
 			}
 		default:
-			if r := resellerOf(ctx, req.Read, z.Scope); r == "" {
+			if r := lookup.resellerOf(ctx, z.Scope); r == "" {
 				st.Zones++
-			} else if set, _ := nameserverSet(ctx, req.Read, store.ResellerScope(r)); set == nil {
+			} else if set, _ := lookup.set(ctx, store.ResellerScope(r)); set == nil {
 				st.Zones++
 			}
 		}
@@ -575,37 +674,51 @@ func (secondaryReconciler) Kind() string { return Secondary.Name() }
 func (secondaryReconciler) Concurrency() int { return 1 }
 
 func (r secondaryReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
-	env, err := r.m.environment(ctx, req.Read, req.Facts)
-	if err != nil {
-		return reconcile.Plan{}, err
-	}
-	server := req.Resource.Server
-	var publish []agent.Step
-	var effects []system.Effect
-	if server == "" {
-		// Its names join the NS records of the zones it copies.
-		if publish, effects, err = r.m.publishAll(ctx, req.Read, "", env); err != nil {
-			return reconcile.Plan{}, err
-		}
-	}
-	plan, err := r.m.serverPlan(ctx, req, server, env, publish, nil)
-	plan.Effects = append(plan.Effects, effects...)
+	plan, _, err := r.plan(ctx, req)
 	return plan, err
 }
 
-// Apply plans again under the module's write lock; see replan.
+// plan configures Knot DNS on the secondary's server, publishing the
+// zones there again for an outside secondary, whose names join the NS
+// records of the zones it copies, and returns what each zone's file was
+// built from.
+func (r secondaryReconciler) plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, []*built, error) {
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, nil, err
+	}
+	server := req.Resource.Server
+	var p publishing
+	if server == "" {
+		if p, err = r.m.publishAll(ctx, req.Read, "", env); err != nil {
+			return reconcile.Plan{}, nil, err
+		}
+	}
+	plan, err := r.m.serverPlan(ctx, req, server, env, p.steps, nil)
+	plan.Effects = append(plan.Effects, p.effects...)
+	return plan, p.built, err
+}
+
+// Apply plans again under the module's write lock; see replan. The zones
+// published again report their new name servers at once.
 func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, _ reconcile.Plan, ex reconcile.Executor) (any, error) {
 	obj, err := Secondary.Decode(req.Resource)
 	if err != nil {
 		return nil, err
 	}
 	st := obj.Status
-	plan, done, err := r.m.replan(ctx, req, r.Plan)
+	plan, builds, done, err := r.m.replanBuilt(ctx, req, r.plan)
 	if err != nil {
 		return st, err
 	}
 	defer done()
 	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil {
+		return st, err
+	}
+	r.m.rebuilt(ctx, builds)
+	// The zones' own servers tell the secondary about them, and those it
+	// stopped copying name it no longer.
+	if err := r.m.republishElsewhere(ctx, req.Read, req.Resource.Server, "Its secondaries changed, which its server tells them about."); err != nil {
 		return st, err
 	}
 	zones, err := allZones(ctx, req.Read)
@@ -616,10 +729,6 @@ func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, _
 	for _, z := range zones {
 		if z.Spec.mode() == ModePrimary && (len(obj.Spec.Zones) == 0 || slices.Contains(obj.Spec.Zones, z.ID)) {
 			st.Zones++
-			// The zones' own server tells the secondary about them.
-			if z.Server != req.Resource.Server {
-				r.m.republish(ctx, z.ID, "Its secondaries changed, which its server tells them about.")
-			}
 		}
 	}
 	return st, nil
@@ -680,39 +789,50 @@ func (settingsReconciler) Kind() string { return Settings.Name() }
 func (settingsReconciler) Concurrency() int { return 1 }
 
 func (r settingsReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
-	env, err := r.m.environment(ctx, req.Read, req.Facts)
-	if err != nil {
-		return reconcile.Plan{}, err
-	}
-	publish, effects, err := r.m.publishAll(ctx, req.Read, "", env)
-	if err != nil {
-		return reconcile.Plan{}, err
-	}
-	plan, err := r.m.serverPlan(ctx, req, "", env, publish, nil)
-	plan.Effects = append(plan.Effects, effects...)
+	plan, _, err := r.plan(ctx, req)
 	return plan, err
 }
 
-// Apply plans again under the module's write lock; see replan.
+// plan publishes every zone of this server again with the settings, and
+// returns what each zone's file was built from.
+func (r settingsReconciler) plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, []*built, error) {
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, nil, err
+	}
+	p, err := r.m.publishAll(ctx, req.Read, "", env)
+	if err != nil {
+		return reconcile.Plan{}, nil, err
+	}
+	plan, err := r.m.serverPlan(ctx, req, "", env, p.steps, nil)
+	plan.Effects = append(plan.Effects, p.effects...)
+	return plan, p.built, err
+}
+
+// Apply plans again under the module's write lock; see replan. The zones
+// published again report the TTL their records take at once.
 func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, _ reconcile.Plan, ex reconcile.Executor) (any, error) {
 	obj, err := Settings.Decode(req.Resource)
 	if err != nil {
 		return nil, err
 	}
 	st := obj.Status
-	plan, done, err := r.m.replan(ctx, req, r.Plan)
+	plan, builds, done, err := r.m.replanBuilt(ctx, req, r.plan)
 	if err != nil {
 		return st, err
 	}
 	defer done()
-	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil || obj.Deleted() {
+	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil {
+		return st, err
+	}
+	r.m.rebuilt(ctx, builds)
+	if err := r.m.republishElsewhere(ctx, req.Read, "", "The server's DNS settings changed."); err != nil || obj.Deleted() {
 		return st, err
 	}
 	env, err := r.m.environment(ctx, req.Read, req.Facts)
 	if err != nil {
 		return st, err
 	}
-	r.m.defaultTTLChanged(ctx, env.settings.ttl())
 	zones, err := r.m.serving(ctx, req.Read, "")
 	switch {
 	case err != nil:
@@ -769,33 +889,4 @@ func (m *Module) checkWaitingZone(ctx context.Context, rec *store.Object[RecordS
 		return missing
 	}
 	return nil
-}
-
-// defaultTTLChanged tells the zones without a TTL of their own what their
-// records' TTL now is; the files publishAll wrote have it already.
-func (m *Module) defaultTTLChanged(ctx context.Context, ttl uint32) {
-	svc := m.services()
-	if svc == nil || svc.Store == nil {
-		return
-	}
-	zones, err := allZones(ctx, svc.Store)
-	if err != nil {
-		return
-	}
-	_ = svc.Store.Write(ctx, store.WriteMeta{Actor: "system:dns"}, func(tx store.Tx) error {
-		for _, z := range zones {
-			if z.Deleted() || z.Spec.mode() != ModePrimary || z.Spec.TTL != 0 || z.Status.TTL == ttl || z.Status.ObservedGeneration == 0 {
-				continue
-			}
-			z.Status.TTL = ttl
-			raw, err := json.Marshal(z.Status)
-			if err != nil {
-				return err
-			}
-			if err := tx.UpdateStatus(ctx, z.ID, raw); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }
