@@ -25,6 +25,7 @@ export const paths = {
   overview: "/home",
   sensorReadings: "/home/sensor-readings",
   signIn: "/home/sign-in",
+  sensorSettings: "/settings/home/sensors",
   ups: "/home/ups",
   vpns: "/home/vpns",
   peers: "/home/vpn-peers",

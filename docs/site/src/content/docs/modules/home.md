@@ -76,6 +76,8 @@ A connection behind the carrier's own NAT, which shares one address among the pr
 
 Setting the sensors up installs lm-sensors and reads the chips every minute, or as often as you choose. **Sensors** in the rail shows every temperature, fan, voltage, current and power reading by chip, with the limits the chips report. Alerts of your own raise an inbox item and an event when a reading goes above or below a value you set, such as a CPU above 80 °C or a fan below 300 RPM, and clear when it's back. Virtual machines rarely have chips to read.
 
+**Settings → Hardware sensors** sets the sensors up, how often they're read and your alerts: choose one of the sensors read now, give a limit above, below or both, and save, after a preview of the change.
+
 ## Apps behind sign-in
 
 **App sign-in** in the rail lists the apps you sign in to both ways: those behind the panel's sign-in and those that sign in with Racksail, each with what sets a new one up.

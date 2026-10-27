@@ -12,6 +12,8 @@
   "home.overview.title": "Home extras",
   "home.sensors.title": "Hardware sensors",
   "home.signIn.title": "App sign-in",
+  "home.settings.sensors": "Hardware sensors",
+  "home.settings.sensorsHelp": "How often the sensors are read, and the limits of yours that raise an alert.",
   "home.home.title": "Home server",
   "home.home.empty": "No UPS, VPN or dynamic DNS name is set up yet.",
   "home.home.onBattery": "The power is out: {ups} runs on its battery, at {charge}%.",

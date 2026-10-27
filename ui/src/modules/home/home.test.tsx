@@ -28,6 +28,7 @@ import errors from "./messages/errors/en.json";
 import screensOwn from "./messages/screens/en.json";
 import Overview from "./overview";
 import Peer from "./peer";
+import SensorSettings, { limitsProblem, typedNumber } from "./sensor-settings";
 import Sensors from "./sensors";
 import SignIn from "./sign-in";
 import UPS from "./ups";
@@ -578,6 +579,138 @@ describe("the sensors", () => {
     expect(screen.getByText(/Package id 0 reads 48/)).toBeInTheDocument();
     expect(screen.getByText("1,200 RPM")).toBeInTheDocument();
     expect(screen.getByText("Past its limit")).toBeInTheDocument();
+  });
+});
+
+describe("the sensor settings", () => {
+  const sensorsKind = kinds.find((k) => k.name === "home.sensors");
+  const readings = {
+    setUp: true,
+    installed: true,
+    readings: [
+      {
+        chip: "coretemp-isa-0000",
+        label: "Package id 0",
+        type: "temperature",
+        value: 48,
+        max: 80,
+        critical: 100,
+      },
+      { chip: "nct6798-isa-0290", label: "CPU fan", type: "fan", value: 1180, min: 300 },
+    ],
+    alerting: [],
+  };
+
+  it("reads limits as typed", () => {
+    expect(typedNumber("")).toBeUndefined();
+    expect(typedNumber(" 80 ")).toBe(80);
+    expect(typedNumber("1,5")).toBe(1.5);
+    expect(typedNumber("-5")).toBe(-5);
+    expect(typedNumber("hot")).toBeNaN();
+    expect(limitsProblem(undefined, undefined)).toBe("home.sensorSettings.noLimit");
+    expect(limitsProblem(80, 90)).toBe("home.sensorSettings.order");
+    expect(limitsProblem(Number.NaN, 1)).toBe("home.sensorSettings.badNumber");
+    expect(limitsProblem(80, undefined)).toBeNull();
+    expect(limitsProblem(90, 10)).toBeNull();
+  });
+
+  it("adds an alert on a sensor read now and saves the settings after their preview", async () => {
+    expect(sensorsKind).toBeDefined();
+    const sent: unknown[] = [];
+    const saved = resource(
+      "sensors_01",
+      "home.sensors",
+      { interval: 30, alerts: [{ chip: "nct6798-isa-0290", label: "CPU fan", below: 300 }] },
+      { phase: "ready", installed: true },
+    );
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/sensors": () => json({ items: [saved] }),
+      "GET /api/v1/home/sensor-readings": () => json(readings),
+      "PUT /api/v1/home/sensors/sensors_01": async (request) => {
+        const dry = new URL(request.url).searchParams.get("dryRun") === "true";
+        sent.push({ dry, ...((await request.json()) as object) });
+        return json(changeSet({ title: "Update the sensor settings", dryRun: dry }));
+      },
+      "POST /api/v1/changesets/chg_01jq0000000000000000000001/apply": () => {
+        sent.push("apply");
+        return json(changeSet({ dryRun: false, state: "applying" }), 202);
+      },
+    });
+    renderPart(SensorSettings, {}, api);
+    expect(await screen.findByText("CPU fan")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("combobox", { name: "Sensor" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: /Package id 0 on coretemp-isa-0000/ }),
+    );
+    await userEvent.type(screen.getByLabelText("Above"), "85");
+    await userEvent.click(screen.getByRole("button", { name: "Add the alert" }));
+    expect(screen.getByText("Package id 0")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      dry: true,
+      revision: 2,
+      spec: {
+        interval: 30,
+        alerts: [
+          { chip: "nct6798-isa-0290", label: "CPU fan", below: 300 },
+          { chip: "coretemp-isa-0000", label: "Package id 0", above: 85 },
+        ],
+      },
+    });
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toBe("apply");
+  });
+
+  it("says what is wrong with a new alert", async () => {
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/sensors": () =>
+        json({
+          items: [resource("sensors_01", "home.sensors", {}, { phase: "ready", installed: true })],
+        }),
+      "GET /api/v1/home/sensor-readings": () => json(readings),
+    });
+    renderPart(SensorSettings, {}, api);
+    expect(await screen.findByText("No alert of your own yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add the alert" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose the sensor the alert is about.");
+    await userEvent.click(screen.getByRole("combobox", { name: "Sensor" }));
+    await userEvent.click(await screen.findByRole("option", { name: /CPU fan/ }));
+    await userEvent.type(screen.getByLabelText("Above"), "200");
+    await userEvent.type(screen.getByLabelText("Below"), "300");
+    await userEvent.click(screen.getByRole("button", { name: "Add the alert" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The lower limit has to be below the upper one.",
+    );
+    await userEvent.clear(screen.getByLabelText("How often to read them, in seconds"));
+    await userEvent.type(screen.getByLabelText("How often to read them, in seconds"), "5");
+    expect(screen.getByText("Give a whole number of seconds from 10 to 3600.")).toBeInTheDocument();
+  });
+
+  it("sets the sensors up when they aren't yet", async () => {
+    const bodies: unknown[] = [];
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/sensors": () => json({ items: [] }),
+      "GET /api/v1/home/sensor-readings": () =>
+        json({ setUp: false, installed: false, readings: [], alerting: [] }),
+      "POST /api/v1/home/sensors": async (request) => {
+        bodies.push(await request.json());
+        return json(changeSet({ title: "Create sensor settings" }));
+      },
+    });
+    renderPart(SensorSettings, {}, api);
+    expect(await screen.findByText(/The sensors aren't set up yet/)).toBeInTheDocument();
+    // Without readings, the sensor is named by hand.
+    expect(screen.getByLabelText("Chip")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Set up the sensors" }));
+    await screen.findByRole("dialog");
+    await waitFor(() => expect(bodies).toEqual([{ spec: {}, scope: { level: "server" } }]));
   });
 });
 

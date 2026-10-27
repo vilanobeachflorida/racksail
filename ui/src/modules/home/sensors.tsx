@@ -57,7 +57,7 @@ function Readings({ embedded = false }: { embedded?: boolean }) {
         action={
           allowed("home.sensors.create") ? (
             <Button asChild>
-              <Link to={`${paths.sensors}/new`}>{intl.formatMessage(m("home.sensors.setUp"))}</Link>
+              <Link to={paths.sensorSettings}>{intl.formatMessage(m("home.sensors.setUp"))}</Link>
             </Button>
           ) : undefined
         }
@@ -79,7 +79,7 @@ function Readings({ embedded = false }: { embedded?: boolean }) {
             </p>
           </div>
           <Button asChild variant="outline" size="sm">
-            <Link to={paths.sensors}>
+            <Link to={paths.sensorSettings}>
               <Settings2 aria-hidden="true" />
               {intl.formatMessage(m("home.sensors.settings"))}
             </Link>

@@ -85,6 +85,15 @@ export default defineModule({
     { path: "/sensor-readings", title: m("home.sensors.title"), screen: () => import("./sensors") },
     { path: "/sign-in", title: m("home.signIn.title"), screen: () => import("./sign-in") },
   ],
+  settings: [
+    {
+      id: "sensors",
+      title: m("home.settings.sensors"),
+      description: m("home.settings.sensorsHelp"),
+      page: () => import("./sensor-settings"),
+      permission: "home.sensors.read",
+    },
+  ],
   homeCards: [
     {
       id: "summary",
