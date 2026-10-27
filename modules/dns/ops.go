@@ -368,10 +368,9 @@ var PublishZone = agent.Register(agent.Def[PublishZoneInput, agent.Result]{
 			if env.Check {
 				return agent.Changed(reload), nil
 			}
-			if out, err := runProgram(ctx, env, knotcPath, "-b", "zone-reload", in.Zone); err != nil {
-				return agent.Result{}, ErrZoneRefused.New("zone", in.Zone, "reason", reason(out, err))
+			if err := reloadZone(ctx, env, in.Zone); err != nil {
+				return agent.Result{}, err
 			}
-			restoreChallenges(ctx, env, in.Zone)
 			return agent.Changed(reload), nil
 		}
 		effects := []system.Effect{write}
@@ -400,15 +399,26 @@ var PublishZone = agent.Register(agent.Def[PublishZoneInput, agent.Result]{
 			// A zone Knot DNS doesn't know yet is loaded when the
 			// configuration that names it is.
 			if _, known := zoneSerial(ctx, env, in.Zone); known {
-				if out, err := runProgram(ctx, env, knotcPath, "-b", "zone-reload", in.Zone); err != nil {
-					return agent.Result{}, ErrZoneRefused.New("zone", in.Zone, "reason", reason(out, err))
+				if err := reloadZone(ctx, env, in.Zone); err != nil {
+					return agent.Result{}, err
 				}
-				restoreChallenges(ctx, env, in.Zone)
 			}
 		}
 		return agent.Changed(effects...), nil
 	},
 })
+
+// reloadZone has a running Knot DNS load a zone's file again and puts back
+// the challenge records the load dropped, while no challenge changes the
+// zone in between; see zoneLocks.
+func reloadZone(ctx context.Context, env *agent.Env, zone string) error {
+	defer zoneLocks.lock(zone)()
+	if out, err := runProgram(ctx, env, knotcPath, "-b", "zone-reload", zone); err != nil {
+		return ErrZoneRefused.New("zone", zone, "reason", reason(out, err))
+	}
+	restoreChallenges(ctx, env, zone)
+	return nil
+}
 
 func noSuchZone(out system.Output, err error) bool {
 	return strings.Contains(reason(out, err), "no such zone")
@@ -439,6 +449,7 @@ var RemoveZone = agent.Register(agent.Def[ZoneInput, agent.Result]{
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
+		defer zoneLocks.lock(in.Zone)()
 		if unitActive(ctx, env, knotUnit) {
 			if out, err := runProgram(ctx, env, knotcPath, "-f", "zone-purge", in.Zone, "+orphan", "+journal", "+timers"); err != nil && !noSuchZone(out, err) {
 				return agent.Result{}, ErrKnotFailed.New("what", "forget "+in.Zone, "reason", reason(out, err))
@@ -716,6 +727,9 @@ var PresentChallenge = agent.Register(agent.Def[ChallengeInput, agent.Result]{
 			}
 			return agent.Result{}, ErrKnotStopped.New("what", "publish the challenge record")
 		}
+		// Two challenges of one zone, as a certificate for a name and its
+		// wildcard has, come at once; see zoneLocks.
+		defer zoneLocks.lock(in.Zone)()
 		quoted := `"` + in.Value + `"`
 		present := false
 		if out, err := runProgram(ctx, env, knotcPath, "zone-read", in.Zone, owner, "TXT"); err == nil {
@@ -817,7 +831,8 @@ func writeChallenges(ctx context.Context, env *agent.Env, zone string, list []ke
 }
 
 // keepChallenge records a challenge record added to a zone, or forgets one
-// taken away.
+// taken away. The caller holds the zone's lock, so no other challenge's
+// record is lost between the read and the write.
 func keepChallenge(ctx context.Context, env *agent.Env, in ChallengeInput) error {
 	list, _, err := readChallenges(ctx, env, in.Zone)
 	if err != nil {
@@ -832,7 +847,8 @@ func keepChallenge(ctx context.Context, env *agent.Env, in ChallengeInput) error
 
 // restoreChallenges puts back the challenge records a load of a zone's file
 // dropped. It does its best: a record it can't put back makes that one
-// check fail, which the certificate authority's client tries again.
+// check fail, which the certificate authority's client tries again. The
+// caller holds the zone's lock.
 func restoreChallenges(ctx context.Context, env *agent.Env, zone string) {
 	warn := func(err error) {
 		if env.Log != nil {
@@ -888,7 +904,9 @@ func restoreAllChallenges(ctx context.Context, env *agent.Env) {
 	for _, e := range entries {
 		zone, ok := strings.CutSuffix(path.Base(e.Path), ".json")
 		if ok && validZoneName(zone) {
+			unlock := zoneLocks.lock(zone)
 			restoreChallenges(ctx, env, zone)
+			unlock()
 		}
 	}
 }

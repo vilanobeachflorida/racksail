@@ -3,9 +3,11 @@ package dns
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -400,6 +402,60 @@ func TestChallengesOutliveARestart(t *testing.T) {
 	}
 	if _, err := m.Backend().Files.Stat(ctx, challengesDir); err == nil {
 		t.Error("the kept challenges stay behind")
+	}
+}
+
+// Challenges of one zone come at once, as a certificate for a name and its
+// wildcard needs two, and while the zone's file loads again: each takes
+// its turn at Knot DNS's one transaction of the zone, and every one of them
+// is served and kept for the next load.
+func TestChallengesOfOneZoneTakeTurns(t *testing.T) {
+	ctx := context.Background()
+	m, a := installed(t)
+	if _, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: string(smallZone())}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	const challenges = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, challenges+3)
+	for i := range challenges {
+		wg.Go(func() {
+			_, err := PresentChallenge.Call(ctx, a, ChallengeInput{Zone: "example.com", Name: "_acme-challenge", Value: fmt.Sprintf("digest-%d", i)}, agent.CallOptions{})
+			errs <- err
+		})
+	}
+	wg.Go(func() {
+		for i := range 3 {
+			content := strings.Replace(string(smallZone()), "203.0.113.10", fmt.Sprintf("203.0.113.%d", 20+i), 1)
+			_, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: content}, agent.CallOptions{})
+			errs <- err
+		}
+	})
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	out, err := m.Backend().Exec.Run(ctx, knotcCommand("zone-read", "example.com", "_acme-challenge.example.com.", "TXT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _, err := readChallenges(ctx, &agent.Env{System: m.Backend()}, "example.com")
+	if err != nil || len(kept) != challenges {
+		t.Errorf("%d challenges kept: %v", len(kept), err)
+	}
+	for i := range challenges {
+		if !strings.Contains(string(out.Stdout), fmt.Sprintf(`"digest-%d"`, i)) {
+			t.Errorf("challenge %d isn't served:\n%s", i, out.Stdout)
+		}
+	}
+	if n := zoneLocks.held(); n != 0 {
+		t.Errorf("%d zones' locks stay behind", n)
 	}
 }
 
