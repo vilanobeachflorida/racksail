@@ -78,7 +78,9 @@ Setting the sensors up installs lm-sensors and reads the chips every minute, or 
 
 ## Apps behind sign-in
 
-An app on this server or your network, such as Home Assistant at `192.168.1.20:8123`, can be published through the edge with the panel's sign-in in front, at a host name of yours. Only the people it's given to get through: everyone whose role reaches the whole server, and those given the app with a grant on it that has the permission `home.sso_app.use`. An app's **Who may use it** tab lists them. Paths you list skip the sign-in, such as `/api` for an app whose phone app signs in with tokens of its own.
+**App sign-in** in the rail lists the apps you sign in to both ways: those behind the panel's sign-in and those that sign in with Racksail, each with what sets a new one up.
+
+An app on this server or your network, such as Home Assistant at `192.168.1.20:8123`, can be published through the edge with the panel's sign-in in front, at a host name of yours. Only the people it's given to get through: everyone whose role reaches the whole server, and those given the app with a grant on it that has the permission `home.sso_app.use`. An app's **Who may use it** tab lists them, and **Give access** or **Take away** there changes someone's user to match, after a preview of the change, asking you to confirm it's you as changes of users do. Paths you list skip the sign-in, such as `/api` for an app whose phone app signs in with tokens of its own.
 
 ## Apps that sign in with Racksail
 
