@@ -199,6 +199,20 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 func ftoa(v float64) string { return strconv.FormatFloat(round(v), 'f', -1, 64) }
 
+func slowTitle(count int64, method, path string) string {
+	if count == 1 {
+		return fmt.Sprintf("1 slow request in the last day, at %s %s", method, path)
+	}
+	return fmt.Sprintf("%d slow requests in the last day, the slowest at %s %s", count, method, path)
+}
+
+func indexTitle(count int, server string) string {
+	if count == 1 {
+		return "A kind of slow query on " + server + " would be helped by an index"
+	}
+	return fmt.Sprintf("%d kinds of slow query on %s would be helped by an index", count, server)
+}
+
 // rules are every rule, in the order their suggestions are listed when
 // they matter as much.
 var rules = []rule{
@@ -316,11 +330,12 @@ func phpWorkersSaturated(f *ruleFacts) *Suggestion {
 		ev = append(ev, Evidence{Metric: mWorkersPeak, Value: peak, Threshold: float64(cur), Unit: "count", Window: "day"})
 	}
 	p95, _ := f.day.Mean(mTimeP95)
-	params := map[string]string{"from": itoa(cur), "to": itoa(want), "times": ftoa(saturated)}
+	params := map[string]string{"from": itoa(cur), "to": itoa(want), "times": ftoa(saturated), "variant": "more",
+		"more": itoa(want - cur), "requestMB": ftoa(f.requestMB())}
 	if want <= cur {
 		// The account's plan or the server holds the site back; say so
 		// rather than suggest a setting that can't be.
-		params["variant"], params["to"] = "limited", itoa(cur)
+		params["variant"], params["to"], params["more"] = "limited", itoa(cur), "0"
 		return &Suggestion{Severity: SeverityInfo, Evidence: ev, Params: params,
 			Title:  fmt.Sprintf("Every PHP worker of the site was busy %s times, and it can't have more than its %d within its account's memory", ftoa(saturated), cur),
 			Impact: Impact{Metric: mSaturated, From: saturated, To: saturated, Text: "More memory for the account would let the site answer more requests at once."}}
@@ -533,7 +548,7 @@ func phpWorkersIdle(f *ruleFacts) *Suggestion {
 	freed := float64(cur-want) * f.requestMB()
 	return &Suggestion{Severity: SeverityLow,
 		Title:    fmt.Sprintf("Lower PHP workers from %d to %d", cur, want),
-		Params:   map[string]string{"from": itoa(cur), "to": itoa(want), "peak": ftoa(peak)},
+		Params:   map[string]string{"from": itoa(cur), "to": itoa(want), "peak": ftoa(peak), "freed": ftoa(freed)},
 		Evidence: []Evidence{{Metric: mWorkersPeak, Value: peak, Threshold: round(0.25 * float64(cur)), Unit: "count", Window: "week"}},
 		Changes:  []FieldChange{change("php.workers", s.spec.PHP.Workers, want)},
 		Metrics:  []string{mTimeP95, mSaturated},
@@ -554,7 +569,7 @@ func slowRequests(f *ruleFacts) *Suggestion {
 	}
 	top := f.slow[0]
 	return &Suggestion{Severity: SeverityInfo,
-		Title:    fmt.Sprintf("%d slow requests in the last day, the slowest at %s %s", count, top.Method, top.Path),
+		Title:    slowTitle(count, top.Method, top.Path),
 		Params:   map[string]string{"count": strconv.FormatInt(count, 10), "method": top.Method, "path": top.Path, "max": ftoa(top.MaxMS)},
 		Evidence: []Evidence{{Metric: mSlow, Value: float64(count), Unit: "count", Window: "day"}, {Metric: mTimeMax, Value: top.MaxMS, Unit: "ms", Window: "day"}},
 		Impact:   Impact{Metric: mSlow, From: float64(count), Text: "The site's slow requests list which pages to look at first; the app's own code or queries make them slow."}}
@@ -621,7 +636,7 @@ func dbBufferSmall(f *ruleFacts) *Suggestion {
 	}
 	return &Suggestion{Severity: SeverityHigh, AutoTune: true,
 		Title:  fmt.Sprintf("Give %s %d MB for its buffers instead of %d", s.spec.Name, want, cur),
-		Params: map[string]string{"from": itoa(cur), "to": itoa(want), "hit": ftoa(hit)},
+		Params: map[string]string{"from": itoa(cur), "to": itoa(want), "hit": ftoa(hit), "server": s.spec.Name},
 		Evidence: []Evidence{
 			{Metric: mBufferHitRate, Value: round(hit), Threshold: 99, Unit: "percent", Window: "day"},
 			{Metric: mDataSize, Value: data, Unit: "mb", Window: "now"},
@@ -648,8 +663,8 @@ func dbBufferOversized(f *ruleFacts) *Suggestion {
 		return nil
 	}
 	return &Suggestion{Severity: SeverityLow,
-		Title:    fmt.Sprintf("Give %s %d MB instead of %d, many times what its data takes", s.spec.Name, want, cur),
-		Params:   map[string]string{"from": itoa(cur), "to": itoa(want)},
+		Title:    fmt.Sprintf("Give %s %d MB rather than %d, which is many times what its data takes", s.spec.Name, want, cur),
+		Params:   map[string]string{"from": itoa(cur), "to": itoa(want), "freed": itoa(cur - want), "server": s.spec.Name},
 		Evidence: []Evidence{{Metric: mBufferSize, Value: buffer, Threshold: round(3 * data), Unit: "mb", Window: "now"}, {Metric: mDataSize, Value: data, Unit: "mb", Window: "now"}},
 		Changes:  []FieldChange{change("memoryMB", s.spec.MemoryMB, want)},
 		Metrics:  []string{mBufferHitRate, mQPS},
@@ -679,7 +694,7 @@ func dbConnections(f *ruleFacts) *Suggestion {
 	}
 	return &Suggestion{Severity: SeverityHigh, AutoTune: true,
 		Title:  fmt.Sprintf("Let %s take %d connections instead of %d", s.spec.Name, want, cur),
-		Params: map[string]string{"from": itoa(cur), "to": itoa(want), "peak": ftoa(peak), "workers": itoa(f.workers)},
+		Params: map[string]string{"from": itoa(cur), "to": itoa(want), "peak": ftoa(peak), "workers": itoa(f.workers), "server": s.spec.Name},
 		Evidence: []Evidence{
 			{Metric: mConnectionsPeak, Value: peak, Threshold: round(0.85 * float64(cur)), Unit: "count", Window: "day"},
 			{Metric: mRefused, Value: refused, Unit: "count", Window: "day"},
@@ -710,7 +725,7 @@ func dbTmpDisk(f *ruleFacts) *Suggestion {
 	size := itoa(want) + "M"
 	return &Suggestion{Severity: SeverityMedium, AutoTune: true,
 		Title:    fmt.Sprintf("Let %s keep temporary tables of up to %d MB in memory", s.spec.Name, want),
-		Params:   map[string]string{"share": ftoa(share), "to": itoa(want)},
+		Params:   map[string]string{"share": ftoa(share), "to": itoa(want), "server": s.spec.Name},
 		Evidence: []Evidence{{Metric: mTmpDiskRate, Value: round(share), Threshold: 25, Unit: "percent", Window: "day"}},
 		Changes: []FieldChange{
 			change("settings.tmp_table_size", nilIfEmpty(s.spec.Settings["tmp_table_size"]), size),
@@ -765,8 +780,8 @@ func dbSlowQueries(f *ruleFacts) *Suggestion {
 	sort.Slice(withIndex, func(i, j int) bool { return withIndex[i].TotalMS > withIndex[j].TotalMS })
 	q := withIndex[0]
 	return &Suggestion{Severity: SeverityInfo,
-		Title:    fmt.Sprintf("%d kinds of slow query on %s would be helped by an index", len(withIndex), s.spec.Name),
-		Params:   map[string]string{"count": itoa(len(withIndex)), "database": q.Database, "index": q.Suggestions[0]},
+		Title:    indexTitle(len(withIndex), s.spec.Name),
+		Params:   map[string]string{"count": itoa(len(withIndex)), "database": q.Database, "index": q.Suggestions[0], "server": s.spec.Name},
 		Evidence: []Evidence{{Metric: mSlowQueries, Value: float64(q.Count), Unit: "count", Window: "week"}, {Metric: mTimeMax, Value: q.MaxMS, Unit: "ms", Window: "week"}},
 		Impact:   Impact{Metric: mSlowQueries, From: float64(q.Count), Text: "The server's slow queries list the indexes; the app that owns the database adds them, as a migration of its own."}}
 }
@@ -795,7 +810,7 @@ func cacheEvictions(f *ruleFacts) *Suggestion {
 	}
 	return &Suggestion{Severity: SeverityMedium, AutoTune: true,
 		Title:    fmt.Sprintf("Give the cache %s %d MB instead of %d", s.spec.Name, want, cur),
-		Params:   map[string]string{"from": itoa(cur), "to": itoa(want), "evicted": ftoa(evicted)},
+		Params:   map[string]string{"from": itoa(cur), "to": itoa(want), "evicted": ftoa(evicted), "server": s.spec.Name},
 		Evidence: []Evidence{{Metric: mCacheEvictions, Value: evicted, Unit: "count", Window: "day"}, {Metric: mCacheHitRate, Value: round(hit), Threshold: 90, Unit: "percent", Window: "day"}},
 		Changes:  []FieldChange{change("memoryMB", s.spec.MemoryMB, want)},
 		Metrics:  []string{mCacheHitRate, mCacheEvictions},

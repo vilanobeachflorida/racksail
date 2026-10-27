@@ -187,7 +187,7 @@ func (m *Module) suggestionItems(ctx context.Context, q inbox.Query) ([]inbox.It
 		meta := r.Meta
 		out = append(out, inbox.Item{
 			ID: "performance.suggestions." + string(id), Category: inbox.CategoryResource, Severity: events.SeverityWarning,
-			Code: "performance_suggestions", Params: map[string]string{"target": first.TargetName, "title": first.Title, "count": strconv.Itoa(len(high))},
+			Code: "suggestions", Params: map[string]string{"target": first.TargetName, "title": first.Title, "count": strconv.Itoa(len(high))},
 			Title:   first.Title + ", for " + first.TargetName,
 			Message: "Performance found something that slows it down, with what to change and what to expect.",
 			Time:    f.At, Subject: id, Kind: r.Kind, Scope: r.Scope,
@@ -223,7 +223,7 @@ func (m *Module) comparisonItems(ctx context.Context, q inbox.Query) ([]inbox.It
 			}
 			out = append(out, inbox.Item{
 				ID: "performance.worse." + string(c.ID), Category: inbox.CategoryResource, Severity: events.SeverityWarning,
-				Code: "performance_worse", Params: map[string]string{"title": c.Spec.Title},
+				Code: "worse", Params: map[string]string{"title": c.Spec.Title},
 				Title:   c.Spec.Title + " made things worse",
 				Message: "Its comparison measured it worse than before. Keep it or roll it back.",
 				Time:    when, Subject: c.ID, Kind: Comparison.Name(), Scope: c.Scope,

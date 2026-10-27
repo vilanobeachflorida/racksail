@@ -1,0 +1,20 @@
+{
+  "error.performance.profile_taken": "{value} already has a performance profile. Change that one instead.",
+  "error.performance.preset_taken": "{value} already has an app preset. Change it, or remove it first.",
+  "error.performance.object_cache_taken": "{value} already has an object cache.",
+  "error.performance.images_taken": "{value} already has image optimization. Change that one instead.",
+  "error.performance.not_target": "{what} isn't a site or a database server, which are what performance tunes.",
+  "error.performance.not_php": "{site} doesn't run PHP, so it has no {what}.",
+  "error.performance.other_account": "{what} belongs to another account.",
+  "error.performance.nothing_to_apply": "This suggestion only says what was found; there's no setting for Racksail to change.",
+  "error.performance.rolled_back": "This change was rolled back already.",
+  "error.performance.not_measured": "This change hasn't been measured yet, so there is nothing to compare.",
+  "error.performance.no_host": "{site} isn't served at {host}. Choose one of the names the edge serves it at.",
+  "error.performance.not_served": "{site} has no name the edge serves it at yet, so there is nothing to test.",
+  "error.performance.page_cache_on": "{site} answers anonymous visitors from the page cache already.",
+  "error.performance.unknown_rule": "{rule} isn't one of the rules performance suggestions come from.",
+  "error.performance.no_site_files": "{site} hasn't been set up on the server yet, so its files can't be reached. Try again once it is ready.",
+  "error.performance.tool_failed": "{tool} didn't finish: {reason}.",
+  "error.performance.edge_not_local": "The edge serves HTTPS on {address} only, which capacity tests can't reach from this server. Let it listen on every address, or on the loopback address too.",
+  "error.performance.not_worse": "Only a change that measured worse waits for you to keep it."
+}

@@ -3,6 +3,7 @@ package performance
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -73,7 +74,8 @@ type measureInput struct {
 }
 
 type measureOutput struct {
-	Body Findings
+	Status int
+	Body   Findings
 }
 
 type applyInput struct {
@@ -228,7 +230,10 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "measurePerformanceTarget", Method: http.MethodPost, Path: api.Prefix + "/performance/targets/{id}/measure", Tags: tags, Security: api.Protected,
 		Summary: "Measure a site or a database server now",
 		Description: "Measures a site or a database server now rather than at the next round, and runs the rules again on what it found. " +
-			"Measuring changes no settings; a site that sleeps isn't woken.",
+			"Measuring changes no settings; a site that sleeps isn't woken. A dry run answers with what the latest round found, measuring nothing.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[Findings](),
+			"What the latest round found, without measuring, for a dry run",
+			"What measuring it now found, with the rules' suggestions"),
 	}
 	api.Describe(&op, api.Info{Kind: Profile.Name(), Operation: "measure", Permission: string(profileRead), Risk: store.RiskLow, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *measureInput) (*measureOutput, error) {
@@ -249,7 +254,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
-			return &measureOutput{Body: f}, nil
+			status := http.StatusAccepted
+			if in.DryRun {
+				status = http.StatusOK
+			}
+			return &measureOutput{Status: status, Body: f}, nil
 		})
 	})
 
@@ -299,7 +308,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			"and after, and removing the object cache puts the site back as it was.",
 		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings; its job makes the cache server"),
 	}
-	api.Describe(&op, api.Info{Kind: ObjectCache.Name(), Operation: "create", Permission: string(auth.KindPermission(ObjectCache.Name(), "create")),
+	api.Describe(&op, api.Info{Kind: ObjectCache.Name(), Operation: "add", Permission: string(auth.KindPermission(ObjectCache.Name(), "create")),
 		Risk: store.RiskMedium, DryRun: true, Reversible: true})
 	huma.Register(a, op, func(ctx context.Context, in *objectCacheInput) (*api.ChangeSetOutput, error) {
 		return api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
@@ -322,7 +331,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			"copies. The tools are installed the first time.",
 		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings; its job optimizes the images"),
 	}
-	api.Describe(&op, api.Info{Kind: ImageOptimization.Name(), Operation: "run", Permission: string(auth.KindPermission(ImageOptimization.Name(), "run")),
+	api.Describe(&op, api.Info{Kind: ImageOptimization.Name(), Operation: "optimize", Permission: string(auth.KindPermission(ImageOptimization.Name(), "run")),
 		Risk: store.RiskMedium, DryRun: true, Long: true})
 	huma.Register(a, op, func(ctx context.Context, in *imagesInput) (*api.ChangeSetOutput, error) {
 		return api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
@@ -338,7 +347,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	})
 
 	op = huma.Operation{
-		OperationID: "listPerformancePresets", Method: http.MethodGet, Path: api.Prefix + "/performance/presets", Tags: tags, Security: api.Protected,
+		OperationID: "listPerformanceAppPresets", Method: http.MethodGet, Path: api.Prefix + "/performance/app-presets", Tags: tags, Security: api.Protected,
 		Summary: "List the app presets",
 		Description: "The presets the module ships for WordPress, WooCommerce, Laravel and Magento, with the settings each gives a site and why. " +
 			"Install one on a site with installCatalogItem, naming the module performance and the preset's id; the catalog's tuning presets " +
@@ -468,5 +477,7 @@ func (m *Module) findSuggestion(ctx context.Context, svc *modules.Services, id s
 		}
 		return all[target].Suggestions[i], nil
 	}
-	return Suggestion{}, ErrNoSuggestion.New("id", id)
+	// Suggestions come and go with what is measured; one that went is as
+	// one that never was, and says nothing of targets the actor can't see.
+	return Suggestion{}, store.ErrNotFound.New("what", "The suggestion "+id)
 }

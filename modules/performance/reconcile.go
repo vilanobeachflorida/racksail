@@ -145,8 +145,11 @@ func (r *comparisonReconciler) PlanAction(ctx context.Context, req reconcile.Act
 		}
 		spec.RolledBack = &RolledBack{Reason: strings.TrimSpace(in.Reason)}
 	case "keep":
-		if obj.Status.Decided == nil {
+		switch {
+		case obj.Status.Decided == nil:
 			return reconcile.ActionPlan{}, ErrNotMeasured.New()
+		case obj.Status.Verdict != VerdictWorse:
+			return reconcile.ActionPlan{}, ErrNotWorse.New()
 		}
 		spec.Kept = true
 	default:

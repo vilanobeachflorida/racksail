@@ -374,6 +374,20 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
 		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
 
+		// Performance: the defaults and the presets are for who may see
+		// profiles; the rest are about a site or a database server, which
+		// its own read permission decides, and suggestions only exist for
+		// what the caller may read.
+		"getPerformanceDefaults":     {},
+		"listPerformanceSuggestions": {},
+		"listPerformanceAppPresets":  {},
+		"getPerformanceTarget":       {path: map[string]string{"id": string(store.NewID("site"))}},
+		"measurePerformanceTarget":   {path: map[string]string{"id": string(store.NewID("site"))}},
+		"applyPerformanceSuggestion": {path: map[string]string{"id": "sug_00112233445566778899"}},
+		"turnOnPerformancePageCache": {path: map[string]string{"id": string(store.NewID("site"))}},
+		"addPerformanceObjectCache":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
+		"optimizePerformanceImages":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
+
 		// Mail: the queue and the trace are the server's; the rest are a
 		// domain's or a mailbox's.
 		"listMailQueue":           {},

@@ -155,7 +155,7 @@ func TestWorseChangeWaitsForAPerson(t *testing.T) {
 		t.Fatal("a change left to a person was rolled back")
 	}
 	items, err := e.m.comparisonItems(ctx, inbox.Query{All: true})
-	if err != nil || len(items) != 1 || items[0].Subject != c.ID || items[0].Code != "performance_worse" {
+	if err != nil || len(items) != 1 || items[0].Subject != c.ID || items[0].Code != "worse" {
 		t.Fatalf("inbox: %+v, %v", items, err)
 	}
 

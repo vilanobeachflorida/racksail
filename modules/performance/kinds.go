@@ -239,6 +239,7 @@ type MetricWindow struct {
 // MetricResult compares one measurement before and after a change.
 type MetricResult struct {
 	Metric string       `json:"metric" doc:"The measurement" example:"app.time.p95"`
+	Unit   string       `json:"unit,omitempty" enum:"count,percent,ms,mb,rpm,qps,per_round" doc:"The measurement's unit"`
 	Before MetricWindow `json:"before" doc:"How it was before the change"`
 	After  MetricWindow `json:"after" doc:"How it was after the change"`
 	// ChangePercent is how much it moved, positive when it went up.

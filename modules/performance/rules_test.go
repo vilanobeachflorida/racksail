@@ -2,6 +2,9 @@ package performance
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -49,6 +52,9 @@ func constant(values map[string]float64) func(int) map[string]float64 {
 
 func TestRules(t *testing.T) {
 	now := time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
+	// The values each rule's suggestions carry, which the panel's
+	// messages for the rule may name.
+	params := map[string]map[string]bool{}
 	php := `{"name":"shop","stack":"php","framework":"wordpress","database":"db_01h455vb4pex5vsknk084sn02q","php":{"workers":4}}`
 	for _, c := range []struct {
 		name    string
@@ -218,6 +224,18 @@ func TestRules(t *testing.T) {
 			change: "memoryMB=128",
 		},
 		{
+			name: "a buffer many times its data shrinks, leaving room for it to double",
+			facts: ruleFacts{t: testDBServer(`{"name":"main","engine":"mariadb","memoryMB":4096}`, store.ServerScope()),
+				day: series(now, 3*24*12, constant(map[string]float64{mDataSize: 100, mBufferSize: 2400, mBufferHitRate: 99.9}))},
+			rule:   "db-buffer-oversized",
+			change: "memoryMB=384",
+			inspect: func(t *testing.T, s Suggestion) {
+				if s.Params["freed"] != "3712" {
+					t.Errorf("it leaves %s MB to others, not 3712", s.Params["freed"])
+				}
+			},
+		},
+		{
 			name:   "a shared server on the engine's default memory gets the measured default",
 			facts:  ruleFacts{t: testDBServer(`{"name":"main","engine":"mariadb"}`, store.ServerScope())},
 			rule:   "db-memory-default",
@@ -253,6 +271,12 @@ func TestRules(t *testing.T) {
 				t.Fatalf("%s suggests nothing; the rules found %+v", c.rule, found)
 			}
 			s := found[i]
+			if params[c.rule] == nil {
+				params[c.rule] = map[string]bool{}
+			}
+			for k := range s.Params {
+				params[c.rule][k] = true
+			}
 			if s.ID != suggestionID(c.rule, f.t.res().ID) || s.Title == "" || s.Impact.Text == "" || s.FirstSeen != now {
 				t.Errorf("suggestion: %+v", s)
 			}
@@ -266,6 +290,50 @@ func TestRules(t *testing.T) {
 				c.inspect(t, s)
 			}
 		})
+	}
+	checkRuleMessages(t, params)
+}
+
+// argument finds the values an ICU message names: {name} and {name, ...}.
+var argument = regexp.MustCompile(`\{\s*([A-Za-z][A-Za-z0-9]*)\s*[,}]`)
+
+// checkRuleMessages holds the panel's words for the rules and metrics to
+// the rules: every rule and metric has them, and a rule's messages name
+// only values its suggestions carry, as a value they don't carry fails the
+// message.
+func checkRuleMessages(t *testing.T, params map[string]map[string]bool) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "modules", "performance", "messages", "screens", "en.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string]string
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rules {
+		seen, ok := params[r.ID]
+		if !ok {
+			t.Errorf("no case makes a suggestion of %s", r.ID)
+			continue
+		}
+		for _, id := range []string{"performance.rule." + r.ID, "performance.rule." + r.ID + ".impact"} {
+			msg, ok := catalog[id]
+			if !ok {
+				t.Errorf("the panel has no message %s", id)
+				continue
+			}
+			for _, m := range argument.FindAllStringSubmatch(msg, -1) {
+				if !seen[m[1]] {
+					t.Errorf("%s names %s, which %s's suggestions don't carry", id, m[1], r.ID)
+				}
+			}
+		}
+	}
+	for _, info := range Metrics() {
+		if _, ok := catalog["performance.metric."+info.Name]; !ok {
+			t.Errorf("the panel has no name for the metric %s", info.Name)
+		}
 	}
 }
 

@@ -74,7 +74,7 @@ const (
 
 // MetricInfo describes a metric.
 type MetricInfo struct {
-	Name   string `json:"name" doc:"The metric's name" example:"php.time.p95"`
+	Name   string `json:"name" doc:"The metric's name" example:"app.time.p95"`
 	Title  string `json:"title" doc:"What it measures"`
 	Unit   string `json:"unit" enum:"count,percent,ms,mb,rpm,qps,per_round" doc:"Its unit"`
 	Better string `json:"better" enum:"higher,lower,neither" doc:"Which way is better"`

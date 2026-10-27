@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/store"
-	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // The module reads web hosting's sites and the databases module's servers
@@ -183,12 +181,6 @@ func (s *site) name() string {
 // stem is the site's name on the server, which its sockets carry.
 func (s *site) stem() string { return s.account + "-" + s.spec.Name }
 
-// unit is the service that runs the site's PHP-FPM.
-func (s *site) unit() string { return "racksail-site-" + s.stem() + ".service" }
-
-// dir is where the site's files are.
-func (s *site) dir() string { return path.Join(system.AccountDir(s.account), "sites", s.spec.Name) }
-
 // direct says the site's files are edited in place rather than deployed.
 func (s *site) direct() bool { return s.spec.Source.Type == "" || s.spec.Source.Type == "direct" }
 
@@ -267,18 +259,6 @@ type server struct {
 	status  serverStatus
 	account string
 	limits  account.AccountLimits
-}
-
-// readServer reads a database server.
-func readServer(ctx context.Context, rd store.Reader, id store.ID) (*server, error) {
-	r, err := rd.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if r.Kind != kindServer || r.Deleted() {
-		return nil, store.ErrNotFound.New("what", string(id))
-	}
-	return serverOf(ctx, rd, r)
 }
 
 // serverOf decodes a database server resource.

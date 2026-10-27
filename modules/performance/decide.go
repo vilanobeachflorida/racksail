@@ -24,7 +24,8 @@ var floors = map[string]float64{"ms": 20, "percent": 1, "count": 1, "per_round":
 
 // compareMetric compares one measurement before and after a change.
 func compareMetric(name string, before, after Series, tolerance float64) MetricResult {
-	r := MetricResult{Metric: name, Outcome: "unknown"}
+	info, ok := metricInfo[name]
+	r := MetricResult{Metric: name, Unit: info.Unit, Outcome: "unknown"}
 	b, nb := before.Mean(name)
 	a, na := after.Mean(name)
 	r.Before = MetricWindow{Value: round(b), Samples: nb}
@@ -46,7 +47,6 @@ func compareMetric(name string, before, after Series, tolerance float64) MetricR
 	case a < 0:
 		r.ChangePercent = -100
 	}
-	info, ok := metricInfo[name]
 	if !ok || info.better == Neither || math.Abs(a-b) < floors[info.Unit] || math.Abs(r.ChangePercent) <= tolerance {
 		r.Outcome = VerdictUnchanged
 		return r
