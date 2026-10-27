@@ -429,3 +429,12 @@ func (te *testEnv) standby(t *testing.T, name string) (store.ID, *agent.Local) {
 	te.cluster.Join(capabilities.ClusterServer{ID: id, Name: name, Address: netip.MustParseAddr("10.0.0.2"), Online: true}, client)
 	return id, client
 }
+
+// mustJSON encodes a spec for a change.
+func mustJSON(v any) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return raw
+}

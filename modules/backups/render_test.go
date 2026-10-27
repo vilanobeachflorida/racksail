@@ -1,0 +1,126 @@
+package backups
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+func golden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	p := filepath.Join("testdata", name)
+	if *update {
+		if err := os.WriteFile(p, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("%v (run go test -update to create it)", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s differs from the golden file:\n--- got\n%s\n--- want\n%s", name, got, want)
+	}
+}
+
+// command renders a run of restic as the agent runs it, one argument a
+// line, so a golden file shows every property of the unit.
+func command(c system.Command) []byte {
+	var b strings.Builder
+	b.WriteString(c.Path + "\n")
+	for _, a := range c.Args {
+		b.WriteString("  " + a + "\n")
+	}
+	b.WriteString("timeout " + c.Timeout.String() + "\n")
+	return []byte(b.String())
+}
+
+var sftpRepo = Repo{
+	Name: "offsite", Location: "sftp:racksail@backup.example.com:/backups/web1", Password: "7G2K-QW9D-ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345",
+	SSH: &SSHAccess{
+		Host: "backup.example.com", Port: 2222, User: "racksail",
+		PrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----", HostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+	},
+	UploadKiB: 5120, Compression: "max",
+}
+
+// A backup runs restic in a transient unit of the backups' slice at the
+// lowest priority, sandboxed to write only its cache and the repository,
+// reading read-only snapshots in the place of their subvolumes, with the
+// SFTP server's key pinned and the upload limited.
+func TestBackupUnit(t *testing.T) {
+	u := unitRun{
+		Unit: "racksail-backup-backup-offsite-0a1b2c3d", Description: "Back up to offsite", Repo: sftpRepo,
+		Args:    []string{"backup", "--quiet", "--host=web1.example.com", "--tag=racksail", "--tag=policy:bkpol_1", "--", "/srv/racksail/accounts/acme"},
+		EnvFile: RunDir + "/racksail-backup-backup-offsite-0a1b2c3d/env", SSHDir: RunDir + "/racksail-backup-backup-offsite-0a1b2c3d",
+		Binds:    []agent.Snapshot{{Source: "/srv/racksail", Path: "/.snapshots/racksail/bkrun_01_acme/srv-0a1b2c3d"}},
+		Priority: priorityIdle,
+	}
+	golden(t, "backup-unit.golden", command(u.Command()))
+}
+
+// A restore someone waits for runs above the backups' priority, with the
+// directory it restores into writable, and ends after its timeout.
+func TestRestoreUnit(t *testing.T) {
+	local := Repo{Name: "usb", Location: "/mnt/racksail/usb1/backups", Password: sftpRepo.Password, DownloadKiB: 10240}
+	u := unitRun{
+		Unit: "racksail-backup-restore-usb-0a1b2c3d", Description: "Restore from usb", Repo: local,
+		Args:     []string{"restore", "9f2c4e1a", "--target=" + StagingDir + "/restore-01", "--verify", "--include=/srv/racksail/accounts/acme/sites/shop"},
+		EnvFile:  RunDir + "/racksail-backup-restore-usb-0a1b2c3d/env",
+		Writable: append(writableFor(local), StagingDir+"/restore-01"), Priority: priorityRestore, Timeout: 6 * time.Hour,
+	}
+	golden(t, "restore-unit.golden", command(u.Command()))
+}
+
+// The environment restic runs with holds the repository, the key and the
+// credentials the destination names, each quoted so systemd takes it as
+// it is.
+func TestEnvFile(t *testing.T) {
+	r := Repo{
+		Name: "wasabi", Location: "s3:https://s3.wasabisys.com/acme-backups/web1", Password: "7G2K-QW9D-ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345",
+		Env: map[string]string{"AWS_ACCESS_KEY_ID": "AKIAEXAMPLE", "AWS_SECRET_ACCESS_KEY": "it's$ecret"},
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.envFile(); err == nil {
+		t.Error("a value with a quote and a dollar sign was written")
+	}
+	r.Env["AWS_SECRET_ACCESS_KEY"] = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
+	r.Env["RESTIC_REST_PASSWORD"] = "o'brien"
+	out, err := r.envFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "env.golden", out)
+	if got := sftpRepo.SSH.knownHosts(); got != "[backup.example.com]:2222 "+sftpRepo.SSH.HostKey+"\n" {
+		t.Errorf("known_hosts = %q", got)
+	}
+}
+
+// Forgetting keeps each account's backups by the retention its plan or
+// the policy gives it, in groups restic keeps apart by server and tags.
+func TestForgetArgs(t *testing.T) {
+	var b bytes.Buffer
+	for _, g := range []struct {
+		group ForgetGroup
+		prune bool
+	}{
+		{ForgetGroup{Tags: []string{"racksail", "policy:bkpol_1"}, Keep: Retention{Daily: 7, Weekly: 4, Monthly: 6}}, false},
+		{ForgetGroup{Tags: []string{"racksail", "policy:bkpol_1"}, Scopes: []string{"acct_1", "acct_2"}, Keep: Retention{Weekly: 2}}, true},
+		{ForgetGroup{Tags: []string{"racksail", "policy:bkpol_1"}, Scopes: []string{"server"}}, false},
+	} {
+		b.WriteString(strings.Join(forgetArgs(g.group, g.prune), " ") + "\n")
+	}
+	golden(t, "forget.golden", b.Bytes())
+}

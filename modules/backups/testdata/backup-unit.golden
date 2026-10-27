@@ -1,0 +1,46 @@
+/usr/bin/systemd-run
+  --wait
+  --pipe
+  --collect
+  --quiet
+  --service-type=exec
+  --unit=racksail-backup-backup-offsite-0a1b2c3d
+  --description=Back up to offsite
+  --slice=racksail-backups.slice
+  --property=EnvironmentFile=/run/racksail/backups/racksail-backup-backup-offsite-0a1b2c3d/env
+  --property=ProtectSystem=strict
+  --property=PrivateTmp=yes
+  --property=PrivateDevices=yes
+  --property=NoNewPrivileges=yes
+  --property=ProtectHome=read-only
+  --property=ProtectKernelTunables=yes
+  --property=ProtectKernelModules=yes
+  --property=ProtectKernelLogs=yes
+  --property=ProtectControlGroups=yes
+  --property=ProtectClock=yes
+  --property=ProtectHostname=yes
+  --property=RestrictRealtime=yes
+  --property=LockPersonality=yes
+  --property=UMask=0077
+  --property=ReadWritePaths=/var/lib/racksail/backups/cache
+  --property=Nice=19
+  --property=CPUSchedulingPolicy=idle
+  --property=IOSchedulingClass=idle
+  --property=CPUWeight=idle
+  --property=IOWeight=1
+  --property=BindReadOnlyPaths=/.snapshots/racksail/bkrun_01_acme/srv-0a1b2c3d:/srv/racksail
+  --
+  /opt/racksail/runtimes/restic/0.19.1/restic
+  --cache-dir=/var/lib/racksail/backups/cache
+  --json
+  --limit-upload=5120
+  --compression=max
+  --option=sftp.command=/usr/bin/ssh -F /dev/null -i /run/racksail/backups/racksail-backup-backup-offsite-0a1b2c3d/key -p 2222 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/racksail/backups/racksail-backup-backup-offsite-0a1b2c3d/known_hosts -o BatchMode=yes -o ServerAliveInterval=60 racksail@backup.example.com -s sftp
+  backup
+  --quiet
+  --host=web1.example.com
+  --tag=racksail
+  --tag=policy:bkpol_1
+  --
+  /srv/racksail/accounts/acme
+timeout 24h5m0s
