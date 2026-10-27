@@ -43,9 +43,11 @@ type AccountBackup struct {
 	Jobs []store.ID `json:"jobs" doc:"The backups started, one for each policy that takes the account; follow them as jobs"`
 }
 
-// AccountBackupOutput answers backing an account up now.
+// AccountBackupOutput answers backing an account up now: 200 for a dry
+// run, and 202 once the backups started.
 type AccountBackupOutput struct {
-	Body AccountBackup
+	Status int
+	Body   AccountBackup
 }
 
 type restoreAccountInput struct {
@@ -73,7 +75,11 @@ func (m *Module) registerAccounts(a huma.API, svc *modules.Services) {
 		Security: api.Protected,
 		Summary:  "Back an account up now",
 		Description: "Starts a backup of an account now, with each policy that takes it, to the policies' destinations, beside the scheduled ones. " +
-			"An account on a hosting plan whose backup policy takes no backups can't be backed up. It answers with the backups' jobs.",
+			"An account on a hosting plan whose backup policy takes no backups can't be backed up. It answers with the backups' jobs. " +
+			"A dry run checks that a policy takes the account and its plan allows it, and starts nothing.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[AccountBackup](),
+			"No jobs, once it was checked that the account can be backed up now, for a dry run",
+			"The backups started, one for each policy that takes the account"),
 	}
 	api.Describe(&op, api.Info{Kind: Policy.Name(), Operation: "back-up-account", Permission: string(PermAccountBackup), Risk: store.RiskLow, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *backUpAccountInput) (*AccountBackupOutput, error) {
@@ -90,7 +96,7 @@ func (m *Module) registerAccounts(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
-			return &AccountBackupOutput{Body: AccountBackup{Jobs: started}}, nil
+			return &AccountBackupOutput{Status: answerStatus(in.DryRun), Body: AccountBackup{Jobs: started}}, nil
 		})
 	})
 

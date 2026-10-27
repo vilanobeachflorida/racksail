@@ -187,7 +187,9 @@ func newEnv(t *testing.T) *testEnv {
 		modulestest.StandIn("storage"), modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
 		modulestest.StandIn("cluster", capabilities.Servers.Provide(te.cluster)), web, dbs, te.m)
 	st = te.Store
-	for _, id := range []string{"web", "databases", "backups"} {
+	// Hosting plans hold accounts' backups back; the tests that need the
+	// cluster turn it on themselves.
+	for _, id := range []string{"web", "databases", "hosting", "backups"} {
 		te.TurnOn(t, id)
 	}
 	t.Cleanup(func() { _ = te.m.Stop(context.Background()) })

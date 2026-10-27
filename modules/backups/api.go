@@ -106,19 +106,24 @@ func mayBrowse(ctx context.Context, svc *modules.Services, scope store.Scope) er
 	return api.Authorize(ctx, svc.Authorizer, PermPoints, auth.Target{Scope: scope})
 }
 
-// readablePoint finds a restore point the signed-in actor may browse.
+// readablePoint finds a restore point the signed-in actor may browse. A
+// point they may not browse is one they don't learn of: it answers as one
+// that isn't there, as resources of other accounts do.
 func (m *Module) readablePoint(ctx context.Context, svc *modules.Services, id string) (Point, error) {
+	gone := i18n.ErrNotFound.New("what", "The restore point "+id)
 	if !pointPattern.MatchString(id) {
-		return Point{}, ErrNoPoint.New("point", id)
+		return Point{}, gone
 	}
 	p, err := m.pointOf(ctx, svc, svc.Store, id)
+	if ErrNoPoint.Is(err) || store.ErrNotFound.Is(err) {
+		return Point{}, gone
+	}
 	if err != nil {
 		return Point{}, err
 	}
 	if err := mayBrowse(ctx, svc, p.Scope); err != nil {
-		// A point the actor may not browse is one they don't learn of.
 		if i18n.ErrForbidden.Is(err) {
-			return Point{}, ErrNoPoint.New("point", id)
+			return Point{}, gone
 		}
 		return Point{}, err
 	}

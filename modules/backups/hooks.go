@@ -84,8 +84,10 @@ func planRetention(b capabilities.PlanBackups) (Retention, bool) {
 
 // within is what a policy asks for an account on a plan, kept to what the
 // plan allows: no more often than the plan's frequency, and no more of
-// each period than the plan keeps, which keeps none it doesn't name. A
-// plan without a retention keeps the policy's.
+// each period than the plan keeps, which keeps none it doesn't name. When
+// none of what the policy keeps is left, as for a policy that keeps daily
+// backups of an account whose plan keeps weekly ones, the plan's own
+// retention is kept. A plan without a retention keeps the policy's.
 func within(freq string, keep Retention, plan capabilities.PlanBackups) (string, Retention) {
 	switch {
 	case plan.Frequency == capabilities.BackupNone:
@@ -98,17 +100,25 @@ func within(freq string, keep Retention, plan capabilities.PlanBackups) (string,
 			Hourly: min(keep.Hourly, limit.Hourly), Daily: min(keep.Daily, limit.Daily),
 			Weekly: min(keep.Weekly, limit.Weekly), Monthly: min(keep.Monthly, limit.Monthly),
 		}
+		if keep.Empty() {
+			keep = limit
+		}
 	}
 	return freq, keep
 }
 
 // excess says what of a policy's frequency and retention a plan doesn't
-// allow, as the feature and the field that asks for it.
-type excess struct{ feature, field string }
+// allow: the feature, the field that asks for it, and how much it asks,
+// so a change that asks for no more than before is told apart from one
+// that asks for more.
+type excess struct {
+	feature, field string
+	amount         int
+}
 
 func excesses(freq string, keep Retention, plan capabilities.PlanBackups) []excess {
 	if plan.Frequency == capabilities.BackupNone {
-		return []excess{{featureBackups, "spec.target"}}
+		return []excess{{featureBackups, "spec.target", 1}}
 	}
 	var out []excess
 	if plan.Frequency != "" && frequencyRank(freq) > frequencyRank(plan.Frequency) {
@@ -116,7 +126,7 @@ func excesses(freq string, keep Retention, plan capabilities.PlanBackups) []exce
 		if freq == FrequencyHourly {
 			feature = featureHourlyBackups
 		}
-		out = append(out, excess{feature, "spec.frequency"})
+		out = append(out, excess{feature, "spec.frequency", frequencyRank(freq)})
 	}
 	if limit, ok := planRetention(plan); ok {
 		for _, f := range []struct {
@@ -127,8 +137,27 @@ func excesses(freq string, keep Retention, plan capabilities.PlanBackups) []exce
 			{"weekly", keep.Weekly, limit.Weekly}, {"monthly", keep.Monthly, limit.Monthly}, {"yearly", keep.Yearly, 0},
 		} {
 			if f.have > f.give {
-				out = append(out, excess{featureBackupRetention, "spec.keep." + f.name})
+				out = append(out, excess{featureBackupRetention, "spec.keep." + f.name, f.have})
 			}
+		}
+	}
+	return out
+}
+
+// askedAnew keeps what a change asks beyond a plan that it didn't ask as
+// much of before.
+func askedAnew(now, before []excess) []excess {
+	var out []excess
+	for _, e := range now {
+		had := false
+		for _, b := range before {
+			if b.feature == e.feature && b.field == e.field && b.amount >= e.amount {
+				had = true
+				break
+			}
+		}
+		if !had {
+			out = append(out, e)
 		}
 	}
 	return out
@@ -223,15 +252,9 @@ func (m *Module) checkPlans(ctx context.Context, c *hooks.Context) error {
 		}
 		asked := excesses(after.Frequency, after.Keep, plan.Backups)
 		if _, had := took[id]; had && !before.FollowPlans {
-			// What the policy asked before for the account stands.
-			var kept []excess
-			old := excesses(before.Frequency, before.Keep, plan.Backups)
-			for _, e := range asked {
-				if !containsExcess(old, e) {
-					kept = append(kept, e)
-				}
-			}
-			asked = kept
+			// What the policy asked before for the account stands; asking
+			// more of it is held to the plan.
+			asked = askedAnew(asked, excesses(before.Frequency, before.Keep, plan.Backups))
 		}
 		for _, e := range asked {
 			field := e.field
@@ -253,15 +276,6 @@ func (m *Module) checkPlans(ctx context.Context, c *hooks.Context) error {
 	}
 	first.Fields = marked
 	return first
-}
-
-func containsExcess(list []excess, e excess) bool {
-	for _, x := range list {
-		if x == e {
-			return true
-		}
-	}
-	return false
 }
 
 // recordChangeSnapshots lists the snapshots a change set took before it

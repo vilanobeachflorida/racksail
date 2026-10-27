@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -48,14 +49,20 @@ type StandbysOutput struct {
 }
 
 type serverBackupsInput struct {
+	api.KeyedParams
 	Body ServerSource
 }
 
-// ServerBackupsOutput lists the backups of whole servers at a source.
+// ServerBackups are the backups of whole servers at a source.
+type ServerBackups struct {
+	Backups []ServerBackup `json:"backups" doc:"The backups of whole servers there, newest first; none for a dry run"`
+}
+
+// ServerBackupsOutput lists the backups of whole servers at a source: 200
+// for a dry run, and 202 once restic was asked.
 type ServerBackupsOutput struct {
-	Body struct {
-		Backups []ServerBackup `json:"backups" doc:"The backups of whole servers there, newest first"`
-	}
+	Status int
+	Body   ServerBackups
 }
 
 type serverRestoreInput struct {
@@ -74,9 +81,20 @@ type ServerRestore struct {
 	Snapshot ServerBackup `json:"snapshot" doc:"The backup it restores"`
 }
 
-// ServerRestoreOutput answers restoring a whole server.
+// ServerRestoreOutput answers restoring a whole server: 200 for a dry
+// run, and 202 once its job started.
 type ServerRestoreOutput struct {
-	Body ServerRestore
+	Status int
+	Body   ServerRestore
+}
+
+// answerStatus is what a keyed operation answers with: 200 for a dry run,
+// which changes nothing, and 202 once its work started.
+func answerStatus(dryRun bool) int {
+	if dryRun {
+		return http.StatusOK
+	}
+	return http.StatusAccepted
 }
 
 func (m *Module) registerServer(a huma.API, svc *modules.Services) {
@@ -145,23 +163,33 @@ func (m *Module) registerServer(a huma.API, svc *modules.Services) {
 		Summary:  "List the backups of a server to restore",
 		Description: "Lists the backups of whole servers at a destination, as the old server had it, with its credentials and the backup key as it " +
 			"was saved, newest first: what the installer and the setup wizard offer to restore a server from. It installs restic first when it " +
-			"isn't, and keeps none of what it is given.",
+			"isn't, and keeps none of what it is given. A dry run checks the destination and the key as typed, and reaches nothing.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[ServerBackups](),
+			"No backups, once the destination and the key were checked, for a dry run",
+			"The backups of whole servers at the destination"),
 	}
-	api.Describe(&op, api.Info{Kind: Destination.Name(), Operation: "server-backups", Permission: string(PermServerRestore), Risk: store.RiskRead})
+	api.Describe(&op, api.Info{Kind: Destination.Name(), Operation: "server-backups", Permission: string(PermServerRestore), Risk: store.RiskLow, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *serverBackupsInput) (*ServerBackupsOutput, error) {
 		if err := api.Authorize(ctx, svc.Authorizer, PermServerRestore, auth.Target{Scope: store.ServerScope()}); err != nil {
 			return nil, err
 		}
-		backups, _, err := m.serverBackups(ctx, svc, in.Body)
-		if err != nil {
-			return nil, err
-		}
-		out := &ServerBackupsOutput{}
-		out.Body.Backups = backups
-		if out.Body.Backups == nil {
-			out.Body.Backups = []ServerBackup{}
-		}
-		return out, nil
+		return api.Keyed(ctx, "listBackupsServerBackups", in.KeyedParams, func() (*ServerBackupsOutput, error) {
+			out := &ServerBackupsOutput{Status: answerStatus(in.DryRun), Body: ServerBackups{Backups: []ServerBackup{}}}
+			if in.DryRun {
+				if _, err := m.repoFromSource(ctx, svc, in.Body); err != nil {
+					return nil, err
+				}
+				return out, nil
+			}
+			backups, _, err := m.serverBackups(ctx, svc, in.Body)
+			if err != nil {
+				return nil, err
+			}
+			if backups != nil {
+				out.Body.Backups = backups
+			}
+			return out, nil
+		})
 	})
 
 	op = huma.Operation{
@@ -170,7 +198,11 @@ func (m *Module) registerServer(a huma.API, svc *modules.Services) {
 		Summary:  "Restore the whole server from a backup",
 		Description: "Restores a server from one of its backups, as the installer does on a newly installed one: the panel's settings, people and " +
 			"secrets are brought back and put in place of this panel's, which restarts as the old one, and that panel then puts every account's data " +
-			"back from the backups of the same run. What this panel had is kept aside. A dry run checks the backup can be reached and changes nothing.",
+			"back from the backups of the same run. What this panel had is kept aside. A dry run checks the backup can be reached, installing restic " +
+			"first when it isn't, and restores nothing.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[ServerRestore](),
+			"The backup the restore would restore, once it was found, for a dry run",
+			"The backup being restored, with the job that restores it"),
 	}
 	api.Describe(&op, api.Info{Kind: Destination.Name(), Operation: "restore-server", Permission: string(PermServerRestore), Risk: store.RiskCritical,
 		DryRun: true, Long: true, Destructive: true, StepUp: true})
@@ -197,7 +229,7 @@ func (m *Module) startServerRestore(ctx context.Context, svc *modules.Services, 
 	if i < 0 {
 		return nil, ErrServerRestore.New("reason", "there's no backup of a server "+snapshot+" there")
 	}
-	out := &ServerRestoreOutput{Body: ServerRestore{Snapshot: backups[i]}}
+	out := &ServerRestoreOutput{Status: answerStatus(dryRun), Body: ServerRestore{Snapshot: backups[i]}}
 	if dryRun {
 		return out, nil
 	}

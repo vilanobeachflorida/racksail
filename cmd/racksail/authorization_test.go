@@ -297,6 +297,34 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The backups module: restore points are for who may browse those
+		// of their scope, the key and the server's restore for its admins,
+		// and an account's backups for who may act on the account.
+		"getBackupsOverview":        {},
+		"listBackupsPoints":         {},
+		"getBackupsPoint":           {path: map[string]string{"point": "backup:" + string(store.NewID("bkdest")) + ":0123456789abcdef"}},
+		"listBackupsPointFiles":     {path: map[string]string{"point": "backup:" + string(store.NewID("bkdest")) + ":0123456789abcdef"}},
+		"listBackupsRuns":           {},
+		"getBackupsRun":             {path: map[string]string{"run": string(store.NewID("bkrun"))}},
+		"listBackupsTests":          {},
+		"getBackupsKeyState":        {},
+		"beginBackupsKeyCeremony":   {},
+		"confirmBackupsKeyCeremony": {path: map[string]string{"ceremony": string(store.NewID("bkcer"))}, body: map[string]any{"key": "0000-0000"}},
+		"backUpBackupsAccount":      {path: map[string]string{"account": string(account.ID)}},
+		"restoreBackupsAccount": {path: map[string]string{"account": string(account.ID)},
+			body: map[string]any{"point": "backup:" + string(store.NewID("bkdest")) + ":0123456789abcdef"}},
+		"downloadBackupsArchive": {path: map[string]string{"id": string(store.NewID("bkarch"))}},
+		"importBackupsArchive": {query: url.Values{"owner": {"account:" + string(account.ID)}},
+			body: map[string]any{"path": "/srv/racksail/accounts/acme/acme.tar.zst"}},
+		"scanBackupsHostKey":  {query: url.Values{"host": {"backup.example.com"}}},
+		"listBackupsStandbys": {},
+		"listBackupsServerBackups": {body: map[string]any{
+			"destination": map[string]any{"name": "offsite", "type": "local"}, "key": "0000-0000",
+		}},
+		"restoreBackupsServer": {body: map[string]any{
+			"source": map[string]any{"destination": map[string]any{"name": "offsite", "type": "local"}, "key": "0000-0000"}, "snapshot": "0123456789abcdef",
+		}},
+
 		// The virtual machines module's.
 		"getVmsHost":            {},
 		"listVmsCatalog":        {query: url.Values{"owner": {"account:" + string(account.ID)}}},

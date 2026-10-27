@@ -348,6 +348,990 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backups/accounts/{account}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Back an account up now
+         * @description Starts a backup of an account now, with each policy that takes it, to the policies' destinations, beside the scheduled ones. An account on a hosting plan whose backup policy takes no backups can't be backed up. It answers with the backups' jobs. A dry run checks that a policy takes the account and its plan allows it, and starts nothing.
+         */
+        post: operations["backUpBackupsAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/accounts/{account}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a whole account from a backup
+         * @description Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.
+         */
+        post: operations["restoreBackupsAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List archives
+         * @description A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days. Lists the archives you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsArchives"];
+        put?: never;
+        /**
+         * Create an account archive
+         * @description A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an account archive
+         * @description Returns one account archive: its settings (spec), and what Racksail last saw of it (status). A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days.
+         */
+        get: operations["getBackupsArchive"];
+        /**
+         * Change an account archive
+         * @description Replaces the account archive's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsArchive"];
+        post?: never;
+        /**
+         * Delete an account archive
+         * @description Deletes the account archive and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsArchive"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an account archive
+         * @description Sends an account archive that was made, as a zstd-compressed tar: its manifest.json, the files of its data and its secrets as the archive keeps them. Any Racksail server imports it.
+         */
+        get: operations["downloadBackupsArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an account archive's history
+         * @description Returns every recorded version of the account archive's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsArchiveHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List destinations
+         * @description A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month. Lists the destinations you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsDestinations"];
+        put?: never;
+        /**
+         * Create a backup destination
+         * @description A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a backup destination
+         * @description Returns one backup destination: its settings (spec), and what Racksail last saw of it (status). A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month.
+         */
+        get: operations["getBackupsDestination"];
+        /**
+         * Change a backup destination
+         * @description Replaces the backup destination's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsDestination"];
+        post?: never;
+        /**
+         * Delete a backup destination
+         * @description Deletes the backup destination and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsDestination"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/actions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the repository's integrity and test a restore
+         * @description Checks the repository's structure and reads part of its data back, then restores a sample of the newest backup into a scratch directory and compares it, as the monthly check does. The result is kept with the destination's restore tests. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["checkBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/actions/prune": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the backups no policy keeps and give back their space
+         * @description Forgets every backup older than its policy keeps, then removes the data no backup left uses. This runs on its own every few days. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["pruneBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/actions/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove locks a stopped backup left in the repository
+         * @description Removes the locks a backup, restore or check that was stopped left behind, which keep others out until they expire. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unlockBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup destination's history
+         * @description Returns every recorded version of the backup destination's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsDestinationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/hostkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an SFTP server's host keys
+         * @description Asks an SSH server for its public keys, with their SHA-256 fingerprints, to compare with what the server's owner says before an SFTP destination pins one as its hostKey. It changes nothing.
+         */
+        get: operations["scanBackupsHostKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import an account archive
+         * @description Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept.
+         */
+        post: operations["importBackupsArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the backup key's state
+         * @description Says whether the key ceremony made the backup key, its fingerprint, how old it is and whether a new one is suggested, and which destinations open with it. The key itself is never shown again.
+         */
+        get: operations["getBackupsKeyState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/key/ceremony": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new backup key and show it once
+         * @description Makes a new backup key and shows it this once, to the person who asked. Nothing is kept until they type it back with confirmBackupsKeyCeremony within half an hour: keep it somewhere safe away from this server, since restoring a server whose panel is gone needs it. When there is a key already, the new one replaces it once confirmed.
+         */
+        post: operations["beginBackupsKeyCeremony"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/key/ceremony/{ceremony}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep the backup key once it is typed back
+         * @description Takes the key shown by beginBackupsKeyCeremony as the person saved it and, when it is the key shown, keeps it as the backup key: the first one, or the one that replaces the key before, which the destinations then move to. A dry run checks what was typed and shows the change without ending the ceremony.
+         */
+        post: operations["confirmBackupsKeyCeremony"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List keys
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsKeys"];
+        put?: never;
+        /**
+         * Create a backup key
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a backup key
+         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.
+         */
+        get: operations["getBackupsKey"];
+        /**
+         * Change a backup key
+         * @description Replaces the backup key's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsKey"];
+        post?: never;
+        /**
+         * Delete a backup key
+         * @description Deletes the backup key and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/keys/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup key's history
+         * @description Returns every recorded version of the backup key's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsKeyHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show how backups go
+         * @description Shows how what belongs to the server or an account is backed up: the policies that take it, how often and when next, how their last backups went, the hosting plan's backup policy for an account on one, the newest restore points, and for the server the backup key.
+         */
+        get: operations["getBackupsOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List restore points
+         * @description Lists the moments data can be restored from, newest first: backups at every destination, scheduled snapshots, snapshots taken before something risky and those taken before changes were applied. An account's people see their account's; the server's people see every account's and the server's own. Filter by account, resource, kind of restore point, destination or moment.
+         */
+        get: operations["listBackupsPoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/points/{point}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a restore point
+         * @description Shows a restore point: when it was taken and why, where it is, and the resources and directories whose data it holds.
+         */
+        get: operations["getBackupsPoint"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/points/{point}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the files in a restore point
+         * @description Lists the files and directories a restore point holds in a directory, as they were when it was taken, with their sizes and when they last changed, to choose what to restore. Without a directory it lists the directories the restore point holds.
+         */
+        get: operations["listBackupsPointFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List policies
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsPolicies"];
+        put?: never;
+        /**
+         * Create a backup policy
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a backup policy
+         * @description Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.
+         */
+        get: operations["getBackupsPolicy"];
+        /**
+         * Change a backup policy
+         * @description Replaces the backup policy's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsPolicy"];
+        post?: never;
+        /**
+         * Delete a backup policy
+         * @description Deletes the backup policy and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Back up what the policy takes now
+         * @description Starts a backup of everything the policy takes, to each of its destinations, and answers with the job that does it. Scheduled backups go on as before. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runBackupsPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup policy's history
+         * @description Returns every recorded version of the backup policy's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsPolicyHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List replications
+         * @description Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy. Lists the replications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsReplications"];
+        put?: never;
+        /**
+         * Create a replication
+         * @description Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsReplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a replication
+         * @description Returns one replication: its settings (spec), and what Racksail last saw of it (status). Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy.
+         */
+        get: operations["getBackupsReplication"];
+        /**
+         * Change a replication
+         * @description Replaces the replication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsReplication"];
+        post?: never;
+        /**
+         * Delete a replication
+         * @description Deletes the replication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsReplication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications/{id}/actions/replicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy to the standby now
+         * @description Sends what changed since the last copy to the standby server now, beside the scheduled copies. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["replicateBackupsReplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a replication's history
+         * @description Returns every recorded version of the replication's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsReplicationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/restores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List restores
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsRestores"];
+        put?: never;
+        /**
+         * Create a restore
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/restores/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a restore
+         * @description Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.
+         */
+        get: operations["getBackupsRestore"];
+        /**
+         * Change a restore
+         * @description Replaces the restore's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsRestore"];
+        post?: never;
+        /**
+         * Delete a restore
+         * @description Deletes the restore and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsRestore"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/restores/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a restore's history
+         * @description Returns every recorded version of the restore's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsRestoreHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the backups that ran
+         * @description Lists the backups policies ran, newest first: when, at which frequency, how each went at every destination, what they added and what they couldn't take.
+         */
+        get: operations["listBackupsRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/runs/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup that ran
+         * @description Shows how one backup went: what it took, how it went at each destination, what it added and what it couldn't take.
+         */
+        get: operations["getBackupsRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List schedules
+         * @description Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser. Lists the schedules you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsSchedules"];
+        put?: never;
+        /**
+         * Create a snapshot schedule
+         * @description Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a snapshot schedule
+         * @description Returns one snapshot schedule: its settings (spec), and what Racksail last saw of it (status). Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser.
+         */
+        get: operations["getBackupsSchedule"];
+        /**
+         * Change a snapshot schedule
+         * @description Replaces the snapshot schedule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsSchedule"];
+        post?: never;
+        /**
+         * Delete a snapshot schedule
+         * @description Deletes the snapshot schedule and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsSchedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules/{id}/actions/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a snapshot now
+         * @description Takes a snapshot of what the schedule targets now, beside the scheduled ones, and keeps it as they are kept. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["snapshotBackupsSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a snapshot schedule's history
+         * @description Returns every recorded version of the snapshot schedule's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsScheduleHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/server/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the backups of a server to restore
+         * @description Lists the backups of whole servers at a destination, as the old server had it, with its credentials and the backup key as it was saved, newest first: what the installer and the setup wizard offer to restore a server from. It installs restic first when it isn't, and keeps none of what it is given. A dry run checks the destination and the key as typed, and reaches nothing.
+         */
+        post: operations["listBackupsServerBackups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/server/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore the whole server from a backup
+         * @description Restores a server from one of its backups, as the installer does on a newly installed one: the panel's settings, people and secrets are brought back and put in place of this panel's, which restarts as the old one, and that panel then puts every account's data back from the backups of the same run. What this panel had is kept aside. A dry run checks the backup can be reached, installing restic first when it isn't, and restores nothing.
+         */
+        post: operations["restoreBackupsServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/standbys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers copies can go to
+         * @description Lists the other servers of the cluster, which a replication copies this server's subvolumes to, with whether each answers now. Without the Multi-server module there are none.
+         */
+        get: operations["listBackupsStandbys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List integrity checks and restore tests
+         * @description Lists the integrity checks of the destinations' repositories and the restore tests that restored a sample of their newest backups, newest first, with what each found wrong. They run once a month, and when someone checks a destination.
+         */
+        get: operations["listBackupsTests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/builder/bundles/{hash}": {
         parameters: {
             query?: never;
@@ -10364,6 +11348,1723 @@ export interface components {
             /** @description Why the kind isn't backed up */
             reason?: string;
         };
+        BackupsAccountBackup: {
+            /** @description The backups started, one for each policy that takes the account; follow them as jobs */
+            jobs: string[] | null;
+        };
+        BackupsAccountRestore: {
+            /** @description The account's backup to restore from, as listBackupsPoints names it */
+            point: string;
+            /** @description Whether what is there is replaced; otherwise only what is missing comes back */
+            replace?: boolean;
+        };
+        /** @description Account archive: A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days. */
+        BackupsArchive: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the account archive should be: its settings */
+            spec: components["schemas"]["BackupsArchiveSpec"];
+            /** @description What Racksail last saw of the account archive, as its reconciler reports */
+            status?: components["schemas"]["BackupsArchiveStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new account archive. */
+        BackupsArchiveCreateRequest: {
+            /** @description An ID chosen up front, starting with bkarch_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new account archive's settings */
+            spec: components["schemas"]["BackupsArchiveSpec"];
+        };
+        /** @description One page of archives. */
+        BackupsArchiveList: {
+            /** @description The archives on this page */
+            items: components["schemas"]["BackupsArchive"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsArchiveSpec: {
+            /** @description What the archive is for */
+            description?: string;
+            /**
+             * @description age recipients or SSH public keys the secrets are encrypted to; the backup key's when left out
+             * @example [
+             *       "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+             *     ]
+             */
+            recipients?: string[] | null;
+            /**
+             * @description How the passwords and keys the account's things need are kept: encrypted to the recipients, in plain text for an archive that never leaves the server, or left out so new ones are made; encrypted when left out
+             * @enum {string}
+             */
+            secrets?: "encrypted" | "plain" | "omit";
+        };
+        BackupsArchiveStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why making it failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted
+             */
+            expires?: string;
+            /**
+             * Format: int64
+             * @description How many of the account's things it holds
+             */
+            items?: number;
+            /** @description The job that makes it */
+            job?: string;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            made?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The archive's SHA-256, in hex */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The archive's size, in bytes
+             */
+            sizeBytes?: number;
+            /** @description Resources it couldn't take, with why */
+            skipped?: string[] | null;
+            /**
+             * @description Where the archive is: pending, being made, done or failed
+             * @enum {string}
+             */
+            state?: "pending" | "running" | "done" | "failed";
+        };
+        /** @description New settings for a account archive. */
+        BackupsArchiveUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The account archive's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsArchiveSpec"];
+        };
+        BackupsB2Target: {
+            /** @description The application key's ID */
+            accountId: string;
+            /** @description A reference to the application key, set through the change's secrets */
+            accountKey?: string;
+            /**
+             * @description The bucket
+             * @example acme-backups
+             */
+            bucket: string;
+            /**
+             * @description The folder in the bucket the repository is in
+             * @example web1
+             */
+            prefix?: string;
+        };
+        BackupsCeremony: {
+            /** @description The ceremony, which the confirmation names */
+            ceremony: string;
+            /**
+             * Format: date-time
+             * @description When the ceremony ends if the key isn't typed back
+             */
+            expires: string;
+            /** @description What tells the new key apart without showing it */
+            fingerprint: string;
+            /**
+             * @description The new backup key, shown this once: write it down or keep it in a password manager, away from this server
+             * @example 7G2K-QW9D-...
+             */
+            key: string;
+            /** @description The fingerprint of the key the new one replaces, when there is one */
+            replaces?: string;
+        };
+        BackupsCoverage: {
+            /**
+             * @description How often it backs up what the overview is about
+             * @enum {string}
+             */
+            frequency: "hourly" | "daily" | "weekly";
+            /** @description How many backups it keeps */
+            keep: components["schemas"]["BackupsRetention"];
+            /** @description How its last backup went */
+            last?: components["schemas"]["BackupsRunSummary"];
+            /**
+             * Format: date-time
+             * @description When a backup of it last worked at every destination
+             */
+            lastSuccess?: string;
+            /** @description Its name */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it next backs up
+             */
+            next?: string;
+            /** @description Whether it is paused */
+            paused?: boolean;
+            /** @description The policy */
+            policy: string;
+        };
+        /** @description Backup destination: A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month. */
+        BackupsDestination: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the backup destination should be: its settings */
+            spec: components["schemas"]["BackupsDestinationSpec"];
+            /** @description What Racksail last saw of the backup destination, as its reconciler reports */
+            status?: components["schemas"]["BackupsDestinationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new backup destination. */
+        BackupsDestinationCreateRequest: {
+            /** @description An ID chosen up front, starting with bkdest_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, rest.password, s3.secretAccessKey, sftp.privateKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new backup destination's settings */
+            spec: components["schemas"]["BackupsDestinationSpec"];
+        };
+        /** @description One page of destinations. */
+        BackupsDestinationList: {
+            /** @description The destinations on this page */
+            items: components["schemas"]["BackupsDestination"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        BackupsDestinationRun: {
+            /**
+             * Format: int64
+             * @description What it added there, in bytes
+             */
+            addedBytes?: number;
+            /** @description The destination */
+            destination: string;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files?: number;
+            /** @description What went wrong there */
+            message?: string;
+            /** @description Its name */
+            name: string;
+            /**
+             * @description How it went there
+             * @enum {string}
+             */
+            outcome: "running" | "succeeded" | "partial" | "failed";
+            /** @description What it couldn't take, such as files that couldn't be read */
+            problems?: string[] | null;
+            /**
+             * Format: int64
+             * @description What it read, in bytes
+             */
+            processedBytes?: number;
+            /**
+             * Format: int64
+             * @description How many backups it made there, one for each account and one for the server
+             */
+            snapshots?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsDestinationSpec: {
+            /** @description The Backblaze B2 bucket of a repository */
+            b2?: components["schemas"]["BackupsB2Target"];
+            /**
+             * @description How hard restic compresses what it stores: auto, max for the least space at more CPU, or off; auto when left out
+             * @enum {string}
+             */
+            compression?: "auto" | "max" | "off";
+            /** @description What the destination is for */
+            description?: string;
+            /**
+             * Format: int64
+             * @description The most a restore or a check reads from the destination, in KiB per second; no limit when left out
+             */
+            downloadKiB?: number;
+            /** @description The directory of a local repository */
+            local?: components["schemas"]["BackupsLocalTarget"];
+            /**
+             * @description The destination's name: lowercase letters, digits and hyphens
+             * @example offsite
+             */
+            name: string;
+            /** @description The add-on that provides the destination, and its settings */
+            provider?: components["schemas"]["BackupsProviderSpec"];
+            /** @description The rest-server a repository is on */
+            rest?: components["schemas"]["BackupsRESTTarget"];
+            /** @description The bucket of a repository on S3-compatible storage */
+            s3?: components["schemas"]["BackupsS3Target"];
+            /** @description The server and directory of a repository reached over SFTP */
+            sftp?: components["schemas"]["BackupsSFTPTarget"];
+            /**
+             * @description Where the repository is: a disk of this server, S3-compatible storage, an SFTP server, a rest-server, Backblaze B2, or a destination an add-on provides
+             * @enum {string}
+             */
+            type: "local" | "s3" | "sftp" | "rest" | "b2" | "provider";
+            /**
+             * Format: int64
+             * @description The most a backup sends to the destination, in KiB per second; no limit when left out
+             */
+            uploadKiB?: number;
+        };
+        BackupsDestinationStatus: {
+            /** @description How its last integrity check went */
+            check?: components["schemas"]["BackupsTestSummary"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The fingerprint of the backup key the repository opens with */
+            key?: string;
+            /**
+             * Format: date-time
+             * @description When a backup last went to it
+             */
+            lastBackup?: string;
+            /**
+             * Format: date-time
+             * @description When the space of backups no longer kept was last given back
+             */
+            lastPrune?: string;
+            /** @description Where the repository is, without its credentials */
+            location?: string;
+            /**
+             * Format: date-time
+             * @description When its size was last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The repository's ID, which stays the same wherever it is copied */
+            repository?: string;
+            /** @description The version of restic that last opened it */
+            restic?: string;
+            /**
+             * Format: int64
+             * @description What it takes at the destination, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: int64
+             * @description How many backups it holds
+             */
+            snapshots?: number;
+            /** @description How its last restore test went */
+            test?: components["schemas"]["BackupsTestSummary"];
+        };
+        /** @description New settings for a backup destination. */
+        BackupsDestinationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, rest.password, s3.secretAccessKey, sftp.privateKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The backup destination's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsDestinationSpec"];
+        };
+        BackupsFileEntry: {
+            /**
+             * Format: int64
+             * @description Its group's ID
+             */
+            gid?: number;
+            /**
+             * Format: int32
+             * @description Its type and permission bits
+             */
+            mode?: number;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            mtime?: string;
+            /** @description The file's name */
+            name: string;
+            /** @description Its path, as it was on the server */
+            path: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            size?: number;
+            /**
+             * @description What it is
+             * @enum {string}
+             */
+            type: "file" | "dir" | "symlink" | "dev" | "chardev" | "fifo" | "socket" | "irregular";
+            /**
+             * Format: int64
+             * @description Its owner's ID
+             */
+            uid?: number;
+        };
+        BackupsHostKey: {
+            /**
+             * @description Its SHA-256 fingerprint, as ssh shows it, to compare with what the server's owner says
+             * @example SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU
+             */
+            fingerprint: string;
+            /** @description The key as known_hosts and the destination's hostKey take it, such as ssh-ed25519 AAAA... */
+            key: string;
+            /** @description The key's type */
+            type: string;
+        };
+        BackupsHostKeysResult: {
+            /** @description The keys the server answered with */
+            keys: components["schemas"]["BackupsHostKey"][] | null;
+        };
+        BackupsImportRequest: {
+            /** @description Domains of the archive to import under other names, such as example.com to example.net */
+            domains?: {
+                [key: string]: string;
+            };
+            /** @description The age identity that opens the archive's secrets, AGE-SECRET-KEY-1..., when they aren't encrypted to the backup key; it is used for the import and not kept */
+            identity?: string;
+            /**
+             * @description The archive's file on the server, such as one uploaded into the account's directory
+             * @example /srv/racksail/accounts/acme/imports/acme.tar.zst
+             */
+            path: string;
+        };
+        BackupsImportResult: {
+            /** @description The change that makes the archive's resources */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The job that puts the archive's data in place once the change applied */
+            job?: string;
+            /** @description What of the archive wasn't imported, with why */
+            skipped?: components["schemas"]["SkippedItem"][] | null;
+        };
+        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. */
+        BackupsKey: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the backup key should be: its settings */
+            spec: components["schemas"]["BackupsKeySpec"];
+            /** @description What Racksail last saw of the backup key, as its reconciler reports */
+            status?: components["schemas"]["BackupsKeyStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new backup key. */
+        BackupsKeyCreateRequest: {
+            /** @description An ID chosen up front, starting with bkkey_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new backup key's settings */
+            spec: components["schemas"]["BackupsKeySpec"];
+        };
+        /** @description One page of keys. */
+        BackupsKeyList: {
+            /** @description The keys on this page */
+            items: components["schemas"]["BackupsKey"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsKeySpec: {
+            /**
+             * Format: date-time
+             * @description When the person shown the key confirmed they saved it
+             */
+            confirmed: string;
+            /**
+             * @description What tells the key apart from others without showing it
+             * @example 7f3a-91c2
+             */
+            fingerprint: string;
+            /** @description A reference to the backup key */
+            key: string;
+            /** @description A reference to the key this one replaced, which opens the repositories until they move to the new one */
+            previous?: string;
+            /** @description The age recipient made from the key, which the secrets in backups and archives are encrypted to */
+            recipient: string;
+        };
+        BackupsKeyState: {
+            /**
+             * Format: int64
+             * @description How old the key is, in days
+             */
+            ageDays?: number;
+            /**
+             * Format: date-time
+             * @description When the person shown the key confirmed they saved it
+             */
+            confirmed?: string;
+            /** @description The destinations whose repositories open with the key */
+            destinations?: string[] | null;
+            /** @description Whether the key ceremony made the backup key */
+            exists: boolean;
+            /**
+             * @description What tells the key apart without showing it
+             * @example 7f3a-91c2
+             */
+            fingerprint?: string;
+            /** @description The key's resource */
+            id?: string;
+            /** @description The destinations still opening with the key it replaced */
+            pending?: string[] | null;
+            /** @description The age recipient made from the key, which archives' secrets can be encrypted to */
+            recipient?: string;
+            /** @description Whether destinations are still moving from the key it replaced */
+            replacing?: boolean;
+            /** @description Whether the key is older than the module's settings keep one, so a new one is suggested */
+            rotationDue?: boolean;
+        };
+        BackupsKeyStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The destinations whose repositories open with this key */
+            destinations?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The destinations still opening with the key this one replaced */
+            pending?: string[] | null;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a backup key. */
+        BackupsKeyUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The backup key's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsKeySpec"];
+        };
+        BackupsLocalTarget: {
+            /**
+             * @description The repository's directory, on a data disk under /mnt/racksail or under /srv/racksail/backups; /srv/racksail/backups/<name> when neither it nor a pool is given
+             * @example /mnt/racksail/usb1/backups
+             */
+            path?: string;
+            /** @description The storage pool the repository gets a volume of its own on */
+            pool?: string;
+            /**
+             * Format: int64
+             * @description The most the repository's volume may take on its pool, in bytes; no limit when left out
+             */
+            quotaBytes?: number;
+        };
+        BackupsOverview: {
+            /** @description The backup key, in the server's overview */
+            key?: components["schemas"]["BackupsKeyState"];
+            /**
+             * Format: date-time
+             * @description When a backup last took what belongs to the owner
+             */
+            lastBackup?: string;
+            /** @description The newest restore points */
+            latest: components["schemas"]["BackupsPointView"][] | null;
+            /** @description The backup policy of the hosting plan the account is on */
+            plan?: components["schemas"]["BackupsPlanCoverage"];
+            /** @description The policies that back up what belongs to the owner */
+            policies: components["schemas"]["BackupsCoverage"][] | null;
+            /** @description Whose backups the overview is about */
+            scope: components["schemas"]["Scope"];
+        };
+        BackupsPlanCoverage: {
+            /** @description How the plan has the account backed up */
+            backups: components["schemas"]["PlanBackups"];
+            /** @description The plan's name */
+            name: string;
+        };
+        BackupsPointResource: {
+            /** @description Where its dumps were, for data that isn't files, such as a database's */
+            dumps?: string;
+            /** @description The resource */
+            id: string;
+            /** @description Its kind */
+            kind: string;
+            /** @description The directories and files that held its data */
+            paths?: string[] | null;
+            /** @description What it was called */
+            title?: string;
+        };
+        BackupsPointView: {
+            /** @description The destination a backup is at */
+            destination?: string;
+            /** @description The destination's name */
+            destinationName?: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted; kept as its retention says when left out
+             */
+            expires?: string;
+            /** @description The restore point, as restores name it */
+            id: string;
+            /** @description Whether it holds the settings of the account's resources, so deleted ones can be made again */
+            manifest?: boolean;
+            /** @description The policy, schedule, resource or change it was taken for */
+            origin?: string;
+            /** @description What the policy, schedule, resource or change is called */
+            originName?: string;
+            /** @description Whether it holds the panel's settings and secrets, for restoring the whole server */
+            panel?: boolean;
+            /** @description Further directories it holds */
+            paths?: string[] | null;
+            /**
+             * @description Why it was taken
+             * @example Before updating to 1.2.3
+             */
+            reason: string;
+            /** @description The resources whose data it holds */
+            resources?: components["schemas"]["BackupsPointResource"][] | null;
+            /** @description Whose data it holds: an account's, or the server's */
+            scope: components["schemas"]["Scope"];
+            /**
+             * Format: int64
+             * @description What it added when it was taken, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * @description What it is: a backup at a destination, a scheduled snapshot, a snapshot taken before something risky, or one taken before a change was applied
+             * @enum {string}
+             */
+            source: "backup" | "snapshot" | "request" | "change";
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            time: string;
+        };
+        /** @description Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. */
+        BackupsPolicy: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the backup policy should be: its settings */
+            spec: components["schemas"]["BackupsPolicySpec"];
+            /** @description What Racksail last saw of the backup policy, as its reconciler reports */
+            status?: components["schemas"]["BackupsPolicyStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new backup policy. */
+        BackupsPolicyCreateRequest: {
+            /** @description An ID chosen up front, starting with bkpol_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new backup policy's settings */
+            spec: components["schemas"]["BackupsPolicySpec"];
+        };
+        /** @description One page of policies. */
+        BackupsPolicyList: {
+            /** @description The policies on this page */
+            items: components["schemas"]["BackupsPolicy"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsPolicySpec: {
+            /** @description What the policy is for */
+            description?: string;
+            /** @description The destinations every backup goes to, each in turn */
+            destinations: string[] | null;
+            /** @description Whether accounts on a hosting plan are backed up as often, and their backups kept as long, as their plan says; those whose plan takes none are left out */
+            followPlans?: boolean;
+            /**
+             * @description How often it backs up: every hour, every day, or every week, at a time of its own within the backup window
+             * @enum {string}
+             */
+            frequency: "hourly" | "daily" | "weekly";
+            /** @description How many backups are kept */
+            keep: components["schemas"]["BackupsRetention"];
+            /**
+             * @description The policy's name: lowercase letters, digits and hyphens
+             * @example nightly
+             */
+            name: string;
+            /** @description Whether backups stop until it is resumed; what was backed up stays */
+            paused?: boolean;
+            /** @description What the policy backs up */
+            target: components["schemas"]["BackupsTarget"];
+        };
+        BackupsPolicyStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts it backs up
+             */
+            accounts?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The backup running now */
+            job?: string;
+            /** @description How the last backup went */
+            last?: components["schemas"]["BackupsRunSummary"];
+            /**
+             * Format: date-time
+             * @description When a backup last worked at every destination
+             */
+            lastSuccess?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description When it next backs up, by how often: its own frequency, and those of the plans its accounts are on */
+            next?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description When it last backed up, by how often */
+            ran?: {
+                [key: string]: string;
+            };
+        };
+        /** @description New settings for a backup policy. */
+        BackupsPolicyUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The backup policy's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsPolicySpec"];
+        };
+        BackupsProviderSpec: {
+            /**
+             * @description The provider, as the add-on calls it at provide.backup-target
+             * @example dropbox
+             */
+            name: string;
+            /** @description The provider's settings, as its form asks for them; fields that hold secrets hold references */
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
+        BackupsRESTTarget: {
+            /** @description A reference to the user's password, set through the change's secrets */
+            password?: string;
+            /**
+             * @description The rest-server's address with the repository's path, over https
+             * @example https://backup.example.com:8000/web1
+             */
+            url: string;
+            /** @description The user the rest-server knows the server as */
+            username?: string;
+        };
+        BackupsReplicaState: {
+            /** @description Its last copy on the standby */
+            copy: string;
+            /**
+             * @description The subvolume on this server
+             * @example /srv/racksail
+             */
+            source: string;
+            /**
+             * Format: date-time
+             * @description When the copy was taken
+             */
+            taken: string;
+        };
+        /** @description Replication: Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy. */
+        BackupsReplication: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the replication should be: its settings */
+            spec: components["schemas"]["BackupsReplicationSpec"];
+            /** @description What Racksail last saw of the replication, as its reconciler reports */
+            status?: components["schemas"]["BackupsReplicationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new replication. */
+        BackupsReplicationCreateRequest: {
+            /** @description An ID chosen up front, starting with bkrepl_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new replication's settings */
+            spec: components["schemas"]["BackupsReplicationSpec"];
+        };
+        /** @description One page of replications. */
+        BackupsReplicationList: {
+            /** @description The replications on this page */
+            items: components["schemas"]["BackupsReplication"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsReplicationSpec: {
+            /** @description What the replication is for */
+            description?: string;
+            /**
+             * Format: int64
+             * @description How often a copy is made, in minutes; each sends only what changed since the last
+             * @example 15
+             */
+            everyMinutes: number;
+            /**
+             * Format: int64
+             * @description How many copies of each subvolume the standby keeps; 3 when left out
+             */
+            keep?: number;
+            /**
+             * @description The replication's name: lowercase letters, digits and hyphens
+             * @example standby
+             */
+            name: string;
+            /** @description Whether copying stops until it is resumed */
+            paused?: boolean;
+            /** @description What is copied: the subvolumes that hold it */
+            target: components["schemas"]["BackupsTarget"];
+            /** @description The server the copies go to */
+            to: string;
+            /**
+             * Format: int64
+             * @description The most a copy sends, in KiB per second; no limit when left out
+             */
+            uploadKiB?: number;
+        };
+        BackupsReplicationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the last copy failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When the last copy was made
+             */
+            last?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the next is due
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description What the last copy sent, in bytes
+             */
+            sentBytes?: number;
+            /** @description The subvolumes copied, with the last copy the standby has of each */
+            subvolumes?: components["schemas"]["BackupsReplicaState"][] | null;
+        };
+        /** @description New settings for a replication. */
+        BackupsReplicationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The replication's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsReplicationSpec"];
+        };
+        /** @description Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. */
+        BackupsRestore: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the restore should be: its settings */
+            spec: components["schemas"]["BackupsRestoreSpec"];
+            /** @description What Racksail last saw of the restore, as its reconciler reports */
+            status?: components["schemas"]["BackupsRestoreStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new restore. */
+        BackupsRestoreCreateRequest: {
+            /** @description An ID chosen up front, starting with bkrst_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new restore's settings */
+            spec: components["schemas"]["BackupsRestoreSpec"];
+        };
+        /** @description One page of restores. */
+        BackupsRestoreList: {
+            /** @description The restores on this page */
+            items: components["schemas"]["BackupsRestore"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        BackupsRestoreResource: {
+            /** @description The resource whose data the restore point holds */
+            id: string;
+            /** @description Another resource of the same kind the data goes into, such as a new database for a copy; the resource itself when left out */
+            into?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsRestoreSpec: {
+            /** @description Why the restore was made */
+            description?: string;
+            /** @description Whether to skip the snapshot of what is there that a restore takes first, so it can be put back */
+            noSnapshot?: boolean;
+            /**
+             * @description Files and folders to restore, by the paths they had
+             * @example [
+             *       "/srv/racksail/accounts/acme/sites/example.com/public/wp-config.php"
+             *     ]
+             */
+            paths?: string[] | null;
+            /**
+             * @description The restore point to restore from, as listBackupsPoints names it
+             * @example backup:bkdest_01jaz3k4m5n6p7q8r9s0t1u2v3:9f2c...
+             */
+            point: string;
+            /** @description Whether what is there is replaced; otherwise only what is missing comes back, and everything else stays as it is */
+            replace?: boolean;
+            /** @description Resources whose data is restored, each into itself or into another resource of its kind */
+            resources?: components["schemas"]["BackupsRestoreResource"][] | null;
+            /**
+             * @description A directory the files and folders go into, keeping the paths they had below it; their own places when left out
+             * @example /srv/racksail/accounts/acme/restored
+             */
+            to?: string;
+        };
+        BackupsRestoreStatus: {
+            /**
+             * Format: int64
+             * @description How much came back, in bytes
+             */
+            bytes?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the restore failed */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How many files came back
+             */
+            files?: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /** @description The job that restores */
+            job?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The restore point of what was there before, which restoring again from puts it back */
+            snapshot?: string;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started?: string;
+            /**
+             * @description Where the restore is: pending, running, done or failed
+             * @enum {string}
+             */
+            state?: "pending" | "running" | "done" | "failed";
+        };
+        /** @description New settings for a restore. */
+        BackupsRestoreUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The restore's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsRestoreSpec"];
+        };
+        BackupsRetention: {
+            /**
+             * Format: int64
+             * @description For how many of the last days one is kept
+             */
+            daily?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last hours one is kept
+             */
+            hourly?: number;
+            /**
+             * Format: int64
+             * @description How many of the newest are kept, whenever they were made
+             */
+            last?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last months one is kept
+             */
+            monthly?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last weeks one is kept
+             */
+            weekly?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last years one is kept
+             */
+            yearly?: number;
+        };
+        BackupsRunOutput: {
+            /** @description The job that does it, whose progress and log can be followed */
+            job: string;
+        };
+        BackupsRunRecord: {
+            /**
+             * Format: int64
+             * @description What it added at its destinations, in bytes
+             */
+            addedBytes?: number;
+            /** @description How it went at each destination */
+            destinations?: components["schemas"]["BackupsDestinationRun"][] | null;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * @description Which of the policy's frequencies it ran at
+             * @enum {string}
+             */
+            frequency: "hourly" | "daily" | "weekly";
+            /** @description The backup's ID */
+            id: string;
+            /** @description The job that ran it */
+            job?: string;
+            /** @description Whether someone started it, rather than its schedule */
+            manual?: boolean;
+            /** @description What went wrong */
+            message?: string;
+            /**
+             * @description How it went: running, succeeded, partial, failed, or held back by a hook
+             * @enum {string}
+             */
+            outcome: "running" | "succeeded" | "partial" | "failed" | "held";
+            /** @description The policy it ran for */
+            policy: string;
+            /**
+             * Format: int64
+             * @description What it read, in bytes
+             */
+            processedBytes?: number;
+            /** @description What it backed up: the server and the accounts */
+            scopes?: components["schemas"]["Scope"][] | null;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        BackupsRunSummary: {
+            /**
+             * Format: int64
+             * @description What it added at the destinations, in bytes, after deduplication and compression
+             */
+            addedBytes?: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /** @description What went wrong */
+            message?: string;
+            /**
+             * @description How it went: succeeded at every destination, partial when some of what it took or some destinations failed, failed, or held back by a hook until its next time
+             * @enum {string}
+             */
+            outcome: "running" | "succeeded" | "partial" | "failed" | "held";
+            /**
+             * Format: int64
+             * @description How much data it read, in bytes
+             */
+            processedBytes?: number;
+            /** @description The backup's ID */
+            run: string;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        BackupsS3Target: {
+            /** @description The access key's ID */
+            accessKeyId: string;
+            /**
+             * @description The bucket
+             * @example acme-backups
+             */
+            bucket: string;
+            /**
+             * @description The storage's address, such as s3.amazonaws.com or s3.eu-central-003.backblazeb2.com
+             * @example s3.amazonaws.com
+             */
+            endpoint: string;
+            /**
+             * @description The folder in the bucket the repository is in
+             * @example racksail/web1
+             */
+            prefix?: string;
+            /**
+             * @description The bucket's region, for storage that asks for one
+             * @example eu-central-1
+             */
+            region?: string;
+            /** @description A reference to the access key's secret, set through the change's secrets */
+            secretAccessKey?: string;
+        };
+        BackupsSFTPTarget: {
+            /**
+             * @description The server's name or address
+             * @example backup.example.com
+             */
+            host: string;
+            /** @description The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; scanBackupsHostKey reads it for you to check */
+            hostKey: string;
+            /**
+             * @description The repository's directory on that server
+             * @example /backups/web1
+             */
+            path: string;
+            /**
+             * Format: int64
+             * @description The SSH port; 22 when left out
+             */
+            port?: number;
+            /** @description A reference to the private key to sign in with, in OpenSSH's format, set through the change's secrets */
+            privateKey?: string;
+            /**
+             * @description The user to sign in as
+             * @example racksail
+             */
+            user: string;
+        };
+        /** @description Snapshot schedule: Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser. */
+        BackupsSchedule: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the snapshot schedule should be: its settings */
+            spec: components["schemas"]["BackupsScheduleSpec"];
+            /** @description What Racksail last saw of the snapshot schedule, as its reconciler reports */
+            status?: components["schemas"]["BackupsScheduleStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new snapshot schedule. */
+        BackupsScheduleCreateRequest: {
+            /** @description An ID chosen up front, starting with bksched_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new snapshot schedule's settings */
+            spec: components["schemas"]["BackupsScheduleSpec"];
+        };
+        /** @description One page of schedules. */
+        BackupsScheduleList: {
+            /** @description The schedules on this page */
+            items: components["schemas"]["BackupsSchedule"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsScheduleSpec: {
+            /** @description What the schedule is for */
+            description?: string;
+            /**
+             * Format: int64
+             * @description How often a snapshot is taken, in minutes
+             * @example 60
+             */
+            everyMinutes: number;
+            /** @description How many snapshots are kept */
+            keep: components["schemas"]["BackupsRetention"];
+            /**
+             * @description The schedule's name: lowercase letters, digits and hyphens
+             * @example hourly-sites
+             */
+            name: string;
+            /** @description Whether snapshots stop until it is resumed; those taken stay until they expire */
+            paused?: boolean;
+            /** @description What is snapshotted: the subvolumes that hold it, each whole */
+            target: components["schemas"]["BackupsTarget"];
+        };
+        BackupsScheduleStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the last snapshot failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When the last snapshot was taken
+             */
+            last?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the next is due
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many of its snapshots are kept
+             */
+            snapshots?: number;
+            /** @description What the schedule takes that no snapshot can, because it isn't on Btrfs */
+            unprotected?: string[] | null;
+        };
+        /** @description New settings for a snapshot schedule. */
+        BackupsScheduleUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The snapshot schedule's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsScheduleSpec"];
+        };
+        BackupsServerBackup: {
+            /** @description The server it was taken of */
+            host: string;
+            /** @description The policy that took it */
+            policy?: string;
+            /** @description The backup's ID in its repository */
+            snapshot: string;
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            time: string;
+        };
+        BackupsServerBackups: {
+            /** @description The backups of whole servers there, newest first; none for a dry run */
+            backups: components["schemas"]["BackupsServerBackup"][] | null;
+        };
+        BackupsServerRestore: {
+            /** @description The job that restores the panel's state; the panel restarts as the restored one once it is done */
+            job?: string;
+            /** @description The backup it restores */
+            snapshot: components["schemas"]["BackupsServerBackup"];
+        };
+        BackupsServerSource: {
+            /** @description Where the backups are, as the old server's destination had it, its secret fields left empty */
+            destination: components["schemas"]["BackupsDestinationSpec"];
+            /** @description The backup key as it was saved after the key ceremony; it opens the backups and is not kept until the restore puts it back */
+            key: string;
+            /** @description The destination's credentials, by the field that held each, such as s3.secretAccessKey; they are used to reach the backups and not kept */
+            secrets?: {
+                [key: string]: string;
+            };
+        };
+        BackupsStandby: {
+            /** @description Where the other servers reach it */
+            address?: string;
+            /** @description The server */
+            id: string;
+            /** @description Its name */
+            name: string;
+            /** @description Whether its agent answers now */
+            online: boolean;
+            /** @description What it is for */
+            roles?: string[] | null;
+        };
+        BackupsTarget: {
+            /** @description Accounts it takes, with everything they have */
+            accounts?: string[] | null;
+            /** @description Whether it takes every account, those opened later too */
+            allAccounts?: boolean;
+            /**
+             * @description Patterns of what to leave out, such as *.tmp or /srv/racksail/accounts/*\/tmp, beside what each module already leaves out
+             * @example [
+             *       "*.tmp"
+             *     ]
+             */
+            exclude?: string[] | null;
+            /**
+             * @description Further directories to take, under /srv/racksail or on the data disks under /mnt/racksail
+             * @example [
+             *       "/mnt/racksail/tank/media"
+             *     ]
+             */
+            paths?: string[] | null;
+            /** @description Single resources it takes, such as one site or one database */
+            resources?: string[] | null;
+            /** @description Whether it takes the server itself: the panel's settings and secrets, and the data of what belongs to the server rather than an account */
+            server?: boolean;
+        };
+        BackupsTestRecord: {
+            /**
+             * Format: int64
+             * @description How much it read or restored, in bytes
+             */
+            bytes?: number;
+            /** @description The destination tested */
+            destination: string;
+            /**
+             * Format: int64
+             * @description How many files it restored and compared
+             */
+            files?: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /** @description The test's ID */
+            id: string;
+            /** @description The job that ran it */
+            job?: string;
+            /**
+             * @description An integrity check of the repository, or a restore test
+             * @enum {string}
+             */
+            kind: "check" | "restore";
+            /** @description Whether someone started it, rather than the monthly schedule */
+            manual?: boolean;
+            /** @description What it found wrong */
+            message?: string;
+            /** @description Whether everything was as it should be */
+            passed: boolean;
+            /** @description The restore point a restore test restored */
+            point?: string;
+            /** @description Each thing it found wrong */
+            problems?: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        BackupsTestSummary: {
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            at: string;
+            /** @description What it found wrong */
+            message?: string;
+            /** @description Whether it found everything as it should be */
+            passed: boolean;
+        };
         BtrfsProfiles: {
             /** @description How file data is kept across the devices: single, dup, raid1, raid1c3, raid1c4 or raid10 */
             data?: string;
@@ -11317,6 +14018,10 @@ export interface components {
             status: "true" | "false" | "unknown";
             /** @description What the condition is about, in CamelCase */
             type: string;
+        };
+        ConfirmInputBody: {
+            /** @description The key, typed or pasted as it was saved; dashes, spaces and case don't matter */
+            key: string;
         };
         Conflict: {
             /** @description What the conflict is, in English */
@@ -14572,6 +17277,14 @@ export interface components {
             set: boolean;
             /** @description The value its expression gave */
             value?: unknown;
+        };
+        FilesOutputBody: {
+            /** @description The directory listed; empty for the restore point's own directories */
+            dir?: string;
+            /** @description The files and directories in it */
+            entries: components["schemas"]["BackupsFileEntry"][] | null;
+            /** @description Whether there were more than the limit */
+            truncated?: boolean;
         };
         FirewallOpening: {
             /**
@@ -21547,6 +24260,33 @@ export interface components {
             /** @description The servers, the default first */
             servers: components["schemas"]["DatabasesPlacement"][] | null;
         };
+        PlanBackups: {
+            /**
+             * @description How often the account is backed up
+             * @enum {string}
+             */
+            frequency: "none" | "hourly" | "daily" | "weekly";
+            /**
+             * Format: int64
+             * @description How many daily backups are kept
+             */
+            keepDaily?: number;
+            /**
+             * Format: int64
+             * @description How many hourly backups are kept
+             */
+            keepHourly?: number;
+            /**
+             * Format: int64
+             * @description How many monthly backups are kept
+             */
+            keepMonthly?: number;
+            /**
+             * Format: int64
+             * @description How many weekly backups are kept
+             */
+            keepWeekly?: number;
+        };
         PointInfo: {
             /** @description Whether patches pass the service's own configuration test before they are kept */
             checked?: boolean;
@@ -21573,6 +24313,12 @@ export interface components {
         PointListBody: {
             /** @description The hook points, with the hooks attached to each */
             points: components["schemas"]["PointInfo"][] | null;
+        };
+        PointsOutputBody: {
+            /** @description The cursor of the next page */
+            next?: string;
+            /** @description The restore points, newest first */
+            points: components["schemas"]["BackupsPointView"][] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         PolicySpec: {
@@ -22228,6 +24974,12 @@ export interface components {
              */
             table?: number;
         };
+        RunsOutputBody: {
+            /** @description The cursor of the next page */
+            next?: string;
+            /** @description The backups, newest first */
+            runs: components["schemas"]["BackupsRunRecord"][] | null;
+        };
         RuntimeOffer: {
             /** @description php, node, python or ruby */
             runtime: string;
@@ -22479,6 +25231,12 @@ export interface components {
             required: boolean;
             /** @description Whether an authenticator app is set up */
             totp: boolean;
+        };
+        ServerRestoreInputBody: {
+            /** @description The backup of the server to restore, as listBackupsServerBackups names it */
+            snapshot: string;
+            /** @description Where the backups are, with the destination's credentials and the backup key as it was saved */
+            source: components["schemas"]["BackupsServerSource"];
         };
         Service: {
             /** @description What the service does */
@@ -22859,6 +25617,12 @@ export interface components {
             /** @description Why it isn't turned on, such as hardware the server lacks */
             reason: string;
         };
+        SkippedItem: {
+            /** @description The item's key */
+            key: string;
+            /** @description Why it was left out */
+            reason: string;
+        };
         Snapshot: {
             /** @description Where the snapshot is */
             path: string;
@@ -22949,6 +25713,12 @@ export interface components {
             database?: boolean;
             /** @description The staging site's short name; the production site's with -staging when left out */
             name?: string;
+        };
+        StandbysOutputBody: {
+            /** @description Whether the servers of the cluster can be reached, which takes the Multi-server module */
+            available: boolean;
+            /** @description The other servers of the cluster, which copies can go to */
+            servers: components["schemas"]["BackupsStandby"][] | null;
         };
         StartUploadInputBody: {
             /**
@@ -24195,6 +26965,12 @@ export interface components {
             refused?: boolean;
             /** @description The resource's settings after a default rule filled them in */
             spec?: unknown;
+        };
+        TestsOutputBody: {
+            /** @description The cursor of the next page */
+            next?: string;
+            /** @description The checks and restore tests, newest first */
+            tests: components["schemas"]["BackupsTestRecord"][] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         ThemeSpec: {
@@ -28227,6 +31003,2860 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    backUpBackupsAccount: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No jobs, once it was checked that the account can be backed up now, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsAccountBackup"];
+                };
+            };
+            /** @description The backups started, one for each policy that takes the account */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsAccountBackup"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreBackupsAccount: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsAccountRestore"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The restore, applied; its job puts the data back */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsArchives: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of archives */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsArchiveList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsArchiveCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account archive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsArchive"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsArchiveUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the account archive since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the account archive from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadBackupsArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The archive */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archive, as a .tar.zst file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zstd": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsArchiveHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsDestinations: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, type, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of destinations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsDestinationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsDestinationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsDestination"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsDestinationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the backup destination since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the backup destination from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pruneBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlockBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsDestinationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    scanBackupsHostKey: {
+        parameters: {
+            query: {
+                /** @description The SFTP server's name or address */
+                host: string;
+                /** @description Its SSH port; 22 when left out */
+                port?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsHostKeysResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Whose backups: server, the default, or account:<id> */
+                owner?: string;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsImportRequest"];
+            };
+        };
+        responses: {
+            /** @description What the import would make, without making it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsImportResult"];
+                };
+            };
+            /** @description The import, applied; its job puts the data in place */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsImportResult"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsKeyState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsKeyState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    beginBackupsKeyCeremony: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsCeremony"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmBackupsKeyCeremony: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The ceremony, as beginning it answered */
+                ceremony: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change that keeps the key, applied */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsKeys: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsKeyList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsKeyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsKey"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsKeyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the backup key since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the backup key from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsKeyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsOverview: {
+        parameters: {
+            query?: {
+                /** @description Whose backups: server, the default, or account:<id> */
+                owner?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsPoints: {
+        parameters: {
+            query?: {
+                /** @description Whose backups: server, the default, or account:<id> */
+                owner?: string;
+                /** @description Narrows the server's list to one account's restore points */
+                account?: string;
+                /** @description Lists the restore points that hold one resource's data */
+                resource?: string;
+                /** @description Lists one kind of restore point: backups, scheduled snapshots, snapshots taken before something risky, or those taken before changes */
+                source?: "backup" | "snapshot" | "request" | "change";
+                /** @description Lists the backups at one destination */
+                destination?: string;
+                /** @description Lists the restore points taken at or before a moment, in RFC 3339, to go back in time */
+                before?: string;
+                /** @description Where the previous page ended */
+                cursor?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsPoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The restore point, as listBackupsPoints names it */
+                point: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsPointView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsPointFiles: {
+        parameters: {
+            query?: {
+                /** @description The directory whose contents are listed, as it was on the server; the restore point's own directories when left out */
+                dir?: string;
+                /** @description The most entries listed; 1000 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The restore point, as listBackupsPoints names it */
+                point: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsPolicies: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, destination, account, resource, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose destinations is this value */
+                destination?: string;
+                /** @description Only those whose target.accounts is this value */
+                account?: string;
+                /** @description Only those whose target.resources is this value */
+                resource?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsPolicyList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsPolicyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsPolicy"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsPolicyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the backup policy since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the backup policy from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsPolicyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsReplications: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, to, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose to is this value */
+                to?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of replications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsReplicationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsReplicationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The replication */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsReplication"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsReplicationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the replication since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the replication from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replicateBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsReplicationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsRestores: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of restores */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsRestoreList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsRestoreCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restore */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsRestore"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsRestoreUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the restore since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the restore from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsRestoreHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsRuns: {
+        parameters: {
+            query?: {
+                /** @description Lists one policy's backups; every policy's when left out */
+                policy?: string;
+                /** @description Where the previous page ended */
+                cursor?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup's ID */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsRunRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsSchedules: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of schedules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsScheduleList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsScheduleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The snapshot schedule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsSchedule"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsScheduleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the snapshot schedule since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the snapshot schedule from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshotBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsScheduleHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsServerBackups: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsServerSource"];
+            };
+        };
+        responses: {
+            /** @description No backups, once the destination and the key were checked, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerBackups"];
+                };
+            };
+            /** @description The backups of whole servers at the destination */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerBackups"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreBackupsServer: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerRestoreInputBody"];
+            };
+        };
+        responses: {
+            /** @description The backup the restore would restore, once it was found, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerRestore"];
+                };
+            };
+            /** @description The backup being restored, with the job that restores it */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerRestore"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsStandbys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandbysOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsTests: {
+        parameters: {
+            query?: {
+                /** @description Lists one destination's checks and restore tests; every destination's when left out */
+                destination?: string;
+                /** @description Where the previous page ended */
+                cursor?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestsOutputBody"];
+                };
             };
             /** @description Error */
             default: {
