@@ -170,6 +170,10 @@ func TestFirewallHooksCantOpenItWithoutOverride(t *testing.T) {
 		"frees an isolated bridge": func(p *system.FirewallPolicy) {
 			p.Isolated = nil
 		},
+		"lets everyone reach what an engine forwards": func(p *system.FirewallPolicy) { p.Published = nil },
+		"lets another network reach what an engine forwards": func(p *system.FirewallPolicy) {
+			p.Published = append(p.Published, system.PortRule{Protocol: "udp", Ports: []string{"9987"}, From: []string{"192.0.2.0/24"}})
+		},
 	}
 	for name, fn := range looser {
 		res, err := patched(t, false, fn)
@@ -210,6 +214,94 @@ func TestFirewallHooksCantOpenItWithoutOverride(t *testing.T) {
 	if !rulesLooser(before, after) || rulesLooser(before, before) {
 		t.Error("the order of rules isn't held")
 	}
+	// Taking away a published rule that lets everyone in holds its port to
+	// the networks the others name, which lets nothing more through.
+	held := map[string]any{"protocol": "tcp", "ports": []any{"8920"}, "from": []any{"192.168.1.0/24"}}
+	everyone := map[string]any{"protocol": "tcp", "ports": []any{"8920"}, "to": []any{"203.0.113.10"}}
+	if publishedLooser([]any{held, everyone}, []any{held}) || publishedLooser([]any{held}, []any{held}) {
+		t.Error("holding an engine's port to fewer senders counts as letting more in")
+	}
+	if !publishedLooser([]any{held, everyone}, []any{everyone}) {
+		t.Error("letting everyone reach a held port isn't looser")
+	}
+}
+
+// A container engine forwards what reaches a port it publishes into the
+// container, past the input chain, so an opening that lets only some
+// networks reach its port holds what the engine forwards to them too,
+// with the openings of the same port that let others in. What the engine
+// forwards for other ports goes on once the incoming chain lets it.
+func TestOpeningsHoldWhatEnginesForward(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	firewall, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleset := func() string {
+		r, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+		return string(r)
+	}
+	open := func(owner capabilities.Owner, openings ...capabilities.FirewallOpening) {
+		t.Helper()
+		changes, err := firewall.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: owner, Openings: openings})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Open " + string(owner.ID), Changes: changes})
+	}
+	lan := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	media := capabilities.Owner{ID: store.NewID("app"), Kind: "containers.app", Scope: store.ServerScope()}
+	open(media,
+		capabilities.FirewallOpening{Name: "jellyfin-8920-tcp", Protocol: "tcp", Port: 8920, From: lan, Description: "Port 8920/tcp of the app jellyfin"},
+		capabilities.FirewallOpening{Name: "jellyfin-1900-udp", Protocol: "udp", Port: 1900, Description: "Port 1900/udp of the app jellyfin"},
+	)
+	waitFor(t, "the published chain", func() bool { return strings.Contains(ruleset(), "chain published {") })
+	text := ruleset()
+	chain := text[strings.Index(text, "chain published {"):]
+	chain = chain[:strings.Index(chain, "\t}\n")]
+	for _, want := range []string{
+		`ip saddr { 192.168.1.0/24 } meta l4proto tcp ct original proto-dst 8920 accept comment "jellyfin-8920-tcp"`,
+		`meta l4proto tcp ct original proto-dst 8920 drop comment "jellyfin-8920-tcp"`,
+	} {
+		if !strings.Contains(chain, want) {
+			t.Errorf("the published chain lacks %q:\n%s", want, chain)
+		}
+	}
+	if strings.Contains(chain, "1900") {
+		t.Errorf("a port open to everyone is held all the same:\n%s", chain)
+	}
+	if !strings.Contains(text, "ct status dnat jump incoming\n\t\tct status dnat jump published\n\t\tct status dnat accept") {
+		t.Errorf("what engines forward skips the openings:\n%s", text)
+	}
+	// The server's own input chain holds the port to the same network, for
+	// what reaches it without a forward.
+	if !strings.Contains(text, `ip saddr { 192.168.1.0/24 } tcp dport 8920 accept comment "jellyfin-8920-tcp"`) {
+		t.Errorf("the opening isn't in the input chain:\n%s", text)
+	}
+
+	// Another owner opening the same port to everyone on one address lets
+	// everyone in there, and the held port stays held elsewhere.
+	public := capabilities.Owner{ID: store.NewID("app"), Kind: "containers.app", Scope: store.ServerScope()}
+	open(public, capabilities.FirewallOpening{
+		Name: "public-8920-tcp", Protocol: "tcp", Port: 8920, To: []netip.Addr{netip.MustParseAddr("203.0.113.10")}, Description: "Port 8920/tcp of the app public",
+	})
+	want := `meta nfproto ipv4 ct original ip daddr { 203.0.113.10 } meta l4proto tcp ct original proto-dst 8920 accept comment "public-8920-tcp"`
+	waitFor(t, "the public opening in the published chain", func() bool { return strings.Contains(ruleset(), want) })
+	text = ruleset()
+	if strings.Index(text, want) > strings.Index(text, `ct original proto-dst 8920 drop`) {
+		t.Errorf("a connection the public opening lets in is dropped first:\n%s", text)
+	}
+
+	// Once the openings that hold the port close, the chain goes.
+	for _, owner := range []capabilities.Owner{media, public} {
+		changes, err := firewall.Close(ctx, e.Store, owner.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Close " + string(owner.ID), Changes: changes})
+	}
+	waitFor(t, "the published chain to go", func() bool { return !strings.Contains(ruleset(), "chain published") })
 }
 
 func netipAddr(s string) netip.Addr { return netip.MustParseAddr(s) }

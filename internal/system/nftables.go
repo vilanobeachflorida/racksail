@@ -27,6 +27,12 @@ const FirewallTable = "racksail"
 // lets in what the server itself would keep out. It matches ports and the
 // server's addresses as the connection first arrived, before a forward
 // rewrote them.
+//
+// A container engine running beside Racksail, such as Docker Engine,
+// forwards what arrives for a port it publishes into the container, so
+// that traffic passes the forward chain rather than the input chain, where
+// Open lets connections in. Published holds what such a forward sends on
+// to who the openings of its port let in.
 type FirewallPolicy struct {
 	// Open are the ports reachable from outside.
 	Open []PortRule `json:"open,omitempty"`
@@ -63,6 +69,13 @@ type FirewallPolicy struct {
 	// Isolated are interfaces, such as an isolated bridge's, whose traffic
 	// reaches nothing of the server's but what Services open for them.
 	Isolated []string `json:"isolated,omitempty"`
+	// Published decide who reaches the ports something behind the server
+	// is published on through a forward this firewall doesn't render, such
+	// as a container's port Docker Engine forwards. A forwarded connection
+	// for a port and address one of them lets only some senders reach goes
+	// on only when one of them lets its sender in; connections for other
+	// ports are left to the incoming chain alone.
+	Published []PortRule `json:"published,omitempty"`
 }
 
 // PortRule opens ports.
@@ -190,6 +203,9 @@ var (
 // incomingChain decides whether what comes from outside may come in.
 const incomingChain = "incoming"
 
+// publishedChain decides who reaches what a container engine forwards.
+const publishedChain = "published"
+
 // Render returns the ruleset in nft syntax. Applying it replaces every
 // table whose name starts with racksail.
 func (p FirewallPolicy) Render() ([]byte, error) {
@@ -287,6 +303,18 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	}
 	b.WriteString("\t}\n")
 
+	if len(p.Published) > 0 {
+		lines, err := renderPublished(p.Published)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\tchain " + publishedChain + " {\n")
+		for _, l := range lines {
+			fmt.Fprintf(&b, "\t\t%s\n", l)
+		}
+		b.WriteString("\t}\n")
+	}
+
 	b.WriteString("\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n")
 	b.WriteString("\t\tiif \"lo\" accept\n")
 	b.WriteString("\t\tct state vmap { established : accept, related : accept, invalid : drop }\n")
@@ -330,6 +358,9 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	// What a forward rewrote, Racksail's or a container engine's, was let in
 	// on purpose, once the server would let its sender in at all.
 	b.WriteString("\t\tct status dnat jump " + incomingChain + "\n")
+	if len(p.Published) > 0 {
+		b.WriteString("\t\tct status dnat jump " + publishedChain + "\n")
+	}
 	b.WriteString("\t\tct status dnat accept\n")
 	for _, f := range p.Forward {
 		if !forwardInPattern.MatchString(f.In) || (f.Out != "" && !ifaceNamePattern.MatchString(f.Out)) {
@@ -512,6 +543,56 @@ func (r PortRule) render() ([]string, error) {
 		lines = append(lines, fmt.Sprintf("%s%s dport %s accept%s", m.text, r.Protocol, set, comment))
 	}
 	return lines, nil
+}
+
+// renderPublished renders the published chain: first what each rule lets
+// in, then, for the ports and addresses a rule lets only some senders
+// reach, a drop of everything else, so a connection one rule lets in isn't
+// dropped for another of the same port. Ports and addresses are matched as
+// the connection first arrived, before the engine's forward rewrote them.
+func renderPublished(rules []PortRule) ([]string, error) {
+	var accept, drop []string
+	for _, r := range rules {
+		if !slices.Contains(nftProtocols, r.Protocol) {
+			return nil, fmt.Errorf("protocol %q: %w", r.Protocol, ErrInvalid)
+		}
+		if len(r.Ports) == 0 {
+			return nil, fmt.Errorf("published rule without ports: %w", ErrInvalid)
+		}
+		ports, err := ParsePorts(r.Ports)
+		if err != nil {
+			return nil, err
+		}
+		if !nftCommentPattern.MatchString(r.Comment) {
+			return nil, fmt.Errorf("comment %q: %w", r.Comment, ErrInvalid)
+		}
+		what := "meta l4proto " + r.Protocol + " ct original proto-dst " + ports[0] + " "
+		if len(ports) > 1 {
+			what = "meta l4proto " + r.Protocol + " ct original proto-dst { " + strings.Join(ports, ", ") + " } "
+		}
+		comment := ""
+		if r.Comment != "" {
+			comment = fmt.Sprintf(" comment %q", r.Comment)
+		}
+		matches, err := addressMatches(r.From, r.To, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range matches {
+			accept = append(accept, m.text+what+"accept"+comment)
+		}
+		if len(r.From) == 0 {
+			continue
+		}
+		everyone, err := addressMatches(nil, r.To, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range everyone {
+			drop = append(drop, m.text+what+"drop"+comment)
+		}
+	}
+	return append(accept, drop...), nil
 }
 
 // addressMatch is what one rule matches of the addresses it names, in one

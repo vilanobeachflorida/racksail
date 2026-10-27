@@ -268,9 +268,10 @@ func seconds(n, fallback int) time.Duration {
 // boundAddress is the address the engine publishes a port on: the one
 // asked for, every address when none is, while the firewall lets others
 // reach the port, and the loopback address otherwise. The server's engine
-// forwards what reaches a published port into the container itself, past
-// the firewall's openings, so a port the firewall keeps closed is published
-// where only the server itself, and the edge, reach it.
+// forwards what reaches a published port into the container itself, which
+// the firewall holds to the networks the port's opening names, but lets
+// through for a port no opening names, so a port the firewall keeps closed
+// is published where only the server itself, and the edge, reach it.
 func boundAddress(address string, open bool) string {
 	if open {
 		return address

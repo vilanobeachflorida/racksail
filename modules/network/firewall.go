@@ -188,6 +188,7 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 		}
 	}
 
+	var owned []ownedPort
 	for _, o := range c.openings {
 		// What an account's resource opens to every address is open on the
 		// addresses the account is reached at, never on another's.
@@ -216,10 +217,12 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 				})
 				continue
 			}
-			add(system.PortRule{Protocol: op.Protocol, Ports: []string{ports}, From: from, To: to, Comment: comment(op.Name)},
-				OpenPort{Source: "owner", Owner: o.Spec.Owner, Description: op.Description})
+			rule := system.PortRule{Protocol: op.Protocol, Ports: []string{ports}, From: from, To: to, Comment: comment(op.Name)}
+			add(rule, OpenPort{Source: "owner", Owner: o.Spec.Owner, Description: op.Description})
+			owned = append(owned, ownedPort{rule: rule, lo: int(op.Port), hi: int(max(op.Port, op.ToPort))})
 		}
 	}
+	p.Published = published(owned)
 
 	p.AllowFrom = networks(spec.Allow)
 	p.DenyFrom = networks(spec.Deny)
@@ -297,6 +300,35 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 	p.Outbound = c.outbound(in.Accounts)
 	p.LogDrops = spec.LogDrops
 	return p, open
+}
+
+// ownedPort is an owner's opening as the firewall lets it in, with the
+// ports it opens.
+type ownedPort struct {
+	rule   system.PortRule
+	lo, hi int
+}
+
+// published picks the owners' openings that decide who reaches what a
+// container engine forwards. An engine such as Docker Engine sends what
+// arrives for a port it publishes on into the container, past the input
+// chain where openings let connections in, so an opening that lets only
+// some networks reach its port holds what the engine forwards for it to
+// those networks too. The openings of the same ports that let others in
+// come with it, since a connection may come in through any of them; what
+// the engine forwards for other ports stays as the incoming chain leaves
+// it.
+func published(owned []ownedPort) []system.PortRule {
+	var out []system.PortRule
+	for _, o := range owned {
+		held := len(o.rule.From) > 0 || slices.ContainsFunc(owned, func(r ownedPort) bool {
+			return len(r.rule.From) > 0 && r.rule.Protocol == o.rule.Protocol && r.lo <= o.hi && o.lo <= r.hi
+		})
+		if held {
+			out = append(out, o.rule)
+		}
+	}
+	return out
 }
 
 // countrySet is the name of the set blocked countries' networks go in.
