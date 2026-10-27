@@ -1,0 +1,291 @@
+import { useParams } from "@tanstack/react-router";
+import { useState } from "react";
+import { useIntl } from "react-intl";
+import { useShowOnScreen } from "@/app/contributions";
+import { usePermission } from "@/app/modules";
+import { usePageTitle } from "@/app/page-title";
+import { ScreenSkeleton } from "@/app/screens/catalog";
+import type { Kind } from "@/app/screens/resources/kinds";
+import { useResource } from "@/app/screens/resources/queries";
+import { Button } from "@/design/components/ui/button";
+import { Alert } from "@/design/components/ui/display";
+import { ErrorState } from "@/design/components/ui/states";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { useApi } from "@/lib/api/context";
+import {
+  asMigration,
+  importAccounts,
+  isMapped,
+  list,
+  type Migration,
+  type Next,
+  nextAction,
+  nextStep,
+  useSources,
+} from "../api";
+import { type Change, useChange } from "../change";
+import { m } from "../m";
+import { MigrationScreen, StageBadge, useWork } from "../shared";
+import { CopiesPanel, MappingPanel, PlanPanel, PreviewsPanel, SwitchPanel } from "./panels";
+
+const steps = [
+  { id: "source", words: m("migration.steps.source"), stages: ["new"] },
+  { id: "scan", words: m("migration.steps.scan"), stages: ["scanned", "rolled_back"] },
+  { id: "copy", words: m("migration.steps.copy"), stages: ["synced"] },
+  { id: "import", words: m("migration.steps.import"), stages: ["imported"] },
+  { id: "switch", words: m("migration.steps.switch"), stages: ["cutover"] },
+  { id: "finish", words: m("migration.steps.finish"), stages: ["finished"] },
+] as const;
+
+const nextWords = {
+  scan: m("migration.next.scan"),
+  map: m("migration.next.map"),
+  sync: m("migration.next.sync"),
+  import: m("migration.next.import"),
+  prepare: m("migration.next.prepare"),
+  cutover: m("migration.next.cutover"),
+  finish: m("migration.next.finish"),
+} as const;
+
+/** The steps of a migration, the one it is at marked. */
+function Steps({ mig }: { mig: Migration }) {
+  const intl = useIntl();
+  const stage = mig.status?.stage ?? "new";
+  const at = steps.findIndex((s) => (s.stages as readonly string[]).includes(stage));
+  return (
+    <nav aria-label={intl.formatMessage(m("migration.steps.label"))}>
+      <ol className="flex flex-wrap gap-2">
+        {steps.map((s, i) => (
+          <li
+            key={s.id}
+            aria-current={i === at ? "step" : undefined}
+            className={
+              i === at
+                ? "rounded-full border border-primary px-3 py-1 font-medium text-sm"
+                : i < at
+                  ? "rounded-full border border-border px-3 py-1 text-sm"
+                  : "rounded-full border border-border border-dashed px-3 py-1 text-muted-foreground text-sm"
+            }
+          >
+            {intl.formatMessage(s.words)}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+function runNext(
+  next: Next,
+  mig: Migration,
+  kind: Kind,
+  change: Change,
+  intl: ReturnType<typeof useIntl>,
+  api: ReturnType<typeof useApi>,
+  showMapping: () => void,
+) {
+  if (next === null) {
+    return;
+  }
+  const title = intl.formatMessage(nextWords[next]);
+  switch (next) {
+    case "map":
+      showMapping();
+      return;
+    case "import":
+      change.start({ title, secrets: true }, (options) => importAccounts(api, mig.id, options));
+      return;
+    case "cutover":
+      change.action({ title }, kind, mig, "cutover", { finalSync: true });
+      return;
+    default:
+      change.action({ title }, kind, mig, nextAction[next]);
+  }
+}
+
+function Detail({ kind }: { kind: Kind }) {
+  const intl = useIntl();
+  const api = useApi();
+  const may = usePermission();
+  const { migrationId } = useParams({ strict: false }) as { migrationId?: string };
+  const loaded = useResource(kind, migrationId);
+  const sources = useSources();
+  const change = useChange();
+  const work = useWork();
+  const [tab, setTab] = useState("plan");
+  const mig = loaded.data ? asMigration(loaded.data) : undefined;
+  usePageTitle(mig?.spec.name);
+  useShowOnScreen({ kind: kind.name, ...(loaded.data ? { resource: loaded.data } : {}) });
+  if (loaded.isPending) {
+    return <ScreenSkeleton />;
+  }
+  if (!mig) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m("migration.kinds.migration.title"))}
+        error={loaded.error}
+        onRetry={() => loaded.refetch()}
+      />
+    );
+  }
+  const mapped = isMapped(mig, sources.data?.sources);
+  const next = nextStep(mig, mapped);
+  const running = work(mig);
+  const canChange = may("migration.migration.update");
+  const stage = mig.status?.stage ?? "new";
+  const imported = list(mig.status?.imports).some((r) => r.state !== "rolled_back");
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-semibold text-2xl">{mig.spec.name}</h1>
+            <StageBadge stage={mig.status?.stage} />
+          </div>
+          <p className="text-muted-foreground">
+            {intl.formatMessage(m("migration.detail.from"), {
+              host: mig.spec.settings.ssh?.host ?? mig.spec.source,
+            })}
+            {running ? ` · ${running}` : ""}
+          </p>
+        </div>
+        {canChange && next ? (
+          <Button
+            disabled={running !== null || change.busy}
+            onClick={() => runNext(next, mig, kind, change, intl, api, () => setTab("mapping"))}
+          >
+            {intl.formatMessage(nextWords[next])}
+          </Button>
+        ) : null}
+      </header>
+      <Steps mig={mig} />
+      {mig.status?.failed ? (
+        <Alert tone="danger">
+          {intl.formatMessage(m("migration.detail.failed"), { error: mig.status.failed })}
+        </Alert>
+      ) : null}
+      {canChange && stage !== "finished" ? (
+        <div className="flex flex-wrap gap-2">
+          {!imported && stage !== "new" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={running !== null}
+              onClick={() =>
+                change.action(
+                  { title: intl.formatMessage(m("migration.detail.rescan")) },
+                  kind,
+                  mig,
+                  "scan",
+                )
+              }
+            >
+              {intl.formatMessage(m("migration.detail.rescan"))}
+            </Button>
+          ) : null}
+          {list(mig.status?.transfers).length > 0 ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={running !== null}
+              onClick={() =>
+                change.action(
+                  { title: intl.formatMessage(m("migration.detail.copyAgain")) },
+                  kind,
+                  mig,
+                  "sync",
+                )
+              }
+            >
+              {intl.formatMessage(m("migration.detail.copyAgain"))}
+            </Button>
+          ) : null}
+          {next !== "finish" && stage !== "new" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={running !== null}
+              onClick={() =>
+                change.action(
+                  {
+                    title: intl.formatMessage(m("migration.detail.finish")),
+                    description: intl.formatMessage(m("migration.detail.finishDescription")),
+                  },
+                  kind,
+                  mig,
+                  "finish",
+                )
+              }
+            >
+              {intl.formatMessage(m("migration.detail.finish"))}
+            </Button>
+          ) : null}
+          {imported ? (
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={running !== null}
+              onClick={() =>
+                change.action(
+                  {
+                    title: intl.formatMessage(m("migration.detail.rollback")),
+                    description: intl.formatMessage(m("migration.detail.rollbackConfirm")),
+                    confirmText: mig.spec.name,
+                  },
+                  kind,
+                  mig,
+                  "rollback",
+                )
+              }
+            >
+              {intl.formatMessage(m("migration.detail.rollback"))}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="plan">
+            {intl.formatMessage(m("migration.detail.tabs.plan"))}
+          </TabsTrigger>
+          {mapped ? (
+            <TabsTrigger value="mapping">
+              {intl.formatMessage(m("migration.detail.tabs.mapping"))}
+            </TabsTrigger>
+          ) : null}
+          <TabsTrigger value="copies">
+            {intl.formatMessage(m("migration.detail.tabs.copies"))}
+          </TabsTrigger>
+          <TabsTrigger value="previews">
+            {intl.formatMessage(m("migration.detail.tabs.previews"))}
+          </TabsTrigger>
+          <TabsTrigger value="switch">
+            {intl.formatMessage(m("migration.detail.tabs.switch"))}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="plan">
+          <PlanPanel mig={mig} kind={kind} change={change} editable={canChange} />
+        </TabsContent>
+        {mapped ? (
+          <TabsContent value="mapping">
+            <MappingPanel mig={mig} kind={kind} change={change} editable={canChange} />
+          </TabsContent>
+        ) : null}
+        <TabsContent value="copies">
+          <CopiesPanel mig={mig} />
+        </TabsContent>
+        <TabsContent value="previews">
+          <PreviewsPanel mig={mig} />
+        </TabsContent>
+        <TabsContent value="switch">
+          <SwitchPanel mig={mig} kind={kind} change={change} editable={canChange} />
+        </TabsContent>
+      </Tabs>
+      {change.dialog}
+    </div>
+  );
+}
+
+export default function MigrationDetailScreen() {
+  return <MigrationScreen>{(kind) => <Detail kind={kind} />}</MigrationScreen>;
+}

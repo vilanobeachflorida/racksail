@@ -308,6 +308,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"putVmsUploadChunk":     {path: map[string]string{"upload": "0123456789abcdef", "index": "0"}, body: "a piece"},
 		"cancelVmsUpload":       {path: map[string]string{"upload": "0123456789abcdef"}},
 		"keepVmsUpload":         {path: map[string]string{"upload": "0123456789abcdef"}},
+		// The migration module: migrations are the server's admins'.
+		"listMigrationSources":    {},
+		"lookUpMigrationHostKeys": {body: map[string]any{"host": "old.example.com"}},
+		"importMigrationAccounts": {path: map[string]string{"id": string(store.NewID("mig"))}, body: map[string]any{}},
 		// The network module: the server's network is its admins'.
 		"getNetworkInventory":     {},
 		"getNetworkPendingChange": {},

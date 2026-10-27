@@ -1,0 +1,17 @@
+{
+  "error.migration.busy": "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.",
+  "error.migration.stage": "The migration can't {action} yet: {reason}.",
+  "error.migration.unknown_source": "There is no migration source called {source}. Choose cwp, ssh, or an importer an add-on provides.",
+  "error.migration.blocked": "The plan has to change before data is copied: {reason}.",
+  "error.migration.modules_off": "Turn on {modules} first: they keep what this migration imports.",
+  "error.migration.nothing_to_copy": "Nothing is chosen to come over. Choose accounts or map what comes over first.",
+  "error.migration.not_synced": "{account}'s data hasn't been copied yet. Copy it before importing.",
+  "error.migration.no_host_key": "Confirm the source's host key first: look its keys up and choose the one its owner sees.",
+  "error.migration.source_secrets": "The source's settings name a secret that isn't the migration's own.",
+  "error.migration.nothing_to_catch_up": "No imported mailbox has mail to catch up.",
+  "error.migration.transfer_method": "The source copies {item} by {method}, which only the sources that bring their own copies, such as cPanel's backups or Unraid's disks, use.",
+  "error.migration.no_mail_password": "{user}'s mail can't be copied without its password: type it on the mapping screen.",
+  "error.migration.zones_read_only": "This source's zones can't be changed by the migration. Turn off changing the old server's zones in the cutover settings, and lower the TTLs where the domains' DNS is hosted.",
+  "error.migration.unreachable": "{host} can't be reached over SSH: {reason}. Check its name or address, its port and that its firewall lets this server in.",
+  "error.migration.not_cwp": "{host} doesn't look like a CentOS Web Panel server: {reason}. Choose another kind of source, such as any server over SSH."
+}

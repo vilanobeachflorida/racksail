@@ -6556,6 +6556,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/migration/host-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up a server's SSH host keys
+         * @description Asks a server for its SSH host keys and answers with their fingerprints, for the person starting a migration to compare with what the server's owner sees, before the migration pins one. Nothing on either server changes.
+         */
+        post: operations["lookUpMigrationHostKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List migrations
+         * @description A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server. Lists the migrations you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMigrationMigrations"];
+        put?: never;
+        /**
+         * Create a migration
+         * @description A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a migration
+         * @description Returns one migration: its settings (spec), and what Racksail last saw of it (status). A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server.
+         */
+        get: operations["getMigrationMigration"];
+        /**
+         * Change a migration
+         * @description Replaces the migration's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMigrationMigration"];
+        post?: never;
+        /**
+         * Delete a migration
+         * @description Deletes the migration and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMigrationMigration"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/catch_up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring the mail that arrived on the old server since
+         * @description Copies the mailboxes again and adds the messages that arrived on the old server since, for mail that went there while the domains' records moved. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["catchUpMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/cutover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Point the domains at this server
+         * @description Copies what changed once more and puts it in place, then points the domains' records at this server, here and on the old server when the migration may change it, and says which name servers and records to change elsewhere. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["cutoverMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the migration and keep what came over
+         * @description Takes the previews down and deletes the copies in the staging directory. What was imported stays. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["finishMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/prepare_cutover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lower the TTLs of the domains' records
+         * @description Lowers the TTLs of the imported zones' records, and of the old server's when the migration may change them, so resolvers see the switch soon. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["prepareCutoverMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo what the migration imported
+         * @description Undoes the imports, removing the accounts, sites, databases, mailboxes and zones they made, and puts back the old server's zones it changed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["rollbackMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read what the source holds
+         * @description Reads the source again, changing nothing there, and makes the plan of what comes over from what it found. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["scanMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy the chosen data from the source
+         * @description Copies the files, databases and mail of what comes over into the migration's staging directory. Copying again only brings what changed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["syncMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a migration's history
+         * @description Returns every recorded version of the migration's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMigrationMigrationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a migration's accounts
+         * @description Makes the migration's chosen accounts here with their plans, sites, databases, mailboxes, zones and the rest, as one change you can preview and undo, from the data the migration copied; once it is applied, a job puts the data in place. Undoing it, or rolling the migration back, removes all of it.
+         */
+        post: operations["importMigrationAccounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the kinds of servers migrations import from
+         * @description Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide.
+         */
+        get: operations["listMigrationSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules": {
         parameters: {
             query?: never;
@@ -10288,6 +10560,150 @@ export interface components {
             /** @description Where they can go */
             types: components["schemas"]["AlertChannelTypeView"][] | null;
         };
+        AppItem: {
+            /** @description Its environment, secrets left out */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The container image
+             * @example docker.io/jellyfin/jellyfin:10.10
+             */
+            image: string;
+            /**
+             * @description The app's name
+             * @example jellyfin
+             */
+            name: string;
+            /** @description The network it attaches to */
+            network?: string;
+            /** @description The ports it publishes */
+            ports?: components["schemas"]["AppPort"][] | null;
+            /** @description What it mounts */
+            volumes?: components["schemas"]["AppVolume"][] | null;
+            /**
+             * Format: int32
+             * @description The container port its web interface listens on
+             */
+            webPort?: number;
+        };
+        AppPort: {
+            /**
+             * Format: int32
+             * @description The port in the container
+             * @example 8096
+             */
+            container: number;
+            /**
+             * Format: int32
+             * @description The port on the server
+             * @example 8096
+             */
+            host: number;
+            /**
+             * @description tcp or udp; tcp when left out
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp";
+        };
+        AppVolume: {
+            /** @description The name of the item's data mounted */
+            data?: string;
+            /**
+             * @description Where it is mounted in the container
+             * @example /config
+             */
+            path: string;
+            /** @description Whether it is mounted read-only */
+            readOnly?: boolean;
+            /** @description The key of the share item mounted */
+            share?: string;
+        };
+        ArchiveItem: {
+            /** @description A container app */
+            app?: components["schemas"]["AppItem"];
+            /** @description An automatic reply */
+            autoresponder?: components["schemas"]["AutoresponderItem"];
+            /** @description A certificate */
+            certificate?: components["schemas"]["CertificateItem"];
+            /** @description A scheduled job */
+            cronJob?: components["schemas"]["CronJobItem"];
+            /** @description What the item's data is */
+            data?: components["schemas"]["ItemData"][] | null;
+            /** @description A database */
+            database?: components["schemas"]["DatabaseItem"];
+            /** @description A database user with its grants */
+            databaseUser?: components["schemas"]["DatabaseUserItem"];
+            /** @description A DNS zone with its records */
+            dnsZone?: components["schemas"]["DNSZoneItem"];
+            /**
+             * @description What identifies the item, and how other items refer to it
+             * @example site:example.com
+             */
+            key: string;
+            /** @description An alias or forwarder */
+            mailAlias?: components["schemas"]["MailAliasItem"];
+            /** @description A domain that receives mail */
+            mailDomain?: components["schemas"]["MailDomainItem"];
+            /** @description A mailbox */
+            mailbox?: components["schemas"]["MailboxItem"];
+            /** @description A hosting plan */
+            plan?: components["schemas"]["PlanItem"];
+            /** @description A pool of disks a source keeps its data on */
+            pool?: components["schemas"]["PoolItem"];
+            /** @description The resource the item was exported from, when Racksail made the archive */
+            resource?: string;
+            /** @description A user who reaches files over SFTP */
+            sftpUser?: components["schemas"]["SFTPUserItem"];
+            /** @description A file share */
+            share?: components["schemas"]["ShareItem"];
+            /** @description A user of file shares */
+            shareUser?: components["schemas"]["ShareUserItem"];
+            /** @description A website */
+            site?: components["schemas"]["SiteItem"];
+            /**
+             * @description What the item is called, for people
+             * @example example.com
+             */
+            title: string;
+            /**
+             * @description What the item is
+             * @enum {string}
+             */
+            type: "pool" | "plan" | "dns_zone" | "certificate" | "database" | "database_user" | "mail_domain" | "mailbox" | "mail_alias" | "autoresponder" | "site" | "cron_job" | "sftp_user" | "share_user" | "share" | "app" | "vm";
+            /** @description A virtual machine */
+            vm?: components["schemas"]["VMItem"];
+        };
+        ArchiveSource: {
+            /**
+             * @description The server it ran on
+             * @example old.example.com
+             */
+            hostname?: string;
+            /**
+             * @description racksail, or the migration source it comes from
+             * @example racksail
+             */
+            product: string;
+            /**
+             * @description The product's version
+             * @example 1.0.0
+             */
+            version?: string;
+        };
+        ArchivedAccount: {
+            /** @description Its owner's email address */
+            email?: string;
+            /** @description The account's display name */
+            name?: string;
+            /** @description The key of the plan item the account is on */
+            plan?: string;
+            /**
+             * @description The account's name on the server it comes from
+             * @example acme
+             */
+            slug: string;
+        };
         AuditListBody: {
             /** @description The cursor of the next page; empty on the last one */
             next?: string;
@@ -10337,6 +10753,27 @@ export interface components {
              * @description When it happened
              */
             time: string;
+        };
+        AutoresponderItem: {
+            /**
+             * @description The address that replies
+             * @example jo@example.com
+             */
+            address: string;
+            /** @description The reply's text */
+            body: string;
+            /**
+             * Format: date-time
+             * @description When it stops
+             */
+            end?: string;
+            /**
+             * Format: date-time
+             * @description When it starts replying
+             */
+            start?: string;
+            /** @description The reply's subject */
+            subject: string;
         };
         Available: {
             /** @description The binary for this server's architecture, as the release's signed manifest lists it */
@@ -11066,6 +11503,15 @@ export interface components {
              * @description When the index was last fetched
              */
             syncedAt?: string;
+        };
+        CertificateItem: {
+            /** @description The names it is for */
+            hosts: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it expires
+             */
+            notAfter?: string;
         };
         ChallengeInputBody: {
             /** @description The challenge the first step answered with */
@@ -13216,6 +13662,55 @@ export interface components {
             /** @description The user the token acts as */
             user: string;
         };
+        CronJobItem: {
+            /** @description The command it runs */
+            command: string;
+            /**
+             * @description When it runs, as the five fields of a crontab line
+             * @example *\/15 * * * *
+             */
+            schedule: string;
+            /** @description The key of the site it belongs to */
+            site?: string;
+        };
+        DNSRecord: {
+            /**
+             * @description The record's fully qualified name, without the final dot
+             * @example www.example.com
+             */
+            name: string;
+            /** @description The resource the record is kept for; left out for records people added */
+            owner?: string;
+            /**
+             * Format: int32
+             * @description How long resolvers may keep the record, in seconds; the zone's default when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's data as a zone file writes it, names without the final dot and TXT text without quotes
+             * @example 203.0.113.10
+             */
+            value: string;
+        };
+        DNSZoneItem: {
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            name: string;
+            /** @description The zone's records, those Racksail makes for what it serves left out */
+            records?: components["schemas"]["DNSRecord"][] | null;
+            /**
+             * Format: int32
+             * @description The zone's default TTL, in seconds
+             */
+            ttl?: number;
+        };
         DataScope: {
             /** @description For changing: the actions of the kind the add-on may run, such as purge */
             actions?: string[] | null;
@@ -13227,6 +13722,52 @@ export interface components {
             kind: string;
             /** @description The resources' labels, which the add-on may see, or change when the scope is for changing */
             labels?: boolean;
+        };
+        DatabaseGrant: {
+            /**
+             * @description The key of the database item
+             * @example database:acme_wp
+             */
+            database: string;
+            /**
+             * @description The privileges, as the engine names them, or ALL
+             * @example [
+             *       "ALL"
+             *     ]
+             */
+            privileges: string[] | null;
+        };
+        DatabaseItem: {
+            /** @description Its default character set */
+            charset?: string;
+            /**
+             * @description The engine it ran on
+             * @example mariadb
+             */
+            engine: string;
+            /**
+             * @description The database's name
+             * @example acme_wp
+             */
+            name: string;
+            /** @description The engine's version it ran on */
+            version?: string;
+        };
+        DatabaseUserItem: {
+            /**
+             * @description The engine it is a user of
+             * @example mariadb
+             */
+            engine: string;
+            /** @description What it may do in which databases */
+            grants?: components["schemas"]["DatabaseGrant"][] | null;
+            /** @description Where it may connect from */
+            hosts?: string[] | null;
+            /**
+             * @description The user's name
+             * @example acme_wp
+             */
+            username: string;
         };
         /** @description Adminer: Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. */
         DatabasesAdminer: {
@@ -14776,6 +15317,27 @@ export interface components {
             addresses: string[] | null;
             /** @description The host's name, as the add-on's manifest declares it */
             name?: string;
+        };
+        HostKeysInputBody: {
+            /**
+             * @description The server's name or address
+             * @example old.example.com
+             */
+            host: string;
+            /**
+             * Format: int64
+             * @description Its SSH port; 22 when left out
+             */
+            port?: number;
+        };
+        HostKeysOutputBody: {
+            /**
+             * Format: ip
+             * @description The address the server was reached at
+             */
+            address: string;
+            /** @description The host keys it answered with; confirm the fingerprint its owner sees with ssh-keygen -l before using one */
+            keys: components["schemas"]["MigrationHostKey"][] | null;
         };
         HostOutputBody: {
             /** @description amd64 or arm64 */
@@ -16375,6 +16937,32 @@ export interface components {
              */
             startedAt: string;
         };
+        ImportAccount: {
+            /** @description The account, by its name on the source */
+            account: components["schemas"]["ArchivedAccount"];
+            /** @description What the account has */
+            items: components["schemas"]["ArchiveItem"][] | null;
+        };
+        ImportInputBody: {
+            /** @description The source's accounts to import now, by their names there; every chosen account that isn't imported yet when left out */
+            accounts?: string[] | null;
+        };
+        ImportInventory: {
+            /** @description The source's accounts with what each has */
+            accounts: components["schemas"]["ImportAccount"][] | null;
+            /** @description What the source holds besides its accounts, such as plans, pools, shares, apps and VMs */
+            items?: components["schemas"]["ArchiveItem"][] | null;
+            /** @description What the source is */
+            source: components["schemas"]["ArchiveSource"];
+            /** @description What won't come over as it is */
+            warnings?: components["schemas"]["ImportWarning"][] | null;
+        };
+        ImportWarning: {
+            /** @description The key of the item it is about */
+            item?: string;
+            /** @description What won't come over, and what happens instead, on one line */
+            message: string;
+        };
         InboxAction: {
             /** @description What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation */
             target?: string;
@@ -16648,6 +17236,33 @@ export interface components {
             purpose: "activate" | "reset";
             /** @description The whole link, when the panel knows its own name */
             url?: string;
+        };
+        ItemData: {
+            /**
+             * @description The database engine and version a dump comes from
+             * @example mariadb 11.4
+             */
+            engine?: string;
+            /**
+             * @description How the data is written
+             * @enum {string}
+             */
+            format: "tar" | "sql" | "maildir" | "zone" | "pem" | "raw";
+            /**
+             * @description What the data is, among the item's
+             * @example files
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description About how much the data takes, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * @description What the data is
+             * @enum {string}
+             */
+            type: "files" | "database" | "mailbox" | "dns-zone" | "certificate" | "app-data" | "vm-disk";
         };
         ItemDetail: {
             /** @description Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to */
@@ -17020,6 +17635,15 @@ export interface components {
             server?: string;
             /** @description The new alias's settings */
             spec: components["schemas"]["MailAliasSpec"];
+        };
+        MailAliasItem: {
+            /**
+             * @description The address mail comes to
+             * @example sales@example.com
+             */
+            address: string;
+            /** @description Where it goes on to */
+            destinations: string[] | null;
         };
         /** @description One page of aliases. */
         MailAliasList: {
@@ -17626,6 +18250,15 @@ export interface components {
             server?: string;
             /** @description The new mail domain's settings */
             spec: components["schemas"]["MailDomainSpec"];
+        };
+        MailDomainItem: {
+            /** @description Where mail to addresses nobody has goes */
+            catchAll?: string;
+            /**
+             * @description The domain
+             * @example example.com
+             */
+            domain: string;
         };
         /** @description One page of domains. */
         MailDomainList: {
@@ -18893,6 +19526,20 @@ export interface components {
             /** @description The webmail's new settings, which replace the old ones whole */
             spec: components["schemas"]["MailWebmailSpec"];
         };
+        MailboxItem: {
+            /**
+             * @description The mailbox's address
+             * @example jo@example.com
+             */
+            address: string;
+            /** @description Its owner's name */
+            name?: string;
+            /**
+             * Format: int64
+             * @description Its quota in bytes; none when left out
+             */
+            quotaBytes?: number;
+        };
         MailboxSpam: {
             /** @description Senders, as addresses or @domains, whose mail is never spam for this mailbox */
             allowList?: string[] | null;
@@ -19468,6 +20115,627 @@ export interface components {
             challenge: string;
             /** @description The second step to start, from the methods the first step listed, without its mfa: prefix */
             method: string;
+        };
+        MigrationAccountChoice: {
+            /** @description Whether the account stays behind */
+            skip?: boolean;
+            /**
+             * @description The account's name here: lowercase letters and digits, 3 to 16, starting with a letter
+             * @example acme
+             */
+            slug?: string;
+            /**
+             * @description The account's name on the source
+             * @example acme
+             */
+            source: string;
+        };
+        MigrationAccountPlan: {
+            /** @description The account here, once imported */
+            account?: string;
+            /**
+             * Format: int64
+             * @description How many of its items come over
+             */
+            items: number;
+            /** @description The key of the source's plan it is on */
+            plan?: string;
+            /**
+             * Format: int64
+             * @description About how much of its data comes over, in bytes
+             */
+            sizeBytes?: number;
+            /** @description Whether it stays behind */
+            skip?: boolean;
+            /** @description Its name here */
+            slug?: string;
+            /** @description The account's name on the source */
+            source: string;
+        };
+        MigrationCutoverInput: {
+            /** @description Whether everything is copied and put in place again first, so what changed on the old server since comes over */
+            finalSync?: boolean;
+        };
+        MigrationCutoverSettings: {
+            /**
+             * Format: int64
+             * @description The TTL, in seconds, records come down to before the switch, so resolvers see it soon; 300 when left out
+             */
+            ttl?: number;
+            /** @description Whether the cutover changes the zones on the old server too: lowering their TTLs, then pointing them here, while the domains' name servers are still the old ones */
+            updateSource?: boolean;
+        };
+        MigrationCutoverState: {
+            /**
+             * Format: int64
+             * @description How many times mail was caught up
+             */
+            catchUps?: number;
+            /**
+             * Format: date-time
+             * @description When mail was last caught up
+             */
+            lastCatchUp?: string;
+            /**
+             * Format: int64
+             * @description How many messages the last catch-up brought
+             */
+            mailCopied?: number;
+            /** @description Records to change by hand where a domain's DNS is hosted */
+            manual?: components["schemas"]["DNSRecord"][] | null;
+            /** @description The name servers domains should be delegated to */
+            nameservers?: string[] | null;
+            /** @description The zones changed on the old server */
+            sourceZones?: string[] | null;
+            /**
+             * Format: date-time
+             * @description When the records' TTLs came down
+             */
+            ttlLoweredAt?: string;
+            /**
+             * Format: date-time
+             * @description When resolvers have forgotten the records' old TTLs
+             */
+            waitUntil?: string;
+        };
+        MigrationDatabaseMapping: {
+            /**
+             * @description The engine the database runs on
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "postgresql";
+            /**
+             * @description The database's name on the source
+             * @example shop
+             */
+            name: string;
+        };
+        MigrationDiscovery: {
+            /** @description Databases the server has */
+            databases?: components["schemas"]["MigrationFoundDatabase"][] | null;
+            /** @description Directories that look like sites */
+            directories?: components["schemas"]["MigrationFoundDirectory"][] | null;
+        };
+        MigrationFoundDatabase: {
+            /** @description Its engine */
+            engine: string;
+            /** @description Its name */
+            name: string;
+            /**
+             * Format: int64
+             * @description What it takes, in bytes
+             */
+            sizeBytes?: number;
+        };
+        MigrationFoundDirectory: {
+            /** @description The domain its name suggests */
+            domain?: string;
+            /** @description The directory on the source */
+            path: string;
+            /** @description The document root it seems to have, within it */
+            root?: string;
+            /** @description What seems to run it */
+            runtime?: string;
+            /**
+             * Format: int64
+             * @description What its files take, in bytes
+             */
+            sizeBytes?: number;
+        };
+        MigrationHostKey: {
+            /**
+             * @description Its SHA256 fingerprint, as ssh-keygen -l prints it
+             * @example SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8
+             */
+            fingerprint: string;
+            /** @description The key, as known_hosts writes it after the host */
+            key: string;
+            /** @description The key's algorithm, such as ssh-ed25519 */
+            type: string;
+        };
+        MigrationImportRecord: {
+            /** @description The accounts it made, by their names on the source */
+            accounts: {
+                [key: string]: string;
+            };
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            at: string;
+            /** @description The change set that made the accounts and what they have */
+            changeSet: string;
+            /** @description Why it failed */
+            error?: string;
+            /** @description The job that put their data in place */
+            job?: string;
+            /** @description The steps that put the imported data in place, by module */
+            loads?: components["schemas"]["MigrationModuleLoad"][] | null;
+            /** @description What it made of each item, by the item's key */
+            resources?: {
+                [key: string]: string;
+            };
+            /** @description What the importers left out, with why */
+            skipped?: components["schemas"]["SkippedItem"][] | null;
+            /**
+             * @description Where the import is
+             * @enum {string}
+             */
+            state: "applying" | "loading" | "loaded" | "failed" | "rolled_back";
+        };
+        MigrationJobOutput: {
+            /** @description The job doing the work, which reports its progress */
+            job: string;
+        };
+        MigrationLine: {
+            /**
+             * @description The .htaccess file, within the site's document root
+             * @example .htaccess
+             */
+            file: string;
+            /**
+             * Format: int64
+             * @description Where the directive starts in it
+             */
+            line: number;
+            /**
+             * @description What becomes of it here
+             * @enum {string}
+             */
+            outcome: "native" | "ignored" | "setting" | "apache";
+            /** @description Why, as a code the screens translate */
+            reason: string;
+            /** @description The directive, as written */
+            text: string;
+            /** @description What a PHP setting sets */
+            value?: string;
+        };
+        MigrationMailSettings: {
+            /**
+             * @description The IMAP server
+             * @example mail.example.com
+             */
+            host: string;
+            /** @description The mailboxes' passwords, kept as one secret */
+            passwords?: string;
+            /**
+             * Format: int64
+             * @description Its port; 993 when left out
+             */
+            port?: number;
+            /** @description Whether it speaks plain IMAP on its port and upgrades, as on 143 */
+            starttls?: boolean;
+        };
+        MigrationMailboxMapping: {
+            /**
+             * @description The mailbox's address
+             * @example jo@example.com
+             */
+            address: string;
+            /** @description Its owner's name */
+            name?: string;
+            /** @description The user it signs in to IMAP as; the address when left out */
+            username?: string;
+        };
+        MigrationMapping: {
+            /**
+             * @description The name the account goes by, which the plan maps to an account here
+             * @example acme
+             */
+            account?: string;
+            /** @description Databases that come over */
+            databases?: components["schemas"]["MigrationDatabaseMapping"][] | null;
+            /** @description The account owner's email address */
+            email?: string;
+            /** @description Mailboxes copied from the IMAP server in the settings */
+            mailboxes?: components["schemas"]["MigrationMailboxMapping"][] | null;
+            /** @description Directories that become sites */
+            sites?: components["schemas"]["MigrationSiteMapping"][] | null;
+        };
+        /** @description Migration: A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server. */
+        MigrationMigration: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the migration should be: its settings */
+            spec: components["schemas"]["MigrationSpec"];
+            /** @description What Racksail last saw of the migration, as its reconciler reports */
+            status?: components["schemas"]["MigrationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new migration. */
+        MigrationMigrationCreateRequest: {
+            /** @description An ID chosen up front, starting with mig_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new migration's settings */
+            spec: components["schemas"]["MigrationSpec"];
+        };
+        /** @description One page of migrations. */
+        MigrationMigrationList: {
+            /** @description The migrations on this page */
+            items: components["schemas"]["MigrationMigration"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a migration. */
+        MigrationMigrationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The migration's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MigrationSpec"];
+        };
+        MigrationModuleLoad: {
+            /** @description The module whose import planned the steps */
+            module: string;
+            /** @description The agent's steps, in order */
+            steps: components["schemas"]["Step"][] | null;
+        };
+        MigrationModuleNeed: {
+            /** @description The module's id */
+            id: string;
+            /** @description Whether it is on */
+            on: boolean;
+            /** @description The types of items it takes */
+            types: string[] | null;
+        };
+        MigrationPlan: {
+            /** @description What becomes of each account */
+            accounts?: components["schemas"]["MigrationAccountPlan"][] | null;
+            /** @description Whether something has to change before anything is copied */
+            blocked?: boolean;
+            /** @description How many of each type of item come over */
+            items?: {
+                [key: string]: number;
+            };
+            /** @description The modules that keep what comes over */
+            modules?: components["schemas"]["MigrationModuleNeed"][] | null;
+            /** @description The keys of the source's plans that come over */
+            plans?: string[] | null;
+            /**
+             * Format: int64
+             * @description About how much data comes over, in bytes
+             */
+            sizeBytes?: number;
+            /** @description What won't come over as it is, and what is in the way */
+            warnings?: components["schemas"]["MigrationWarning"][] | null;
+        };
+        MigrationPreviewLink: {
+            /** @description The site's domain */
+            domain: string;
+            /** @description The key of the site's item */
+            item: string;
+            /** @description Where the site can be seen now */
+            url: string;
+        };
+        MigrationResult: {
+            /** @description Whether the site needs the Apache-compatible stack */
+            apache: boolean;
+            /** @description Every directive and what becomes of it */
+            lines?: components["schemas"]["MigrationLine"][] | null;
+        };
+        MigrationSSHSettings: {
+            /**
+             * @description The source's name or address
+             * @example old.example.com
+             */
+            host: string;
+            /**
+             * @description The SHA256 fingerprint of the source's host key, as the person confirmed it
+             * @example SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8
+             */
+            hostKey: string;
+            /** @description The private key it signs in with, without a passphrase */
+            key?: string;
+            /** @description The password it signs in with */
+            password?: string;
+            /**
+             * Format: int64
+             * @description Its SSH port; 22 when left out
+             */
+            port?: number;
+            /**
+             * @description The user to sign in as; root reads everything a panel keeps
+             * @example root
+             */
+            user: string;
+        };
+        MigrationSelection: {
+            /** @description What becomes of each of the source's accounts; each comes over under its own name when left out */
+            accounts?: components["schemas"]["MigrationAccountChoice"][] | null;
+            /** @description Domains that come over under other names, by their names on the source */
+            domains?: {
+                [key: string]: string;
+            };
+            /** @description Plans here that the source's accounts go on instead of copies of the source's plans, by the source plan's key */
+            plans?: {
+                [key: string]: string;
+            };
+            /** @description The reseller the accounts and plans go to; the server's own when left out */
+            reseller?: string;
+            /** @description The keys of items that stay behind */
+            skip?: string[] | null;
+        };
+        MigrationSettings: {
+            /** @description The IMAP server mail is copied from, for sources whose mail only it serves */
+            mail?: components["schemas"]["MigrationMailSettings"];
+            /** @description How the source is reached over SSH */
+            ssh?: components["schemas"]["MigrationSSHSettings"];
+        };
+        MigrationSiteMapping: {
+            /** @description Other names it answers on */
+            aliases?: string[] | null;
+            /** @description The databases of the mapping the site uses, by name */
+            databases?: string[] | null;
+            /**
+             * @description The site's domain
+             * @example example.com
+             */
+            domain: string;
+            /** @description Patterns of what isn't copied, such as caches */
+            exclude?: string[] | null;
+            /**
+             * @description The directory with the site's files on the source
+             * @example /var/www/example.com
+             */
+            path: string;
+            /**
+             * @description The document root, within the directory; the directory itself when left out
+             * @example public
+             */
+            root?: string;
+            /**
+             * @description What runs it; php when left out
+             * @enum {string}
+             */
+            runtime?: "static" | "php" | "node" | "python" | "ruby";
+            /**
+             * @description The runtime's version
+             * @example 8.3
+             */
+            runtimeVersion?: string;
+        };
+        MigrationSourceInfo: {
+            /** @description What it brings over */
+            description: string;
+            /** @description Whether people map what comes over by hand */
+            mapping?: boolean;
+            /**
+             * @description What a migration's settings name it by
+             * @example cwp
+             */
+            name: string;
+            /** @description The add-on that provides it, for an add-on's importer */
+            owner?: string;
+            /**
+             * @description How the source is reached: over SSH, or as its add-on says
+             * @enum {string}
+             */
+            reach: "ssh" | "addon";
+            /** @description What it is called */
+            title: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MigrationSpec: {
+            /**
+             * Format: int64
+             * @description The most a copy takes, in KiB a second, so the old server keeps serving; no cap when left out
+             */
+            bandwidthKiB?: number;
+            /** @description How the switch to this server goes */
+            cutover?: components["schemas"]["MigrationCutoverSettings"];
+            /** @description What comes over from a server that is no panel, chosen on the mapping screen */
+            mapping?: components["schemas"]["MigrationMapping"];
+            /**
+             * @description What the migration is called
+             * @example Old CWP server
+             */
+            name: string;
+            /** @description What comes over and where it goes */
+            selection?: components["schemas"]["MigrationSelection"];
+            /** @description How the source is reached */
+            settings: components["schemas"]["MigrationSettings"];
+            /**
+             * @description The kind of server it imports from: cwp, ssh, or an add-on's importer
+             * @example cwp
+             */
+            source: string;
+        };
+        MigrationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description How the switch to this server went */
+            cutover?: components["schemas"]["MigrationCutoverState"];
+            /**
+             * Format: date-time
+             * @description When the switch to this server was made
+             */
+            cutoverAt?: string;
+            /** @description What a server that is no panel holds, for its mapping screen */
+            discovery?: components["schemas"]["MigrationDiscovery"];
+            /** @description Why the last job failed */
+            failed?: string;
+            /**
+             * Format: date-time
+             * @description When the migration finished or was rolled back
+             */
+            finishedAt?: string;
+            /** @description What each site's .htaccess files came to, by the site's key */
+            htaccess?: {
+                [key: string]: components["schemas"]["MigrationResult"];
+            };
+            /**
+             * Format: date-time
+             * @description When accounts were last imported
+             */
+            importedAt?: string;
+            /** @description The changes that imported accounts */
+            imports?: components["schemas"]["MigrationImportRecord"][] | null;
+            /** @description What the source holds, as the last scan read it */
+            inventory?: components["schemas"]["ImportInventory"];
+            /** @description The job working on the migration now */
+            job?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description What comes over, where it goes and what to know first */
+            plan?: components["schemas"]["MigrationPlan"];
+            /** @description Where each imported site can be seen before its domain moves */
+            previews?: components["schemas"]["MigrationPreviewLink"][] | null;
+            /**
+             * Format: date-time
+             * @description When the source was last read
+             */
+            scannedAt?: string;
+            /**
+             * @description Where the migration is
+             * @enum {string}
+             */
+            stage?: "new" | "scanned" | "synced" | "imported" | "cutover" | "finished" | "rolled_back";
+            /**
+             * Format: date-time
+             * @description When its data was last copied
+             */
+            syncedAt?: string;
+            /** @description The copies of what comes over */
+            transfers?: components["schemas"]["MigrationTransferState"][] | null;
+            /** @description What the job working on the migration does */
+            work?: string;
+        };
+        MigrationTransferState: {
+            /** @description The source's account the item belongs to */
+            account?: string;
+            /**
+             * Format: int64
+             * @description How many were copied the last time
+             */
+            copied?: number;
+            /** @description The name of the item's data */
+            data: string;
+            /** @description Why the last copy failed */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How many files it has
+             */
+            files?: number;
+            /** @description The key of the item whose data it is */
+            item: string;
+            /** @description How it is copied */
+            method: string;
+            /**
+             * Format: int64
+             * @description What it takes here, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: date-time
+             * @description When it was last copied
+             */
+            syncedAt?: string;
+        };
+        MigrationWarning: {
+            /** @description The source's account it is about */
+            account?: string;
+            /** @description What it is, as a code the screens translate */
+            code: string;
+            /** @description The key of the item it is about */
+            item?: string;
+            /** @description What it is, in English */
+            message: string;
+            /** @description What the message names */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description How much it matters
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "blocking";
         };
         ModuleInfo: {
             /** @description The server's processor architecture; software of the module's that names other architectures isn't installed here */
@@ -21547,6 +22815,19 @@ export interface components {
             /** @description The servers, the default first */
             servers: components["schemas"]["DatabasesPlacement"][] | null;
         };
+        PlanItem: {
+            /** @description What the plan turns on, such as shell access */
+            features?: string[] | null;
+            /** @description Its limits, by the name of the meter each caps */
+            limits?: {
+                [key: string]: number;
+            };
+            /**
+             * @description The plan's name
+             * @example Starter
+             */
+            name: string;
+        };
         PointInfo: {
             /** @description Whether patches pass the service's own configuration test before they are kept */
             checked?: boolean;
@@ -21602,6 +22883,51 @@ export interface components {
              * @enum {string}
              */
             type: "validate" | "default";
+        };
+        PoolDisk: {
+            /** @description Whether this disk's file system is encrypted, when only some of the pool's disks are */
+            encrypted?: boolean;
+            /**
+             * @description The file system of a parity pool's data disk
+             * @enum {string}
+             */
+            fileSystem?: "xfs" | "btrfs" | "zfs";
+            /**
+             * @description Whether the disk holds files or parity
+             * @enum {string}
+             */
+            role: "data" | "parity";
+            /**
+             * @description The disk's serial number, which finds it once it is moved in
+             * @example WD-WX12D3456789
+             */
+            serial: string;
+            /**
+             * Format: int64
+             * @description The disk's size, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * @description The disk's place in the pool on the source
+             * @example disk1
+             */
+            slot: string;
+        };
+        PoolItem: {
+            /** @description Its disks */
+            disks: components["schemas"]["PoolDisk"][] | null;
+            /** @description Whether its file systems are encrypted, opened with the key the source keeps */
+            encrypted?: boolean;
+            /**
+             * @description The pool's name on the source
+             * @example array
+             */
+            name: string;
+            /**
+             * @description How the source keeps the pool: disks with file systems of their own and parity, or one file system
+             * @enum {string}
+             */
+            type: "parity" | "btrfs" | "zfs" | "xfs";
         };
         Port: {
             /** @description What the port is for */
@@ -22279,6 +23605,17 @@ export interface components {
             /** @description The exact version */
             version: string;
         };
+        SFTPUserItem: {
+            /** @description The directory it is kept to, within the account's */
+            home?: string;
+            /** @description Its SSH public keys */
+            sshKeys?: string[] | null;
+            /**
+             * @description The user's name
+             * @example acme-designer
+             */
+            username: string;
+        };
         SMARTAttribute: {
             /** @description Whether the attribute is past its threshold */
             failing: boolean;
@@ -22733,6 +24070,32 @@ export interface components {
             /** @description Whether the panel still waits for its first admin */
             required: boolean;
         };
+        ShareItem: {
+            /** @description Whether people reach it without signing in */
+            guest?: boolean;
+            /**
+             * @description The share's name
+             * @example media
+             */
+            name: string;
+            /** @description How it is shared: smb, nfs or webdav */
+            protocols?: string[] | null;
+            /** @description Whether nobody may write to it */
+            readOnly?: boolean;
+            /** @description Whether Macs back up to it */
+            timeMachine?: boolean;
+            /** @description Who may reach it, read or write, by the key of their share user item */
+            users?: {
+                [key: string]: string;
+            };
+        };
+        ShareUserItem: {
+            /**
+             * @description The user's name
+             * @example jo
+             */
+            username: string;
+        };
         SignInAnswer: {
             /** @description Send it back with the second step */
             challenge?: string;
@@ -22853,10 +24216,46 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        SiteItem: {
+            /** @description Other names it answers on */
+            aliases?: string[] | null;
+            /** @description The key of its certificate item */
+            certificate?: string;
+            /** @description The keys of the database items it uses */
+            databases?: string[] | null;
+            /**
+             * @description The site's main domain
+             * @example example.com
+             */
+            domain: string;
+            /** @description Whether the site relies on .htaccess files */
+            htaccess?: boolean;
+            /**
+             * @description The document root, within the site's files
+             * @example public_html
+             */
+            root?: string;
+            /**
+             * @description What runs the site
+             * @enum {string}
+             */
+            runtime: "static" | "php" | "node" | "python" | "ruby";
+            /**
+             * @description The runtime's version
+             * @example 8.2
+             */
+            runtimeVersion?: string;
+        };
         Skipped: {
             /** @description The module's id */
             module: string;
             /** @description Why it isn't turned on, such as hardware the server lacks */
+            reason: string;
+        };
+        SkippedItem: {
+            /** @description The item's key */
+            key: string;
+            /** @description Why it was left out */
             reason: string;
         };
         Snapshot: {
@@ -22939,6 +24338,10 @@ export interface components {
              * @enum {string}
              */
             type: "request" | "hook" | "rule" | "addon" | "module" | "core";
+        };
+        SourcesOutputBody: {
+            /** @description The kinds of servers migrations import from */
+            sources: components["schemas"]["MigrationSourceInfo"][] | null;
         };
         SshKeysOutputBody: {
             /** @description The SSH public keys */
@@ -24611,6 +26014,57 @@ export interface components {
             updatedAt: string;
             /** @description What the person signs in with */
             username: string;
+        };
+        VMDisk: {
+            /**
+             * @description How it is attached
+             * @enum {string}
+             */
+            bus?: "virtio" | "sata" | "scsi";
+            /**
+             * @description The name of the item's disk image
+             * @example disk0
+             */
+            data: string;
+            /**
+             * Format: int64
+             * @description The disk's size, in bytes
+             */
+            sizeBytes: number;
+        };
+        VMItem: {
+            /** @description Whether it is a system container, whose data is its backup as Incus writes it rather than disk images */
+            container?: boolean;
+            /**
+             * Format: int64
+             * @description Its virtual CPUs
+             */
+            cpus: number;
+            /** @description The source's own description of the VM, such as libvirt's XML */
+            definition?: string;
+            /** @description Its disks, in boot order */
+            disks?: components["schemas"]["VMDisk"][] | null;
+            /**
+             * @description How it boots; a system container has none
+             * @enum {string}
+             */
+            firmware?: "bios" | "uefi";
+            /**
+             * Format: int64
+             * @description Its memory, in MB
+             */
+            memoryMB: number;
+            /**
+             * @description The VM's name
+             * @example windows11
+             */
+            name: string;
+            /** @description How each of its network cards reaches the network: lan, nat or isolated */
+            networks?: string[] | null;
+            /** @description Whether Secure Boot is on */
+            secureBoot?: boolean;
+            /** @description Whether it has a virtual TPM */
+            tpm?: boolean;
         };
         VerifiedDownload: {
             /** @description The SHA-256 the file matched, as the recipe pins it */
@@ -46553,6 +48007,716 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lookUpMigrationHostKeys: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostKeysInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostKeysOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMigrationMigrations: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, source, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose source is this value */
+                source?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of migrations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationMigrationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationMigrationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The migration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationMigration"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationMigrationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the migration since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the migration from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catchUpMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cutoverMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationCutoverInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    prepareCutoverMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollbackMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    scanMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMigrationMigrationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importMigrationAccounts: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMigrationSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcesOutputBody"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;
