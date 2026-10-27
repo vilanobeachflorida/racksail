@@ -35,11 +35,15 @@ import { messages as m } from "./messages";
 import {
   type ComposeSummary,
   composeRisks,
+  maxNetworks,
+  networksText,
   type Owner,
+  parseNetworks,
   parseVars,
   portLabel,
   publishedPorts,
   type Risk,
+  type StackOpening,
   type StackSpec,
   scopeOf,
   validName,
@@ -75,10 +79,27 @@ export function webChoicesOf(spec: StackSpec): Record<string, WebChoice> {
   return out;
 }
 
+/** A port of a stack as the form edits it: whether the firewall opens it, and to whom. */
+export interface OpeningChoice {
+  open: boolean;
+  /** The networks it lets in, as typed; everyone when empty. */
+  from: string;
+}
+
 /** The ports a stack opens in the firewall, as the form edits them, by port/protocol. */
-export function openingsOf(spec: StackSpec): Record<string, boolean> {
+export function openingsOf(spec: StackSpec): Record<string, OpeningChoice> {
   return Object.fromEntries(
-    (spec.openings ?? []).map((o) => [`${o.port}/${o.protocol ?? "tcp"}`, true]),
+    (spec.openings ?? []).map((o) => [
+      `${o.port}/${o.protocol ?? "tcp"}`,
+      { open: true, from: networksText(o.from) },
+    ]),
+  );
+}
+
+/** The open ports, by port/protocol, whose networks aren't all networks. */
+export function badOpenings(openings: Readonly<Record<string, OpeningChoice>>): string[] {
+  return Object.entries(openings).flatMap(([key, o]) =>
+    o.open && parseNetworks(o.from).bad ? [key] : [],
   );
 }
 
@@ -114,21 +135,31 @@ export function stackWeb(
   });
 }
 
-/** The ports to open in the firewall, from what the compose file publishes. */
+/**
+ * The ports to open in the firewall, from what the compose file
+ * publishes, each with the networks it lets in.
+ */
 export function stackOpenings(
   summary: ComposeSummary,
-  openings: Readonly<Record<string, boolean>>,
+  openings: Readonly<Record<string, OpeningChoice>>,
   before: StackSpec["openings"] = [],
 ): NonNullable<StackSpec["openings"]> {
-  return publishedPorts(summary)
-    .filter((p) => openings[`${p.port}/${p.protocol}`])
-    .map((p) => {
-      const protocol = p.protocol === "udp" ? "udp" : "tcp";
-      const old = (before ?? []).find(
-        (o) => o.port === p.port && (o.protocol ?? "tcp") === protocol,
-      );
-      return { ...(old ?? {}), port: p.port, protocol };
-    });
+  return publishedPorts(summary).flatMap((p) => {
+    const choice = openings[`${p.port}/${p.protocol}`];
+    if (!choice?.open) {
+      return [];
+    }
+    const protocol = p.protocol === "udp" ? "udp" : "tcp";
+    const old = (before ?? []).find((o) => o.port === p.port && (o.protocol ?? "tcp") === protocol);
+    const out: StackOpening = { ...(old ?? {}), port: p.port, protocol };
+    const from = parseNetworks(choice.from).values;
+    if (from.length > 0) {
+      out.from = from;
+    } else {
+      delete out.from;
+    }
+    return [out];
+  });
 }
 
 /** Which of a compose file's web interfaces to publish, and how. */
@@ -186,15 +217,24 @@ export function WebFields({
   );
 }
 
-/** Which of the ports a compose file publishes the firewall lets others reach. */
+/**
+ * Which of the ports a compose file publishes the firewall lets others
+ * reach, and who: everyone, or the networks named. bad lists the ports,
+ * by port/protocol, whose networks to mark.
+ */
 export function OpeningFields({
   summary,
   openings,
   onChange,
+  account,
+  bad = [],
 }: {
   summary: ComposeSummary;
-  openings: Readonly<Record<string, boolean>>;
-  onChange: (openings: Record<string, boolean>) => void;
+  openings: Readonly<Record<string, OpeningChoice>>;
+  onChange: (openings: Record<string, OpeningChoice>) => void;
+  /** Whether the stack is an account's, whose ports open on the account's addresses. */
+  account: boolean;
+  bad?: readonly string[];
 }) {
   const intl = useIntl();
   const ports = publishedPorts(summary);
@@ -202,19 +242,45 @@ export function OpeningFields({
     return null;
   }
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset className="flex flex-col gap-3">
       <legend className="mb-1 font-medium text-sm">{intl.formatMessage(m.composeOpenings)}</legend>
+      <p className="text-muted-foreground text-xs">
+        {intl.formatMessage(m.composeOpeningsHelp)}
+        {account ? ` ${intl.formatMessage(m.composeOpeningsAccount)}` : null}
+      </p>
       {ports.map((p) => {
         const key = `${p.port}/${p.protocol}`;
+        const choice = openings[key] ?? { open: false, from: "" };
+        const update = (patch: Partial<OpeningChoice>) =>
+          onChange({ ...openings, [key]: { ...choice, ...patch } });
         return (
-          <CheckField
-            key={key}
-            checked={Boolean(openings[key])}
-            onChange={(on) => onChange({ ...openings, [key]: on })}
-            label={intl.formatMessage(m.composeOpenPort, p)}
-          />
+          <div key={key} className="flex flex-col gap-2">
+            <CheckField
+              checked={choice.open}
+              onChange={(open) => update({ open })}
+              label={intl.formatMessage(m.composeOpenPort, p)}
+            />
+            {choice.open ? (
+              <Input
+                value={choice.from}
+                onChange={(e) => update({ from: e.target.value })}
+                className="ms-6 max-w-md font-mono"
+                spellCheck={false}
+                autoComplete="off"
+                translate="no"
+                placeholder={intl.formatMessage(m.portFromEveryone)}
+                aria-label={intl.formatMessage(m.composeOpenFrom, p)}
+                {...(bad.includes(key) ? { "aria-invalid": true } : {})}
+              />
+            ) : null}
+          </div>
         );
       })}
+      {bad.length > 0 ? (
+        <p className="text-danger text-xs" role="alert">
+          {intl.formatMessage(m.composeOpenFromBad, { max: maxNetworks })}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -291,7 +357,7 @@ export function StackForm({
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<unknown>(null);
   const [web, setWeb] = useState<Record<string, WebChoice>>({});
-  const [openings, setOpenings] = useState<Record<string, boolean>>({});
+  const [openings, setOpenings] = useState<Record<string, OpeningChoice>>({});
   const [accepted, setAccepted] = useState<Risk[]>([]);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -342,7 +408,8 @@ export function StackForm({
       compose.trim() === "" ||
       vars.bad.length > 0 ||
       secrets.bad.length > 0 ||
-      registryBad
+      registryBad ||
+      badOpenings(openings).length > 0
     ) {
       return;
     }
@@ -361,7 +428,7 @@ export function StackForm({
       env: vars.values,
       ...(secretNames.length > 0 ? { secretEnvNames: secretNames } : {}),
       web: stackWeb(read, web),
-      openings: owner.level === "server" ? stackOpenings(read, openings) : [],
+      openings: stackOpenings(read, openings),
       updates: { policy },
       ...(risks.length > 0 ? { acceptRisks: risks } : {}),
       ...(registry.server.trim()
@@ -488,8 +555,14 @@ export function StackForm({
         ) : null}
       </div>
       {summary ? <WebFields summary={summary} web={web} onChange={setWeb} /> : null}
-      {summary && owner.level === "server" ? (
-        <OpeningFields summary={summary} openings={openings} onChange={setOpenings} />
+      {summary ? (
+        <OpeningFields
+          summary={summary}
+          openings={openings}
+          onChange={setOpenings}
+          account={owner.level === "account"}
+          bad={tried ? badOpenings(openings) : []}
+        />
       ) : null}
       <ChoiceField
         label={intl.formatMessage(m.policy)}

@@ -10,6 +10,7 @@ import {
   draftFromSpec,
   draftOK,
   emptyDraft,
+  parseNetworks,
   parseVars,
   portLabel,
   publishedPorts,
@@ -18,6 +19,7 @@ import {
   stateTone,
   suggestName,
   validName,
+  validNetwork,
   varLines,
   webChoices,
 } from "./model";
@@ -188,7 +190,22 @@ describe("the app form's draft", () => {
       ...emptyDraft(),
       name: "Bad Name",
       ports: [
-        { key: "a", host: "8080", container: "70000", protocol: "tcp" as const, open: false },
+        {
+          key: "a",
+          host: "8080",
+          container: "70000",
+          protocol: "tcp" as const,
+          open: false,
+          from: "anywhere",
+        },
+        {
+          key: "b",
+          host: "8443",
+          container: "443",
+          protocol: "tcp" as const,
+          open: true,
+          from: "192.168.1.0/24, the office",
+        },
       ],
       volumes: [
         {
@@ -207,10 +224,12 @@ describe("the app form's draft", () => {
       privileged: true,
     };
     const problems = checkDraft(draft);
+    // A port the firewall keeps closed names nobody, whatever was typed.
     expect(problems).toEqual({
       name: "invalid",
       image: "missing",
       ports: [0],
+      from: [1],
       volumes: [0],
       env: [2],
       secretEnv: [],
@@ -227,7 +246,24 @@ describe("the app form's draft", () => {
       ...emptyDraft(),
       name: " jellyfin ",
       image: "jellyfin/jellyfin:10.10",
-      ports: [{ key: "a", host: "8096", container: "8096", protocol: "tcp" as const, open: true }],
+      ports: [
+        {
+          key: "a",
+          host: "8096",
+          container: "8096",
+          protocol: "tcp" as const,
+          open: true,
+          from: " 192.168.1.0/24,10.8.0.5  2001:db8::/48 ",
+        },
+        {
+          key: "b",
+          host: "1900",
+          container: "1900",
+          protocol: "udp" as const,
+          open: false,
+          from: "192.168.1.0/24",
+        },
+      ],
       volumes: [
         {
           key: "b",
@@ -261,7 +297,16 @@ describe("the app form's draft", () => {
     expect(spec).toEqual({
       name: "jellyfin",
       image: "jellyfin/jellyfin:10.10",
-      ports: [{ host: 8096, container: 8096, protocol: "tcp", open: true }],
+      ports: [
+        {
+          host: 8096,
+          container: 8096,
+          protocol: "tcp",
+          open: true,
+          from: ["192.168.1.0/24", "10.8.0.5", "2001:db8::/48"],
+        },
+        { host: 1900, container: 1900, protocol: "udp" },
+      ],
       volumes: [
         { type: "data", path: "/config", name: "config" },
         { type: "host", path: "/media", readOnly: true, source: "/mnt/media" },
@@ -511,5 +556,69 @@ describe("an app's database in the form", () => {
     expect(problems.database).toBe("name");
     expect(problems.databaseEnv).toEqual([2, 3]);
     expect(draftOK(problems)).toBe(false);
+  });
+});
+
+describe("the networks a port lets in", () => {
+  it("are networks or single addresses, IPv4 or IPv6", () => {
+    for (const ok of [
+      "192.168.1.0/24",
+      "10.0.0.5",
+      "0.0.0.0/0",
+      "2001:db8::/48",
+      "fe80::1",
+      "::/0",
+    ]) {
+      expect(validNetwork(ok), ok).toBe(true);
+    }
+    for (const bad of [
+      "",
+      "192.168.1",
+      "192.168.1.0/33",
+      "192.168.01.1",
+      "256.1.1.1",
+      "2001:db8::/129",
+      "10.0.0.0/024",
+      "fe80::1%eth0",
+      "example.com",
+      "10.0.0.0/8/8",
+    ]) {
+      expect(validNetwork(bad), bad).toBe(false);
+    }
+  });
+
+  it("are read from what was typed, separated by commas or spaces", () => {
+    expect(parseNetworks(" 192.168.1.0/24,10.0.0.0/8\n2001:db8::/48 ")).toEqual({
+      values: ["192.168.1.0/24", "10.0.0.0/8", "2001:db8::/48"],
+      bad: false,
+    });
+    expect(parseNetworks("")).toEqual({ values: [], bad: false });
+    expect(parseNetworks("192.168.1.0/24, the office").bad).toBe(true);
+    // As many as the panel lets one port have, and no more.
+    const many = Array.from({ length: 17 }, (_, i) => `10.0.${i}.0/24`);
+    expect(parseNetworks(many.slice(0, 16).join(",")).bad).toBe(false);
+    expect(parseNetworks(many.join(",")).bad).toBe(true);
+  });
+
+  it("are shown again as they were saved, and taken away with the opening", () => {
+    const draft = draftFromSpec({
+      name: "jellyfin",
+      image: "jellyfin/jellyfin:10.10",
+      ports: [
+        { host: 8920, container: 8920, protocol: "tcp", open: true, from: ["192.168.1.0/24"] },
+      ],
+    });
+    expect(draft.ports[0]).toMatchObject({ open: true, from: "192.168.1.0/24" });
+    const port = draft.ports[0];
+    if (!port) {
+      throw new Error("the port is missing");
+    }
+    // Everyone again once the networks are emptied, and nobody once it closes.
+    expect(specFromDraft({ ...draft, ports: [{ ...port, from: "" }] }).spec.ports).toEqual([
+      { host: 8920, container: 8920, protocol: "tcp", open: true },
+    ]);
+    expect(specFromDraft({ ...draft, ports: [{ ...port, open: false }] }).spec.ports).toEqual([
+      { host: 8920, container: 8920, protocol: "tcp" },
+    ]);
   });
 });

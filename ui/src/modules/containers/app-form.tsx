@@ -47,6 +47,7 @@ import {
   databaseFamilies,
   draftFromSpec,
   draftOK,
+  maxNetworks,
   type Owner,
   type PortRow,
   portNumber,
@@ -91,15 +92,20 @@ function Group({
   );
 }
 
-/** The ports an app publishes, a row each. */
+/**
+ * The ports an app publishes, a row each, with who the firewall lets
+ * reach those that are open.
+ */
 function PortRows({
   rows,
   bad,
+  badFrom,
   onChange,
   account,
 }: {
   rows: PortRow[];
   bad: readonly number[];
+  badFrom: readonly number[];
   onChange: (rows: PortRow[]) => void;
   account: boolean;
 }) {
@@ -157,13 +163,24 @@ function PortRows({
               <SelectItem value="udp">UDP</SelectItem>
             </SelectContent>
           </Select>
-          {account ? null : (
-            <CheckField
-              checked={row.open}
-              onChange={(open) => set(i, { open })}
-              label={intl.formatMessage(m.portOpen)}
+          <CheckField
+            checked={row.open}
+            onChange={(open) => set(i, { open })}
+            label={intl.formatMessage(m.portOpen)}
+          />
+          {row.open ? (
+            <Input
+              value={row.from}
+              onChange={(e) => set(i, { from: e.target.value })}
+              className="min-w-48 flex-1 font-mono"
+              spellCheck={false}
+              autoComplete="off"
+              translate="no"
+              placeholder={intl.formatMessage(m.portFromEveryone)}
+              aria-label={label(intl.formatMessage(m.portFrom), i + 1)}
+              {...(badFrom.includes(i) ? { "aria-invalid": true } : {})}
             />
-          )}
+          ) : null}
           <Button
             type="button"
             variant="ghost"
@@ -180,6 +197,11 @@ function PortRows({
           {intl.formatMessage(m.portsBad)}
         </p>
       ) : null}
+      {badFrom.length > 0 ? (
+        <p className="text-danger text-xs" role="alert">
+          {intl.formatMessage(m.portsFromBad, { max: maxNetworks })}
+        </p>
+      ) : null}
       {outside.length > 0 ? (
         <p className="text-danger text-xs">
           {intl.formatMessage(m.portsOutside, accountPortRange)}
@@ -193,7 +215,7 @@ function PortRows({
         onClick={() =>
           onChange([
             ...rows,
-            { key: rowKey(), host: "", container: "", protocol: "tcp", open: false },
+            { key: rowKey(), host: "", container: "", protocol: "tcp", open: false, from: "" },
           ])
         }
       >
@@ -445,7 +467,9 @@ export function AppForm({
   const keptSecrets = was?.secretEnv ? (was.secretEnvNames ?? []) : [];
   const moved = existing !== undefined && revision !== existing.revision;
   const problems = checkDraft(draft);
-  const shown = tried ? problems : { ...problems, name: undefined, image: undefined };
+  // What is missing, and networks, which are wrong while half typed, show
+  // once the form is sent.
+  const shown = tried ? problems : { ...problems, name: undefined, image: undefined, from: [] };
   const owned = (networks.data?.items ?? []).filter(
     (n) => n.scope.level === owner.level && (owner.level === "server" || n.scope.id === owner.id),
   );
@@ -586,6 +610,7 @@ export function AppForm({
         <PortRows
           rows={draft.ports}
           bad={problems.ports}
+          badFrom={shown.from}
           onChange={(ports) => set({ ports })}
           account={account}
         />

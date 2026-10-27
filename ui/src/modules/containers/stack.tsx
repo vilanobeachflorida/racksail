@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
-import { engineLabel, WebLink } from "./app";
+import { engineLabel, firewall, WebLink } from "./app";
 import { StateBadge, WarningList, webNote } from "./components";
 import ComposeTab from "./compose-tab";
 import ConsoleTab, { execPermission } from "./console-tab";
@@ -42,6 +42,7 @@ function StackOverview({ resource }: { resource: Resource }) {
   const status = (resource.status ?? {}) as StackStatus;
   const services = status.services ?? [];
   const web = spec.web ?? [];
+  const openings = spec.openings ?? [];
   return (
     <>
       <Card aria-labelledby="services-title">
@@ -149,6 +150,36 @@ function StackOverview({ resource }: { resource: Resource }) {
                     </TableRow>
                   );
                 })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {openings.length > 0 ? (
+        <Card aria-labelledby="openings-title">
+          <CardHeader>
+            <CardTitle id="openings-title">{intl.formatMessage(m.composeOpenings)}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table aria-labelledby="openings-title">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{intl.formatMessage(m.portHost)}</TableHead>
+                  <TableHead>{intl.formatMessage(m.protocol)}</TableHead>
+                  <TableHead>{intl.formatMessage(m.detailFirewall)}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {openings.map((o) => (
+                  <TableRow key={`${o.port}/${o.protocol ?? "tcp"}`}>
+                    <TableCell className="font-mono text-xs" translate="no">
+                      {o.port}
+                    </TableCell>
+                    <TableCell className="uppercase">{o.protocol ?? "tcp"}</TableCell>
+                    <TableCell>{firewall(intl, true, o.from)}</TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           </CardContent>

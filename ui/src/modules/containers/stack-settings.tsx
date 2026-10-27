@@ -25,6 +25,8 @@ import {
 import { messages as m } from "./messages";
 import { compact, type Owner, parseVars, type StackSpec, varLines } from "./model";
 import {
+  badOpenings,
+  type OpeningChoice,
   OpeningFields,
   openingsOf,
   stackOpenings,
@@ -43,7 +45,7 @@ interface Draft {
   secretEnv: string;
   dropSecrets: boolean;
   web: Record<string, WebChoice>;
-  openings: Record<string, boolean>;
+  openings: Record<string, OpeningChoice>;
   policy: (typeof policies)[number];
   registry: RegistryDraft;
 }
@@ -127,15 +129,20 @@ export function StackSettings({
     e.preventDefault();
     setTried(true);
     setError(null);
-    if (vars.bad.length > 0 || secrets.bad.length > 0 || registryBad || !summary.data) {
+    if (
+      vars.bad.length > 0 ||
+      secrets.bad.length > 0 ||
+      registryBad ||
+      badOpenings(draft.openings).length > 0 ||
+      !summary.data
+    ) {
       return;
     }
     const next: StackSpec = {
       ...spec,
       env: vars.values,
       web: stackWeb(summary.data, draft.web, spec.web),
-      openings:
-        owner.level === "server" ? stackOpenings(summary.data, draft.openings, spec.openings) : [],
+      openings: stackOpenings(summary.data, draft.openings, spec.openings),
       updates: { ...(spec.updates ?? {}), policy: draft.policy },
     };
     if (draft.description.trim()) {
@@ -265,13 +272,13 @@ export function StackSettings({
       ) : summary.data ? (
         <>
           <WebFields summary={summary.data} web={draft.web} onChange={(web) => set({ web })} />
-          {owner.level === "server" ? (
-            <OpeningFields
-              summary={summary.data}
-              openings={draft.openings}
-              onChange={(openings) => set({ openings })}
-            />
-          ) : null}
+          <OpeningFields
+            summary={summary.data}
+            openings={draft.openings}
+            onChange={(openings) => set({ openings })}
+            account={owner.level === "account"}
+            bad={tried ? badOpenings(draft.openings) : []}
+          />
         </>
       ) : null}
       <ChoiceField

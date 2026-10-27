@@ -179,6 +179,53 @@ export interface PortRow {
   container: string;
   protocol: "tcp" | "udp";
   open: boolean;
+  /** The networks the firewall lets reach an open port, as typed; everyone when empty. */
+  from: string;
+}
+
+// An IPv4 address as the panel reads one: four numbers without leading zeros.
+const ipv4Pattern = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+/** The family of an address, or undefined when the text isn't one. */
+function addressFamily(text: string): 4 | 6 | undefined {
+  if (ipv4Pattern.test(text)) {
+    return 4;
+  }
+  if (!text.includes(":") || !/^[0-9A-Fa-f:.]+$/.test(text)) {
+    return undefined;
+  }
+  // The URL parser reads IPv6 addresses as the panel does.
+  return URL.canParse(`http://[${text}]/`) ? 6 : undefined;
+}
+
+/** Whether text is a network, such as 192.168.1.0/24 or 2001:db8::/48, or one address. */
+export function validNetwork(text: string): boolean {
+  const [address = "", bits, ...rest] = text.split("/");
+  const family = addressFamily(address);
+  if (family === undefined || rest.length > 0) {
+    return false;
+  }
+  return (
+    bits === undefined ||
+    (/^(0|[1-9]\d{0,2})$/.test(bits) && Number(bits) <= (family === 4 ? 32 : 128))
+  );
+}
+
+/** The most networks the firewall lets reach one port, as the panel holds them. */
+export const maxNetworks = 16;
+
+/**
+ * The networks typed for a port, separated by commas or spaces, and
+ * whether any isn't one or there are more than a port may have.
+ */
+export function parseNetworks(text: string): { values: string[]; bad: boolean } {
+  const values = text.split(/[\s,]+/).filter((v) => v !== "");
+  return { values, bad: values.length > maxNetworks || !values.every(validNetwork) };
+}
+
+/** Networks as the forms show them. */
+export function networksText(list: readonly string[] | null | undefined): string {
+  return (list ?? []).join(", ");
 }
 
 /** A row of an app's volumes, as the form edits it. */
@@ -358,6 +405,7 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
       container: String(p.container),
       protocol: p.protocol === "udp" ? "udp" : "tcp",
       open: Boolean(p.open),
+      from: networksText(p.from),
     })),
     volumes: (spec.volumes ?? []).map((v) => {
       const type = volumeTypes.has(v.type ?? "") ? (v.type as VolumeRow["type"]) : "data";
@@ -500,6 +548,8 @@ export interface DraftProblems {
   name?: "missing" | "invalid";
   image?: "missing";
   ports: number[];
+  /** Open ports whose networks aren't all networks. */
+  from: number[];
   volumes: number[];
   env: number[];
   secretEnv: number[];
@@ -521,6 +571,7 @@ export function draftOK(p: DraftProblems): boolean {
     !p.name &&
     !p.image &&
     p.ports.length === 0 &&
+    p.from.length === 0 &&
     p.volumes.length === 0 &&
     p.env.length === 0 &&
     p.secretEnv.length === 0 &&
@@ -571,6 +622,7 @@ export function checkDraft(draft: AppDraft): DraftProblems {
     ports: draft.ports.flatMap((p, i) =>
       portNumber(p.host) === undefined || portNumber(p.container) === undefined ? [i] : [],
     ),
+    from: draft.ports.flatMap((p, i) => (p.open && parseNetworks(p.from).bad ? [i] : [])),
     volumes: draft.volumes.flatMap((v, i) =>
       !v.path.startsWith("/") ||
       (v.type === "host" && !v.source.startsWith("/")) ||
@@ -668,15 +720,17 @@ export function specFromDraft(
         return [];
       }
       const old = kept.ports?.find((o) => o.container === container && o.host === host);
-      return [
-        {
-          ...(old ?? {}),
-          host,
-          container,
-          protocol: p.protocol,
-          open: p.open,
-        },
-      ];
+      // A port the firewall keeps closed lets nobody in, so it names no networks.
+      const from = p.open ? parseNetworks(p.from).values : [];
+      const port: AppPort = {
+        ...(old ?? {}),
+        host,
+        container,
+        protocol: p.protocol,
+        open: p.open,
+        from,
+      };
+      return [port];
     }),
     volumes: draft.volumes.map((v) => {
       const old = kept.volumes?.find((o) => o.path === v.path);
@@ -834,7 +888,8 @@ function loopback(address: string | undefined): boolean {
 
 /**
  * The ports a compose file publishes on the server that the firewall may
- * open: those on the server's loopback address only the server reaches.
+ * open, which leaves out those on the server's loopback address: only the
+ * server reaches them.
  */
 export function publishedPorts(summary: ComposeSummary): { port: number; protocol: string }[] {
   const seen = new Set<string>();

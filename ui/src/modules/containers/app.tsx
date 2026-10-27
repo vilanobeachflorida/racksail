@@ -66,7 +66,7 @@ export function engineLabel(intl: IntlShape, engine: string | undefined): string
 }
 
 /** What the firewall lets through to a published port. */
-function firewall(
+export function firewall(
   intl: IntlShape,
   open: boolean | undefined,
   from: readonly string[] | null | undefined,

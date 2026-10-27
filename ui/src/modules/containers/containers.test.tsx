@@ -417,12 +417,17 @@ describe("installing an app from an image", () => {
     expect(body.secrets).toEqual({ "registry.password": "ghp_token" });
   });
 
-  it("holds an account's ports to the accounts' range", async () => {
+  it("holds an account's ports to the accounts' range, and opens them on its addresses", async () => {
     const user = userEvent.setup();
-    render("/containers/install?owner=acct_01jq0000000000000000000001");
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install?owner=acct_01jq0000000000000000000001", api);
     await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
     expect(
-      screen.getByText("An account's apps publish ports on the server from 57000 to 61999."),
+      screen.getByText(
+        "An account's apps publish ports on the server from 57000 to 61999, and the firewall opens them on the addresses the account is reached at.",
+      ),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add a port" }));
     await user.type(screen.getByRole("textbox", { name: "In the container, row 1" }), "80");
@@ -435,6 +440,62 @@ describe("installing an app from an image", () => {
     await user.clear(host);
     await user.type(host, "57080");
     expect(host).not.toHaveAttribute("aria-invalid");
+    await user.click(screen.getByRole("checkbox", { name: "Open in the firewall" }));
+    await user.type(screen.getByRole("textbox", { name: "Who it lets in, row 1" }), "10.8.0.0/24");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
+      spec: {
+        ports: [{ host: 57080, container: 80, protocol: "tcp", open: true, from: ["10.8.0.0/24"] }],
+      },
+      scope: { level: "account", id: "acct_01jq0000000000000000000001" },
+    });
+  });
+
+  it("lets only the networks named reach an open port", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "jellyfin/jellyfin");
+    await user.click(screen.getByRole("button", { name: "Add a port" }));
+    await user.type(screen.getByRole("textbox", { name: "On the server, row 1" }), "8920");
+    await user.type(screen.getByRole("textbox", { name: "In the container, row 1" }), "8920");
+    // Who it lets in is asked once the port is open.
+    expect(
+      screen.queryByRole("textbox", { name: "Who it lets in, row 1" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Open in the firewall" }));
+    const from = screen.getByRole("textbox", { name: "Who it lets in, row 1" });
+    expect(from).toHaveAttribute("placeholder", "Everyone, or networks such as 192.168.1.0/24");
+    await user.type(from, "192.168.1.0/24, the office");
+    expect(from).not.toHaveAttribute("aria-invalid");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(from).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText(
+        "Name networks such as 192.168.1.0/24 or single addresses, separated by commas, up to 16 for a port. Fix the rows marked.",
+      ),
+    ).toBeInTheDocument();
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    await user.clear(from);
+    await user.type(from, "192.168.1.0/24, 2001:db8:1::/48");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
+      spec: {
+        ports: [
+          {
+            host: 8920,
+            container: 8920,
+            protocol: "tcp",
+            open: true,
+            from: ["192.168.1.0/24", "2001:db8:1::/48"],
+          },
+        ],
+      },
+    });
   });
 
   it("gives it a database the Databases module makes", async () => {
@@ -650,6 +711,10 @@ describe("adding a compose stack", () => {
         name: "Let other devices reach port 8080/tcp through the firewall",
       }),
     );
+    await user.type(
+      screen.getByRole("textbox", { name: "Who port 8080/tcp lets in" }),
+      "192.168.1.0/24",
+    );
     await user.click(screen.getByRole("button", { name: "Review" }));
     expect(screen.getByText("Accept the warnings above to go ahead.")).toBeInTheDocument();
     await user.click(
@@ -668,7 +733,7 @@ describe("adding a compose stack", () => {
         compose,
         env: {},
         web: [{ service: "web", port: 80, publish: true, access: "panel" }],
-        openings: [{ port: 8080, protocol: "tcp" }],
+        openings: [{ port: 8080, protocol: "tcp", from: ["192.168.1.0/24"] }],
         updates: { policy: "notify" },
         acceptRisks: ["privileged"],
       },
@@ -1178,8 +1243,76 @@ describe("a stack's screen", () => {
         web: [{ service: "app", port: 80, publish: true, access: "panel" }],
       },
     });
-    // An account's stack opens no ports, and what asks for nothing is left out.
+    // What asks for nothing, such as ports nobody opened, is left out.
     expect((request?.body as { spec: object } | undefined)?.spec).not.toHaveProperty("openings");
+  });
+
+  it("opens an account's stack's ports to the networks named", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/containers/stacks/stack_01jq0000000000000000000001": () =>
+        json({
+          ...stack,
+          spec: {
+            ...(stack.spec as object),
+            openings: [{ port: 57443, protocol: "tcp", from: ["192.168.1.0/24"] }],
+          },
+        }),
+      "POST /api/v1/containers/compose/parse": () =>
+        json({
+          services: [
+            {
+              name: "app",
+              image: "nextcloud",
+              ports: [
+                { host: 57080, container: 80, protocol: "tcp" },
+                { host: 57443, container: 443, protocol: "tcp" },
+              ],
+            },
+          ],
+        }),
+      "PUT /api/v1/containers/stacks/stack_01jq0000000000000000000001": () =>
+        json(changeSet({ id: "chg_stack", title: "Change nextcloud" })),
+    });
+    render("/containers/stacks/stack_01jq0000000000000000000001", api);
+    const openings = await screen.findByRole("table", { name: "Open ports" });
+    expect(within(openings).getByText("57443")).toBeInTheDocument();
+    expect(within(openings).getByText("Open to 192.168.1.0/24")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(
+      await screen.findByText(
+        /The firewall opens an account's ports on the addresses the account is reached at\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Who port 57443/tcp lets in" })).toHaveValue(
+      "192.168.1.0/24",
+    );
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Let other devices reach port 57080/tcp through the firewall",
+      }),
+    );
+    const from = screen.getByRole("textbox", { name: "Who port 57080/tcp lets in" });
+    await user.type(from, "192.168.1");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(from).toHaveAttribute("aria-invalid", "true");
+    expect(
+      bodies(sent, "PUT", "/api/v1/containers/stacks/stack_01jq0000000000000000000001"),
+    ).toEqual([]);
+    await user.clear(from);
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await screen.findByRole("dialog", { name: "Change the stack nextcloud" });
+    const [request] = bodies(
+      sent,
+      "PUT",
+      "/api/v1/containers/stacks/stack_01jq0000000000000000000001",
+    );
+    // The port opened to everyone names no networks.
+    const sentSpec = (request?.body as { spec?: { openings?: unknown } } | undefined)?.spec;
+    expect(sentSpec?.openings).toEqual([
+      { port: 57080, protocol: "tcp" },
+      { port: 57443, protocol: "tcp", from: ["192.168.1.0/24"] },
+    ]);
   });
 
   it("starts a new stack from the compose file", async () => {
