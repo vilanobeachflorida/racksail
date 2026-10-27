@@ -628,3 +628,35 @@ func TestOpeningsNobodyCanReachAreLeftOut(t *testing.T) {
 		t.Errorf("an IPv6 network is let in on an IPv4 address:\n%s", text)
 	}
 }
+
+// The networks an opening lets in can reach the addresses it names, or
+// the one it forwards to: networks of another family would let nobody in.
+func TestOpeningsNameNetworksOfTheirAddresses(t *testing.T) {
+	v4, v6 := netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("2001:db8:1::/48")
+	addr4, addr6 := netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("2001:db8::10")
+	base := capabilities.FirewallOpening{Name: "app", Protocol: "tcp", Port: 8920, Description: "App"}
+	with := func(from []netip.Prefix, to []netip.Addr, forward *capabilities.PortForward) capabilities.FirewallOpening {
+		o := base
+		o.From, o.To, o.Forward = from, to, forward
+		return o
+	}
+	for name, c := range map[string]struct {
+		op capabilities.FirewallOpening
+		ok bool
+	}{
+		"everyone, everywhere":                 {with(nil, nil, nil), true},
+		"IPv6 networks, every address":         {with([]netip.Prefix{v6}, nil, nil), true},
+		"IPv4 networks on an IPv4 address":     {with([]netip.Prefix{v4}, []netip.Addr{addr4}, nil), true},
+		"both families on an IPv4 address":     {with([]netip.Prefix{v4, v6}, []netip.Addr{addr4}, nil), true},
+		"IPv6 networks on an IPv4 address":     {with([]netip.Prefix{v6}, []netip.Addr{addr4}, nil), false},
+		"IPv4 networks on an IPv6 address":     {with([]netip.Prefix{v4}, []netip.Addr{addr6}, nil), false},
+		"IPv4 networks forwarded to IPv4":      {with([]netip.Prefix{v4}, []netip.Addr{addr4}, &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5")}), true},
+		"IPv6 networks forwarded to IPv4":      {with([]netip.Prefix{v6}, nil, &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5")}), false},
+		"everyone forwarded to a VM's address": {with(nil, []netip.Addr{addr4}, &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5")}), true},
+	} {
+		problems := checkOpenings([]capabilities.FirewallOpening{c.op})
+		if ok := len(problems) == 0; ok != c.ok {
+			t.Errorf("%s: problems %v", name, problems)
+		}
+	}
+}
