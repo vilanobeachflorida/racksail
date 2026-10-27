@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ChangeOptions } from "@/app/screens/resources/api";
 import type { Resource } from "@/app/screens/resources/kinds";
+import { resourcesKey, useResourceUpdates } from "@/app/screens/resources/queries";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { kindNames } from "./links";
 
 export { kindNames, paths } from "./links";
 
@@ -51,23 +53,31 @@ export function partsOf<S, T>(
   return { spec: (resource.spec ?? {}) as S, status: (resource.status ?? {}) as T };
 }
 
-/** What a UPS reports now, read again every few seconds while it's on screen. */
+/*
+ * What Racksail reads from the machine now, a UPS, the sensors or the mesh
+ * network's devices, is asked for again whenever the resource stream says
+ * the resource's status changed: the panel reads each of them every few
+ * seconds or minutes and records what it saw there. The queries sit under
+ * their kind's key, which the stream's notices reload.
+ */
+
+/** What a UPS reports now, read again each time Racksail records a reading of it. */
 export function useUPSReading(id: string) {
   const api = useApi();
+  useResourceUpdates(kindNames.ups, id);
   return useQuery({
-    queryKey: ["home", "ups", id, "reading"],
+    queryKey: [...resourcesKey(kindNames.ups), "reading", id],
     queryFn: () => unwrap(api.GET("/api/v1/home/ups/{id}/readings", { params: { path: { id } } })),
-    refetchInterval: 10_000,
   });
 }
 
-/** What the sensors read now, with the alerts of their limits. */
+/** What the sensors read now, with the alerts of their limits, read again each time Racksail reads them. */
 export function useSensors(enabled = true) {
   const api = useApi();
+  useResourceUpdates(enabled ? kindNames.sensors : undefined);
   return useQuery({
-    queryKey: ["home", "sensors", "readings"],
+    queryKey: [...resourcesKey(kindNames.sensors), "readings"],
     queryFn: () => unwrap(api.GET("/api/v1/home/sensor-readings")),
-    refetchInterval: 15_000,
     enabled,
   });
 }
@@ -83,13 +93,16 @@ export function usePublicAddress(enabled = true) {
   });
 }
 
-/** The devices of the mesh network, read from Headscale. */
+/** The query of the mesh network's devices, which changing one reloads. */
+export const meshNodesKey = [...resourcesKey(kindNames.mesh), "nodes"] as const;
+
+/** The devices of the mesh network, read from Headscale again each time Racksail counts them. */
 export function useMeshNodes(enabled = true) {
   const api = useApi();
+  useResourceUpdates(enabled ? kindNames.mesh : undefined);
   return useQuery({
-    queryKey: ["home", "mesh", "nodes"],
+    queryKey: meshNodesKey,
     queryFn: () => unwrap(api.GET("/api/v1/home/mesh/nodes")),
-    refetchInterval: 30_000,
     enabled,
   });
 }

@@ -4,7 +4,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import type { MessageDescriptor } from "react-intl";
@@ -394,6 +394,31 @@ describe("a UPS's readings", () => {
     expect(screen.getByText("87%")).toBeInTheDocument();
     expect(screen.getByText("Discharging")).toBeInTheDocument();
     expect(screen.getByText("American Power Conversion Back-UPS RS 1500G")).toBeInTheDocument();
+  });
+
+  it("reads the UPS again when Racksail records a reading of it", async () => {
+    const ups = resource(
+      "ups_03",
+      "home.ups",
+      { name: "rack", connection: "usb", load: "server" },
+      { phase: "ready", reachable: true },
+    );
+    let charge = 100;
+    const api = fakeApi({
+      "GET /api/v1/home/ups/ups_03/readings": () =>
+        json({ reachable: true, status: { flags: ["OL"], batteryCharge: charge } }),
+    });
+    const { live, sources } = fakeLive();
+    renderPart(UPS, { kind: "home.ups", resource: ups } as ResourceContext, api, live);
+    expect(await screen.findByText("100%")).toBeInTheDocument();
+    charge = 64;
+    const stream = sources.find((source) => source.url.startsWith("/api/v1/resources/stream"));
+    expect(stream).toBeDefined();
+    act(() => {
+      stream?.open();
+      stream?.emit("notice", { op: "status", id: "ups_03", kind: "home.ups" });
+    });
+    expect(await screen.findByText("64%")).toBeInTheDocument();
   });
 
   it("says when NUT can't reach the UPS", async () => {

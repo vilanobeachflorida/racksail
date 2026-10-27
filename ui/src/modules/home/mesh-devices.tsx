@@ -27,6 +27,7 @@ import {
   type MeshNode,
   type MeshSpec,
   type MeshStatus,
+  meshNodesKey,
   partsOf,
   removeMeshNode,
   useMeshNodes,
@@ -50,7 +51,7 @@ function Devices({ resource }: ResourceContext) {
   const [removing, setRemoving] = useState<MeshNode | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const manage = allowed("home.mesh_user.keys");
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["home", "mesh", "nodes"] });
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: meshNodesKey });
   const routes = async (node: MeshNode, next: string[]) => {
     setBusy(node.id);
     try {
