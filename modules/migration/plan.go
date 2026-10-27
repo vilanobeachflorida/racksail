@@ -8,7 +8,6 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -322,14 +321,4 @@ func dataPath(id store.ID, acct, item string, d capabilities.ItemData) (string, 
 		ext = ".raw"
 	}
 	return base + ext, false
-}
-
-// sortedKeys returns a map's keys in order.
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
