@@ -400,6 +400,28 @@ func TestAccountsOpenTheirPortsToNetworks(t *testing.T) {
 	}
 }
 
+// A port published on one address is let in only from networks of that
+// address's family; networks of the other family would let nobody in.
+func TestOpenPortsNameNetworksTheirAddressIsReachedFrom(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	app := func(from ...string) AppSpec {
+		return AppSpec{Name: "board", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 8088, Address: "192.168.1.10", Open: true, From: from}}}
+	}
+	err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, app("2001:db8:1::/48"))})
+	if !slices.ContainsFunc(i18n.From(err).Fields, func(f i18n.FieldError) bool { return f.Path == "spec.ports[0].from" }) {
+		t.Errorf("IPv6 networks for a port on an IPv4 address: %v", err)
+	}
+	id := create(t, e, AppKind.Name(), store.ServerScope(), app("2001:db8:1::/48", "192.168.1.0/24"), nil)
+	openings, err := f.firewall.Openings(context.Background(), e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(openings) != 1 || len(openings[0].From) != 2 || !slices.Equal(openings[0].To, []netip.Addr{netip.MustParseAddr("192.168.1.10")}) {
+		t.Errorf("the port opens %+v", openings)
+	}
+}
+
 func TestAccountEnginesPublishOnlyTheirPorts(t *testing.T) {
 	rootless := system.EngineRef{Runtime: system.RuntimePodman, User: "acme"}
 	for _, c := range []struct {

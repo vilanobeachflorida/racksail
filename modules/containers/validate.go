@@ -536,17 +536,32 @@ func checkPorts(ports []AppPort, mode string, server bool) []i18n.FieldError {
 			fields = append(fields, badValue(at, "an app on the %s network publishes no ports; its own ports are the server's", mode))
 			continue
 		}
+		var address netip.Addr
 		if p.Address != "" {
-			if _, err := netip.ParseAddr(p.Address); err != nil {
+			a, err := netip.ParseAddr(p.Address)
+			if err != nil {
 				fields = append(fields, badValue(at+".address", "%q isn't an address", p.Address))
 			}
+			address = a.Unmap()
 		}
+		reaches, bad := false, false
 		for j, n := range p.From {
-			if _, err := netip.ParsePrefix(n); err != nil {
-				if _, err := netip.ParseAddr(n); err != nil {
+			network, err := netip.ParsePrefix(n)
+			if err != nil {
+				a, err := netip.ParseAddr(n)
+				if err != nil {
 					fields = append(fields, badValue(fmt.Sprintf("%s.from[%d]", at, j), "%q isn't a network such as 192.168.1.0/24", n))
+					bad = true
+					continue
 				}
+				network = netip.PrefixFrom(a, a.BitLen())
 			}
+			reaches = reaches || !address.IsValid() || network.Addr().Unmap().Is4() == address.Is4()
+		}
+		// Networks of one family reach no address of the other, so the
+		// firewall would let nobody in.
+		if p.Open && len(p.From) > 0 && !bad && address.IsValid() && !reaches {
+			fields = append(fields, badValue(at+".from", "none of these networks can reach %s, which the port listens on", p.Address))
 		}
 		if !server && !accountPort(p.Host) {
 			fields = append(fields, accountPortError(at+".host"))
