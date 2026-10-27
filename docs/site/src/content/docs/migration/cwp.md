@@ -3,4 +3,47 @@ title: "From CentOS Web Panel"
 description: "Import CWP accounts with their sites, mail, databases and DNS."
 ---
 
-Import CWP accounts with their sites, mail, databases and DNS.
+Racksail reads a CentOS Web Panel server live over SSH: its accounts with everything they have, from CWP's own database tables and the files its Apache, BIND, Postfix, Pure-FTPd and cron keep. Nothing changes on the CWP server while it is read. See [Moving to Racksail](../overview/) for the steps every migration goes through.
+
+## Connect as root
+
+Choose **CentOS Web Panel** when you start the migration, and sign in as `root`, with its password or a key in root's `authorized_keys`. Root reads CWP's MariaDB tables with the password CWP keeps in `/root/.my.cnf`, and everything else CWP keeps. A server without CWP's files is refused before anything else is read.
+
+## What comes over
+
+| On CWP | Here |
+|---|---|
+| Accounts | Accounts, under the same name when it is a valid account name, which you can change in the plan |
+| Packages | Plans, with their limits on sites, mailboxes, databases and disk space |
+| Main domains, addon domains and subdomains | Sites, with their aliases and document roots from Apache's virtual hosts |
+| PHP versions | Each site's PHP version, from the PHP-FPM handler of its virtual host, or the server's default PHP |
+| `.htaccess` files | The native stack, or the Apache-compatible stack when they need Apache |
+| Databases and their users | Databases, and users with their hosts, grants and password hashes |
+| Mail domains, mailboxes, aliases, forwarders and catch-alls | The same, with the mailboxes' mail and password hashes |
+| Automatic replies | Automatic replies, with their subjects, text and dates |
+| DNS zones | Zones with their records; the SOA and the apex's name servers are this server's own |
+| Certificates | Certificates that haven't expired, with their keys |
+| Cron jobs | Scheduled jobs of the sites whose files they run, from each account's crontab |
+| FTP users | SFTP users kept to the same directory, with the same password |
+
+Passwords keep working: mailboxes, database users and FTP users come over with the hashes CWP keeps, written as `{SHA512-CRYPT}`, `{MD5-CRYPT}` and the like. A hash Racksail can't use is listed in the plan, and its owner sets a new password.
+
+## What the plan tells you
+
+- **Sites that need Apache.** Each site's `.htaccess` files are read: WordPress's rules, Laravel's, a redirect to HTTPS, caching and compression are what the native stack does anyway, so those sites run natively. A rewrite of its own, a password-protected directory, `<Files>` rules or headers put the site on the Apache-compatible stack, and the plan shows the line that did it. `php_value` lines are PHP settings to set in the site's settings.
+- **Cron jobs.** Jobs that name paths under `/home/<account>` run in the account's own directory here, so check their commands. `@reboot` lines and variables such as `MAILTO` don't come over.
+- **FTP users.** Racksail serves SFTP rather than FTP: the users sign in with the same name and password over SFTP.
+- **Records outside a zone**, and record types the archive doesn't carry, such as `HINFO`, are listed and left out.
+
+A site whose document root is inside another's, such as a subdomain in `public_html/shop`, is copied as a site of its own and left out of the other's copy.
+
+## Where the data comes from
+
+- Site files from each document root: `/home/<account>/public_html` for the main domain, and the path CWP keeps for addon domains and subdomains. When the document root is a `public`, `web` or `htdocs` directory, its parent comes over with it, as Laravel's does.
+- Databases with `mysqldump --single-transaction` on the CWP server, so tables stay consistent without locking them.
+- Mail from `/var/vmail/<domain>/<mailbox>`, as Maildir.
+- Certificates from `/etc/pki/tls/certs/<domain>.cert`, and their keys from `/etc/pki/tls/private`.
+
+## Switching with CWP's DNS
+
+While the domains' name servers are still CWP's, turn on **Change the zones on the old server too** in the switch settings. **Prepare the switch** then rewrites each zone in `/var/named` with lower TTLs and has BIND reload it, and **Switch to this server** points the names that pointed at the CWP server here. Every record is kept, whatever its type, and the serial moves on. **Roll back** puts each zone back as it was.
