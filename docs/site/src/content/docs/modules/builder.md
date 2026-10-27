@@ -3,9 +3,9 @@ title: "Builder"
 description: "Runtime build recipes, era-matched build roots, the build cache and custom PHP builds."
 ---
 
-The builder makes runtimes that no package offers: PHP with exactly the extensions a site needs, an old PHP that a site can't leave yet, or a Node.js, Python or Ruby version with the options you choose. You describe what you want as a recipe, and the builder either downloads a prebuilt bundle that Racksail's build service signed, or compiles it on your server at low priority. Sites then run on it, and switch to a new build when you change the recipe.
+The builder makes runtimes that no package offers: PHP with exactly the extensions a site needs, an old PHP that a site can't leave yet, or a Node.js, Python or Ruby version with the options you choose. You describe what you want as a recipe, and the builder either downloads a prebuilt bundle that Racksail's build service signed, or compiles it on your server at low priority. Sites then run on it by naming its build in their runtime settings.
 
-The builder is in no profile. It turns itself on when a site or a catalog item needs a custom build, and you can turn it on in **Settings → Modules** to build runtimes yourself. It needs the web hosting module.
+The builder is in no profile. Turn it on in **Settings → Modules** to build runtimes; installing a catalog item that needs it, such as a PHP line's runtime, asks you to turn it on first. It needs the web hosting module.
 
 ## Recipes
 
@@ -66,7 +66,7 @@ The recipe's page shows the latest build with its log, line by line while it com
 
 ## Switching builds
 
-Each recipe has a **link**, `/opt/racksail/runtimes/current/<recipe>`, that leads to the build in use; what runs on the recipe runs from it. When you change a recipe, its new build is made while the old one keeps running. Once the new build is ready, the link moves to it in a single step and the services that run on it restart. If the recipe has checks, such as the site answering, and one fails, the link moves back and the services restart on the build before. The recipe then says what failed, and isn't tried again until you change it. Each check waits at most a minute, and all of a recipe's checks three minutes.
+Each recipe has a **link**, `/opt/racksail/runtimes/current/<recipe>`, that leads to the build in use; what runs on the recipe runs from it. When you change a recipe, its new build is made while the old one keeps running. Once the new build is ready, the link moves to it in a single step and the services that run on it restart. If a service doesn't start on the new build, or the recipe has checks, such as the site answering, and one fails, the link moves back and the services restart on the build before. The recipe then says what failed, and isn't tried again until you change it. Each check waits at most a minute, and all of a recipe's checks three minutes.
 
 On a recipe of an account, which services restart and the checks are set by the module the recipe is made for, such as web hosting for a site's PHP, or by an admin; the account's own people change the rest of the recipe. The services must run in the account's own slice: a switch that would restart another account's service, or one of Racksail's own, stops before the link moves.
 

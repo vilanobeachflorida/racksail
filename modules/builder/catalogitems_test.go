@@ -94,8 +94,8 @@ func renderPHPItem(t *testing.T, rel Release) string {
 		description += " PHP " + line + " is at its end of life: upstream no longer fixes it, even for security. It stays " +
 			"available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the panel."
 	} else {
-		description += " Sites that run on it switch to the build of a new patch release when the item is upgraded, " +
-			"and back when their checks fail."
+		description += " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build " +
+			"its settings name until they name the new one."
 	}
 	var b strings.Builder
 	b.WriteString("# Written from the builder's tables by go test ./modules/builder -update; edit those instead.\n")

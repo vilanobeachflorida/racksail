@@ -181,6 +181,13 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 		return st, err
 	}
 	results, err := run(ctx, steps)
+	if i := len(results); err != nil && i < len(steps) && steps[i].Op == SwitchBuild.Name() {
+		// The switch failed part way, as when a service didn't start on the
+		// new build: the link may have moved already, so the build in use
+		// before is put back, as when the checks fail, and the switch isn't
+		// tried again for these settings.
+		return fail(m.switchBack(ctx, obj, &st, steps, run, st.Active, err, now), "SwitchFailed")
+	}
 	if err != nil {
 		return fail(err, "ApplyFailed")
 	}
@@ -251,22 +258,7 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 			st.Previous = before
 		}
 		if err := m.check(ctx, obj); err != nil {
-			e := i18n.From(err)
-			st.Failed = &SwitchFailure{Hash: hash, Generation: obj.Generation, Message: e.Message, Code: e.Code, Time: now}
-			if before != nil && before.Hash != hash {
-				slice, _ := switchSlice(steps)
-				back := SwitchBuild.Titled("Switch "+recipeTitle(c)+" back", SwitchBuildInput{
-					Link: LinkPath(obj.ID), Runtime: before.Recipe.Runtime, Version: before.Recipe.Version, Hash: before.Hash, Restart: obj.Spec.Restart, Slice: slice,
-				})
-				if _, berr := run(context.WithoutCancel(ctx), []agent.Step{back}); berr == nil {
-					st.Active, st.Previous = before, nil
-				}
-			}
-			m.publish(ctx, events.Event{
-				Type: "builder.recipe.switched_back", Severity: events.SeverityWarning, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
-				Message: fmt.Sprintf("The new build of %s didn't pass its checks, so the build in use before is back.", recipeTitle(c)),
-			}, SwitchEvent{Hash: hash, Previous: hashOf(st.Active), Reason: e.Message})
-			return fail(ErrSwitchFailed.Wrap(err, "what", recipeTitle(c), "reason", e.Message), "SwitchFailed")
+			return fail(m.switchBack(ctx, obj, &st, steps, run, before, err, now), "SwitchFailed")
 		}
 		st.Failed = nil
 		m.publish(ctx, events.Event{
@@ -287,6 +279,34 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	return st, nil
+}
+
+// switchBack records that the switch of a recipe to its new build failed,
+// in its restarts or its checks, so it isn't tried again for the same
+// settings, and puts the build in use before back when there is one. It
+// returns the error the switch fails with.
+func (m *Module) switchBack(ctx context.Context, obj *store.Object[RecipeSpec, RecipeStatus], st *RecipeStatus, steps []agent.Step, run stepRunner, before *BuildRef, cause error, now time.Time) error {
+	c := obj.Spec.Content()
+	hash := c.Hash()
+	e := i18n.From(cause)
+	st.Failed = &SwitchFailure{Hash: hash, Generation: obj.Generation, Message: e.Message, Code: e.Code, Time: now}
+	if before != nil && before.Hash != hash {
+		slice, _ := switchSlice(steps)
+		back := SwitchBuild.Titled("Switch "+recipeTitle(c)+" back", SwitchBuildInput{
+			Link: LinkPath(obj.ID), Runtime: before.Recipe.Runtime, Version: before.Recipe.Version, Hash: before.Hash, Restart: obj.Spec.Restart, Slice: slice,
+		})
+		message := fmt.Sprintf("The new build of %s didn't work, so the build in use before is back.", recipeTitle(c))
+		if _, err := run(context.WithoutCancel(ctx), []agent.Step{back}); err == nil {
+			st.Active, st.Previous = before, nil
+		} else {
+			message = fmt.Sprintf("The new build of %s didn't work, and switching back to the build in use before failed too: %s", recipeTitle(c), i18n.From(err).Message)
+		}
+		m.publish(ctx, events.Event{
+			Type: "builder.recipe.switched_back", Severity: events.SeverityWarning, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
+			Message: message,
+		}, SwitchEvent{Hash: hash, Previous: hashOf(st.Active), Reason: e.Message})
+	}
+	return ErrSwitchFailed.Wrap(cause, "what", recipeTitle(c), "reason", e.Message)
 }
 
 // switchSlice is the slice the steps' switch restarts services in, which

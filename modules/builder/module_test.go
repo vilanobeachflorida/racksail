@@ -3,6 +3,7 @@ package builder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -199,6 +200,55 @@ func TestSwitchesWhoseChecksFailAreRolledBack(t *testing.T) {
 	}
 	if !hasEvent(t, e, "builder.recipe.switched_back") {
 		t.Error("no builder.recipe.switched_back event")
+	}
+}
+
+// A service that doesn't start on a new build, the usual sign that it
+// can't run on it, rolls the switch back as a failed check does, and the
+// resync after leaves the build before in use.
+func TestSwitchesWhoseRestartsFailAreRolledBack(t *testing.T) {
+	ctx := context.Background()
+	m := newModule()
+	e := newEnv(t, m)
+	site := "racksail-site-acme-shop-php.service"
+	if err := e.Machine.Backend().Units.WriteUnit(ctx, site, []byte("[Service]\nExecStart=/bin/true\n")); err != nil {
+		t.Fatal(err)
+	}
+	spec := RecipeSpec{Runtime: PHP, Version: "8.3.35", Extensions: []RecipeExtension{{Name: "gd"}}, Restart: []string{site},
+		Checks: []reconcile.HealthCheck{{Name: "php", Type: reconcile.CheckUnit, Target: site}}}
+	id := createRecipe(t, e, spec)
+	first := getRecipe(t, e, id).Status.Active
+	if first == nil || linkTarget(t, e, id) != BundlePath(first.Hash) {
+		t.Fatalf("the first build isn't in use: %+v", first)
+	}
+
+	e.Machine.FailNext("units.restart", site, errors.New("php-fpm exited with status 78"))
+	spec.Extensions = append(spec.Extensions, RecipeExtension{Name: "intl"})
+	e.MustApply(t, changeset.Request{Title: "Add intl", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Recipe.Name(), ID: id, Spec: modulestest.JSON(t, spec),
+	}}})
+	e.Settle(t)
+	obj := getRecipe(t, e, id)
+	newHash := obj.Spec.Hash()
+	if obj.Status.Active == nil || obj.Status.Active.Hash != first.Hash || linkTarget(t, e, id) != BundlePath(first.Hash) {
+		t.Fatalf("after the failed restart, %+v is in use and the link points at %q", obj.Status.Active, linkTarget(t, e, id))
+	}
+	if f := obj.Status.Failed; f == nil || f.Hash != newHash || obj.Status.Phase == store.PhaseReady {
+		t.Fatalf("status: phase %s failed %+v", obj.Status.Phase, obj.Status.Failed)
+	}
+	if !hasEvent(t, e, "builder.recipe.switched_back") {
+		t.Error("no builder.recipe.switched_back event")
+	}
+	// The resync neither tries the build again nor calls it ready.
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	obj = getRecipe(t, e, id)
+	if linkTarget(t, e, id) != BundlePath(first.Hash) || obj.Status.Active.Hash != first.Hash || obj.Status.Phase == store.PhaseReady {
+		t.Fatalf("after the resync: link %q, active %+v, phase %s", linkTarget(t, e, id), obj.Status.Active, obj.Status.Phase)
+	}
+	if st, err := e.Machine.Backend().Units.Status(ctx, site); err != nil || !st.Active() {
+		t.Errorf("the site's service on the build before: %+v %v", st, err)
 	}
 }
 
