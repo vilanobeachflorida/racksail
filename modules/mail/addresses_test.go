@@ -23,6 +23,7 @@ import (
 // network's, with the reconcile queue running as the panel runs it.
 type followingEnv struct {
 	*modulestest.Env
+	mod   *Module
 	addrs *capabilitiestest.Addresses
 	dns   *capabilitiestest.DNS
 	srv   store.ID
@@ -32,9 +33,10 @@ func newFollowingEnv(t *testing.T, addresses ...capabilities.NetworkAddress) *fo
 	t.Helper()
 	addrs := capabilitiestest.NewAddresses(addresses...)
 	dns := capabilitiestest.NewDNS("example.com", "example.org", "example.net")
+	mod := New()
 	e := modulestest.New(t, modulestest.Options{},
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
-		modulestest.StandIn("dns", capabilities.DNS.Provide(dns)), modulestest.StandIn("web"), New())
+		modulestest.StandIn("dns", capabilities.DNS.Provide(dns)), modulestest.StandIn("web"), mod)
 	e.TurnOn(t, "dns")
 	e.TurnOn(t, "mail")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -47,7 +49,7 @@ func newFollowingEnv(t *testing.T, addresses ...capabilities.NetworkAddress) *fo
 		cancel()
 		<-done
 	})
-	return &followingEnv{Env: e, addrs: addrs, dns: dns}
+	return &followingEnv{Env: e, mod: mod, addrs: addrs, dns: dns}
 }
 
 // assigned publishes what the network module publishes once an address
@@ -199,9 +201,10 @@ func TestMailFollowsItsAddresses(t *testing.T) {
 }
 
 // An address dedicated to one account's outgoing mail is that account's
-// alone: another account's domain can't name it, and one that named it
-// before it went to that account leaves from its own account's address or
-// the server's.
+// alone: another account's domain can't name it, and the mail of a domain
+// that names it anyway leaves from its own account's address or the
+// server's. TestAnAddressThatChangesHands follows a domain whose address
+// goes to another account after it named it.
 func TestAnotherAccountsAddressForMail(t *testing.T) {
 	ctx := context.Background()
 	taken := netip.MustParseAddr("203.0.113.30")
@@ -267,6 +270,88 @@ func TestAnotherAccountsAddressForMail(t *testing.T) {
 		if a, ok := outboundOf(addrs, DomainSpec{OutboundAddress: taken.String()}, tc.scope); !ok || a.IP.String() != tc.want {
 			t.Errorf("%s naming acme's address leaves from %v, want %s", tc.name, a.IP, tc.want)
 		}
+	}
+}
+
+// A domain whose address for outgoing mail goes to another account keeps
+// naming it, and its owners keep changing its other settings, while its
+// mail leaves from elsewhere: here, without an address of its account's
+// or the server's for outgoing mail, from the default route's address,
+// which its status, its records and its checklist say.
+func TestAnAddressThatChangesHands(t *testing.T) {
+	ctx := context.Background()
+	moving := netip.MustParseAddr("203.0.113.31")
+	e := newFollowingEnv(t,
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: netip.MustParseAddr("203.0.113.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared},
+		capabilities.NetworkAddress{ID: store.NewID("addr"), IP: moving, Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated},
+	)
+	acme, other := e.Account(t), e.Account(t)
+	give := func(to store.Scope) {
+		t.Helper()
+		if _, err := e.addrs.Assign(ctx, e.Store, capabilities.AddressRequest{
+			Owner: capabilities.Owner{ID: to.ID, Kind: "core.account", Scope: to}, Role: capabilities.AddressMail, Address: moving,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.assigned(t, capabilities.AddressAssignment{Address: moving.String(), Role: string(capabilities.AddressMail), Owner: to.ID})
+	}
+	give(other)
+	domain := store.NewID(Domain.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Leave from the account's address", Actor: owner(other), Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: kindDomain, ID: domain, Scope: other, Spec: modulestest.JSON(t, DomainSpec{Name: "example.org", OutboundAddress: moving.String()})},
+	}})
+	e.Settle(t)
+	if got := e.transport(t, "example.org"); got != "smtp-203-0-113-31:" {
+		t.Fatalf("the domain's mail leaves by %q", got)
+	}
+	status := func() DomainStatus {
+		t.Helper()
+		d, err := Domain.Get(ctx, e.Store, domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Status
+	}
+	if st := status(); st.Outbound != moving.String() || st.Elsewhere {
+		t.Fatalf("the domain's status says its mail leaves from %q, elsewhere %v", st.Outbound, st.Elsewhere)
+	}
+
+	// The address goes to acme.
+	if _, err := e.addrs.Release(ctx, e.Store, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.assigned(t, capabilities.AddressAssignment{Address: moving.String(), Role: string(capabilities.AddressDedicated), Previous: other.ID})
+	give(acme)
+	eventually(t, "the domain's mail to leave from the default route's address", func() bool {
+		st := status()
+		return e.transport(t, "example.org") == "" && st.Outbound == "" && st.Elsewhere
+	})
+	eventually(t, "the domain's SPF record to leave acme's address", func() bool {
+		spf := e.spf(domain)
+		return spf != "" && !strings.Contains(spf, moving.String())
+	})
+	d, err := Domain.Get(ctx, e.Store, domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mod.outboundAddress(ctx, e.Store, d).String(); got != "203.0.113.10" {
+		t.Errorf("the checklist looks at %s, not the default route's address", got)
+	}
+
+	// Its owners change its other settings and keep the address it names.
+	limited := d.Spec
+	limited.SendPerHour = 50
+	cs, err := e.Submit(t, changeset.Request{Title: "Limit the domain", Actor: owner(other), Changes: []changeset.Change{
+		{Op: changeset.OpUpdate, Kind: kindDomain, ID: domain, Spec: modulestest.JSON(t, limited)},
+	}})
+	switch {
+	case err != nil:
+		t.Fatalf("changing the domain's other settings = %v %s", err, fieldsOf(err))
+	case cs.State != changeset.StateApplied:
+		t.Fatalf("changing the domain's other settings ended %s: %s", cs.State, cs.Error)
+	}
+	if got := e.transport(t, "example.org"); got != "" {
+		t.Errorf("after the change, the domain's mail leaves by %q", got)
 	}
 }
 

@@ -379,6 +379,37 @@ describe("a new mailbox", () => {
   });
 });
 
+describe("a mail domain", () => {
+  it("says where its mail leaves from once the address it names is another account's", async () => {
+    const moved = {
+      ...domain,
+      spec: { ...domain.spec, outboundAddress: "203.0.113.31" },
+      status: { ...domain.status, outbound: "203.0.113.25", outboundElsewhere: true },
+    };
+    const { api } = panel({ [`GET /api/v1/mail/domains/${domain.id}`]: () => json(moved) });
+    render(`/mail/domains/${domain.id}`, api);
+    expect(await screen.findByText("203.0.113.25")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The domain names 203.0.113.31, which carries another account's mail now, so its mail leaves from this address instead.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names the default route's address when no other is left", async () => {
+    const moved = {
+      ...domain,
+      spec: { ...domain.spec, outboundAddress: "203.0.113.31" },
+      status: { ...domain.status, outboundElsewhere: true },
+    };
+    const { api } = panel({ [`GET /api/v1/mail/domains/${domain.id}`]: () => json(moved) });
+    render(`/mail/domains/${domain.id}`, api);
+    expect(
+      await screen.findByText("The address of the server's default route"),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("the deliverability checklist", () => {
   it("shows each check and makes its fix through the preview", {
     timeout: axeTimeout(1),

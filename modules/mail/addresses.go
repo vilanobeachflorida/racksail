@@ -63,7 +63,9 @@ func (m *Module) followAddresses(ctx context.Context, sub *events.Subscription) 
 // addressAssigned points the mail hostname's address records and the SPF
 // records of the domains an assignment concerns at the addresses mail is
 // reached at and leaves from now, in one change set, and has those domains
-// and the mail server reconciled again.
+// and the mail server reconciled again. A customer's first domain comes
+// before the server's settings, which the module adds once it is in: its
+// records follow on their own, and the hostname's come with the settings.
 func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssignment) error {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
@@ -71,9 +73,7 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 	}
 	rd := svc.Store
 	srv, err := serverOf(ctx, rd)
-	if err != nil || srv == nil {
-		// Without the mail server's settings there is no domain yet, and the
-		// first one plans with the addresses as they are then.
+	if err != nil {
 		return err
 	}
 	domains, err := m.concernedDomains(ctx, rd, a)
@@ -82,12 +82,14 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 	}
 	var changes []changeset.Change
 	if dns, err := capabilities.DNS.Get(svc.Capabilities); err == nil {
-		owner := capabilities.Owner{ID: srv.ID, Kind: kindServer, Scope: store.ServerScope()}
-		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: owner, Records: m.hostRecords(ctx, rd, srv.Spec)})
-		if err != nil {
-			return err
+		if srv != nil {
+			owner := capabilities.Owner{ID: srv.ID, Kind: kindServer, Scope: store.ServerScope()}
+			plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: owner, Records: m.hostRecords(ctx, rd, srv.Spec)})
+			if err != nil {
+				return err
+			}
+			changes = append(changes, plan.Changes...)
 		}
-		changes = append(changes, plan.Changes...)
 		for _, d := range domains {
 			if d.Spec.DNS == "manual" {
 				continue
@@ -119,7 +121,9 @@ func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssi
 	if svc.Modules != nil {
 		// The server's settings name its addresses for outgoing mail, each
 		// a transport the domains' mail leaves by.
-		svc.Modules.Enqueue(srv.ID, "the addresses mail leaves from changed")
+		if srv != nil {
+			svc.Modules.Enqueue(srv.ID, "the addresses mail leaves from changed")
+		}
 		for _, d := range domains {
 			svc.Modules.Enqueue(d.ID, "the address its mail leaves from changed")
 		}

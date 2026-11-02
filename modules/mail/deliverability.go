@@ -182,13 +182,19 @@ func reverseName(ip netip.Addr, zone string) string {
 
 // outboundAddress is the address a domain's mail leaves from, as the world
 // sees it: its own or the server's for outgoing mail, or else the shared
-// address the default route has.
+// address the default route has. A domain that names an address that isn't
+// for outgoing mail, which its reconcile refuses until it is, is checked
+// at the address it names; one that names another account's leaves from
+// elsewhere, and is checked there.
 func (m *Module) outboundAddress(ctx context.Context, rd store.Reader, d *store.Object[DomainSpec, DomainStatus]) netip.Addr {
-	if a, ok := outboundOf(m.mailAddresses(ctx, rd), d.Spec, d.Scope); ok {
+	mail := m.mailAddresses(ctx, rd)
+	if a, ok := outboundOf(mail, d.Spec, d.Scope); ok {
 		return a.Reached()
 	}
-	if ip, err := netip.ParseAddr(d.Spec.OutboundAddress); err == nil {
-		return ip
+	if _, _, named := ownOutbound(mail, d.Spec, d.Scope); named {
+		if ip, err := netip.ParseAddr(d.Spec.OutboundAddress); err == nil {
+			return ip
+		}
 	}
 	svc := m.services()
 	if svc == nil {

@@ -189,6 +189,11 @@ type DomainStatus struct {
 	MTASTSID string           `json:"mtaStsId,omitempty" doc:"The ID of the MTA-STS policy published now"`
 	// RotationDue says the key is older than the domain's rotation period.
 	RotationDue bool `json:"rotationDue,omitempty" doc:"Whether the DKIM key is older than the domain asks for"`
+	// Outbound is where the domain's mail leaves from now, which isn't the
+	// address its settings name once that went to another account, as
+	// Elsewhere says.
+	Outbound  string `json:"outbound,omitempty" doc:"The server's address the domain's mail leaves from now: the one its settings name, its account's own or the server's for outgoing mail; empty when it leaves from the address of the default route"`
+	Elsewhere bool   `json:"outboundElsewhere,omitempty" doc:"Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another"`
 }
 
 // RotateOutput says what a DKIM rotation did.

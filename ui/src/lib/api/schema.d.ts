@@ -19844,6 +19844,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The server's address the domain's mail leaves from now: the one its settings name, its account's own or the server's for outgoing mail; empty when it leaves from the address of the default route */
+            outbound?: string;
+            /** @description Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another */
+            outboundElsewhere?: boolean;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}

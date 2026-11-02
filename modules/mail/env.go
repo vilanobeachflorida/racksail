@@ -260,6 +260,17 @@ func ownOutbound(addrs []capabilities.NetworkAddress, spec DomainSpec, scope sto
 	return a, false, false
 }
 
+// namedElsewhere reports whether the address a domain's settings name for
+// its outgoing mail is another account's, so its mail leaves from another.
+func namedElsewhere(addrs []capabilities.NetworkAddress, spec DomainSpec, scope store.Scope) bool {
+	want, err := netip.ParseAddr(spec.OutboundAddress)
+	if err != nil {
+		return false
+	}
+	i := slices.IndexFunc(addrs, func(x capabilities.NetworkAddress) bool { return x.IP.Unmap() == want.Unmap() })
+	return i >= 0 && !mayLeaveFrom(addrs[i], scope)
+}
+
 // mayLeaveFrom reports whether mail of a scope's domains may leave from an
 // address for outgoing mail: the server's own, or one dedicated to the
 // scope's account.
