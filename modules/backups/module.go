@@ -1,9 +1,17 @@
 package backups
 
 import (
+	"context"
 	_ "embed"
+	"encoding/json"
+	"sync"
+	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 //go:embed manifest.yaml
@@ -12,8 +20,229 @@ var manifest []byte
 // Module is the backups module.
 type Module struct {
 	modules.Base
+
+	mu sync.Mutex
+	// svc are the panel's services, which the module gets when its hooks,
+	// capabilities or API are set up and when it starts.
+	svc *modules.Services
+	// rec keeps runs, restore points and tests, in the database of the
+	// store svc has.
+	rec    records
+	recFor store.Store
+	// queue is the job queue the module's jobs are handled on.
+	queue jobs.Queue
+	// ceremonies are keys shown once, waiting to be typed back.
+	ceremonies *ceremonies
+	// busy holds the slots of work running now, which the module's
+	// concurrency limits, and the destinations and policies it runs at.
+	busy map[string]bool
+	// loop stops the scheduler, and lastTick is when it last looked at
+	// what is due.
+	stop     context.CancelFunc
+	done     chan struct{}
+	lastTick time.Time
+	// now is the module's clock, which tests set.
+	now func() time.Time
+	// panelState makes a copy of the panel's state for a backup of the
+	// server; nil when the panel's state isn't the module's to copy, as in
+	// tests that leave it out.
+	panelState panelStater
+}
+
+// New returns the module.
+func New() *Module {
+	return &Module{Base: modules.NewBase(manifest), ceremonies: newCeremonies(), busy: map[string]bool{}, now: time.Now}
 }
 
 func init() {
-	modules.Register(&Module{Base: modules.NewBase(manifest)})
+	modules.Register(New())
+}
+
+// use keeps the panel's services. The API document is exported with
+// services that hold nothing, which the module leaves alone; a panel made
+// later, as tests make several, takes over from the one before.
+func (m *Module) use(svc *modules.Services) {
+	if svc == nil || svc.Store == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.svc = svc
+	if m.ceremonies == nil {
+		m.ceremonies = newCeremonies()
+	}
+	if m.busy == nil {
+		m.busy = map[string]bool{}
+	}
+	if m.now == nil {
+		m.now = time.Now
+	}
+}
+
+// services returns the panel's services, or nil before the module was
+// given them.
+func (m *Module) services() *modules.Services {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.svc
+}
+
+// clock is the module's time.
+func (m *Module) clock() time.Time {
+	m.mu.Lock()
+	now := m.now
+	m.mu.Unlock()
+	if now == nil {
+		return time.Now().UTC()
+	}
+	return now().UTC()
+}
+
+// records returns where the module keeps its runs, points and tests: the
+// panel database when the store is kept there, memory otherwise.
+func (m *Module) records() records {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var st store.Store
+	if m.svc != nil {
+		st = m.svc.Store
+	}
+	if m.rec != nil && m.recFor == st {
+		return m.rec
+	}
+	if sq, ok := st.(*store.SQLite); ok {
+		m.rec = newSQLRecords(sq.DB())
+	} else {
+		m.rec = newMemoryRecords()
+	}
+	m.recFor = st
+	return m.rec
+}
+
+// Kinds implements modules.KindProvider.
+func (m *Module) Kinds() []store.Kind { return kinds }
+
+// Reconcilers implements modules.ReconcilerProvider.
+func (m *Module) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{
+		reconcile.Typed(Destination, &destinationReconciler{m: m}),
+		reconcile.Typed(Policy, &policyReconciler{m: m}),
+		reconcile.Typed(Schedule, &scheduleReconciler{m: m}),
+		reconcile.Typed(Key, &keyReconciler{m: m}),
+		reconcile.Typed(Restore, &restoreReconciler{m: m}),
+		reconcile.Typed(Archive, &archiveReconciler{m: m}),
+		reconcile.Typed(Replication, &replicationReconciler{m: m}),
+	}
+}
+
+// Capabilities implements modules.CapabilityProvider: snapshots taken on
+// request before something risky, and what monitoring watches of backups.
+func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
+	m.use(svc)
+	return []capabilities.Provision{
+		capabilities.Snapshots.Provide(&snapshotRequests{m: m}),
+		capabilities.Monitoring.Provide(&monitor{m: m}),
+	}
+}
+
+// Start implements modules.Starter: it handles the module's jobs on the
+// panel's queue and starts the scheduler, which starts backups,
+// snapshots, checks, restore tests and copies when they are due.
+func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
+	m.use(svc)
+	if err := m.handleJobs(svc); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stop != nil || svc.Agent == nil {
+		return nil
+	}
+	loop, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	m.stop, m.done = cancel, make(chan struct{})
+	go func(done chan struct{}) {
+		defer close(done)
+		m.schedule(loop)
+	}(m.done)
+	return nil
+}
+
+// Stop implements modules.Stopper: the scheduler stops, and so do the
+// module's jobs that run, which the next start runs again when they're
+// due. Their data stays.
+func (m *Module) Stop(ctx context.Context) error {
+	m.mu.Lock()
+	cancel, done, svc := m.stop, m.done, m.svc
+	m.stop, m.done = nil, nil
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
+	if svc != nil && svc.Jobs != nil {
+		for _, typ := range jobTypes {
+			for _, state := range []jobs.State{jobs.StateRunning, jobs.StateQueued} {
+				list, _, err := svc.Jobs.List(ctx, jobs.Filter{Type: typ, State: state, Limit: 100})
+				if err != nil {
+					continue
+				}
+				for _, j := range list {
+					_, _ = svc.Jobs.Cancel(ctx, j.ID)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// settings are the module's settings, as its manifest's schema describes
+// them.
+type settings struct {
+	Concurrency      int  `json:"concurrency"`
+	WindowStart      int  `json:"windowStart"`
+	WindowHours      int  `json:"windowHours"`
+	PruneDays        int  `json:"pruneDays"`
+	RestoreTests     bool `json:"restoreTests"`
+	TestSampleMB     int  `json:"testSampleMB"`
+	SnapshotKeepDays int  `json:"snapshotKeepDays"`
+	ArchiveKeepDays  int  `json:"archiveKeepDays"`
+	RotateKeyDays    int  `json:"rotateKeyDays"`
+}
+
+func defaultSettings() settings {
+	return settings{Concurrency: 1, WindowStart: 1, WindowHours: 5, PruneDays: 7, RestoreTests: true, TestSampleMB: 256,
+		SnapshotKeepDays: 7, ArchiveKeepDays: 7, RotateKeyDays: 365}
+}
+
+// settingsOf reads the module's settings, with their defaults.
+func (m *Module) settingsOf(ctx context.Context) settings {
+	s := defaultSettings()
+	svc := m.services()
+	if svc == nil || svc.Modules == nil || svc.Store == nil {
+		return s
+	}
+	id, ok := svc.Modules.Resource("backups")
+	if !ok {
+		return s
+	}
+	mod, err := modules.Kind.Get(ctx, svc.Store, id)
+	if err != nil {
+		return s
+	}
+	raw, err := json.Marshal(mod.Spec.Settings)
+	if err == nil {
+		_ = json.Unmarshal(raw, &s)
+	}
+	s.Concurrency = min(max(s.Concurrency, 1), 4)
+	s.WindowStart = min(max(s.WindowStart, 0), 23)
+	s.WindowHours = min(max(s.WindowHours, 1), 24)
+	s.PruneDays = min(max(s.PruneDays, 1), 90)
+	s.TestSampleMB = min(max(s.TestSampleMB, 16), 10240)
+	s.SnapshotKeepDays = min(max(s.SnapshotKeepDays, 1), 365)
+	s.ArchiveKeepDays = min(max(s.ArchiveKeepDays, 1), 90)
+	s.RotateKeyDays = min(max(s.RotateKeyDays, 0), 3650)
+	return s
 }

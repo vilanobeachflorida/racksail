@@ -176,6 +176,26 @@ func checkRead(p string) error {
 	return nil
 }
 
+// CheckRead validates a path a module's operation reads, or hands to a
+// program that reads it, as the core's operations do theirs: inside the
+// locations Racksail manages or reads, and never the agent's own.
+func CheckRead(p string) error { return checkRead(p) }
+
+// CheckWrite validates a path a module's operation changes.
+func CheckWrite(p string) error { return checkWrite(p) }
+
+// Beneath returns the view of files a module's operation on p works
+// through: everything below p's managed root, reached without following a
+// symbolic link.
+func Beneath(env *Env, p string, read bool) (system.Files, error) { return beneath(env, p, read) }
+
+// CheckNoSymlinks refuses a path that is or passes through a symbolic link
+// below its managed root, for a module's operation that hands the path to
+// a program.
+func CheckNoSymlinks(ctx context.Context, env *Env, p string) error {
+	return checkNoSymlinks(ctx, env, p)
+}
+
 // isWriteRoot reports whether p is one of the roots themselves, which must
 // never be removed.
 func isWriteRoot(p string) bool {
@@ -228,6 +248,9 @@ func beneath(env *Env, p string, read bool) (system.Files, error) {
 // below its managed root, for operations that hand a path to a program,
 // such as btrfs, rather than work on it themselves. A path that doesn't
 // exist is left for the operation to report.
+//
+// Modules' operations check the paths they hand to their programs the same
+// way, with CheckRead, CheckWrite, Beneath and CheckNoSymlinks.
 func checkNoSymlinks(ctx context.Context, env *Env, p string) error {
 	files, err := beneath(env, p, true)
 	if err != nil {

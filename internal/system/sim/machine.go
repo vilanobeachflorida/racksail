@@ -184,6 +184,10 @@ func (m *Machine) Backend() *system.Backend {
 	}
 }
 
+// Now is the machine's time, from its clock, for the programs modules
+// simulate, such as when a backup they take is made.
+func (m *Machine) Now() time.Time { return m.now() }
+
 // maxCalls is how many of the latest adapter calls a machine keeps, so a
 // long racksail dev session doesn't grow without end.
 const maxCalls = 10000
