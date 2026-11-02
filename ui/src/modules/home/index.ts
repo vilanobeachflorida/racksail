@@ -1,20 +1,76 @@
+// The entry is part of what the shell loads before it renders, so it stays
+// small: its icons are ones the shell or other modules load already, but
+// for the UPS's and Wake-on-LAN's, which nothing else shows as well; its
+// parts load through lazy.ts, which it names once; and its lists are made
+// by the small functions below.
 import {
   AppWindow,
   BatteryCharging,
+  Gauge,
   Globe,
   House,
   LayoutDashboard,
+  type LucideIcon,
   Network,
+  Plus,
   Power,
-  Shield,
-  Thermometer,
-  UserPlus,
+  ShieldCheck,
 } from "lucide-react";
 import { messageIds } from "@/lib/messages";
-import { defineModule } from "../types";
+import {
+  type AssistantHint,
+  type DetailTab,
+  defineModule,
+  type LazyComponent,
+  type NavEntry,
+} from "../types";
 import type messages from "./messages/en.json";
 
 const m = messageIds<typeof messages>();
+
+const lazy = () => import("./lazy");
+type Lazy = Awaited<ReturnType<typeof lazy>>;
+
+/** A screen, the settings page or the home card, loaded the first time it shows. */
+function page(name: keyof Lazy["pages"]): LazyComponent {
+  return () => lazy().then((l): ReturnType<LazyComponent> => l.pages[name]());
+}
+
+/** The last part of the ids of the catalog's messages under a prefix. */
+type Under<Prefix extends string> = keyof typeof messages extends infer Id
+  ? Id extends `${Prefix}.${infer Rest}`
+    ? Rest
+    : never
+  : never;
+
+/** An entry in the icon rail, in the order they are made. */
+function nav(id: Under<"home.nav">, icon: LucideIcon, to: string, permission?: string) {
+  return { id, label: m(`home.nav.${id}`), icon, to, permission } satisfies Omit<NavEntry, "order">;
+}
+
+/** A tab on the detail screens of some kinds. */
+function tab(
+  id: string,
+  kinds: readonly string[],
+  title: Under<"home.tab">,
+  name: keyof Lazy["tabs"],
+  permission?: string,
+  order = 1,
+): DetailTab {
+  return {
+    id,
+    kinds,
+    title: m(`home.tab.${title}`),
+    tab: () => lazy().then((l): ReturnType<DetailTab["tab"]> => l.tabs[name]()),
+    order,
+    permission,
+  };
+}
+
+/** A hint about a kind, or about the module with none, with one request people might make. */
+function hint(id: Exclude<Under<"home.hint">, `${string}.example`>, kind?: string): AssistantHint {
+  return { id, kind, description: m(`home.hint.${id}`), examples: [m(`home.hint.${id}.example`)] };
+}
 
 export default defineModule({
   id: "home",
@@ -22,75 +78,26 @@ export default defineModule({
   description: m("home.description"),
   icon: House,
   nav: [
-    { id: "overview", label: m("home.nav.overview"), icon: LayoutDashboard, to: "/", order: 1 },
-    {
-      id: "ups",
-      label: m("home.nav.ups"),
-      icon: BatteryCharging,
-      to: "/ups",
-      order: 2,
-      permission: "home.ups.read",
-    },
-    {
-      id: "vpns",
-      label: m("home.nav.vpns"),
-      icon: Shield,
-      to: "/vpns",
-      order: 3,
-      permission: "home.vpn.read",
-    },
-    {
-      id: "mesh",
-      label: m("home.nav.mesh"),
-      icon: Network,
-      to: "/meshes",
-      order: 4,
-      permission: "home.mesh.read",
-    },
-    {
-      id: "wake",
-      label: m("home.nav.wake"),
-      icon: Power,
-      to: "/wake-devices",
-      order: 5,
-      permission: "home.wake_device.read",
-    },
-    {
-      id: "dns",
-      label: m("home.nav.dns"),
-      icon: Globe,
-      to: "/dynamic-dns",
-      order: 6,
-      permission: "home.dynamic_dns.read",
-    },
-    {
-      id: "sensors",
-      label: m("home.nav.sensors"),
-      icon: Thermometer,
-      to: "/sensor-readings",
-      order: 7,
-      permission: "home.sensors.read",
-    },
-    {
-      id: "apps",
-      label: m("home.nav.apps"),
-      icon: AppWindow,
-      to: "/sign-in",
-      order: 8,
-      permission: "home.sso_app.read",
-    },
-  ],
+    nav("overview", LayoutDashboard, "/"),
+    nav("ups", BatteryCharging, "/ups", "home.ups.read"),
+    nav("vpns", ShieldCheck, "/vpns", "home.vpn.read"),
+    nav("mesh", Network, "/meshes", "home.mesh.read"),
+    nav("wake", Power, "/wake-devices", "home.wake_device.read"),
+    nav("dns", Globe, "/dynamic-dns", "home.dynamic_dns.read"),
+    nav("sensors", Gauge, "/sensor-readings", "home.sensors.read"),
+    nav("apps", AppWindow, "/sign-in", "home.sso_app.read"),
+  ].map((entry, i) => ({ ...entry, order: i + 1 })),
   routes: [
-    { path: "/", title: m("home.overview.title"), screen: () => import("./overview") },
-    { path: "/sensor-readings", title: m("home.sensors.title"), screen: () => import("./sensors") },
-    { path: "/sign-in", title: m("home.signIn.title"), screen: () => import("./sign-in") },
+    { path: "/", title: m("home.overview.title"), screen: page("overview") },
+    { path: "/sensor-readings", title: m("home.sensors.title"), screen: page("sensors") },
+    { path: "/sign-in", title: m("home.signIn.title"), screen: page("signIn") },
   ],
   settings: [
     {
       id: "sensors",
       title: m("home.settings.sensors"),
       description: m("home.settings.sensorsHelp"),
-      page: () => import("./sensor-settings"),
+      page: page("sensorSettings"),
       permission: "home.sensors.read",
     },
   ],
@@ -98,7 +105,7 @@ export default defineModule({
     {
       id: "summary",
       title: m("home.home.title"),
-      card: () => import("./home-card"),
+      card: page("card"),
       size: "small",
       order: 40,
       permission: "home.ups.read",
@@ -108,7 +115,7 @@ export default defineModule({
     {
       id: "add-peer",
       label: m("home.command.addPeer"),
-      icon: UserPlus,
+      icon: Plus,
       keywords: ["wireguard", "vpn", "phone", "laptop", "qr"],
       permission: "home.vpn_peer.create",
       run: ({ navigate }) => navigate("/home/vpns"),
@@ -123,71 +130,22 @@ export default defineModule({
     },
   ],
   tabs: [
-    {
-      id: "ups-readings",
-      kinds: ["home.ups"],
-      title: m("home.tab.readings"),
-      tab: () => import("./ups"),
-      order: 1,
-    },
-    {
-      id: "vpn-peers",
-      kinds: ["home.vpn"],
-      title: m("home.tab.peers"),
-      tab: () => import("./vpn-peers"),
-      order: 1,
-      permission: "home.vpn_peer.read",
-    },
-    {
-      id: "peer-config",
-      kinds: ["home.vpn_peer"],
-      title: m("home.tab.config"),
-      tab: () => import("./peer"),
-      order: 1,
-    },
-    {
-      id: "mesh-devices",
-      kinds: ["home.mesh"],
-      title: m("home.tab.devices"),
-      tab: () => import("./mesh-devices"),
-      order: 1,
-    },
-    {
-      id: "mesh-keys",
-      kinds: ["home.mesh_user"],
-      title: m("home.tab.keys"),
-      tab: () => import("./mesh-keys"),
-      order: 1,
-    },
-    {
-      id: "name-address",
-      kinds: ["home.dynamic_dns"],
-      title: m("home.tab.address"),
-      tab: () => import("./address"),
-      order: 1,
-    },
-    {
-      id: "sensor-readings",
-      kinds: ["home.sensors"],
-      title: m("home.tab.readings"),
-      tab: () => import("./sensors").then((mod) => ({ default: mod.SensorsTab })),
-      order: 1,
-    },
-    {
-      id: "app-access",
-      kinds: ["home.sso_app", "home.oidc_client"],
-      title: m("home.tab.access"),
-      tab: () => import("./access"),
-      order: 2,
-      permission: "core.user.read",
-    },
-    {
-      id: "client-setup",
-      kinds: ["home.oidc_client"],
-      title: m("home.tab.setup"),
-      tab: () => import("./oidc-setup"),
-      order: 1,
-    },
+    tab("ups-readings", ["home.ups"], "readings", "ups"),
+    tab("vpn-peers", ["home.vpn"], "peers", "vpnPeers", "home.vpn_peer.read"),
+    tab("peer-config", ["home.vpn_peer"], "config", "peer"),
+    tab("mesh-devices", ["home.mesh"], "devices", "meshDevices"),
+    tab("mesh-keys", ["home.mesh_user"], "keys", "meshKeys"),
+    tab("name-address", ["home.dynamic_dns"], "address", "address"),
+    tab("sensor-readings", ["home.sensors"], "readings", "sensors"),
+    tab(
+      "app-access",
+      ["home.sso_app", "home.oidc_client"],
+      "access",
+      "access",
+      "core.user.read",
+      2,
+    ),
+    tab("client-setup", ["home.oidc_client"], "setup", "oidcSetup"),
   ],
   inbox: [
     {
@@ -202,54 +160,14 @@ export default defineModule({
     },
   ],
   assistantHints: [
-    { id: "module", description: m("home.hint.module"), examples: [m("home.hint.module.example")] },
-    {
-      id: "ups",
-      kind: "home.ups",
-      description: m("home.hint.ups"),
-      examples: [m("home.hint.ups.example")],
-    },
-    {
-      id: "vpn",
-      kind: "home.vpn",
-      description: m("home.hint.vpn"),
-      examples: [m("home.hint.vpn.example")],
-    },
-    {
-      id: "mesh",
-      kind: "home.mesh",
-      description: m("home.hint.mesh"),
-      examples: [m("home.hint.mesh.example")],
-    },
-    {
-      id: "wake",
-      kind: "home.wake_device",
-      description: m("home.hint.wake"),
-      examples: [m("home.hint.wake.example")],
-    },
-    {
-      id: "dns",
-      kind: "home.dynamic_dns",
-      description: m("home.hint.dns"),
-      examples: [m("home.hint.dns.example")],
-    },
-    {
-      id: "sensors",
-      kind: "home.sensors",
-      description: m("home.hint.sensors"),
-      examples: [m("home.hint.sensors.example")],
-    },
-    {
-      id: "app",
-      kind: "home.sso_app",
-      description: m("home.hint.app"),
-      examples: [m("home.hint.app.example")],
-    },
-    {
-      id: "client",
-      kind: "home.oidc_client",
-      description: m("home.hint.client"),
-      examples: [m("home.hint.client.example")],
-    },
+    hint("module"),
+    hint("ups", "home.ups"),
+    hint("vpn", "home.vpn"),
+    hint("mesh", "home.mesh"),
+    hint("wake", "home.wake_device"),
+    hint("dns", "home.dynamic_dns"),
+    hint("sensors", "home.sensors"),
+    hint("app", "home.sso_app"),
+    hint("client", "home.oidc_client"),
   ],
 });

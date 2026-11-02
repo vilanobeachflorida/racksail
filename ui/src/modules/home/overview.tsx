@@ -2,12 +2,12 @@ import { Link } from "@tanstack/react-router";
 import {
   AppWindow,
   BatteryCharging,
+  Gauge,
   Globe,
   Network,
   Plus,
   Power,
-  Shield,
-  Thermometer,
+  ShieldCheck,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
@@ -170,7 +170,7 @@ function NetworkSection({
     <Section
       id="home-remote"
       title={intl.formatMessage(m("home.overview.remote"))}
-      icon={Shield}
+      icon={ShieldCheck}
       to={paths.vpns}
       add={
         allowed("home.vpn.create") && vpns.length === 0
@@ -325,7 +325,7 @@ function SensorsSection() {
     <Section
       id="home-sensors"
       title={intl.formatMessage(m("home.overview.sensors"))}
-      icon={Thermometer}
+      icon={Gauge}
       to={paths.sensorReadings}
     >
       {sensors.isPending && sensors.fetchStatus !== "idle" ? (
