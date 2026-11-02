@@ -39,7 +39,8 @@ Where the software comes from, and how it is checked:
 - Node.js comes from nodejs.org. Each archive is checked against `SHASUMS256.txt`, whose signature is checked against the Node.js release keys pinned in Racksail.
 - uv, Bun, Deno, Composer and WP-CLI are checked against SHA-256 checksums pinned in Racksail. uv installs Python and checks each build it downloads.
 - Ruby, Apache, Git, Hugo and Podman come from Debian.
-- A version Racksail doesn't ship can be built by the builder module; sites refer to it by its recipe's hash, and the bundle is used once the builder has made it.
+- **Build with the builder**, in a site's runtime settings, has the [builder](../builder/) make the site's PHP, Node.js, Python or Ruby, at any version it builds, from a line no package offers any more, such as PHP 5.6, to an exact release. For PHP, the build has the extensions every PHP site gets and those in the site's PHP settings, which may be any extension the builder builds for the version. The site starts once its first build is in place; changing its version or extensions builds again while it keeps running, then switches it to the new build, and back to the build before when its services don't start on the new one.
+- A site can also run on any recipe's build by naming its hash under **Custom build**; the bundle is used once the builder has made it, and the site keeps it until its settings name another.
 
 Patch releases follow automatically: a site names a line, such as PHP 8.4 or Node 24, and moves to each new patch release, restarting on it. PHP's come from its repository with the server's updates. Node.js lines also look at nodejs.org's list of releases once a day and move to a new patch release once it has been out three days, or at once when it fixes security problems; the timeline says `web.runtime.updated` when they do.
 

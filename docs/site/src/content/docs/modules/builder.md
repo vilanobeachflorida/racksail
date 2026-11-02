@@ -3,9 +3,9 @@ title: "Builder"
 description: "Runtime build recipes, era-matched build roots, the build cache and custom PHP builds."
 ---
 
-The builder makes runtimes that no package offers: PHP with exactly the extensions a site needs, an old PHP that a site can't leave yet, or a Node.js, Python or Ruby version with the options you choose. You describe what you want as a recipe, and the builder either downloads a prebuilt bundle that Racksail's build service signed, or compiles it on your server at low priority. Sites then run on it by naming its build in their runtime settings.
+The builder makes runtimes that no package offers: PHP with exactly the extensions a site needs, an old PHP that a site can't leave yet, or a Node.js, Python or Ruby version with the options you choose. You describe what you want as a recipe, and the builder either downloads a prebuilt bundle that Racksail's build service signed, or compiles it on your server at low priority. A site whose runtime settings say **Build with the builder** gets a recipe of its own, built with its extensions; a site can also run on any recipe's build by naming it.
 
-The builder is in no profile. Turn it on in **Settings → Modules** to build runtimes; installing a catalog item that needs it, such as a PHP line's runtime, asks you to turn it on first. It needs the web hosting module.
+The builder is in no profile. It needs the web hosting module, and while web hosting is on, it turns itself on when a catalog item needs a custom build, such as a PHP line's runtime, in the same change as the install, which its preview shows; otherwise turn it on in **Settings → Modules**.
 
 ## Recipes
 
@@ -80,13 +80,22 @@ On a recipe of an account, which services restart and the checks are set by the 
 
 The catalog has an item for each PHP line, from PHP 5.4 to 8.5, whose recipe is the line's prebuilt build with the extensions most sites need; installing one makes that recipe, and upgrading it moves the recipe to the line's newest release.
 
-A site runs on a build when its runtime names one: copy the hash from the recipe's page into **Custom build** in the site's runtime settings. Web hosting then runs the site's PHP from `/opt/racksail/runtimes/builds/<hash>`, read-only inside the site's sandbox, with the site's own `php.ini` and the build's extensions, and the site waits until the build is on the server. A site keeps the build it names when its recipe changes, so a new build reaches a site only when you choose it: make the change, wait for the build, then put the new hash in the site's settings, and the previous hash back if something is wrong. The site's page has a **Runtime build** tab with the recipe its build comes from, the build in use and the latest build's log.
+**Build with the builder**, in a site's runtime settings, has the builder make the site's runtime. The site gets a recipe of its own, of its runtime and version, which can be a line no package offers any more, such as PHP 5.6, or an exact release, such as `8.4.26`. For PHP, the recipe has the extensions every PHP site gets, `bcmath`, `curl`, `gd`, `intl`, `mbstring`, `mysqli`, `opcache`, `pdo_mysql`, `pdo_pgsql`, `pgsql` and `zip`, as far as the version has them, and those in the site's PHP settings, which may be any extension the builder builds for the version. The site's services run the runtime from the recipe's link, so:
+
+- the first time, the site is set up while its build is made and starts once it is in place; until then, deploys and tools wait for it
+- changing the site's version or extensions builds again while the site keeps running, then switches the site to the new build and restarts its services
+- when the site's PHP or its other services don't start on the new build, the site goes back to the build before, and the recipe says what went wrong; change the site's settings again to try something else
+- deleting the site, or turning **Build with the builder** off, removes its recipe; its builds stay in the cache for its days
+
+The site's page says which build it runs on and whether a new one is being made, and its **Runtime build** tab shows the recipe, the build in use and the latest build's log. The recipe follows the site's settings, so its page in the builder has no form to change it and no button to delete it. While the builder is off, a site can't ask it for a new build, but its other settings still change, and it keeps running on the build it has.
+
+A site can instead name a build by its hash: copy the hash from a recipe's page into **Custom build** in the site's runtime settings. Web hosting then runs the site's PHP from `/opt/racksail/runtimes/builds/<hash>`, read-only inside the site's sandbox, with the site's own `php.ini` and the build's extensions, and the site waits until the build is on the server. Such a site keeps the build it names when the recipe changes, so a new build reaches it only when you put the new hash in its settings, and the previous hash back if something is wrong.
 
 A site may name a build no recipe here makes, such as one copied from another server. Its **Runtime build** tab then asks Racksail's registry, whose builds say which recipe they were made from: when the registry has the build and its recipe gives the same hash here, **Make its recipe** makes that recipe, after a preview, which installs the registry's build with its signature checked, as for any prebuilt recipe. A build another release of Racksail made can have a recipe that hashes differently here; the tab then says so.
 
 A build a site runs stays while the site runs it, even when no recipe uses it any more: the cache's cleanup leaves alone every build a Racksail service runs from. Other builds no recipe uses are removed once the cache's days for unused builds are up, so keep the recipe of a build you may want to go back to.
 
-Modules can also ask the builder for a recipe of their own, through its `builder.runtimes` capability, and run what they make from the recipe's link, so a change of the recipe switches them to the new build with its checks and rollback, as described above. Such a recipe follows what it is made for, so its page in the builder shows it without a way to change it.
+Other modules can ask the builder for a recipe of their own the same way, through its `builder.runtimes` capability, and run what they make from the recipe's link, so a change of the recipe switches them to the new build with its checks and rollback, as described above. A recipe made for something that was deleted while the builder was off is removed once the builder is on again.
 
 ## The build cache
 
@@ -119,4 +128,4 @@ racksail builder recipe offers
 
 ## Removing the builder
 
-Turning the builder off stops builds that run, which start again when it is turned back on; recipes and their builds stay. Removing it with its data deleted removes every build it installed, the links, the build roots and the cache, and the user builds run as, after a preview. Sites that ran on builds need another runtime first.
+Turning the builder off stops builds that run, which start again when it is turned back on; recipes and their builds stay. Removing it with its data deleted removes every build it installed, the links, the build roots and the cache, and the user builds run as, after a preview. Sites that ran on builds need another runtime first, while the builder is still on: turn **Build with the builder** off, or remove the custom build, in their runtime settings.

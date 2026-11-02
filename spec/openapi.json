@@ -39458,8 +39458,12 @@
             "pattern": "^([0-9a-f]{16,64})?$",
             "type": "string"
           },
+          "builder": {
+            "description": "Have the builder make the site's runtime, at its version and with its PHP extensions: changing either builds it again and switches the site to the new build once it is ready, back to the build before when the site doesn't start on it. Needs the builder module",
+            "type": "boolean"
+          },
           "version": {
-            "description": "The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically",
+            "description": "The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically. With the builder, also an exact release such as 8.4.26, and the lines no package offers any more, such as 5.6",
             "examples": [
               "8.4"
             ],
@@ -39547,6 +39551,14 @@
       "WebRuntimeStatus": {
         "additionalProperties": false,
         "properties": {
+          "active": {
+            "description": "The recipe hash of the build the site runs on now; empty until its first build is in place",
+            "type": "string"
+          },
+          "build": {
+            "description": "The recipe hash of the build the site asks for",
+            "type": "string"
+          },
           "eol": {
             "description": "When its release line stops getting security fixes, as a date",
             "type": "string"
@@ -39561,6 +39573,10 @@
           },
           "path": {
             "description": "Where it is installed",
+            "type": "string"
+          },
+          "recipe": {
+            "description": "The builder recipe made for the site, which it runs on",
             "type": "string"
           },
           "version": {

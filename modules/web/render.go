@@ -132,7 +132,7 @@ func (c *siteConfig) resolveArgv(words []string) []string {
 		}
 	case "python", "python3":
 		if c.Runtime != nil && c.Runtime.Name == RuntimePython {
-			return append([]string{path.Join(c.Runtime.Dir, "current", "bin", "python3")}, rest...)
+			return append([]string{pythonOf(c.Runtime)}, rest...)
 		}
 	case "uv":
 		return append([]string{tool(RuntimeUV, "uv")}, rest...)

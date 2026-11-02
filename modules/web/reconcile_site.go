@@ -52,7 +52,13 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 	in.Account = acct.Spec.Slug
 	in.Theme, in.Brand = hostTheme(ctx, req.Read, acct.Spec.Reseller)
 	refs := []string{}
-	if name := runtimeNameOf(obj.Spec); name != "" {
+	if buildsRuntime(obj.Spec) {
+		rt, err := r.m.builtRuntime(ctx, req.Read, obj)
+		if err != nil {
+			return in, fmt.Errorf("the site's runtime build: %w", err)
+		}
+		in.Runtimes[siteRuntimeRef(obj.Spec)] = rt
+	} else if name := runtimeNameOf(obj.Spec); name != "" {
 		refs = append(refs, runtimeRef(name, obj.Spec.Runtime.Version, obj.Spec.Runtime.Build))
 	}
 	p, _ := presetByID(obj.Spec.Framework)
@@ -283,6 +289,10 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	// runsNow says the plan runs the site's runtime itself: it builds a
 	// release or starts the site's processes.
 	runsNow := false
+	// A site whose runtime the builder makes has its services set up
+	// before its first build is in place, and started as the builder
+	// switches to it.
+	waiting := c.Runtime.waiting()
 	steps := []agent.Step{
 		agent.EnsureDir.Titled("Make the site's directory", agent.EnsureDirInput{Path: c.Dir, Mode: 0o750, Owner: owner, Parents: true}),
 	}
@@ -328,7 +338,7 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 			// from it, or a new one when there is none.
 			if built := releaseOf(obj.Status.Releases, a.SHA256); built != "" {
 				steps = append(steps, SwitchRelease.Titled("Make release "+built+" live", SwitchInput{Site: site, Release: built, IfReady: true}))
-			} else if obj.Status.Attempted != a.SHA256 {
+			} else if obj.Status.Attempted != a.SHA256 && !waiting {
 				deploy, _, err := r.deploySteps(ctx, obj, req, c, DeployInput{}, false)
 				if err != nil {
 					return reconcile.Plan{}, err
@@ -370,10 +380,18 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		steps = append(steps, agent.EnableUnits.Step(agent.UnitsInput{Names: out.Enable}))
 	}
 	for _, u := range out.Start {
+		if waiting {
+			continue
+		}
 		steps = append(steps, agent.StartUnit.Step(agent.UnitInput{Name: u}))
 		runsNow = runsNow || strings.HasSuffix(u, ".service")
 	}
-	if obj.Spec.Staging != nil && !obj.Status.Cloned {
+	var waitEffects []system.Effect
+	if waiting && len(out.Start) > 0 {
+		waitEffects = append(waitEffects, system.Effect{Type: system.EffectService, Action: "start", Target: c.Base,
+			Detail: "once the first build of " + runtimeTitle(c.Runtime) + " the builder makes for the site is in place"})
+	}
+	if obj.Spec.Staging != nil && !obj.Status.Cloned && !waiting {
 		clone, err := r.planClone(ctx, obj, req, c, false)
 		if err != nil {
 			return reconcile.Plan{}, err
@@ -392,8 +410,14 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		steps = append(install, steps...)
 	}
 	steps = append(steps, r.observeSteps(obj, c, site)...)
-	effects := append(routeEffects(out.Routes), hookEffects...)
+	effects := append(append(routeEffects(out.Routes), hookEffects...), waitEffects...)
 	return reconcile.Plan{Steps: steps, Effects: effects}, nil
+}
+
+// runtimeTitle names a runtime and its version, such as PHP 8.4.
+func runtimeTitle(rt *resolvedRuntime) string {
+	info, _ := runtimeInfo(rt.Name)
+	return info.Title + " " + rt.Version
 }
 
 // missingRuntimes are the steps that install runtimes and tools a site
@@ -466,7 +490,7 @@ func (r *siteReconciler) observeSteps(obj *store.Object[SiteSpec, SiteStatus], c
 	if obj.Status.MeasuredAt == nil || time.Since(*obj.Status.MeasuredAt) > measureEvery {
 		steps = append(steps, Measure.Step(MeasureInput{Site: site}))
 	}
-	if main := mainUnit(c); main != "" {
+	if main := mainUnit(c); main != "" && !c.Runtime.waiting() {
 		steps = append(steps, agent.UnitStatus.Step(agent.UnitStatusInput{Name: main}))
 	}
 	if c.Stack == StackIncus && c.Incus.Instance != "" {
@@ -650,11 +674,21 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	}
 	wasDown := obj.Status.Unreachable
 	fetched(&st, plan.Steps, len(results), runErr)
+	waiting := false
+	if buildsRuntime(obj.Spec) {
+		if rt, err := r.m.builtRuntime(ctx, req.Read, obj); err == nil {
+			waiting = rt.waiting()
+		}
+	}
 	var down *SiteDown
 	if runErr == nil {
 		down = r.observe(&st, results, now)
-		if err := r.restartIfChanged(ctx, obj, results, ex); err != nil {
-			runErr = err
+		// Nothing runs before the build is in place; the builder starts the
+		// site's services on it.
+		if !waiting {
+			if err := r.restartIfChanged(ctx, obj, results, ex); err != nil {
+				runErr = err
+			}
 		}
 	}
 	if runErr == nil {
@@ -663,6 +697,9 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	err = reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 	switch {
 	case err != nil:
+	case waiting && st.Runtime != nil:
+		e := ErrBuildPending.New("runtime", st.Runtime.Title())
+		st.Phase, st.Message, st.Code = store.PhasePending, e.Message, e.Code
 	case down != nil:
 		e := ErrSiteDown.New("unit", down.Unit, "state", down.State)
 		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
@@ -859,8 +896,11 @@ func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec,
 	st.Dir = c.Dir
 	st.Units = r.wantedUnits(c, out)
 	st.Legacy, st.Suspended, st.Framework = c.Legacy, c.Suspended, c.Framework
-	if c.Runtime != nil {
-		st.Runtime = &RuntimeStatus{Name: c.Runtime.Name, Version: c.Runtime.Version, Patch: c.Runtime.Patch, Path: c.Runtime.Dir, EOL: c.Runtime.EOL}
+	if rt := c.Runtime; rt != nil {
+		st.Runtime = &RuntimeStatus{Name: rt.Name, Version: rt.Version, Patch: rt.Patch, Path: rt.Dir, EOL: rt.EOL}
+		if rt.Recipe != "" {
+			st.Runtime.Recipe, st.Runtime.Build, st.Runtime.Active = rt.Recipe, rt.Build, rt.Active
+		}
 	} else {
 		st.Runtime = nil
 	}

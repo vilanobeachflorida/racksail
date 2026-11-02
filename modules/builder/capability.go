@@ -127,6 +127,9 @@ func (rt runtimes) Ensure(ctx context.Context, rd store.Reader, req capabilities
 			continue
 		}
 		plan.Recipe, plan.Path = r.ID, LinkPath(r.ID)
+		if obj, err := Recipe.Decode(r); err == nil && obj.Status.Active != nil {
+			plan.Active = obj.Status.Active.Hash
+		}
 		if !sameSpec(r.Spec, raw) {
 			plan.Changes = []changeset.Change{{Op: changeset.OpUpdate, Kind: Recipe.Name(), ID: r.ID, Spec: raw}}
 		}

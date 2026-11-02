@@ -28975,8 +28975,10 @@ export interface components {
         WebRuntimeRef: {
             /** @description The recipe hash of a custom build from the builder, used instead of the stock runtime */
             build?: string;
+            /** @description Have the builder make the site's runtime, at its version and with its PHP extensions: changing either builds it again and switches the site to the new build once it is ready, back to the build before when the site doesn't start on it. Needs the builder module */
+            builder?: boolean;
             /**
-             * @description The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically
+             * @description The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically. With the builder, also an exact release such as 8.4.26, and the lines no package offers any more, such as 5.6
              * @example 8.4
              */
             version?: string;
@@ -29012,6 +29014,10 @@ export interface components {
             version: string;
         };
         WebRuntimeStatus: {
+            /** @description The recipe hash of the build the site runs on now; empty until its first build is in place */
+            active?: string;
+            /** @description The recipe hash of the build the site asks for */
+            build?: string;
             /** @description When its release line stops getting security fixes, as a date */
             eol?: string;
             /** @description The runtime, such as php or node */
@@ -29020,6 +29026,8 @@ export interface components {
             patch?: string;
             /** @description Where it is installed */
             path?: string;
+            /** @description The builder recipe made for the site, which it runs on */
+            recipe?: string;
             /** @description The release line */
             version: string;
         };

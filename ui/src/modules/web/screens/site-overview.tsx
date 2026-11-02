@@ -86,6 +86,17 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
                   patch: runtime.patch ?? "",
                 })
               : intl.formatMessage(m("web.overview.noRuntime"))}
+            {runtime?.recipe ? (
+              <span className="block text-muted-foreground text-xs">
+                {intl.formatMessage(m("web.overview.runtimeBuild"), {
+                  state: !runtime.active
+                    ? "first"
+                    : runtime.active !== runtime.build
+                      ? "next"
+                      : "current",
+                })}
+              </span>
+            ) : null}
           </Fact>
           <Fact label={intl.formatMessage(m("web.overview.release"))}>
             {st?.release ?? intl.formatMessage(m("web.overview.inPlace"))}

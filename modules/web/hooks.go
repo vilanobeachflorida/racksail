@@ -50,6 +50,10 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
 			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkPlan,
 		},
+		{
+			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
+			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkBuilder,
+		},
 	}
 	// The pages visitors see instead of a site wear the host's theme, so
 	// sites showing one follow a change of it, where the panel keeps themes.
@@ -108,7 +112,8 @@ func needed(sites []*store.Object[SiteSpec, SiteStatus]) map[string]RuntimeSpec 
 		out[ref] = cur
 	}
 	for _, s := range sites {
-		if name := runtimeNameOf(s.Spec); name != "" {
+		// The builder keeps the runtime it makes for a site.
+		if name := runtimeNameOf(s.Spec); name != "" && !buildsRuntime(s.Spec) {
 			spec := RuntimeSpec{Name: name, Version: s.Spec.Runtime.Version, Build: s.Spec.Runtime.Build}
 			if name == RuntimePHP {
 				spec.Extensions = slices.Clone(s.Spec.PHP.Extensions)
@@ -188,8 +193,8 @@ func isTool(name string) bool {
 	return info.Tool
 }
 
-// siteNeeds adds what new and changed sites need: their runtimes and
-// their DNS records.
+// siteNeeds adds what new and changed sites need: their runtimes, the
+// builds the builder makes of them, and their DNS records.
 func (m *Module) siteNeeds(ctx context.Context, c *hooks.Context) error {
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
@@ -217,11 +222,15 @@ func (m *Module) siteNeeds(ctx context.Context, c *hooks.Context) error {
 			c.ChangeSet.Changes[i].After = after
 			spec = follow
 		}
+		builds, err := m.siteBuild(ctx, rd, rc, spec)
+		if err != nil {
+			return err
+		}
 		records, err := m.siteRecords(ctx, rd, rc, spec)
 		if err != nil {
 			return err
 		}
-		changes = append(changes, records...)
+		changes = append(append(changes, builds...), records...)
 	}
 	return capabilities.Contribute(c.ChangeSet, changes)
 }
@@ -250,7 +259,7 @@ func followNewRelease(ctx context.Context, rd store.Reader, rc changeset.Resourc
 }
 
 // siteGone takes away what deleted sites had: their previews, their
-// records, and the runtimes nothing else needs.
+// records, their builds, and the runtimes nothing else needs.
 func (m *Module) siteGone(ctx context.Context, c *hooks.Context) error {
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
@@ -275,6 +284,11 @@ func (m *Module) siteGone(ctx context.Context, c *hooks.Context) error {
 			}
 			changes = append(changes, release...)
 		}
+		builds, err := m.releaseBuilds(ctx, rd, rc)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, builds...)
 	}
 	sites, err := sitesIn(ctx, rd)
 	if err != nil {
