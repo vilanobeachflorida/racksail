@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -73,9 +74,37 @@ func (r *meshReconciler) Apply(ctx context.Context, obj *store.Object[MeshSpec, 
 	}
 	st.Version = headscaleRelease.Version
 	st.URL = headscaleConfigOf(obj.Spec).ServerURL()
+	if prefixes := configuredPrefixes(plan); len(prefixes) > 0 {
+		st.Prefixes = prefixes
+	}
 	owner := capabilities.Owner{ID: obj.ID, Kind: obj.Kind, Scope: obj.Scope}
 	st.Manual, err = r.m.manualRecords(ctx, owner, []capabilities.EdgePublication{meshPublicationOf(obj.Spec)})
 	return st, err
+}
+
+// configuredPrefixes are the networks the plan configures Headscale to give
+// devices addresses in, with what hooks changed.
+func configuredPrefixes(plan reconcile.Plan) []string {
+	for _, step := range plan.Steps {
+		if step.Op != ConfigureHeadscale.Name() {
+			continue
+		}
+		in, ok := step.Input.(HeadscaleInput)
+		if !ok {
+			raw, err := json.Marshal(step.Input)
+			if err != nil || json.Unmarshal(raw, &in) != nil {
+				return nil
+			}
+		}
+		var out []string
+		for _, s := range []string{in.Config.Prefix4, in.Config.Prefix6} {
+			if p, err := netip.ParsePrefix(s); err == nil {
+				out = append(out, p.Masked().String())
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 // PlanAction implements reconcile.ActionPlanner for the mesh network.

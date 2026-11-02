@@ -256,6 +256,9 @@ type MeshStatus struct {
 	Online    int                      `json:"online,omitempty" doc:"How many devices were online when last checked"`
 	CheckedAt time.Time                `json:"checkedAt,omitzero" doc:"When the devices were last counted"`
 	Manual    []capabilities.DNSRecord `json:"manual,omitempty" doc:"DNS records to make where the host's zone is hosted, when this server serves none for it"`
+	// Prefixes are what Headscale was last configured with, which hooks
+	// at system.headscale.config may have changed from the spec's.
+	Prefixes []string `json:"prefixes,omitempty" doc:"The networks Headscale gives devices their addresses in, as its configuration was last written, with what hooks changed"`
 }
 
 // Mesh is the home.mesh kind.

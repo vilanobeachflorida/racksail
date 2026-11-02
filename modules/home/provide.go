@@ -175,8 +175,15 @@ func (p *vpnProvider) Networks(ctx context.Context, rd store.Reader) ([]capabili
 		return nil, err
 	}
 	if mesh != nil {
+		// Hooks may change the networks Headscale gives addresses in, so
+		// they are those it was last configured with, and the spec's until
+		// it was.
+		nets := mesh.Status.Prefixes
+		if len(nets) == 0 {
+			nets = []string{mesh.Spec.Prefix4, mesh.Spec.Prefix6}
+		}
 		var prefixes []netip.Prefix
-		for _, s := range []string{mesh.Spec.Prefix4, mesh.Spec.Prefix6} {
+		for _, s := range nets {
 			if p, err := netip.ParsePrefix(s); err == nil {
 				prefixes = append(prefixes, p.Masked())
 			}

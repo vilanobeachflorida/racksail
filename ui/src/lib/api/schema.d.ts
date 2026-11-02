@@ -16243,6 +16243,8 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The networks Headscale gives devices their addresses in, as its configuration was last written, with what hooks changed */
+            prefixes?: string[] | null;
             /** @description Where devices reach it, which Tailscale's --login-server takes */
             url?: string;
             /**

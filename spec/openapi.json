@@ -10616,6 +10616,16 @@
             ],
             "type": "string"
           },
+          "prefixes": {
+            "description": "The networks Headscale gives devices their addresses in, as its configuration was last written, with what hooks changed",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "url": {
             "description": "Where devices reach it, which Tailscale's --login-server takes",
             "type": "string"

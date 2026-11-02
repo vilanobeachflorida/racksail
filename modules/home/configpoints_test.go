@@ -3,6 +3,7 @@ package home
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ func TestHooksPatchTheGeneratedConfiguration(t *testing.T) {
 	register(headscalePoint, func(doc map[string]any) { doc["magicDns"], doc["expiryDays"] = false, 30 })
 	register(headscalePoint, func(doc map[string]any) { doc["host"] = "elsewhere.example.com" })
 	register(headscalePoint, func(doc map[string]any) { doc["prefix4"] = "10.0.0.0/8" })
+	register(headscalePoint, func(doc map[string]any) { doc["prefix4"] = "100.100.0.0/16" })
 	eachUPS := func(set func(u map[string]any)) func(doc map[string]any) {
 		return func(doc map[string]any) {
 			for _, u := range doc["ups"].([]any) {
@@ -49,10 +51,17 @@ func TestHooksPatchTheGeneratedConfiguration(t *testing.T) {
 		create(t, Mesh.Name(), mesh, MeshSpec{Host: "mesh.example.com"}, nil),
 	)
 	conf := te.readFile(t, headscaleConfig)
-	for _, want := range []string{`server_url: "https://mesh.example.com"`, "magic_dns: false", `expiry: "720h"`, `v4: "100.64.0.0/10"`} {
+	for _, want := range []string{`server_url: "https://mesh.example.com"`, "magic_dns: false", `expiry: "720h"`, `v4: "100.100.0.0/16"`} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("config.yaml lacks %q:\n%s", want, conf)
 		}
+	}
+	// Other services hear of the networks Headscale gives addresses in,
+	// as the hooks left them.
+	nets, err := (&vpnProvider{m: te.m}).Networks(context.Background(), te.Store)
+	if err != nil || len(nets) != 1 || len(nets[0].Prefixes) != 2 ||
+		nets[0].Prefixes[0] != netip.MustParsePrefix("100.100.0.0/16") || nets[0].Prefixes[1] != netip.MustParsePrefix("fd7a:115c:a1e0::/48") {
+		t.Errorf("home.vpn says %+v, %v", nets, err)
 	}
 	sched := te.readFile(t, nutDir+"/"+upsschedConf)
 	if !strings.Contains(sched, "START-TIMER rack.deadline 120") {
@@ -74,7 +83,7 @@ func TestHooksPatchTheGeneratedConfiguration(t *testing.T) {
 
 	// A patch that changes which UPSes NUT watches stops the change.
 	register(nutPoint, func(doc map[string]any) { doc["ups"] = []any{} })
-	_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+	_, err = te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
 		create(t, UPS.Name(), "", UPSSpec{Name: "spare", Connection: "usb"}, nil),
 	}})
 	if err == nil || !strings.Contains(err.Error(), "which UPSes NUT watches") {
