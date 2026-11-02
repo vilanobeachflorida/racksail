@@ -59,7 +59,7 @@ type NotificationPreferences struct {
 	Email bool `json:"email" doc:"Send notifications to my email address"`
 	// Events are the event types wanted, as patterns; DefaultEvents when
 	// empty.
-	Events []string `json:"events,omitempty" maxItems:"64" doc:"Event types to send, as patterns such as *.failed; failures, security events, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty"`
+	Events []string `json:"events,omitempty" maxItems:"64" doc:"Event types to send, as patterns such as *.failed; failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules when empty"`
 	// MinSeverity leaves out events less urgent than it; warning when
 	// empty.
 	MinSeverity events.Severity `json:"minSeverity,omitempty" enum:"info,notice,warning,error,critical" doc:"Only send events at least this urgent; warning when empty"`
@@ -76,9 +76,9 @@ type MyPreferences struct {
 }
 
 // DefaultEvents are what people hear about until they choose: failures,
-// security events, safe mode, hooks switched off, Racksail's updates and
-// reboots the server schedules for itself.
-var DefaultEvents = []string{"*.failed", "security.*", "core.safe_mode.*", "core.hook.disabled", "core.update.*", "core.reboot.scheduled"}
+// security events, alerts that fire, safe mode, hooks switched off,
+// Racksail's updates and reboots the server schedules for itself.
+var DefaultEvents = []string{"*.failed", "security.*", "monitoring.alert.fired", "core.safe_mode.*", "core.hook.disabled", "core.update.*", "core.reboot.scheduled"}
 
 // DirectoryFunc lets a function find people, such as one that reads the
 // panel's users.
