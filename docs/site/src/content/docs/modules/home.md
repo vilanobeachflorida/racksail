@@ -65,7 +65,7 @@ A machine to wake is its network card's hardware address, with the SecureOn pass
 
 ## Dynamic DNS
 
-A dynamic DNS name keeps pointing at the address the internet sees this server at. Every few minutes, five unless set, Racksail asks an address echo service, icanhazip.com or ipify, for the server's IPv4 address, its IPv6 address or both, and points the name at it when it changed. **Check now** checks at once.
+A dynamic DNS name keeps pointing at the address the internet sees this server at. Every few minutes, five unless set, Racksail asks an address echo service, icanhazip.com or ipify, for the server's IPv4 address, its IPv6 address or both, and points the name at it when it changed. **Check now** checks at once. Racksail asks the echo services only for the names you keep current: until there is one, the overview finds the address the internet sees when you ask it to.
 
 Where the name is kept:
 

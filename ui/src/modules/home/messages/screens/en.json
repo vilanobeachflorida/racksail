@@ -28,6 +28,8 @@
   "home.overview.address": "The internet sees this server at {address}.",
   "home.overview.addressCgnat": "The internet sees this server at {address}, behind the carrier's own NAT, so nothing outside can reach it there.",
   "home.overview.noNames": "No name is kept current yet.",
+  "home.overview.findAddress": "Find the address the internet sees",
+  "home.overview.noAddress": "The address the internet sees couldn't be found: {reason}",
   "home.overview.pointsAt": "Points at {address}, changed {when}",
   "home.overview.checking": "Waiting for its first check",
   "home.overview.sensors": "Sensors",

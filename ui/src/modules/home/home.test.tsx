@@ -937,6 +937,7 @@ describe("app sign-in", () => {
 
 describe("the module's first screen", () => {
   it("shows each feature with what to set up next", async () => {
+    const lookup = vi.fn(() => json({ ipv4: { address: "203.0.113.10" }, ipv6: {} }));
     const api = fakeApi({
       "GET /api/v1/kinds": () => json({ kinds }),
       "GET /api/v1/home/ups": () =>
@@ -969,18 +970,63 @@ describe("the module's first screen", () => {
       "GET /api/v1/home/oidc-clients": () => json({ items: [] }),
       "GET /api/v1/home/sensor-readings": () =>
         json({ setUp: false, installed: false, readings: [], alerting: [] }),
-      "GET /api/v1/home/public-address": () =>
-        json({ ipv4: { address: "203.0.113.10" }, ipv6: {} }),
+      "GET /api/v1/home/public-address": lookup,
     });
     renderPart(Overview, {}, api, undefined, shellOnly);
     expect(await screen.findByText("rack")).toBeInTheDocument();
     expect(await screen.findByText("On line power, battery at 100%")).toBeInTheDocument();
     expect(screen.getByText("1 of 1 peer connected")).toBeInTheDocument();
     expect(screen.getByText("Desktop")).toBeInTheDocument();
+    expect(await screen.findByText("No name is kept current yet.")).toBeInTheDocument();
+
+    // An outside service tells the address the internet sees, so with no
+    // name to keep current it's asked only when the person wants to know.
+    expect(lookup).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Find the address the internet sees" }),
+    );
     expect(
       await screen.findByText("The internet sees this server at 203.0.113.10."),
     ).toBeInTheDocument();
-    expect(screen.getByText("No name is kept current yet.")).toBeInTheDocument();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", { name: "Find the address the internet sees" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("finds the address the internet sees once a name is kept current", async () => {
+    const lookup = vi.fn(() => json({ ipv4: { address: "203.0.113.10" }, ipv6: {} }));
+    const none = () => json({ items: [] });
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/ups": none,
+      "GET /api/v1/home/vpns": none,
+      "GET /api/v1/home/vpn-peers": none,
+      "GET /api/v1/home/meshes": none,
+      "GET /api/v1/home/wake-devices": none,
+      "GET /api/v1/home/sso-apps": none,
+      "GET /api/v1/home/oidc-clients": none,
+      "GET /api/v1/home/sensor-readings": () =>
+        json({ setUp: false, installed: false, readings: [], alerting: [] }),
+      "GET /api/v1/home/dynamic-dns": () =>
+        json({
+          items: [
+            resource(
+              "ddns_01",
+              "home.dynamic_dns",
+              { name: "home.example.org", addresses: "both" },
+              { phase: "ready", ipv4: "203.0.113.10", ipv6: "2001:db8::10" },
+            ),
+          ],
+        }),
+      "GET /api/v1/home/public-address": lookup,
+    });
+    renderPart(Overview, {}, api, undefined, shellOnly);
+    expect(
+      await screen.findByText("The internet sees this server at 203.0.113.10."),
+    ).toBeInTheDocument();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Points at 203\.0\.113\.10, 2001:db8::10/)).toBeInTheDocument();
   });
 });
 

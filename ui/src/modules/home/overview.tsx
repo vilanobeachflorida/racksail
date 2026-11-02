@@ -9,7 +9,7 @@ import {
   Shield,
   Thermometer,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { runAction } from "@/app/screens/resources/api";
@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
+import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
 import {
   type AppSpec,
@@ -223,12 +224,18 @@ function NetworkSection({
   );
 }
 
-/** The dynamic DNS names and the address the internet sees. */
+/**
+ * The dynamic DNS names and the address the internet sees, which the panel
+ * finds by asking an outside echo service: it does once a name is kept
+ * current, or when the person asks, never just because the page opened.
+ */
 function NamesSection({ items, pending }: { items: Resource[]; pending: boolean }) {
   const intl = useIntl();
   const format = useFormat();
   const allowed = usePermission();
-  const address = usePublicAddress(allowed("home.dynamic_dns.read"));
+  const [asked, setAsked] = useState(false);
+  const mayRead = allowed("home.dynamic_dns.read");
+  const address = usePublicAddress(mayRead && (asked || items.length > 0));
   const v4 = address.data?.ipv4;
   return (
     <Section
@@ -250,13 +257,36 @@ function NamesSection({ items, pending }: { items: Resource[]; pending: boolean 
           )}
         </p>
       ) : null}
+      {asked && (address.isError || (v4 && !v4.address)) ? (
+        <p className="text-muted-foreground">
+          {intl.formatMessage(m("home.overview.noAddress"), {
+            reason: address.isError
+              ? errorMessage(intl, address.error)
+              : (v4?.error ?? intl.formatMessage(m("home.address.none"))),
+          })}
+        </p>
+      ) : null}
       {pending ? <Skeleton className="h-10 w-full" /> : null}
       {!pending && items.length === 0 ? (
         <p className="text-muted-foreground">{intl.formatMessage(m("home.overview.noNames"))}</p>
       ) : null}
+      {mayRead && !pending && items.length === 0 && !v4?.address ? (
+        <Button
+          variant="link"
+          size="sm"
+          className="self-start"
+          busy={address.isFetching}
+          onClick={() => (asked ? void address.refetch() : setAsked(true))}
+        >
+          {intl.formatMessage(m("home.overview.findAddress"))}
+        </Button>
+      ) : null}
       {items.map((r) => {
         const { spec, status } = partsOf<NameSpec, NameStatus>(r);
-        const at = [status.ipv4, status.ipv6].filter(Boolean).join(", ");
+        const at = intl.formatList(
+          [status.ipv4, status.ipv6].filter((a): a is string => Boolean(a)),
+          { type: "unit" },
+        );
         return (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2">
             <Link to={paths.name(r.id)} className="font-medium hover:underline">
