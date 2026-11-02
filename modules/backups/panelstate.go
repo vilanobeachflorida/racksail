@@ -30,8 +30,50 @@ import (
 // destination. Restoring the server puts them back and reseals the key
 // for the new machine.
 
-// panelStateFile is where the panel's state goes in the server's staging.
-const panelStateFile = "panel/state.tar.gz"
+// panelStateFile is where the panel's state goes in the server's staging,
+// and serverDataFile what the same backup holds of the server's own data.
+const (
+	panelStateFile = "panel/state.tar.gz"
+	serverDataFile = "panel/server.json"
+)
+
+// ServerData is what a backup of the server holds of the data that
+// belongs to the server rather than an account, beside the panel's state:
+// its resources' and the policy's further directories. The panel's state
+// was copied before the backup that holds it was taken, so it can't list
+// that backup; a restore of the server reads this instead.
+type ServerData struct {
+	Resources []PointResource `json:"resources,omitempty" maxItems:"100000" doc:"The server's resources whose data the backup holds"`
+	Paths     []string        `json:"paths,omitempty" maxItems:"64" doc:"The further directories the backup holds"`
+}
+
+// Validate checks what a backup says it holds before a restore relies on
+// it: resources by their IDs, their data in places restores reach, and
+// their dumps in the server's staging.
+func (d ServerData) Validate() error {
+	if len(d.Resources) > 100000 || len(d.Paths) > 64 {
+		return fmt.Errorf("a backup of the server holds at most 100000 resources and 64 further directories")
+	}
+	for _, r := range d.Resources {
+		if !r.ID.Valid() || r.Kind == "" || len(r.Kind) > 128 || !printable(r.Kind) || len(r.Title) > 256 || len(r.Paths) > 64 {
+			return fmt.Errorf("the resource %q isn't one a backup of the server holds", r.ID)
+		}
+		for _, p := range r.Paths {
+			if checkPlainPath(p) != nil {
+				return fmt.Errorf("%q isn't a path a resource's data is at", p)
+			}
+		}
+		if r.Dumps != "" && (checkPlainPath(r.Dumps) != nil || !underAny(r.Dumps, []string{stagingOf(store.ServerScope()) + "/dumps"})) {
+			return fmt.Errorf("%q isn't where the server's dumps are", r.Dumps)
+		}
+	}
+	for _, p := range d.Paths {
+		if checkPlainPath(p) != nil || !underAny(p, restoreRoots) {
+			return fmt.Errorf("%q isn't a directory a backup of the server takes", p)
+		}
+	}
+	return nil
+}
 
 // Names in the archive of the panel's state.
 const (
@@ -77,7 +119,7 @@ type livePanel struct {
 }
 
 // Save implements panelStater: the database is copied as it is at one
-// moment with VACUUM INTO, so writes during the copy don't tear it.
+// moment, so writes during the copy don't tear it.
 func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 	tmp, err := os.MkdirTemp(p.state, ".backup-")
 	if err != nil {
@@ -85,7 +127,7 @@ func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 	}
 	defer os.RemoveAll(tmp)
 	db := filepath.Join(tmp, stateDatabase)
-	if _, err := p.db.Exec(ctx, "VACUUM INTO ?", db); err != nil {
+	if err := p.db.CopyTo(ctx, db); err != nil {
 		return fmt.Errorf("copying the panel's database: %w", err)
 	}
 	gz := gzip.NewWriter(w)
@@ -147,8 +189,9 @@ func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 	return gz.Close()
 }
 
-// stagePanel puts a copy of the panel's state in the server's staging.
-func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir string) error {
+// stagePanel puts a copy of the panel's state in the server's staging,
+// and what the backup holds of the server's own data beside it.
+func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir string, data ServerData) error {
 	st := m.stater(svc)
 	if st == nil {
 		return nil
@@ -161,16 +204,24 @@ func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir stri
 	if _, err := agent.EnsureDir.Call(ctx, svc.Agent, agent.EnsureDirInput{Path: path.Dir(file), Mode: 0o700, Parents: true}, agent.CallOptions{}); err != nil {
 		return err
 	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	if _, err := agent.WriteFile.Call(ctx, svc.Agent, agent.WriteFileInput{Path: path.Join(dir, serverDataFile), Content: raw, Mode: 0o600}, agent.CallOptions{}); err != nil {
+		return err
+	}
 	pr, pw := io.Pipe()
 	go func() { pw.CloseWithError(st.Save(ctx, pw)) }()
-	err := streamer.Upload(ctx, agent.UploadInput{Path: file, Mode: 0o600}, pr)
+	err = streamer.Upload(ctx, agent.UploadInput{Path: file, Mode: 0o600}, pr)
 	pr.CloseWithError(err)
 	return err
 }
 
 // ServerRestoreMarker is what a server's restore leaves for the restored
 // panel, which finishes it once it starts: it puts each account's data
-// back from the backups of the same run.
+// back from the backups of the same run, and the server's own from the
+// backup of the server.
 type ServerRestoreMarker struct {
 	// Snapshot is the backup of the server the panel's state came from,
 	// at Destination, taken at Time.
@@ -180,10 +231,16 @@ type ServerRestoreMarker struct {
 	Time        time.Time `json:"time" doc:"When the backup was taken"`
 	// Started is when the restore began.
 	Started time.Time `json:"started" doc:"When the restore began"`
+	// Server is what the same backup holds of the server's own data.
+	Server ServerData `json:"server" doc:"What the backup holds of the data that belongs to the server rather than an account"`
 }
 
 // markerFile is where the marker is kept until the restored panel is done.
 const markerFile = WorkDir + "/server-restore.json"
+
+// markerMaxBytes is how large a marker can be: what the server holds of
+// its own is a list of its resources.
+const markerMaxBytes = 32 << 20
 
 // restoredState is where the panel's restored state is unpacked before it
 // takes the running state's place.
@@ -206,7 +263,7 @@ func (in PanelStateInput) Validate() error {
 	if !snapshotIDPattern.MatchString(in.Marker.Snapshot) || len(in.Marker.Location) > 1024 || !printable(in.Marker.Location) {
 		return fmt.Errorf("the restore's marker names no backup")
 	}
-	return nil
+	return in.Marker.Server.Validate()
 }
 
 // panelUnit is the panel's service, which a restore stops while the

@@ -2,6 +2,7 @@ package backups
 
 import (
 	"encoding/json"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -53,10 +54,9 @@ func TestSnapshotSchedule(t *testing.T) {
 	if len(points) != 2 {
 		t.Fatalf("the schedule keeps %d snapshots: %+v", len(points), points)
 	}
-	sch, err := Schedule.Get(ctx, te.Store, id)
-	if err != nil || sch.Status.Snapshots != 2 || sch.Status.Last.IsZero() {
-		t.Errorf("the schedule's status = %+v, %v", sch.Status, err)
-	}
+	statusOf(t, te, Schedule, id, "the schedule's snapshots in its status", func(st ScheduleStatus) bool {
+		return st.Snapshots == 2 && !st.Last.IsZero() && st.Next.After(st.Last)
+	})
 	p := points[0]
 	if p.Scope != scope || len(p.Mounts) == 0 {
 		t.Fatalf("the snapshot = %+v", p)
@@ -207,10 +207,9 @@ func TestCheckAndRestoreTest(t *testing.T) {
 			t.Errorf("the %s = %+v", tr.Kind, tr)
 		}
 	}
-	d, _ := Destination.Get(ctx, te.Store, dest.ID)
-	if d.Status.Check == nil || !d.Status.Check.Passed || d.Status.Test == nil || !d.Status.Test.Passed {
-		t.Errorf("the destination's status = %+v %+v", d.Status.Check, d.Status.Test)
-	}
+	statusOf(t, te, Destination, dest.ID, "the check and the test in the destination's status", func(st DestinationStatus) bool {
+		return st.Check != nil && st.Check.Passed && st.Test != nil && st.Test.Passed
+	})
 	items, err := te.m.inboxItems(ctx, inbox.Query{All: true, Now: te.clock()})
 	if err != nil {
 		t.Fatal(err)
@@ -233,13 +232,9 @@ func TestArchiveExportAndImport(t *testing.T) {
 	te.MustApply(t, changeset.Request{Title: "Archive acme", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: Archive.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, ArchiveSpec{Secrets: SecretsOmit}),
 	}}})
-	arc, err := Archive.Get(ctx, te.Store, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if arc.Status.State != StateDone || arc.Status.SizeBytes == 0 || len(arc.Status.SHA256) != 64 || arc.Status.Expires.IsZero() {
-		t.Fatalf("the archive's status = %+v", arc.Status)
-	}
+	statusOf(t, te, Archive, id, "the archive in its status", func(st ArchiveStatus) bool {
+		return st.State == StateDone && st.SizeBytes > 0 && len(st.SHA256) == 64 && !st.Expires.IsZero()
+	})
 	if !te.exists(archiveFile(id)) {
 		t.Fatal("the archive's file isn't there")
 	}
@@ -274,6 +269,8 @@ func TestArchiveExportAndImport(t *testing.T) {
 
 // Replication sends the subvolumes that hold an account's data to a
 // standby server of the cluster, and only what changed after the first.
+// Deleting it deletes the snapshot here the next copy would have been sent
+// from, and the copies the standby keeps.
 func TestReplication(t *testing.T) {
 	te := newEnv(t)
 	te.TurnOn(t, "cluster")
@@ -286,37 +283,62 @@ func TestReplication(t *testing.T) {
 		Spec: modulestest.JSON(t, ReplicationSpec{Name: "standby", To: srv, Target: Target{Accounts: []store.ID{scope.ID}}}),
 	}}})
 	te.actionJob(t, Replication.Name(), "replicate", id)
-	rp, err := Replication.Get(ctx, te.Store, id)
-	if err != nil || rp.Status.Last.IsZero() || len(rp.Status.Subvolumes) == 0 || rp.Status.Error != "" {
-		t.Fatalf("the replication = %+v, %v", rp.Status, err)
+	st := statusOf(t, te, Replication, id, "the first copy in the replication's status", func(st ReplicationStatus) bool {
+		return !st.Last.IsZero() && len(st.Subvolumes) > 0 && st.Error == "" && st.Sent > 0
+	})
+	firstCopies := st.Subvolumes
+	facts, _, err := factsOf[replicationFacts](ctx, te.m.records(), id)
+	if err != nil || !strings.HasPrefix(facts.Dir, ReplicasDir+"/") {
+		t.Fatalf("where the standby keeps the copies: %+v, %v", facts, err)
 	}
-	first := rp.Status.Sent
-	list, err := agent.ListDir.Call(ctx, standbyAgent, agent.PathInput{Path: ReplicasDir}, agent.CallOptions{})
-	if err != nil || len(list.Entries) == 0 {
-		t.Fatalf("the standby has %+v, %v", list, err)
+	copies := func() []string {
+		list, err := agent.ListDir.Call(ctx, standbyAgent, agent.PathInput{Path: facts.Dir}, agent.CallOptions{})
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for _, e := range list.Entries {
+			out = append(out, e.Path)
+		}
+		return out
 	}
-	firstCopies := rp.Status.Subvolumes
-	if first == 0 {
-		t.Error("the first copy sent nothing")
+	if len(copies()) != 1 {
+		t.Fatalf("the standby has %v", copies())
 	}
 	te.write(t, siteDir(slug, "blog"), map[string]string{"new.html": "new"})
 	te.advance(time.Hour)
 	te.actionJob(t, Replication.Name(), "replicate", id)
-	rp, _ = Replication.Get(ctx, te.Store, id)
-	if len(rp.Status.Subvolumes) != len(firstCopies) || rp.Status.Subvolumes[0].Copy == firstCopies[0].Copy {
-		t.Errorf("the second copy = %+v, after %+v", rp.Status.Subvolumes, firstCopies)
-	}
+	st = statusOf(t, te, Replication, id, "the second copy in the replication's status", func(st ReplicationStatus) bool {
+		return len(st.Subvolumes) == len(firstCopies) && st.Subvolumes[0].Copy != firstCopies[0].Copy
+	})
 	// Here only the newest snapshot of each subvolume stays, to send the
-	// next copy from; the standby keeps both copies.
+	// next copy from, and the first one's label goes with it; the standby
+	// keeps both copies.
 	for _, c := range firstCopies {
-		if te.exists(c.Copy) {
+		if te.exists(c.Copy) || te.exists(path.Dir(c.Copy)) {
 			t.Errorf("the snapshot %s the second copy was sent from stayed", c.Copy)
 		}
 	}
-	list, _ = agent.ListDir.Call(ctx, standbyAgent, agent.PathInput{Path: list.Entries[0].Path}, agent.CallOptions{})
-	if len(list.Entries) != 2 {
-		t.Errorf("the standby keeps %d copies", len(list.Entries))
+	if len(copies()) != 2 {
+		t.Errorf("the standby keeps %v", copies())
 	}
+
+	te.MustApply(t, changeset.Request{Title: "Stop replicating", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Replication.Name(), ID: id}}})
+	for _, c := range st.Subvolumes {
+		if te.exists(c.Copy) || te.exists(path.Dir(c.Copy)) {
+			t.Errorf("the snapshot %s stayed after its replication went", c.Copy)
+		}
+	}
+	if left := copies(); len(left) > 0 {
+		t.Errorf("the standby kept %v after the replication went", left)
+	}
+	if st, err := agent.StatPath.Call(ctx, standbyAgent, agent.PathInput{Path: facts.Dir}, agent.CallOptions{}); err != nil || st.Exists {
+		t.Errorf("the standby kept %s: %v", facts.Dir, err)
+	}
+	if _, ok, _ := factsOf[replicationFacts](ctx, te.m.records(), id); ok {
+		t.Error("the facts of a replication that went stayed")
+	}
+
 	// Without the cluster, a replication can't be planned.
 	te.SetAvailable(t, "cluster", false)
 	_, err = te.Submit(t, changeset.Request{Title: "Another", DryRun: true, Changes: []changeset.Change{{
@@ -325,6 +347,37 @@ func TestReplication(t *testing.T) {
 	}}})
 	if !ErrNoServers.Is(err) {
 		t.Errorf("a replication without the cluster: %v", err)
+	}
+}
+
+// Removing the module without its data deletes its replications, and with
+// them the snapshots they keep here and their copies on the standby.
+func TestRemovingTheModuleDeletesReplicas(t *testing.T) {
+	te := newEnv(t)
+	te.TurnOn(t, "cluster")
+	scope, _ := te.account(t)
+	te.site(t, scope, "blog", map[string]string{"index.html": "hello"})
+	srv, standbyAgent := te.standby(t, "web2")
+	id := store.NewID(Replication.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Replicate", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Replication.Name(), ID: id, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, ReplicationSpec{Name: "standby", To: srv, Target: Target{Accounts: []store.ID{scope.ID}}}),
+	}}})
+	te.actionJob(t, Replication.Name(), "replicate", id)
+	st := statusOf(t, te, Replication, id, "the copy in the replication's status", func(st ReplicationStatus) bool { return len(st.Subvolumes) > 0 })
+	te.Remove(t, "backups", false)
+	for _, c := range st.Subvolumes {
+		if te.exists(c.Copy) {
+			t.Errorf("the snapshot %s stayed after the module went", c.Copy)
+		}
+	}
+	list, err := agent.ListDir.Call(ctx, standbyAgent, agent.PathInput{Path: ReplicasDir}, agent.CallOptions{})
+	if err == nil {
+		for _, e := range list.Entries {
+			if inner, err := agent.ListDir.Call(ctx, standbyAgent, agent.PathInput{Path: e.Path}, agent.CallOptions{}); err == nil && len(inner.Entries) > 0 {
+				t.Errorf("the standby kept %v after the module went", inner.Entries)
+			}
+		}
 	}
 }
 

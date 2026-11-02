@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Replication keeps a standby server's copy of this server's subvolumes:
@@ -61,8 +63,11 @@ func standby(ctx context.Context, servers capabilities.ClusterServers, rd store.
 	return capabilities.ClusterServer{}, ErrNoStandby.New("server", string(id))
 }
 
-// replicaDir is where a standby keeps the copies from a server.
-func replicaDir(from string) string { return ReplicasDir + "/" + from }
+// replicaDir is where a standby keeps a replication's copies from a
+// server, one directory per copy.
+func replicaDir(from string, replication store.ID) string {
+	return ReplicasDir + "/" + from + "/" + idPart(replication)
+}
 
 // runReplicate makes one copy to a standby.
 func (m *Module) runReplicate(ctx context.Context, job *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
@@ -83,20 +88,20 @@ func (m *Module) runReplicate(ctx context.Context, job *jobs.Job, raw json.RawMe
 		return nil, err
 	}
 	defer release()
+	started := m.clock()
 	sent, states, err := m.replicate(ctx, svc, rp, r)
 	now := m.clock()
 	ev := ReplicaEvent{Replication: rp.Spec.Name, Sent: sent}
 	if err != nil {
 		msg := i18n.From(err).Message
 		ev.Message = msg
-		_ = updateStatus(context.WithoutCancel(ctx), svc.Store, rp.ID, Replication, func(st *ReplicationStatus) { st.Error = msg })
+		found(ctx, m, rp.ID, func(f *replicationFacts) { f.Error, f.Tried = msg, started })
 		publish(context.WithoutCancel(ctx), svc, events.Event{Type: EventReplicaFailed, Severity: events.SeverityError, Subject: rp.ID, Kind: Replication.Name(),
 			Scope: rp.Scope, Actor: job.Actor, Message: "The copy of " + rp.Spec.Name + " to its standby failed: " + msg}, ev)
 		return nil, err
 	}
-	_ = updateStatus(ctx, svc.Store, rp.ID, Replication, func(st *ReplicationStatus) {
-		st.Last, st.Sent, st.Error, st.Subvolumes = now, sent, "", states
-		st.Next = nextEvery(string(rp.ID), rp.Spec.Every, now, now)
+	found(ctx, m, rp.ID, func(f *replicationFacts) {
+		f.Last, f.Tried, f.Sent, f.Error, f.Subvolumes = now, started, sent, "", states
 	})
 	publish(ctx, svc, events.Event{Type: EventReplicaSent, Severity: events.SeverityInfo, Subject: rp.ID, Kind: Replication.Name(), Scope: rp.Scope,
 		Actor: job.Actor, Message: "A copy of " + rp.Spec.Name + " went to its standby."}, ev)
@@ -112,9 +117,7 @@ func (m *Module) replicateEnded(ctx context.Context, job *jobs.Job) {
 	if json.Unmarshal(job.Args, &args) != nil {
 		return
 	}
-	if svc := m.services(); svc != nil {
-		_ = updateStatus(ctx, svc.Store, args.Replication, Replication, func(st *ReplicationStatus) { st.Error = "The copy was canceled before it started." })
-	}
+	found(ctx, m, args.Replication, func(f *replicationFacts) { f.Error = "The copy was canceled before it started." })
 }
 
 // replicate sends what changed since the last copy of each subvolume to
@@ -145,6 +148,10 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	if err != nil {
 		return 0, nil, err
 	}
+	prev, _, err := factsOf[replicationFacts](ctx, m.records(), rp.ID)
+	if err != nil {
+		return 0, nil, err
+	}
 	var paths []string
 	for _, w := range work {
 		paths = append(paths, w.allPaths(false)...)
@@ -161,12 +168,27 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	if err != nil {
 		return 0, nil, err
 	}
-	snaps.Snapshots = slices.DeleteFunc(snaps.Snapshots, func(s agent.Snapshot) bool { return agent.CheckRead(s.Path) != nil })
+	// Snapshots of the system's own subvolumes can't be sent, so they go
+	// at once rather than pin what the system holds.
+	var sealed []agent.Snapshot
+	snaps.Snapshots = slices.DeleteFunc(snaps.Snapshots, func(s agent.Snapshot) bool {
+		if agent.CheckRead(s.Path) != nil {
+			sealed = append(sealed, s)
+			return true
+		}
+		return false
+	})
+	dropSnapshots(ctx, svc.Agent, sealed, rp.ID)
 	if len(snaps.Snapshots) == 0 {
 		return 0, nil, ErrNothing.New("what", "replication")
 	}
-	host := hostnameOf(ctx, svc)
-	dest := replicaDir(host) + "/" + stamp
+	base := prev.Dir
+	if base == "" {
+		base = replicaDir(hostnameOf(ctx, svc), rp.ID)
+	}
+	// Until the standby has the copy, it is where the next copy goes from.
+	found(ctx, m, rp.ID, func(f *replicationFacts) { f.Dir = base })
+	dest := base + "/" + stamp
 	if _, err := agent.EnsureDir.Call(ctx, remote, agent.EnsureDirInput{Path: dest, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: rp.ID}); err != nil {
 		return 0, nil, err
 	}
@@ -176,13 +198,13 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	for i, s := range snaps.Snapshots {
 		r.Progress(int64(i), int64(len(snaps.Snapshots)), "Sending "+s.Source)
 		parent := ""
-		for _, prev := range rp.Status.Subvolumes {
-			if prev.Source == s.Source && prev.Copy != "" {
-				parent = prev.Copy
+		for _, p := range prev.Subvolumes {
+			if p.Source == s.Source && p.Copy != "" {
+				parent = p.Copy
 			}
 		}
 		if parent != "" {
-			if _, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: parent}, agent.CallOptions{}); err != nil {
+			if st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: parent}, agent.CallOptions{}); err != nil || !st.Exists {
 				parent = ""
 			}
 		}
@@ -194,7 +216,10 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 		err := to.ReceiveSnapshot(ctx, dest, counted)
 		pr.CloseWithError(err)
 		if err != nil {
-			_, _ = agent.DeleteSubvolume.Call(context.WithoutCancel(ctx), svc.Agent, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{})
+			// The copy goes, here and what the standby received of it;
+			// the last copy's snapshots stay to send the next from.
+			dropSnapshots(context.WithoutCancel(ctx), svc.Agent, snaps.Snapshots, rp.ID)
+			_ = dropCopy(context.WithoutCancel(ctx), remote, dest, rp.ID)
 			return sent, nil, err
 		}
 		sent += counted.n
@@ -203,25 +228,56 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	r.Progress(1, 3, "Deleting what the next copy no longer needs")
 	// Here only the newest snapshot of each subvolume stays, to send the
 	// next copy from.
-	for _, prev := range rp.Status.Subvolumes {
-		if prev.Copy != "" && !slices.ContainsFunc(states, func(st ReplicaState) bool { return st.Copy == prev.Copy }) {
-			_, _ = agent.DeleteSubvolume.Call(ctx, svc.Agent, agent.SubvolumeInput{Path: prev.Copy}, agent.CallOptions{Owner: rp.ID})
+	var old []agent.Snapshot
+	for _, p := range prev.Subvolumes {
+		if p.Copy != "" && !slices.ContainsFunc(states, func(st ReplicaState) bool { return st.Copy == p.Copy }) {
+			old = append(old, agent.Snapshot{Source: p.Source, Path: p.Copy})
 		}
 	}
+	dropSnapshots(ctx, svc.Agent, old, rp.ID)
 	r.Progress(2, 3, "Keeping as many copies on the standby as the replication says")
-	if err := pruneReplicas(ctx, remote, replicaDir(host), rp.Spec.Keep, rp.ID); err != nil {
+	keep := rp.Spec.Keep
+	if keep <= 0 {
+		keep = 3
+	}
+	if err := pruneReplicas(ctx, remote, base, keep, rp.ID); err != nil {
 		return sent, states, err
 	}
 	r.Progress(3, 3, "Done")
 	return sent, states, nil
 }
 
-// pruneReplicas deletes the oldest copies on a standby past keep.
-func pruneReplicas(ctx context.Context, remote agent.Client, dir string, keep int, owner store.ID) error {
-	if keep <= 0 {
-		keep = 3
+// dropSnapshots deletes snapshots and then the directories of their labels
+// once those are empty. A snapshot that can't be deleted only costs space
+// until the next try.
+func dropSnapshots(ctx context.Context, client agent.Client, snaps []agent.Snapshot, owner store.ID) {
+	var dirs []string
+	for _, s := range snaps {
+		if _, err := agent.DeleteSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{Owner: owner}); err != nil {
+			continue
+		}
+		if dir := path.Dir(s.Path); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
 	}
+	removeEmpty(ctx, client, dirs, owner)
+}
+
+// removeEmpty removes the directories that are empty, such as those of
+// snapshots' labels once their snapshots are gone, and leaves the others.
+func removeEmpty(ctx context.Context, client agent.Client, dirs []string, owner store.ID) {
+	for _, dir := range dirs {
+		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir}, agent.CallOptions{Owner: owner})
+	}
+}
+
+// pruneReplicas deletes the oldest copies on a standby past keep, every
+// copy and the directory that held them when keep is zero.
+func pruneReplicas(ctx context.Context, remote agent.Client, dir string, keep int, owner store.ID) error {
 	list, err := agent.ListDir.Call(ctx, remote, agent.PathInput{Path: dir}, agent.CallOptions{Owner: owner})
+	if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -233,22 +289,64 @@ func pruneReplicas(ctx context.Context, remote agent.Client, dir string, keep in
 	}
 	sort.Strings(runs)
 	for len(runs) > keep {
-		old := runs[0]
-		runs = runs[1:]
-		subs, err := agent.ListDir.Call(ctx, remote, agent.PathInput{Path: old}, agent.CallOptions{Owner: owner})
-		if err != nil {
+		if err := dropCopy(ctx, remote, runs[0], owner); err != nil {
 			return err
 		}
-		for _, s := range subs.Entries {
-			if _, err := agent.DeleteSubvolume.Call(ctx, remote, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{Owner: owner}); err != nil {
-				return err
-			}
+		runs = runs[1:]
+	}
+	if keep == 0 {
+		_, err := agent.RemovePath.Call(ctx, remote, agent.RemovePathInput{Path: dir, Recursive: true}, agent.CallOptions{Owner: owner})
+		return err
+	}
+	return nil
+}
+
+// dropCopy deletes one copy on a standby: the subvolumes it received, and
+// its directory.
+func dropCopy(ctx context.Context, remote agent.Client, dir string, owner store.ID) error {
+	subs, err := agent.ListDir.Call(ctx, remote, agent.PathInput{Path: dir}, agent.CallOptions{Owner: owner})
+	if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, s := range subs.Entries {
+		if !s.IsDir() {
+			continue
 		}
-		if _, err := agent.RemovePath.Call(ctx, remote, agent.RemovePathInput{Path: old, Recursive: true}, agent.CallOptions{Owner: owner}); err != nil {
+		if _, err := agent.DeleteSubvolume.Call(ctx, remote, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{Owner: owner}); err != nil {
 			return err
 		}
 	}
-	return nil
+	_, err = agent.RemovePath.Call(ctx, remote, agent.RemovePathInput{Path: dir, Recursive: true}, agent.CallOptions{Owner: owner})
+	return err
+}
+
+// dropReplicas deletes a replication's copies on its standby. A standby
+// that left the cluster, or a cluster that can't be reached any more,
+// keeps them: nothing here reaches them, and its own people decide.
+func (m *Module) dropReplicas(ctx context.Context, svc *modules.Services, rp *store.Object[ReplicationSpec, ReplicationStatus]) error {
+	f, _, err := factsOf[replicationFacts](ctx, m.records(), rp.ID)
+	if err != nil || f.Dir == "" {
+		return err
+	}
+	servers, err := capabilities.Servers.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	target, err := standby(ctx, servers, svc.Store, rp.Spec.To)
+	if ErrNoStandby.Is(err) || ErrSameServer.Is(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	remote, err := servers.Agent(ctx, target.ID)
+	if err != nil {
+		return err
+	}
+	return pruneReplicas(ctx, remote, f.Dir, 0, rp.ID)
 }
 
 // throttled reads from r at most limit bytes a second; without a limit

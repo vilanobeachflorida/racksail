@@ -104,7 +104,7 @@ func (m *Module) runBackup(ctx context.Context, job *jobs.Job, raw json.RawMessa
 	if err := m.records().PutRun(ctx, rec); err != nil {
 		return nil, err
 	}
-	m.policyRunning(ctx, svc, pol.ID, job.ID, rec)
+	m.policyRunning(ctx, pol.ID, job.ID, rec)
 	out, err := m.backup(ctx, svc, pol, args, &rec, job, r)
 	rec.Finished = m.clock()
 	if err != nil {
@@ -116,7 +116,7 @@ func (m *Module) runBackup(ctx context.Context, job *jobs.Job, raw json.RawMessa
 	if perr := m.records().PutRun(context.WithoutCancel(ctx), rec); perr != nil && svc.Log != nil {
 		svc.Log.Error("recording a backup", "run", rec.ID, "error", perr)
 	}
-	m.policyFinished(context.WithoutCancel(ctx), svc, pol.ID, rec)
+	m.policyFinished(ctx, pol.ID, rec)
 	m.publishRun(context.WithoutCancel(ctx), svc, pol, rec, job.Actor)
 	data := RunHookData{Run: rec.ID, Policy: pol.ID, Name: pol.Spec.Name, Frequency: rec.Frequency, Manual: rec.Manual, Scopes: rec.Scopes, Destinations: pol.Spec.Destinations, Record: &rec}
 	if svc.Hooks != nil {
@@ -157,7 +157,7 @@ func (m *Module) backupEnded(ctx context.Context, job *jobs.Job) {
 		rec.Message = "The backup was canceled."
 	}
 	_ = m.records().PutRun(ctx, rec)
-	m.policyFinished(ctx, svc, args.Policy, rec)
+	m.policyFinished(ctx, args.Policy, rec)
 }
 
 // RunOutcome is what a backup job answers with.
@@ -240,6 +240,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		svc.Hooks.Notify(ctx, pointRunBefore, job.Actor, hookData)
 	}
 	host := hostnameOf(ctx, svc)
+	own := m.ownDirs(ctx, svc)
 	total := int64(len(work) * len(dests))
 	step := int64(0)
 	// Scopes that turn out to hold nothing, such as the server's on a
@@ -284,7 +285,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 				continue
 			}
 			res, err := Backup.Call(ctx, svc.Agent, BackupInput{
-				Repo: d.Repo, Paths: paths, Exclude: w.excludes(pol.Spec.Target.Exclude), Tags: runTags(pol.ID, w.Scope), Host: host, Binds: binds,
+				Repo: d.Repo, Paths: paths, Exclude: append(w.excludes(pol.Spec.Target.Exclude), own...), Tags: runTags(pol.ID, w.Scope), Host: host, Binds: binds,
 			}, agent.CallOptions{Owner: pol.ID})
 			if err != nil {
 				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
@@ -331,7 +332,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		if err := m.records().DeletePoints(ctx, gone); err != nil {
 			return out, err
 		}
-		m.destinationBackedUp(ctx, svc, d.Object.ID)
+		m.destinationBackedUp(ctx, d.Object.ID)
 	}
 	for _, d := range dests {
 		switch {
@@ -557,7 +558,7 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, w scopeWork
 		}
 	}
 	if w.Panel && m.hasPanelState(svc) {
-		if err := m.stagePanel(ctx, svc, dir); err != nil {
+		if err := m.stagePanel(ctx, svc, dir, ServerData{Resources: w.points(true), Paths: w.Paths}); err != nil {
 			return nil, staged, fmt.Errorf("copying the panel's state: %w", err)
 		}
 		staged = true
@@ -624,8 +625,17 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, w scopeWork
 		return binds, staged, err
 	}
 	// Snapshots of the system's own subvolumes are kept from restic, which
-	// reads what is on them live instead.
-	binds = slices.DeleteFunc(binds, func(s agent.Snapshot) bool { return checkBinds([]agent.Snapshot{s}) != nil })
+	// reads what is on them live instead, so they go at once rather than
+	// pin what the system holds.
+	var sealed []agent.Snapshot
+	binds = slices.DeleteFunc(binds, func(s agent.Snapshot) bool {
+		if checkBinds([]agent.Snapshot{s}) != nil {
+			sealed = append(sealed, s)
+			return true
+		}
+		return false
+	})
+	dropSnapshots(context.WithoutCancel(ctx), svc.Agent, sealed, "")
 	return binds, staged, nil
 }
 
@@ -633,11 +643,8 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, w scopeWork
 // staging, which dumps make large.
 func (m *Module) cleanup(ctx context.Context, svc *modules.Services, w scopeWork, binds []agent.Snapshot) {
 	ctx = context.WithoutCancel(ctx)
-	var steps []agent.Step
-	for _, s := range binds {
-		steps = append(steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+s.Source, agent.SubvolumeInput{Path: s.Path}))
-	}
-	steps = append(steps, agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: stagingOf(w.Scope), Recursive: true}))
+	dropSnapshots(ctx, svc.Agent, binds, "")
+	steps := []agent.Step{agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: stagingOf(w.Scope), Recursive: true})}
 	if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil && svc.Log != nil {
 		svc.Log.Warn("cleaning up after a backup", "of", w.Slug, "error", err)
 	}
@@ -660,36 +667,33 @@ func hooksRegistry(svc *modules.Services) *hooks.Registry {
 	return svc.Hooks.Registry
 }
 
-// policyRunning marks a policy as backing up now.
-func (m *Module) policyRunning(ctx context.Context, svc *modules.Services, id, job store.ID, rec RunRecord) {
-	_ = updateStatus(ctx, svc.Store, id, Policy, func(st *PolicyStatus) {
-		st.Job = job
+// policyRunning records that a policy backs up now.
+func (m *Module) policyRunning(ctx context.Context, id, job store.ID, rec RunRecord) {
+	found(ctx, m, id, func(f *policyFacts) {
+		f.Job = job
 		sum := summary(rec)
-		st.Last = &sum
+		f.Last = &sum
 	})
 }
 
-// policyFinished records how a policy's backup went in its status.
-func (m *Module) policyFinished(ctx context.Context, svc *modules.Services, id store.ID, rec RunRecord) {
-	err := updateStatus(ctx, svc.Store, id, Policy, func(st *PolicyStatus) {
-		if st.Job == rec.Job {
-			st.Job = ""
+// policyFinished records how a policy's backup went.
+func (m *Module) policyFinished(ctx context.Context, id store.ID, rec RunRecord) {
+	found(ctx, m, id, func(f *policyFacts) {
+		if f.Job == rec.Job {
+			f.Job = ""
 		}
 		sum := summary(rec)
-		st.Last = &sum
+		f.Last = &sum
 		if rec.Outcome == OutcomeSucceeded {
-			st.LastSuccess = rec.Finished
+			f.LastSuccess = rec.Finished
 		}
 		if rec.Outcome != OutcomeHeld && !rec.Manual {
-			if st.Ran == nil {
-				st.Ran = map[string]time.Time{}
+			if f.Ran == nil {
+				f.Ran = map[string]time.Time{}
 			}
-			st.Ran[rec.Frequency] = rec.Started
+			f.Ran[rec.Frequency] = rec.Started
 		}
 	})
-	if err != nil && !store.ErrNotFound.Is(err) && svc.Log != nil {
-		svc.Log.Warn("recording how a backup went", "policy", id, "error", err)
-	}
 }
 
 func summary(rec RunRecord) RunSummary {
@@ -697,31 +701,9 @@ func summary(rec RunRecord) RunSummary {
 }
 
 // destinationBackedUp records when a backup last went to a destination.
-func (m *Module) destinationBackedUp(ctx context.Context, svc *modules.Services, id store.ID) {
+func (m *Module) destinationBackedUp(ctx context.Context, id store.ID) {
 	now := m.clock()
-	_ = updateStatus(ctx, svc.Store, id, Destination, func(st *DestinationStatus) { st.LastBackup = now })
-}
-
-// updateStatus changes a typed status in a transaction of its own, leaving
-// the rest as the reconciler last wrote it. Status writes never conflict
-// with changes of a resource's settings.
-func updateStatus[S, T any](ctx context.Context, st store.Store, id store.ID, kind *store.KindOf[S, T], fn func(*T)) error {
-	return st.Write(ctx, store.WriteMeta{Actor: "system:backups"}, func(tx store.Tx) error {
-		r, err := tx.Get(ctx, id)
-		if err != nil {
-			return err
-		}
-		obj, err := kind.Decode(r)
-		if err != nil {
-			return err
-		}
-		fn(&obj.Status)
-		raw, err := json.Marshal(obj.Status)
-		if err != nil {
-			return err
-		}
-		return tx.UpdateStatus(ctx, id, raw)
-	})
+	found(ctx, m, id, func(f *destinationFacts) { f.LastBackup = now })
 }
 
 // publishRun publishes how a backup went.

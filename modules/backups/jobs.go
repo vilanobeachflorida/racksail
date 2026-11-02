@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
@@ -44,7 +45,7 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		{Name: jobRestore, Timeout: 48 * time.Hour, Run: m.runRestore, Ended: m.restoreEnded},
 		{Name: jobArchive, Timeout: 24 * time.Hour, Run: m.runArchive, Ended: m.archiveEnded},
 		{Name: jobImport, Timeout: 24 * time.Hour, Run: m.runImport},
-		{Name: jobServerRestore, Timeout: 48 * time.Hour, Run: m.runServerRestore},
+		{Name: jobServerRestore, Timeout: 48 * time.Hour, Run: m.runServerRestore, Ended: m.serverRestoreEnded},
 	}
 	for _, t := range types {
 		if err := svc.Jobs.Handle(t); err != nil {
@@ -56,28 +57,42 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 }
 
 // acquire waits for one of the slots the module's settings allow for
-// work at once, and for the key, such as a destination, to be free of
+// work at once, and for the keys, such as a destination, to be free of
 // other work. release gives both back.
 func (m *Module) acquire(ctx context.Context, r jobs.Reporter, keys ...string) (release func(), err error) {
+	return m.wait(ctx, r, true, keys)
+}
+
+// hold waits only for the keys to be free, taking no slot: for work
+// someone waits for, such as a restore, which goes before backups and
+// checks rather than after them.
+func (m *Module) hold(ctx context.Context, r jobs.Reporter, keys ...string) (release func(), err error) {
+	return m.wait(ctx, r, false, keys)
+}
+
+func (m *Module) wait(ctx context.Context, r jobs.Reporter, slotted bool, keys []string) (release func(), err error) {
 	limit := m.settingsOf(ctx).Concurrency
 	waiting := false
 	for {
 		m.mu.Lock()
 		running := 0
 		for k, busy := range m.busy {
-			if busy && len(k) > 5 && k[:5] == "slot:" {
+			if busy && strings.HasPrefix(k, "slot:") {
 				running++
 			}
 		}
-		free := running < limit
+		free := !slotted || running < limit
 		for _, k := range keys {
 			if m.busy[k] {
 				free = false
 			}
 		}
 		if free {
-			slot := "slot:" + string(store.NewID("bkslot"))
-			m.busy[slot] = true
+			slot := ""
+			if slotted {
+				slot = "slot:" + string(store.NewID("bkslot"))
+				m.busy[slot] = true
+			}
 			for _, k := range keys {
 				m.busy[k] = true
 			}
@@ -85,7 +100,9 @@ func (m *Module) acquire(ctx context.Context, r jobs.Reporter, keys ...string) (
 			return func() {
 				m.mu.Lock()
 				defer m.mu.Unlock()
-				delete(m.busy, slot)
+				if slot != "" {
+					delete(m.busy, slot)
+				}
 				for _, k := range keys {
 					delete(m.busy, k)
 				}

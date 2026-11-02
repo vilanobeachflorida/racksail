@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -96,12 +95,10 @@ func TestBackUpAndRestore(t *testing.T) {
 		t.Error("the database's dump wasn't loaded")
 	}
 
-	got, err := Policy.Get(ctx, te.Store, pol.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Status.Last == nil || got.Status.Last.Outcome != OutcomeSucceeded || got.Status.LastSuccess.IsZero() {
-		t.Errorf("the policy's status = %+v", got.Status)
-	}
-	_ = time.Second
+	statusOf(t, te, Policy, pol.ID, "the policy's last backup in its status", func(st PolicyStatus) bool {
+		return st.Last != nil && st.Last.Outcome == OutcomeSucceeded && !st.LastSuccess.IsZero() && st.Job == ""
+	})
+	statusOf(t, te, Destination, dest.ID, "the destination's last backup in its status", func(st DestinationStatus) bool {
+		return !st.LastBackup.IsZero()
+	})
 }

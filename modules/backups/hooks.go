@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -36,11 +37,84 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			},
 		)
 	}
+	for _, op := range []string{"create", "update", "delete"} {
+		regs = append(regs, hooks.Registration{
+			Point: hooks.KindPoint(Destination.Name(), op, changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner, Label: "Backups",
+			Failure: hooks.Block, Deadline: 5 * time.Second,
+			OnModify: func(ctx context.Context, c *hooks.Context) error { return m.destinationVolumes(ctx, c, op) },
+		})
+	}
 	regs = append(regs, hooks.Registration{
 		Point: hooks.KindPattern("", "", string(changeset.StageApplied)), Kind: hooks.Observe, Owner: hookOwner, Label: "Backups",
-		OnObserve: m.recordChangeSnapshots,
+		OnObserve: func(ctx context.Context, c *hooks.Context) {
+			m.recordChangeSnapshots(ctx, c)
+			m.volumesMade(ctx, c)
+		},
 	})
 	return regs
+}
+
+// destinationVolumes adds to a destination's change the volume a local
+// destination on a storage pool keeps its repository in, with its quota,
+// and takes it back with the destination: its data stays on the pool, as
+// the storage module's kept volumes, since its backups may be all that is
+// left of something.
+func (m *Module) destinationVolumes(ctx context.Context, c *hooks.Context, op string) error {
+	svc := m.services()
+	rd, ok := store.ReaderFrom(ctx)
+	if svc == nil || !ok || c.ChangeSet == nil {
+		return nil
+	}
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		if op == "delete" {
+			alloc, err := capabilities.Storage.Get(svc.Capabilities)
+			if err != nil {
+				// Without the storage module nothing of a pool can be
+				// taken back; the volume and its data stay as they are.
+				continue
+			}
+			changes, err := alloc.Release(ctx, rd, ch.ID, true)
+			if err != nil {
+				return err
+			}
+			if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+				return err
+			}
+			continue
+		}
+		var spec DestinationSpec
+		if err := json.Unmarshal(ch.After, &spec); err != nil || !onPool(spec) {
+			continue
+		}
+		alloc, err := capabilities.Storage.Get(svc.Capabilities)
+		if err != nil {
+			return ErrStorageNeeded.New("reason", reasonOf(err))
+		}
+		plan, err := alloc.Allocate(ctx, rd, volumeRequest(ch.ID, ch.Scope, spec))
+		if err != nil {
+			return err
+		}
+		if err := capabilities.Contribute(c.ChangeSet, plan.Changes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// volumesMade has the destinations whose volumes a change set made or
+// changed reconciled again, as they wait for them to make their
+// repositories.
+func (m *Module) volumesMade(ctx context.Context, c *hooks.Context) {
+	if c.ChangeSet == nil {
+		return
+	}
+	prefix := Destination.Info().Prefix + "_"
+	for _, ch := range c.ChangeSet.Changes {
+		if owner := ch.Labels[capabilities.OwnerLabel]; strings.HasPrefix(owner, prefix) && ch.Kind != Destination.Name() {
+			m.refresh(store.ID(owner), "its volume on a storage pool was made")
+		}
+	}
 }
 
 // checkKeyCeremony refuses a backup key that doesn't come from the key

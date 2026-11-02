@@ -175,7 +175,19 @@ func checkTarget(ctx context.Context, field string, t Target, what string) []i18
 	if emptyTarget(t) {
 		return []i18n.FieldError{ErrNothing.New("what", what).At(field)}
 	}
-	if err := checkTargetPaths(t.Paths); err != nil {
+	var own []string
+	if rd, ok := store.ReaderFrom(ctx); ok && len(t.Paths) > 0 {
+		if dests, err := listAll(ctx, rd, Destination.Name(), nil); err == nil {
+			for _, res := range dests {
+				if d, err := Destination.Decode(res); err == nil && !d.Deleted() {
+					if dir := plainLocalDir(d.Spec); dir != "" {
+						own = append(own, dir)
+					}
+				}
+			}
+		}
+	}
+	if err := checkTargetPaths(t.Paths, own); err != nil {
 		fields = append(fields, i18n.From(err).At(field+".paths"))
 	}
 	if err := checkPatterns(t.Exclude); err != nil {
@@ -425,6 +437,11 @@ func validateReplication(ctx context.Context, obj, old *store.Object[Replication
 	}
 	if old != nil && old.Spec.Name != s.Name {
 		fields = append(fields, i18n.Field("spec.name", i18n.ErrImmutable))
+	}
+	// The standby keeps the copies it has; another standby takes a
+	// replication of its own.
+	if old != nil && old.Spec.To != s.To {
+		fields = append(fields, i18n.Field("spec.to", i18n.ErrImmutable))
 	}
 	if !s.To.Valid() {
 		fields = append(fields, bad("spec.to", "choose the server the copies go to"))

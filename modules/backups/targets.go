@@ -11,6 +11,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -233,9 +234,14 @@ func (r resolver) addScope(ctx context.Context, w *scopeWork) error {
 	return nil
 }
 
-// addResource adds a resource whose module says what data it holds.
+// addResource adds a resource whose module says what data it holds. What
+// was made for a destination, such as its volume on a storage pool, holds
+// backups, which backups never take.
 func (r resolver) addResource(ctx context.Context, w *scopeWork, res *store.Resource) error {
 	if r.data == nil || slices.ContainsFunc(w.Resources, func(x workResource) bool { return x.Resource.ID == res.ID }) {
+		return nil
+	}
+	if strings.HasPrefix(res.Labels[capabilities.OwnerLabel], Destination.Info().Prefix+"_") {
 		return nil
 	}
 	b, ok := r.data.Backup(res.Kind)
@@ -305,14 +311,51 @@ func titleOf(kinds *store.KindRegistry, res *store.Resource) string {
 }
 
 // checkTargetPaths checks the further paths of a target: under the
-// accounts' area or on the data disks, and never Racksail's own work.
-func checkTargetPaths(paths []string) error {
+// accounts' area or on the data disks, and never Racksail's own work nor
+// inside a repository, own being the local destinations' directories. A
+// path that holds a repository is taken without it.
+func checkTargetPaths(paths, own []string) error {
 	for _, p := range paths {
-		if checkPlainPath(p) != nil || !underAny(p, restoreRoots) || p == system.DataDisksDir || underAny(p, []string{LocalRepositories, ReplicasDir}) {
+		if checkPlainPath(p) != nil || !underAny(p, restoreRoots) || p == system.DataDisksDir || underAny(p, append([]string{LocalRepositories, ReplicasDir}, own...)) {
 			return ErrTargetPath.New("path", p)
 		}
 	}
 	return nil
+}
+
+// plainLocalDir is the directory of a local destination that isn't on a
+// storage pool, whose volume only the storage module knows; empty for
+// any other.
+func plainLocalDir(s DestinationSpec) string {
+	switch {
+	case s.Type != TypeLocal || onPool(s):
+		return ""
+	case s.Local != nil && s.Local.Path != "":
+		return s.Local.Path
+	}
+	return localRepository(s.Name)
+}
+
+// ownDirs are the directories this server's backups keep: where local
+// repositories and replicas go, and every local destination's, which
+// backups leave out of what they take.
+func (m *Module) ownDirs(ctx context.Context, svc *modules.Services) []string {
+	out := []string{LocalRepositories, ReplicasDir}
+	list, err := listAll(ctx, svc.Store, Destination.Name(), nil)
+	if err != nil {
+		return out
+	}
+	acc := access{rd: svc.Store, sec: svc.Secrets, hooks: hooksRegistry(svc), caps: svc.Capabilities}
+	for _, res := range list {
+		d, err := Destination.Decode(res)
+		if err != nil || d.Spec.Type != TypeLocal {
+			continue
+		}
+		if dir, err := acc.localDir(ctx, d); err == nil {
+			out = append(out, dir)
+		}
+	}
+	return dedupe(out)
 }
 
 // emptyTarget reports whether a target takes nothing.

@@ -382,7 +382,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	fail := func(err error) (any, error) {
 		msg := i18n.From(err).Message
 		ev.Message = msg
-		_ = updateStatus(ctx, svc.Store, sch.ID, Schedule, func(st *ScheduleStatus) { st.Error = msg })
+		found(ctx, m, sch.ID, func(f *scheduleFacts) { f.Error, f.Tried = msg, now })
 		publish(ctx, svc, events.Event{Type: EventSnapshotFailed, Severity: events.SeverityError, Subject: sch.ID, Kind: Schedule.Name(), Scope: sch.Scope,
 			Actor: job.Actor, Message: "The snapshot of " + sch.Spec.Name + " failed: " + msg}, ev)
 		return nil, err
@@ -434,8 +434,8 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	if err != nil {
 		return fail(err)
 	}
-	_ = updateStatus(ctx, svc.Store, sch.ID, Schedule, func(st *ScheduleStatus) {
-		st.Last, st.Error, st.Unprotected, st.Snapshots = now, "", res.Unprotected, len(kept)
+	found(ctx, m, sch.ID, func(f *scheduleFacts) {
+		f.Last, f.Tried, f.Error, f.Unprotected, f.Snapshots = now, now, "", res.Unprotected, len(kept)
 	})
 	publish(ctx, svc, events.Event{Type: EventSnapshotTaken, Severity: events.SeverityInfo, Subject: sch.ID, Kind: Schedule.Name(), Scope: sch.Scope,
 		Actor: job.Actor, Message: "Snapshots of " + sch.Spec.Name + " were taken."}, ev)
@@ -534,8 +534,20 @@ func (m *Module) dropLabel(ctx context.Context, svc *modules.Services, s labelSe
 		if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
 			return err
 		}
+		removeEmpty(ctx, svc.Agent, snapshotDirs(mounts), "")
 	}
 	return m.records().DeletePoints(ctx, ids)
+}
+
+// snapshotDirs are the directories of snapshots' labels.
+func snapshotDirs(snaps []agent.Snapshot) []string {
+	var dirs []string
+	for _, s := range snaps {
+		if dir := path.Dir(s.Path); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 // expirePoints deletes the snapshots taken on request whose time came,
@@ -563,6 +575,9 @@ func (m *Module) expirePoints(ctx context.Context, svc *modules.Services) error 
 		}
 		if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
 			return err
+		}
+		if p.Source != SourceChange {
+			removeEmpty(ctx, svc.Agent, snapshotDirs(p.Mounts), "")
 		}
 		if err := m.records().DeletePoints(ctx, []string{p.ID}); err != nil {
 			return err

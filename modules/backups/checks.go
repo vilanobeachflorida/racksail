@@ -183,11 +183,11 @@ func (m *Module) recordTest(ctx context.Context, svc *modules.Services, d *store
 		return err
 	}
 	sum := &TestSummary{At: t.Started, Passed: t.Passed, Message: t.Message}
-	_ = updateStatus(ctx, svc.Store, d.ID, Destination, func(st *DestinationStatus) {
+	found(ctx, m, d.ID, func(f *destinationFacts) {
 		if t.Kind == TestCheck {
-			st.Check = sum
+			f.Check = sum
 		} else {
-			st.Test = sum
+			f.Test = sum
 		}
 	})
 	e := events.Event{Subject: d.ID, Kind: Destination.Name(), Scope: d.Scope, Severity: events.SeverityInfo}
@@ -285,10 +285,10 @@ func (m *Module) runPrune(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	}
 	stats, err := RepositoryStats.Call(ctx, svc.Agent, RepoInput{Repo: repo}, agent.CallOptions{Owner: d.ID})
 	now := m.clock()
-	_ = updateStatus(ctx, svc.Store, d.ID, Destination, func(st *DestinationStatus) {
-		st.LastPrune = now
+	found(ctx, m, d.ID, func(f *destinationFacts) {
+		f.LastPrune = now
 		if err == nil {
-			st.SizeBytes, st.Snapshots, st.MeasuredAt = stats.SizeBytes, stats.Snapshots, now
+			f.SizeBytes, f.Snapshots, f.MeasuredAt = stats.SizeBytes, stats.Snapshots, now
 		}
 	})
 	r.Progress(int64(len(policies)+2), int64(len(policies)+2), "Done")

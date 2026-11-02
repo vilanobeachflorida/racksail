@@ -297,6 +297,11 @@ var InitRepository = agent.Register(agent.Def[RepoInput, RepositoryResult]{
 		res, err := readConfig(ctx, env, r)
 		switch {
 		case err == nil:
+			if !env.Check {
+				if err := markRepository(ctx, env, r); err != nil {
+					return RepositoryResult{}, err
+				}
+			}
 			return res, nil
 		case !ErrNoRepository.Is(err):
 			return RepositoryResult{}, err
@@ -309,11 +314,38 @@ var InitRepository = agent.Register(agent.Def[RepoInput, RepositoryResult]{
 		}); err != nil {
 			return RepositoryResult{}, err
 		}
+		if err := markRepository(ctx, env, r); err != nil {
+			return RepositoryResult{}, err
+		}
 		res, err = readConfig(ctx, env, r)
 		res.Result = agent.Changed(effect)
 		return res, err
 	},
 })
+
+// A repository on this server's disks holds a marker, so a backup of a
+// directory it is in leaves it out, whichever destination it belongs to,
+// and once its destination is gone too: backups never take backups.
+const (
+	repoMarker       = ".racksail-repository"
+	repoMarkerHeader = "Racksail backups repository"
+)
+
+// markRepository writes a local repository's marker, unless it is there.
+func markRepository(ctx context.Context, env *agent.Env, r Repo) error {
+	dir := r.LocalDir()
+	if dir == "" {
+		return nil
+	}
+	files, err := agent.Beneath(env, dir, false)
+	if err != nil {
+		return err
+	}
+	if _, err := files.Stat(ctx, dir+"/"+repoMarker); err == nil || !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	return files.WriteFile(ctx, dir+"/"+repoMarker, []byte(repoMarkerHeader+": restic keeps this server's backups here, and backups leave it out.\n"), 0o600, system.Owner{})
+}
 
 // BackupInput is what one backup takes to a repository.
 type BackupInput struct {
@@ -437,7 +469,14 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 				return BackupResult{}, err
 			}
 		}
-		args := []string{"backup", "--quiet", "--host=" + in.Host, "--exclude-caches", "--read-concurrency=2"}
+		args := []string{"backup", "--quiet", "--host=" + in.Host, "--exclude-caches", "--exclude-if-present=" + repoMarker + ":" + repoMarkerHeader, "--read-concurrency=2"}
+		// The backups' own directories are never backed up, whatever the
+		// paths given hold.
+		for _, own := range []string{LocalRepositories, ReplicasDir, in.Repo.LocalDir()} {
+			if own != "" {
+				args = append(args, "--exclude="+own)
+			}
+		}
 		for _, t := range in.Tags {
 			args = append(args, "--tag="+t)
 		}
@@ -802,6 +841,10 @@ func (in RestoreInput) Validate() error {
 	return nil
 }
 
+// restoreLockWait is how long a restore someone waits for waits for a
+// lock another run of restic holds on the repository, such as a prune's.
+const restoreLockWait = "6h"
+
 // RestoreResult is what a restore brought back.
 type RestoreResult struct {
 	agent.Result
@@ -837,7 +880,10 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 		}
 		priority := priorityIdle
 		if in.Foreground {
+			// Someone waits for it, so it waits out a prune's exclusive
+			// lock rather than failing at once.
 			priority = priorityRestore
+			args = append(args, "--retry-lock="+restoreLockWait)
 		}
 		out, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("restore", in.Repo.Name), Description: "Restore from " + in.Repo.Name, Repo: in.Repo,

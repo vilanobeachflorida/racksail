@@ -202,7 +202,7 @@ var Replication = store.Define[ReplicationSpec, ReplicationStatus](store.KindInf
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.to", Format: "link"}, {Field: "status.last", Format: "date"}, {Field: "status.phase", Format: "status"}},
 		Fields: map[string]store.FieldHint{
 			"name":             {CreateOnly: true},
-			"to":               {Widget: "resource", Kind: "cluster.server"},
+			"to":               {Widget: "resource", Kind: "cluster.server", CreateOnly: true},
 			"target.accounts":  {Widget: "resource", Kind: "core.account"},
 			"target.resources": {Widget: "resource"},
 		},

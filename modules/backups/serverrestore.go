@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -182,12 +183,12 @@ func (m *Module) runServerRestore(ctx context.Context, job *jobs.Job, raw json.R
 	}
 	ref := secrets.NewRef(args.Ref, "source")
 	defer svc.Secrets.Delete(context.WithoutCancel(ctx), ref)
-	data, err := svc.Secrets.Get(ctx, ref)
+	kept, err := svc.Secrets.Get(ctx, ref)
 	if err != nil {
 		return nil, ErrServerRestore.New("reason", "where the backups are is no longer known; start again")
 	}
 	var src ServerSource
-	if err := json.Unmarshal(data, &src); err != nil {
+	if err := json.Unmarshal(kept, &src); err != nil {
 		return nil, err
 	}
 	r.Progress(0, 3, "Finding the backup")
@@ -204,20 +205,26 @@ func (m *Module) runServerRestore(ctx context.Context, job *jobs.Job, raw json.R
 	b := backups[i]
 	staging := StagingDir + "/server-restore"
 	panel := stagingOf(store.ServerScope()) + "/" + panelStateFile
+	server := stagingOf(store.ServerScope()) + "/" + serverDataFile
 	r.Progress(1, 3, "Bringing back the panel's state from "+b.Time.Format(time.RFC3339))
 	if _, err := agent.Execute(ctx, svc.Agent, []agent.Step{
 		agent.RemovePath.Step(agent.RemovePathInput{Path: staging, Recursive: true}),
 	}, agent.CallOptions{}, nil); err != nil {
 		return nil, err
 	}
-	if _, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{Repo: repo, Snapshot: b.Snapshot, Include: []string{panel}, Target: staging, Verify: true, Foreground: true}, agent.CallOptions{}); err != nil {
+	if _, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{Repo: repo, Snapshot: b.Snapshot, Include: []string{panel, server}, Target: staging, Verify: true, Foreground: true}, agent.CallOptions{}); err != nil {
 		return nil, err
 	}
+	data, err := serverDataIn(ctx, svc, staging+server)
+	if err != nil {
+		return nil, err
+	}
+	r.Log(slog.LevelInfo, "The backup holds the server's own data too", "resources", len(data.Resources), "directories", len(data.Paths))
 	r.Progress(2, 3, "Putting the panel's state in place; the panel restarts as the old one")
 	r.Log(slog.LevelWarn, "The panel restarts with the restored server's settings and people; sign in as one of them")
 	if _, err := RestorePanelState.Call(ctx, svc.Agent, PanelStateInput{
 		Archive: staging + panel,
-		Marker:  ServerRestoreMarker{Snapshot: b.Snapshot, Location: display(src.Destination), Time: b.Time, Started: m.clock()},
+		Marker:  ServerRestoreMarker{Snapshot: b.Snapshot, Location: display(src.Destination), Time: b.Time, Started: m.clock(), Server: data},
 	}, agent.CallOptions{}); err != nil {
 		return nil, err
 	}
@@ -225,11 +232,52 @@ func (m *Module) runServerRestore(ctx context.Context, job *jobs.Job, raw json.R
 	return b, nil
 }
 
+// serverDataIn reads what a backup of the server holds of the server's own
+// data, as a restore brought it back; nothing for a backup that holds
+// only the panel's state.
+func serverDataIn(ctx context.Context, svc *modules.Services, file string) (ServerData, error) {
+	var data ServerData
+	st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: file}, agent.CallOptions{})
+	if err != nil || !st.Exists {
+		return data, err
+	}
+	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: file, MaxBytes: markerMaxBytes / 2}, agent.CallOptions{})
+	if err != nil {
+		return data, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw.Content))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&data); err != nil {
+		return data, ErrServerRestore.New("reason", "what the backup says it holds of the server can't be read")
+	}
+	if err := data.Validate(); err != nil {
+		return data, ErrServerRestore.New("reason", err.Error())
+	}
+	return data, nil
+}
+
+// serverRestoreEnded forgets where the backups were, and the key, once the
+// job that restores from them ended, however it did: also when it never
+// ran, as when it was canceled while it waited.
+func (m *Module) serverRestoreEnded(ctx context.Context, job *jobs.Job) {
+	var args serverRestoreArgs
+	if json.Unmarshal(job.Args, &args) != nil || args.Ref == "" {
+		return
+	}
+	svc := m.services()
+	if svc == nil || svc.Secrets == nil {
+		return
+	}
+	if err := svc.Secrets.Delete(context.WithoutCancel(ctx), secrets.NewRef(args.Ref, "source")); err != nil && !secrets.ErrNotFound.Is(err) && svc.Log != nil {
+		svc.Log.Warn("backups: forgetting what a server's restore was given", "error", err)
+	}
+}
+
 // finishServerRestore finishes restoring a server, in the panel restored
 // from its backup: once the resources the backup's accounts had are made
 // again, each account's data is put back from its backup of the same run.
 func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services) {
-	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: markerFile, MaxBytes: 1 << 20}, agent.CallOptions{})
+	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: markerFile, MaxBytes: markerMaxBytes}, agent.CallOptions{})
 	if err != nil {
 		return
 	}
@@ -269,6 +317,19 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 		}
 		f.Cursor = next
 	}
+	// The server's own data comes back from the backup the panel's state
+	// came from, which the restored panel learns of only now.
+	if len(marker.Server.Resources) > 0 || len(marker.Server.Paths) > 0 {
+		server := Point{
+			ID: backupPointID(dest, marker.Snapshot), Source: SourceBackup, Time: marker.Time, Scope: store.ServerScope(), Destination: dest,
+			Snapshot: marker.Snapshot, Resources: marker.Server.Resources, Paths: marker.Server.Paths, Panel: true,
+		}
+		if err := m.records().PutPoints(ctx, []Point{server}); err != nil {
+			log("finishing a server's restore", "error", err)
+			return
+		}
+		newest[server.Scope] = server
+	}
 	// Restores wait for what they put data into to be made again.
 	deadline := time.Now().Add(time.Hour)
 	for _, p := range newest {
@@ -291,7 +352,20 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 		}
 	}
 	var changes []changeset.Change
-	for scope, p := range newest {
+	accounts := 0
+	scopes := make([]store.Scope, 0, len(newest))
+	for scope := range newest {
+		scopes = append(scopes, scope)
+	}
+	// Accounts first, then the server, in a stable order.
+	sort.Slice(scopes, func(i, j int) bool {
+		if (scopes[i].Level == store.ScopeServer) != (scopes[j].Level == store.ScopeServer) {
+			return scopes[j].Level == store.ScopeServer
+		}
+		return scopes[i].ID < scopes[j].ID
+	})
+	for _, scope := range scopes {
+		p := newest[scope]
 		var res []RestoreResource
 		for _, pr := range p.Resources {
 			if got, err := svc.Store.Get(ctx, pr.ID); err == nil && !got.Deleted() {
@@ -303,17 +377,20 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 		}
 		spec, _ := json.Marshal(RestoreSpec{Point: p.ID, Resources: res, Paths: p.Paths, Replace: true, NoSnapshot: true, Description: "Restoring the server"})
 		changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Restore.Name(), ID: store.NewID(Restore.Info().Prefix), Scope: scope, Spec: spec})
+		if scope.Level == store.ScopeAccount {
+			accounts++
+		}
 	}
 	if len(changes) > 0 && svc.Pipeline != nil {
-		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Title: "Put back the accounts' data of the restored server", Changes: changes, Actor: systemActor()}); err != nil {
+		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Title: "Put back the data of the restored server", Changes: changes, Actor: systemActor()}); err != nil {
 			log("finishing a server's restore", "error", err)
 			return
 		}
 	}
 	_, _ = agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: markerFile}, agent.CallOptions{})
 	publish(ctx, svc, events.Event{Type: EventServerRestored, Severity: events.SeverityWarning, Kind: Destination.Name(), Subject: dest, Scope: store.ServerScope(),
-		Message: fmt.Sprintf("The server was restored from its backup of %s, and %d accounts' data is being put back.", marker.Time.Format(time.RFC3339), len(changes))},
-		ServerRestoredEvent{Snapshot: marker.Snapshot, Time: marker.Time.Format(time.RFC3339), Accounts: len(changes)})
+		Message: fmt.Sprintf("The server was restored from its backup of %s, and the data of %d accounts and of the server is being put back.", marker.Time.Format(time.RFC3339), accounts)},
+		ServerRestoredEvent{Snapshot: marker.Snapshot, Time: marker.Time.Format(time.RFC3339), Accounts: accounts})
 }
 
 // destinationAt is the destination whose repository is at a location.

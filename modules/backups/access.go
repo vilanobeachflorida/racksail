@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -193,24 +194,48 @@ func (a access) localDir(ctx context.Context, d *store.Object[DestinationSpec, D
 	case l != nil && l.Pool != "":
 		st, err := capabilities.Storage.Get(a.caps)
 		if err != nil {
-			return "", err
+			return "", ErrStorageNeeded.New("reason", reasonOf(err))
 		}
-		vols, err := st.Volumes(ctx, a.rd, d.ID)
+		// The volume's path is known up front: the one the destination's
+		// change made, or makes.
+		plan, err := st.Allocate(ctx, a.rd, volumeRequest(d.ID, d.Scope, d.Spec))
 		if err != nil {
 			return "", err
 		}
-		for _, v := range vols {
-			if v.Name == volumeName {
-				return v.Path, nil
-			}
-		}
-		return "", fmt.Errorf("the destination's volume on its pool isn't there yet")
+		return plan.Volume.Path, nil
 	}
 	return localRepository(d.Spec.Name), nil
 }
 
 // volumeName names a local destination's volume on its pool.
 const volumeName = "repository"
+
+// volumeRequest asks for the volume a local destination on a storage pool
+// keeps its repository in, with the destination's quota.
+func volumeRequest(id store.ID, scope store.Scope, s DestinationSpec) capabilities.VolumeRequest {
+	req := capabilities.VolumeRequest{
+		Owner: capabilities.Owner{ID: id, Kind: Destination.Name(), Scope: scope},
+		Name:  volumeName, Purpose: capabilities.VolumeBackup, Mode: 0o700,
+	}
+	if s.Local != nil {
+		req.Pool, req.QuotaBytes = s.Local.Pool, s.Local.Quota
+	}
+	return req
+}
+
+// onPool reports whether a destination keeps its repository in a volume
+// of a storage pool.
+func onPool(s DestinationSpec) bool {
+	return s.Type == TypeLocal && s.Local != nil && s.Local.Pool != ""
+}
+
+// reasonOf says why a capability can't be had, in a few words.
+func reasonOf(err error) string {
+	if e := i18n.From(err); e != nil && e.Message != "" {
+		return strings.TrimSuffix(e.Message, ".")
+	}
+	return "it isn't available"
+}
 
 // repo is how restic reaches a destination's repository with the backup
 // key, or with the key it is moving from when previous is set.

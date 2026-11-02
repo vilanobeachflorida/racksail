@@ -139,6 +139,7 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 		}
 	}
 	s := m.settingsOf(ctx)
+	rec := m.records()
 	policies, err := listAll(ctx, svc.Store, Policy.Name(), nil)
 	log("listing the policies", err)
 	for _, res := range policies {
@@ -146,8 +147,9 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 		if err != nil || pol.Deleted() || pol.Spec.Paused || pol.Status.Phase != store.PhaseReady {
 			continue
 		}
+		ran := factsOr(ctx, rec, pol.ID, policyFactsOf(pol.Status)).Ran
 		for _, f := range m.frequencies(ctx, svc, pol) {
-			if now.Before(nextDue(f, string(pol.ID)+f, pol.Status.Ran[f], pol.CreatedAt, s)) {
+			if now.Before(nextDue(f, string(pol.ID)+f, ran[f], pol.CreatedAt, s)) {
 				continue
 			}
 			if _, busy := running(ctx, svc.Jobs, jobRun, pol.ID); busy {
@@ -165,7 +167,8 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 		if err != nil || sch.Deleted() || sch.Spec.Paused || sch.Status.Phase != store.PhaseReady {
 			continue
 		}
-		if now.Before(nextEvery(string(sch.ID), sch.Spec.Every, sch.Status.Last, now)) {
+		f := factsOr(ctx, rec, sch.ID, scheduleFactsOf(sch.Status))
+		if now.Before(nextEvery(string(sch.ID), sch.Spec.Every, due(f.Last, f.Tried), now)) {
 			continue
 		}
 		_, err = m.enqueueSnapshot(ctx, svc, sch, false, nil)
@@ -178,17 +181,18 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 		if err != nil || d.Deleted() || !d.Status.ready() {
 			continue
 		}
+		f := factsOr(ctx, rec, d.ID, destinationFactsOf(d.Status))
 		var lastCheck time.Time
-		if d.Status.Check != nil {
-			lastCheck = d.Status.Check.At
+		if f.Check != nil {
+			lastCheck = f.Check.At
 		}
 		if s.RestoreTests && !now.Before(monthlyDue(string(d.ID), lastCheck, d.CreatedAt, s)) {
 			_, err := m.enqueueCheck(ctx, svc, d, false, nil)
 			log("starting a check", err)
 			continue
 		}
-		if !d.Status.LastBackup.IsZero() {
-			last := d.Status.LastPrune
+		if !f.LastBackup.IsZero() {
+			last := f.LastPrune
 			if last.IsZero() {
 				last = d.CreatedAt
 			}
@@ -206,7 +210,8 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 		if err != nil || rp.Deleted() || rp.Spec.Paused || rp.Status.Phase != store.PhaseReady {
 			continue
 		}
-		if now.Before(nextEvery(string(rp.ID), rp.Spec.Every, rp.Status.Last, now)) {
+		f := factsOr(ctx, rec, rp.ID, replicationFactsOf(rp.Status))
+		if now.Before(nextEvery(string(rp.ID), rp.Spec.Every, due(f.Last, f.Tried), now)) {
 			continue
 		}
 		_, err = m.enqueueReplicate(ctx, svc, rp, nil)
@@ -264,7 +269,10 @@ func (m *Module) expireArchives(ctx context.Context, svc *modules.Services, now 
 	var changes []changeset.Change
 	for _, res := range list {
 		arc, err := Archive.Decode(res)
-		if err != nil || arc.Deleted() || arc.Status.Expires.IsZero() || now.Before(arc.Status.Expires) {
+		if err != nil || arc.Deleted() {
+			continue
+		}
+		if f := factsOr(ctx, m.records(), arc.ID, archiveFactsOf(arc.Status)); f.Expires.IsZero() || now.Before(f.Expires) {
 			continue
 		}
 		changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: Archive.Name(), ID: arc.ID})

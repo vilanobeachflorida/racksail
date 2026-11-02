@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"slices"
 	"time"
 
@@ -64,11 +65,35 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 	now := r.m.clock()
 	if obj.Deleted() {
 		err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, now)
+		if err == nil {
+			err = r.m.records().DeleteFacts(ctx, obj.ID)
+		}
 		return st, err
+	}
+	f, err := currentFacts(ctx, r.m.records(), obj.ID, destinationFactsOf(st))
+	if err != nil {
+		return st, err
+	}
+	f.apply(&st)
+	st.Location = display(obj.Spec)
+	if onPool(obj.Spec) {
+		// The volume comes with the destination's change, after it, so
+		// the repository is made once the volume is there.
+		dir, ready, err := r.m.volumeReady(ctx, obj)
+		if err != nil {
+			return st, err
+		}
+		st.Location = dir
+		if !ready {
+			msg := "Its repository is made once its volume on the storage pool is there."
+			st.ObservedGeneration = obj.Generation
+			st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
+			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: conditionWaitingVolume, Message: msg, ObservedGeneration: obj.Generation}, now)
+			return st, nil
+		}
 	}
 	results, err := ex.Run(ctx, plan.Steps)
 	st.ObservedGeneration = obj.Generation
-	st.Location = display(obj.Spec)
 	if err != nil {
 		e := i18n.From(err)
 		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
@@ -97,6 +122,28 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	return st, nil
+}
+
+// conditionWaitingVolume is the reason of the Ready condition of a
+// destination that waits for its volume on a storage pool.
+const conditionWaitingVolume = "WaitingForVolume"
+
+// volumeReady says where a destination's volume on a storage pool is, and
+// whether it is there yet.
+func (m *Module) volumeReady(ctx context.Context, obj *store.Object[DestinationSpec, DestinationStatus]) (string, bool, error) {
+	svc := m.services()
+	if svc == nil {
+		return "", false, i18n.ErrUnavailable.New("what", "Backups")
+	}
+	dir, err := access{rd: svc.Store, sec: svc.Secrets, hooks: hooksRegistry(svc), caps: svc.Capabilities}.localDir(ctx, obj)
+	if err != nil {
+		return "", false, err
+	}
+	st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: dir}, agent.CallOptions{Owner: obj.ID})
+	if err != nil {
+		return dir, false, err
+	}
+	return dir, st.Exists && st.Info.IsDir(), nil
 }
 
 // PlanAction implements reconcile.ActionPlanner. The actions do their
@@ -169,14 +216,22 @@ func (r *policyReconciler) Apply(ctx context.Context, obj *store.Object[PolicySp
 	st := obj.Status
 	now := r.m.clock()
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, now)
-	if err != nil || obj.Deleted() {
+	if err != nil {
 		return st, err
 	}
+	if obj.Deleted() {
+		return st, r.m.records().DeleteFacts(ctx, obj.ID)
+	}
+	f, err := currentFacts(ctx, r.m.records(), obj.ID, policyFactsOf(st))
+	if err != nil {
+		return st, err
+	}
+	f.apply(&st)
 	if svc := r.m.services(); svc != nil {
 		s := r.m.settingsOf(ctx)
 		st.Next = map[string]time.Time{}
-		for _, f := range r.m.frequencies(ctx, svc, obj) {
-			st.Next[f] = nextDue(f, string(obj.ID)+f, st.Ran[f], obj.CreatedAt, s)
+		for _, freq := range r.m.frequencies(ctx, svc, obj) {
+			st.Next[freq] = nextDue(freq, string(obj.ID)+freq, f.Ran[freq], obj.CreatedAt, s)
 		}
 		if data, err := capabilities.Data.Get(svc.Capabilities); err == nil {
 			if work, err := (resolver{rd: svc.Store, kinds: svc.Kinds, data: data}).resolve(ctx, obj.Spec.Target); err == nil {
@@ -262,14 +317,27 @@ func (r *scheduleReconciler) Apply(ctx context.Context, obj *store.Object[Schedu
 			return st, err
 		}
 		var ids []string
+		var mounts []agent.Snapshot
 		for _, s := range sets {
 			for _, p := range s.Points {
 				ids = append(ids, p.ID)
+				mounts = append(mounts, p.Mounts...)
 			}
 		}
-		return st, r.m.records().DeletePoints(ctx, ids)
+		if svc := r.m.services(); svc != nil {
+			removeEmpty(ctx, svc.Agent, snapshotDirs(mounts), obj.ID)
+		}
+		if err := r.m.records().DeletePoints(ctx, ids); err != nil {
+			return st, err
+		}
+		return st, r.m.records().DeleteFacts(ctx, obj.ID)
 	}
-	st.Next = nextEvery(string(obj.ID), obj.Spec.Every, st.Last, r.m.clock())
+	f, err := currentFacts(ctx, r.m.records(), obj.ID, scheduleFactsOf(st))
+	if err != nil {
+		return st, err
+	}
+	f.apply(&st)
+	st.Next = nextEvery(string(obj.ID), obj.Spec.Every, due(f.Last, f.Tried), r.m.clock())
 	return st, nil
 }
 
@@ -369,31 +437,89 @@ func (r *archiveReconciler) Plan(ctx context.Context, obj *store.Object[ArchiveS
 	return reconcile.Plan{Effects: []system.Effect{{Type: system.EffectFile, Action: "write", Target: archiveFile(obj.ID), Detail: "the account's archive"}}}, nil
 }
 
+// Apply starts the archive's one job the first time, as restores do, and
+// shows where the archive is from what the job recorded.
 func (r *archiveReconciler) Apply(ctx context.Context, obj *store.Object[ArchiveSpec, ArchiveStatus], plan reconcile.Plan, ex reconcile.Executor) (ArchiveStatus, error) {
 	st := obj.Status
-	if obj.Deleted() || st.State != "" {
-		return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
+	if obj.Deleted() {
+		err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
+		if err == nil {
+			err = r.m.records().DeleteFacts(ctx, obj.ID)
+		}
+		return st, err
 	}
 	svc := r.m.services()
 	if svc == nil || svc.Jobs == nil {
 		return st, i18n.ErrUnavailable.New("what", "Backups")
 	}
-	job, err := svc.Jobs.Enqueue(ctx, jobArchive, archiveArgs{Archive: obj.ID}, jobs.Options{
-		Title: "Make an archive of the account", Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
-	})
+	rec := r.m.records()
+	f, err := currentFacts(ctx, rec, obj.ID, archiveFactsOf(st))
 	if err != nil {
 		return st, err
 	}
-	st.State, st.Job = StatePending, job.ID
+	switch {
+	case f.State == "" && f.Job == "":
+		job, err := svc.Jobs.Enqueue(ctx, jobArchive, archiveArgs{Archive: obj.ID}, jobs.Options{
+			Title: "Make an archive of the account", Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
+		})
+		if err != nil {
+			return st, err
+		}
+		if err := updateFacts(ctx, rec, obj.ID, func(f *archiveFacts) {
+			if f.Job == "" {
+				f.State, f.Job = StatePending, job.ID
+			}
+		}); err != nil {
+			return st, err
+		}
+	case f.State == "" || f.State == StatePending:
+		if j, err := svc.Jobs.Get(ctx, f.Job); err != nil || j.State.Done() {
+			msg := "The archive's job ended before it started making it."
+			if err == nil && j.Error != nil {
+				msg = j.Error.Message
+			}
+			if err := updateFacts(ctx, rec, obj.ID, func(f *archiveFacts) {
+				if f.State == "" || f.State == StatePending {
+					f.State, f.Error = StateFailed, msg
+				}
+			}); err != nil {
+				return st, err
+			}
+		}
+	}
+	if f, _, err = factsOf[archiveFacts](ctx, rec, obj.ID); err != nil {
+		return st, err
+	}
+	f.apply(&st)
 	return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
 }
 
 // replicationReconciler keeps a replication's status; copies run as jobs.
+// Deleting a replication deletes the snapshots here the next copy would
+// have been sent from, and its copies on the standby.
 type replicationReconciler struct{ m *Module }
 
 func (r *replicationReconciler) Plan(ctx context.Context, obj *store.Object[ReplicationSpec, ReplicationStatus], req reconcile.Request) (reconcile.Plan, error) {
 	if obj.Deleted() {
-		return reconcile.Plan{}, nil
+		f, _, err := factsOf[replicationFacts](ctx, r.m.records(), obj.ID)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		subvolumes := f.Subvolumes
+		if len(subvolumes) == 0 {
+			subvolumes = obj.Status.Subvolumes
+		}
+		var plan reconcile.Plan
+		for _, s := range subvolumes {
+			if s.Copy != "" {
+				plan.Steps = append(plan.Steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+s.Source+" the next copy would have been sent from", agent.SubvolumeInput{Path: s.Copy}))
+			}
+		}
+		if f.Dir != "" {
+			plan.Effects = append(plan.Effects, system.Effect{Type: system.EffectStorage, Action: "delete", Target: string(obj.Spec.To) + ":" + f.Dir,
+				Detail: "the copies the standby keeps", Destructive: true})
+		}
+		return plan, nil
 	}
 	svc := r.m.services()
 	if svc == nil {
@@ -412,10 +538,35 @@ func (r *replicationReconciler) Plan(ctx context.Context, obj *store.Object[Repl
 func (r *replicationReconciler) Apply(ctx context.Context, obj *store.Object[ReplicationSpec, ReplicationStatus], plan reconcile.Plan, ex reconcile.Executor) (ReplicationStatus, error) {
 	st := obj.Status
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
-	if err == nil && !obj.Deleted() {
-		st.Next = nextEvery(string(obj.ID), obj.Spec.Every, st.Last, r.m.clock())
+	if err != nil {
+		return st, err
 	}
-	return st, err
+	if obj.Deleted() {
+		svc := r.m.services()
+		if svc == nil {
+			return st, i18n.ErrUnavailable.New("what", "Backups")
+		}
+		var dirs []string
+		for _, step := range plan.Steps {
+			if in, ok := step.Input.(agent.SubvolumeInput); ok && !slices.Contains(dirs, path.Dir(in.Path)) {
+				dirs = append(dirs, path.Dir(in.Path))
+			}
+		}
+		removeEmpty(ctx, svc.Agent, dirs, obj.ID)
+		// The standby's copies go last: until they have, deleting is
+		// tried again, and the facts still say where they are.
+		if err := r.m.dropReplicas(ctx, svc, obj); err != nil {
+			return st, err
+		}
+		return st, r.m.records().DeleteFacts(ctx, obj.ID)
+	}
+	f, err := currentFacts(ctx, r.m.records(), obj.ID, replicationFactsOf(st))
+	if err != nil {
+		return st, err
+	}
+	f.apply(&st)
+	st.Next = nextEvery(string(obj.ID), obj.Spec.Every, due(f.Last, f.Tried), r.m.clock())
+	return st, nil
 }
 
 // PlanAction implements reconcile.ActionPlanner.

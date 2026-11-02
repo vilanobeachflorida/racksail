@@ -208,6 +208,12 @@ func (m *Module) registerPoints(a huma.API, svc *modules.Services) {
 				return nil, err
 			}
 			f.Resource = res.ID
+			// A point of the server's that holds the resource, such as
+			// one a change across accounts took, lists every account's
+			// resources it holds, so only the server's people see it.
+			if res.Scope.Level != store.ScopeServer && mayBrowse(ctx, svc, store.ServerScope()) != nil {
+				f.Scopes = []store.Scope{res.Scope}
+			}
 		case scope.Level == store.ScopeAccount:
 			if err := mayBrowse(ctx, svc, scope); err != nil {
 				return nil, err
@@ -457,8 +463,9 @@ func (m *Module) overview(ctx context.Context, svc *modules.Services, scope stor
 		if err != nil || pol.Deleted() {
 			continue
 		}
-		cov := Coverage{Policy: pol.ID, Name: pol.Spec.Name, Frequency: pol.Spec.Frequency, Keep: pol.Spec.Keep, LastSuccess: pol.Status.LastSuccess,
-			Last: pol.Status.Last, Paused: pol.Spec.Paused}
+		pf := factsOr(ctx, m.records(), pol.ID, policyFactsOf(pol.Status))
+		cov := Coverage{Policy: pol.ID, Name: pol.Spec.Name, Frequency: pol.Spec.Frequency, Keep: pol.Spec.Keep, LastSuccess: pf.LastSuccess,
+			Last: pf.Last, Paused: pol.Spec.Paused}
 		if scope.Level == store.ScopeAccount {
 			if data == nil {
 				continue
@@ -481,7 +488,7 @@ func (m *Module) overview(ctx context.Context, svc *modules.Services, scope stor
 			// the others it takes.
 			cov.Last = nil
 		}
-		cov.Next = nextDue(cov.Frequency, string(pol.ID)+cov.Frequency, pol.Status.Ran[cov.Frequency], pol.CreatedAt, s)
+		cov.Next = nextDue(cov.Frequency, string(pol.ID)+cov.Frequency, pf.Ran[cov.Frequency], pol.CreatedAt, s)
 		ov.Policies = append(ov.Policies, cov)
 	}
 	f := PointFilter{Limit: 10}

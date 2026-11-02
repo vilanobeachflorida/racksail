@@ -42,4 +42,7 @@ var (
 	ErrServerRestore = i18n.Define("backups.server_restore", http.StatusConflict, "The server can't be restored: {reason}.")
 	ErrNoPolicy      = i18n.Define("backups.no_policy", http.StatusConflict, "No backup policy takes this account yet, so it can't be backed up now. Ask whoever runs the server to add it to one.")
 	ErrSecrets       = i18n.Define("backups.secrets", http.StatusUnprocessableEntity, "The archive's secrets can't be read with the key given: {reason}.")
+	ErrStorageNeeded = i18n.Define("backups.storage_needed", http.StatusConflict, "A destination on a storage pool needs the Storage module: {reason}.")
+	ErrTooSoon       = i18n.Define("backups.too_soon", http.StatusTooManyRequests, "The account's plan, {plan}, backs it up {frequency, select, hourly {every hour} daily {every day} weekly {every week} other {{frequency}}}, and it was backed up now at {last}. It can be backed up now again from {next}.")
+	ErrImportTooBig  = i18n.Define("backups.import_too_big", http.StatusRequestEntityTooLarge, "The archive unpacks to more than there is room for: {reason}.")
 )

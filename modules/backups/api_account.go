@@ -237,7 +237,8 @@ func (m *Module) registerArchives(a huma.API, svc *modules.Services) {
 		if err := api.AuthorizeRead(ctx, svc.Authorizer, arc.Meta); err != nil {
 			return nil, err
 		}
-		if arc.Status.State != StateDone || arc.Deleted() {
+		made := factsOr(ctx, m.records(), arc.ID, archiveFactsOf(arc.Status))
+		if made.State != StateDone || arc.Deleted() {
 			return nil, ErrNotReady.New()
 		}
 		streamer, ok := svc.Agent.(agent.Streamer)
@@ -246,13 +247,13 @@ func (m *Module) registerArchives(a huma.API, svc *modules.Services) {
 		}
 		name := "archive-" + idPart(arc.ID) + ".tar.zst"
 		if acct, err := account.Kind.Get(ctx, svc.Store, arc.Scope.ID); err == nil {
-			name = acct.Spec.Slug + "-" + arc.Status.Made.Format("20060102-150405") + ".tar.zst"
+			name = acct.Spec.Slug + "-" + made.Made.Format("20060102-150405") + ".tar.zst"
 		}
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
 			hc.SetHeader("Content-Type", "application/zstd")
 			hc.SetHeader("Content-Disposition", `attachment; filename="`+name+`"`)
-			if arc.Status.SizeBytes > 0 {
-				hc.SetHeader("Content-Length", strconv.FormatInt(arc.Status.SizeBytes, 10))
+			if made.SizeBytes > 0 {
+				hc.SetHeader("Content-Length", strconv.FormatInt(made.SizeBytes, 10))
 			}
 			w := hc.BodyWriter()
 			if err := streamer.Download(hc.Context(), archiveFile(arc.ID), w); err != nil && svc.Log != nil {

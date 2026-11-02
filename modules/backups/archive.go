@@ -298,9 +298,21 @@ func (m *Module) runArchive(ctx context.Context, job *jobs.Job, raw json.RawMess
 		return nil, err
 	}
 	defer release()
-	_ = updateStatus(ctx, svc.Store, arc.ID, Archive, func(st *ArchiveStatus) {
-		st.State, st.Job, st.Error = StateRunning, job.ID, ""
-	})
+	claimed := false
+	if err := updateFacts(ctx, m.records(), arc.ID, func(f *archiveFacts) {
+		if f.State != "" && f.State != StatePending || f.Job != "" && f.Job != job.ID {
+			return
+		}
+		claimed = true
+		f.State, f.Job, f.Error = StateRunning, job.ID, ""
+	}); err != nil {
+		return nil, err
+	}
+	if !claimed {
+		r.Log(slog.LevelInfo, "Another job makes this archive already")
+		return nil, nil
+	}
+	m.refresh(arc.ID, "its archive is being made")
 	dir := archiveDir(arc.ID)
 	r.Progress(0, 4, "Asking each module what it keeps of the account")
 	if _, err := agent.Execute(ctx, svc.Agent, []agent.Step{
@@ -392,10 +404,10 @@ func (m *Module) runArchive(ctx context.Context, job *jobs.Job, raw json.RawMess
 	}
 	now := m.clock()
 	keep := time.Duration(m.settingsOf(ctx).ArchiveKeepDays) * 24 * time.Hour
-	_ = updateStatus(ctx, svc.Store, arc.ID, Archive, func(st *ArchiveStatus) {
-		st.State, st.Job, st.Error = StateDone, "", ""
-		st.SizeBytes, st.SHA256 = sum.Files[0].Size, sum.Files[0].SHA256
-		st.Items, st.Made, st.Expires, st.Skipped = len(ex.Manifest.Items), now, now.Add(keep), ex.Skipped
+	found(ctx, m, arc.ID, func(f *archiveFacts) {
+		f.State, f.Error = StateDone, ""
+		f.SizeBytes, f.SHA256 = sum.Files[0].Size, sum.Files[0].SHA256
+		f.Items, f.Made, f.Expires, f.Skipped = len(ex.Manifest.Items), now, now.Add(keep), ex.Skipped
 	})
 	publish(ctx, svc, events.Event{Type: EventArchiveReady, Severity: events.SeverityInfo, Subject: arc.ID, Kind: Archive.Name(), Scope: arc.Scope, Actor: job.Actor,
 		Message: "The account archive is ready to download."}, ArchiveEvent{Archive: arc.ID, Size: sum.Files[0].Size})
@@ -420,14 +432,22 @@ func (m *Module) archiveEnded(ctx context.Context, job *jobs.Job) {
 	if job.Error != nil {
 		msg = job.Error.Message
 	}
-	err := updateStatus(ctx, svc.Store, args.Archive, Archive, func(st *ArchiveStatus) {
-		st.State, st.Job, st.Error = StateFailed, "", msg
-	})
-	if err == nil {
-		if arc, err := Archive.Get(ctx, svc.Store, args.Archive); err == nil {
-			publish(ctx, svc, events.Event{Type: EventArchiveFailed, Severity: events.SeverityError, Subject: arc.ID, Kind: Archive.Name(), Scope: arc.Scope,
-				Message: "The account archive couldn't be made: " + msg}, ArchiveEvent{Archive: arc.ID, Message: msg})
+	failed := false
+	found(ctx, m, args.Archive, func(f *archiveFacts) {
+		if f.State == StateDone || f.State == StateFailed || f.Job != "" && f.Job != job.ID {
+			return
 		}
+		failed = true
+		f.State, f.Job, f.Error = StateFailed, job.ID, msg
+	})
+	// Only the archive's own job cleans up after it; another may be
+	// making it now.
+	if !failed {
+		return
+	}
+	if arc, err := Archive.Get(ctx, svc.Store, args.Archive); err == nil {
+		publish(ctx, svc, events.Event{Type: EventArchiveFailed, Severity: events.SeverityError, Subject: arc.ID, Kind: Archive.Name(), Scope: arc.Scope,
+			Message: "The account archive couldn't be made: " + msg}, ArchiveEvent{Archive: arc.ID, Message: msg})
 	}
 	if _, err := agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: archiveDir(args.Archive), Recursive: true}, agent.CallOptions{}); err != nil && svc.Log != nil {
 		svc.Log.Warn("cleaning up after an archive", "archive", args.Archive, "error", err)

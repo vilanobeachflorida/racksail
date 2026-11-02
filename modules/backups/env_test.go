@@ -197,7 +197,11 @@ type testEnv struct {
 	uids int
 }
 
-func newEnv(t *testing.T) *testEnv {
+func newEnv(t *testing.T) *testEnv { return newEnvWith(t, nil) }
+
+// newEnvWith is newEnv with storage pools, which a stand-in of the storage
+// module provides when storage isn't nil.
+func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 	t.Helper()
 	te := &testEnv{m: New(), plans: capabilitiestest.NewPlans(), archive: capabilitiestest.NewArchive([]string{siteKind.Name()}, capabilities.ItemSite),
 		now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
@@ -208,8 +212,12 @@ func newEnv(t *testing.T) *testEnv {
 	dbs := fakeDatabases{Base: modules.NewBase([]byte(fakeDatabasesManifest)), st: read}
 	machine := newMachine()
 	te.cluster = capabilitiestest.NewCluster(capabilities.ClusterServer{Name: "panel", Online: true}, agent.NewLocal(machine.Backend(), quiet))
+	pools := modulestest.StandIn("storage")
+	if storage != nil {
+		pools = modulestest.StandIn("storage", capabilities.Storage.Provide(storage))
+	}
 	te.Env = modulestest.New(t, modulestest.Options{Machine: machine},
-		modulestest.StandIn("storage"), modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
+		pools, modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
 		modulestest.StandIn("cluster", capabilities.Servers.Provide(te.cluster)), web, dbs, te.m)
 	st = te.Store
 	// The reconcile queue runs as in the panel, for what is reconciled
@@ -220,7 +228,11 @@ func newEnv(t *testing.T) *testEnv {
 	t.Cleanup(stop)
 	// Hosting plans hold accounts' backups back; the tests that need the
 	// cluster turn it on themselves.
-	for _, id := range []string{"web", "databases", "hosting", "backups"} {
+	on := []string{"web", "databases", "hosting", "backups"}
+	if storage != nil {
+		on = append(on, "storage")
+	}
+	for _, id := range on {
 		te.TurnOn(t, id)
 	}
 	t.Cleanup(func() { _ = te.m.Stop(context.Background()) })
@@ -433,15 +445,32 @@ func (te *testEnv) restore(t *testing.T, scope store.Scope, spec RestoreSpec, ac
 	if err != nil {
 		t.Fatal(err)
 	}
-	if obj.Status.Job == "" {
+	if obj.Status.Job == "" || obj.Status.State == "" {
 		t.Fatalf("the restore started no job: %+v", obj.Status)
 	}
 	te.wait(t, obj.Status.Job)
-	obj, err = Restore.Get(ctx, te.Store, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The restore's status shows what its job recorded once it is
+	// reconciled again.
+	eventually(t, "the restore's end in its status", func() bool {
+		obj, err = Restore.Get(ctx, te.Store, id)
+		return err == nil && (obj.Status.State == StateDone || obj.Status.State == StateFailed)
+	})
 	return obj
+}
+
+// statusOf waits for a resource's status to show what its jobs recorded.
+func statusOf[S, T any](t *testing.T, te *testEnv, kind *store.KindOf[S, T], id store.ID, what string, ok func(T) bool) T {
+	t.Helper()
+	var st T
+	eventually(t, what, func() bool {
+		obj, err := kind.Get(ctx, te.Store, id)
+		if err != nil {
+			return false
+		}
+		st = obj.Status
+		return ok(st)
+	})
+	return st
 }
 
 // owner is an account's owner.

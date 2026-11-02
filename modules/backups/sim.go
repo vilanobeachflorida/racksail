@@ -427,6 +427,19 @@ func excluded(p string, patterns []string) bool {
 	return false
 }
 
+// markedDir reports whether a directory holds a file restic's
+// --exclude-if-present names, starting with the header given, and which.
+func markedDir(ctx context.Context, files system.Files, dir string, markers []string) (string, bool) {
+	for _, m := range markers {
+		name, header, _ := strings.Cut(m, ":")
+		data, err := files.ReadFile(ctx, path.Join(dir, name), 4096)
+		if err == nil && strings.HasPrefix(string(data), header) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 func (r simRepo) backup(ctx context.Context, args []string, binds map[string]string) (system.Output, error) {
 	flags, paths := flagValues(args)
 	files := r.files()
@@ -481,6 +494,11 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 			children, err := files.ReadDir(ctx, readPath(p, binds))
 			if err != nil {
 				return err
+			}
+			// A directory with a marker restic is told about keeps only
+			// the marker.
+			if marker, ok := markedDir(ctx, files, readPath(p, binds), flags["exclude-if-present"]); ok {
+				return walk(path.Join(p, marker))
 			}
 			for _, c := range children {
 				if err := walk(path.Join(p, path.Base(c.Path))); err != nil {

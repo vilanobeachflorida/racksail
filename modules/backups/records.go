@@ -189,6 +189,12 @@ type records interface {
 	Tests(ctx context.Context, destination store.ID, limit int, cursor string) ([]TestRecord, string, error)
 	// Prune drops runs and tests that ended before a time.
 	Prune(ctx context.Context, before time.Time) error
+	// Facts are what the module's jobs found about a resource, as JSON;
+	// empty when none did yet. UpdateFacts changes them in one write, so
+	// two jobs never take back each other's.
+	Facts(ctx context.Context, id store.ID) (json.RawMessage, error)
+	UpdateFacts(ctx context.Context, id store.ID, fn func(json.RawMessage) (json.RawMessage, error)) error
+	DeleteFacts(ctx context.Context, id store.ID) error
 }
 
 // How long runs and tests are kept.
@@ -562,16 +568,73 @@ func (s *sqlRecords) Prune(ctx context.Context, before time.Time) error {
 	})
 }
 
+func (s *sqlRecords) Facts(ctx context.Context, id store.ID) (json.RawMessage, error) {
+	var raw string
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT facts FROM backups_facts WHERE resource = ?`, string(id)).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return json.RawMessage(raw), err
+}
+
+func (s *sqlRecords) UpdateFacts(ctx context.Context, id store.ID, fn func(json.RawMessage) (json.RawMessage, error)) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		var raw string
+		err := tx.QueryRowContext(ctx, `SELECT facts FROM backups_facts WHERE resource = ?`, string(id)).Scan(&raw)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		next, err := fn(json.RawMessage(raw))
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO backups_facts (resource, facts, updated) VALUES (?, ?, ?)
+			ON CONFLICT (resource) DO UPDATE SET facts = excluded.facts, updated = excluded.updated`,
+			string(id), string(next), store.FormatTime(time.Now()))
+		return err
+	})
+}
+
+func (s *sqlRecords) DeleteFacts(ctx context.Context, id store.ID) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM backups_facts WHERE resource = ?`, string(id))
+	return err
+}
+
 // memoryRecords is sqlRecords' twin in memory, for tests.
 type memoryRecords struct {
 	mu     sync.Mutex
 	runs   map[store.ID]RunRecord
 	points map[string]Point
 	tests  map[store.ID]TestRecord
+	facts  map[store.ID]json.RawMessage
 }
 
 func newMemoryRecords() *memoryRecords {
-	return &memoryRecords{runs: map[store.ID]RunRecord{}, points: map[string]Point{}, tests: map[store.ID]TestRecord{}}
+	return &memoryRecords{runs: map[store.ID]RunRecord{}, points: map[string]Point{}, tests: map[store.ID]TestRecord{}, facts: map[store.ID]json.RawMessage{}}
+}
+
+func (m *memoryRecords) Facts(_ context.Context, id store.ID) (json.RawMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.facts[id]), nil
+}
+
+func (m *memoryRecords) UpdateFacts(_ context.Context, id store.ID, fn func(json.RawMessage) (json.RawMessage, error)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next, err := fn(slices.Clone(m.facts[id]))
+	if err != nil {
+		return err
+	}
+	m.facts[id] = slices.Clone(next)
+	return nil
+}
+
+func (m *memoryRecords) DeleteFacts(_ context.Context, id store.ID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.facts, id)
+	return nil
 }
 
 func (m *memoryRecords) PutRun(_ context.Context, r RunRecord) error {

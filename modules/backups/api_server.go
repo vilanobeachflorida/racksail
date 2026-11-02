@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -242,6 +243,7 @@ func (m *Module) startServerRestore(ctx context.Context, svc *modules.Services, 
 		Title: "Restore the server from its backup of " + backups[i].Time.Format("2006-01-02 15:04"), Actor: actor, Scope: store.ServerScope(),
 	})
 	if err != nil {
+		_ = svc.Secrets.Delete(context.WithoutCancel(ctx), secrets.NewRef(ref, "source"))
 		return nil, err
 	}
 	out.Body.Job = job.ID

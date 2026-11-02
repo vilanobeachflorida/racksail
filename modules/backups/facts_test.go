@@ -1,0 +1,172 @@
+package backups
+
+import (
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// restoreJobs lists the restore jobs a restore was given.
+func (te *testEnv) restoreJobs(t *testing.T, id store.ID) []*jobs.Job {
+	t.Helper()
+	list, _, err := te.Queue.List(ctx, jobs.Filter{Type: jobRestore, Resource: id, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// A reconcile that read a restore's status before its job ended, as one
+// running alongside the job does, writes that status back. The next
+// reconcile shows what the job recorded again, and the restore never gets
+// a second job, so it never runs twice.
+func TestRestoreStatusOutlivesStaleReconciles(t *testing.T) {
+	te := newEnv(t)
+	scope, slug := te.account(t)
+	te.site(t, scope, "blog", map[string]string{"index.html": "v1"})
+	sched := store.NewID(Schedule.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Snapshot", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Schedule.Name(), ID: sched, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, ScheduleSpec{Name: "hourly", Target: Target{Accounts: []store.ID{scope.ID}}}),
+	}}})
+	te.actionJob(t, Schedule.Name(), "snapshot", sched)
+	points := te.points(t, PointFilter{Source: SourceSnapshot, Origin: sched})
+	te.write(t, siteDir(slug, "blog"), map[string]string{"index.html": "v2"})
+	r := te.restore(t, scope, RestoreSpec{Point: points[0].ID, Paths: []string{siteDir(slug, "blog") + "/index.html"}, Replace: true}, owner(scope))
+	if r.Status.State != StateDone || r.Status.Started.IsZero() || r.Status.Files != 1 {
+		t.Fatalf("the restore = %+v", r.Status)
+	}
+	done := r.Status
+
+	// What a reconcile that started before the job did writes.
+	stale := done
+	stale.State, stale.Started, stale.Finished, stale.Files, stale.Snapshot = StatePending, time.Time{}, time.Time{}, 0, ""
+	if err := store.SetStatus(ctx, te.Store, r.ID, stale); err != nil {
+		t.Fatal(err)
+	}
+	te.write(t, siteDir(slug, "blog"), map[string]string{"index.html": "v3, written after the restore"})
+	if err := te.Runner.Reconcile(ctx, r.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	te.Settle(t)
+	got, err := Restore.Get(ctx, te.Store, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.State != StateDone || !got.Status.Started.Equal(done.Started) || got.Status.Files != done.Files || got.Status.Snapshot != done.Snapshot {
+		t.Errorf("after a stale write the restore = %+v, not %+v", got.Status, done)
+	}
+	if n := len(te.restoreJobs(t, r.ID)); n != 1 {
+		t.Errorf("the restore was given %d jobs", n)
+	}
+	if body := te.read(t, siteDir(slug, "blog")+"/index.html"); body != "v3, written after the restore" {
+		t.Errorf("the restore ran again: index.html = %q", body)
+	}
+
+	// Another job of the same restore finds it claimed and does nothing.
+	again, err := te.Queue.Enqueue(ctx, jobRestore, restoreArgs{Restore: r.ID}, jobs.Options{Title: "Restore again", Resource: r.ID, Scope: scope})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := te.wait(t, again.ID); j.State != jobs.StateSucceeded {
+		t.Errorf("a second job of the restore ended %s: %+v", j.State, j.Error)
+	}
+	if body := te.read(t, siteDir(slug, "blog")+"/index.html"); body != "v3, written after the restore" {
+		t.Errorf("a second job restored again: index.html = %q", body)
+	}
+	te.Settle(t)
+	got, _ = Restore.Get(ctx, te.Store, r.ID)
+	if got.Status.Job != done.Job || got.Status.State != StateDone {
+		t.Errorf("a second job took the restore over: %+v", got.Status)
+	}
+}
+
+// A restore whose job ended before it started the restore, as one canceled
+// while it waited, fails rather than getting another job.
+func TestRestoreWhoseJobEndedFails(t *testing.T) {
+	te := newEnv(t)
+	scope, slug := te.account(t)
+	te.site(t, scope, "blog", map[string]string{"index.html": "v1"})
+	sched := store.NewID(Schedule.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Snapshot", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Schedule.Name(), ID: sched, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, ScheduleSpec{Name: "hourly", Target: Target{Accounts: []store.ID{scope.ID}}}),
+	}}})
+	te.actionJob(t, Schedule.Name(), "snapshot", sched)
+	points := te.points(t, PointFilter{Source: SourceSnapshot, Origin: sched})
+	// The restore's key is busy, so its job waits, and is canceled.
+	id := store.NewID(Restore.Info().Prefix)
+	held, err := te.m.hold(ctx, nil, "restore:"+string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := te.Submit(t, changeset.Request{Actor: owner(scope), Title: "Restore", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Restore.Name(), ID: id, Scope: scope,
+		Spec: modulestest.JSON(t, RestoreSpec{Point: points[0].ID, Paths: []string{siteDir(slug, "blog") + "/index.html"}, Replace: true}),
+	}}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("making the restore: %+v, %v", cs, err)
+	}
+	obj, err := Restore.Get(ctx, te.Store, id)
+	if err != nil || obj.Status.State != StatePending || obj.Status.Job == "" {
+		t.Fatalf("the restore = %+v, %v", obj.Status, err)
+	}
+	if _, err := te.Queue.Cancel(ctx, obj.Status.Job); err != nil {
+		t.Fatal(err)
+	}
+	te.wait(t, obj.Status.Job)
+	held()
+	st := statusOf(t, te, Restore, id, "the restore's failure", func(st RestoreStatus) bool { return st.State == StateFailed })
+	if st.Error == "" || st.Job != obj.Status.Job {
+		t.Errorf("the failed restore = %+v", st)
+	}
+	if err := te.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(te.restoreJobs(t, id)); n != 1 {
+		t.Errorf("the failed restore was given %d jobs", n)
+	}
+}
+
+// What checks, prunes and backups found of a destination stays in its
+// status when a reconcile that read it before they ended writes it back.
+func TestDestinationStatusOutlivesStaleReconciles(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	scope, _ := te.account(t)
+	te.site(t, scope, "blog", map[string]string{"index.html": "hello"})
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	te.run(t, pol)
+	te.actionJob(t, Destination.Name(), "check", dest.ID)
+	te.actionJob(t, Destination.Name(), "prune", dest.ID)
+	st := statusOf(t, te, Destination, dest.ID, "what the jobs found in the destination's status", func(st DestinationStatus) bool {
+		return !st.LastBackup.IsZero() && !st.LastPrune.IsZero() && st.Snapshots > 0 && st.Check != nil && st.Test != nil
+	})
+	stale := st
+	stale.LastBackup, stale.LastPrune, stale.Snapshots, stale.SizeBytes, stale.Check, stale.Test = time.Time{}, time.Time{}, 0, 0, nil, nil
+	if err := store.SetStatus(ctx, te.Store, dest.ID, stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.Runner.Reconcile(ctx, dest.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Destination.Get(ctx, te.Store, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Status.LastBackup.Equal(st.LastBackup) || !got.Status.LastPrune.Equal(st.LastPrune) || got.Status.Snapshots != st.Snapshots ||
+		got.Status.Check == nil || got.Status.Test == nil {
+		t.Errorf("after a stale write the destination = %+v", got.Status)
+	}
+	// The scheduler decides from what the jobs found, not from the
+	// status: the destination isn't due for its monthly check again.
+	f := factsOr(ctx, te.m.records(), dest.ID, destinationFacts{})
+	if f.Check == nil || !te.clock().Before(monthlyDue(string(dest.ID), f.Check.At, dest.CreatedAt, te.m.settingsOf(ctx))) {
+		t.Errorf("the next check = %+v", f.Check)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -108,31 +109,63 @@ func (r *restoreReconciler) Plan(ctx context.Context, obj *store.Object[RestoreS
 	return reconcile.Plan{Effects: effects}, nil
 }
 
+// Apply starts the restore's job the first time, and shows where the
+// restore is from what its job recorded. A restore is given one job and
+// never another: one that ended before it started the restore fails it.
 func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[RestoreSpec, RestoreStatus], plan reconcile.Plan, ex reconcile.Executor) (RestoreStatus, error) {
 	st := obj.Status
 	if obj.Deleted() {
-		return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
-	}
-	if st.State != "" && st.State != StatePending {
-		return st, nil
+		err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
+		if err == nil {
+			err = r.m.records().DeleteFacts(ctx, obj.ID)
+		}
+		return st, err
 	}
 	svc := r.m.services()
 	if svc == nil || svc.Jobs == nil {
 		return st, errors.New("the backups module isn't started")
 	}
-	if st.Job != "" {
-		if _, ok := running(ctx, svc.Jobs, jobRestore, obj.ID); ok {
-			return st, nil
-		}
-	}
-	job, err := svc.Jobs.Enqueue(ctx, jobRestore, restoreArgs{Restore: obj.ID}, jobs.Options{
-		Title: "Restore from " + obj.Spec.Point, Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
-	})
+	rec := r.m.records()
+	f, err := currentFacts(ctx, rec, obj.ID, restoreFactsOf(st))
 	if err != nil {
 		return st, err
 	}
-	st.State, st.Job = StatePending, job.ID
-	st.ObservedGeneration, st.Phase = obj.Generation, store.PhaseReady
+	switch {
+	case f.Job == "":
+		job, err := svc.Jobs.Enqueue(ctx, jobRestore, restoreArgs{Restore: obj.ID}, jobs.Options{
+			Title: "Restore from " + obj.Spec.Point, Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
+		})
+		if err != nil {
+			return st, err
+		}
+		// The job may have started and claimed the restore already.
+		if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
+			if f.Job == "" {
+				f.State, f.Job = StatePending, job.ID
+			}
+		}); err != nil {
+			return st, err
+		}
+	case f.State == "" || f.State == StatePending:
+		if j, err := svc.Jobs.Get(ctx, f.Job); err != nil || j.State.Done() {
+			msg := "The restore's job ended before it started the restore."
+			if err == nil && j.Error != nil {
+				msg = j.Error.Message
+			}
+			if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
+				if f.State == "" || f.State == StatePending {
+					f.State, f.Error, f.Finished = StateFailed, msg, r.m.clock()
+				}
+			}); err != nil {
+				return st, err
+			}
+		}
+	}
+	if f, _, err = factsOf[restoreFacts](ctx, rec, obj.ID); err != nil {
+		return st, err
+	}
+	f.apply(&st)
+	st.ObservedGeneration, st.Phase, st.Message, st.Code = obj.Generation, store.PhaseReady, "", ""
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Started", ObservedGeneration: obj.Generation}, r.m.clock())
 	return st, nil
 }
@@ -140,6 +173,22 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 // restoreArgs are what a restore job restores.
 type restoreArgs struct {
 	Restore store.ID `json:"restore"`
+}
+
+// claimRestore makes a job the one that restores: the restore's own job,
+// or the first that starts when the restore has none yet, as when the
+// panel stopped between queuing it and recording it. Any other finds the
+// restore claimed and does nothing.
+func (m *Module) claimRestore(ctx context.Context, id, job store.ID, now time.Time) (bool, error) {
+	claimed := false
+	err := updateFacts(ctx, m.records(), id, func(f *restoreFacts) {
+		if f.State != "" && f.State != StatePending || f.Job != "" && f.Job != job {
+			return
+		}
+		claimed = true
+		f.State, f.Job, f.Started, f.Error = StateRunning, job, now, ""
+	})
+	return claimed, err
 }
 
 // restoreTarget is where a restored path goes: its own place, or below the
@@ -169,30 +218,39 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.acquire(ctx, r, "restore:"+string(obj.ID))
+	// Someone waits for a restore, so it doesn't wait for the slots
+	// backups and checks share; restic itself waits for a prune of the
+	// repository it reads.
+	release, err := m.hold(ctx, r, "restore:"+string(obj.ID))
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	started := m.clock()
-	_ = updateStatus(ctx, svc.Store, obj.ID, Restore, func(st *RestoreStatus) {
-		st.State, st.Started, st.Job, st.Error = StateRunning, started, job.ID, ""
-	})
+	claimed, err := m.claimRestore(ctx, obj.ID, job.ID, started)
+	if err != nil {
+		return nil, err
+	}
+	if !claimed {
+		r.Log(slog.LevelInfo, "Another job restores this already")
+		return nil, nil
+	}
+	m.refresh(obj.ID, "its restore started")
 	res, err := m.restore(ctx, svc, obj, r)
 	finished := m.clock()
 	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes}
 	if err != nil {
 		msg := i18n.From(err).Message
 		ev.Message = msg
-		_ = updateStatus(context.WithoutCancel(ctx), svc.Store, obj.ID, Restore, func(st *RestoreStatus) {
-			st.State, st.Finished, st.Error, st.Files, st.Bytes, st.Snapshot = StateFailed, finished, msg, res.Files, res.Bytes, res.Snapshot
+		found(ctx, m, obj.ID, func(f *restoreFacts) {
+			f.State, f.Finished, f.Error, f.Files, f.Bytes, f.Snapshot = StateFailed, finished, msg, res.Files, res.Bytes, res.Snapshot
 		})
 		publish(context.WithoutCancel(ctx), svc, events.Event{Type: EventRestoreFailed, Severity: events.SeverityError, Subject: obj.ID, Kind: Restore.Name(),
 			Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " stopped: " + msg}, ev)
 		return nil, err
 	}
-	_ = updateStatus(ctx, svc.Store, obj.ID, Restore, func(st *RestoreStatus) {
-		st.State, st.Finished, st.Files, st.Bytes, st.Snapshot = StateDone, finished, res.Files, res.Bytes, res.Snapshot
+	found(ctx, m, obj.ID, func(f *restoreFacts) {
+		f.State, f.Finished, f.Files, f.Bytes, f.Snapshot = StateDone, finished, res.Files, res.Bytes, res.Snapshot
 	})
 	publish(ctx, svc, events.Event{Type: EventRestoreCompleted, Severity: events.SeverityNotice, Subject: obj.ID, Kind: Restore.Name(),
 		Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " put its data back."}, ev)
@@ -217,11 +275,11 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 	if job.Error != nil {
 		msg = job.Error.Message
 	}
-	_ = updateStatus(ctx, svc.Store, args.Restore, Restore, func(st *RestoreStatus) {
-		if st.State == StateDone {
+	found(ctx, m, args.Restore, func(f *restoreFacts) {
+		if f.State == StateDone || f.State == StateFailed || f.Job != "" && f.Job != job.ID {
 			return
 		}
-		st.State, st.Error, st.Finished = StateFailed, msg, m.clock()
+		f.State, f.Job, f.Error, f.Finished = StateFailed, job.ID, msg, m.clock()
 	})
 }
 
@@ -386,12 +444,13 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 	for _, pl := range places {
 		// A path the restore point holds nothing at, such as a directory
 		// made after it was taken, is left as it is.
-		if _, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{}); err != nil {
-			if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
-				r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", pl.From)
-				continue
-			}
+		st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{})
+		if err != nil && !errors.Is(err, system.ErrNotFound) && !agent.ErrNotFound.Is(err) {
 			return out, err
+		}
+		if err != nil || !st.Exists {
+			r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", pl.From)
+			continue
 		}
 		res, err := PlaceFiles.Call(ctx, svc.Agent, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
 		if err != nil {
