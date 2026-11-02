@@ -3409,6 +3409,716 @@
         ],
         "type": "object"
       },
+      "DnsBackupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "description": "The directory the backup is in, under /var/lib/racksail, /srv/racksail or /mnt/racksail",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The zone's name",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "dir"
+        ],
+        "type": "object"
+      },
+      "DnsChallengeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The record's name relative to the zone, starting with _acme-challenge",
+            "examples": [
+              "_acme-challenge.www"
+            ],
+            "type": "string"
+          },
+          "remove": {
+            "description": "Take the record away again",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The TXT value the certificate authority checks",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The zone the record goes in",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "DnsHoldKeysInput": {
+        "additionalProperties": false,
+        "properties": {
+          "zones": {
+            "description": "The signed zones the server serves",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "zones"
+        ],
+        "type": "object"
+      },
+      "DnsKnotACL": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "What they may do: transfer or notify",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "addresses": {
+            "description": "The addresses or networks it allows",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "What the configuration calls it",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key their messages must be signed with",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "addresses",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "DnsKnotConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "acls": {
+            "description": "Who may copy zones or notify this server",
+            "items": {
+              "$ref": "#/components/schemas/DnsKnotACL"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "TSIG keys transfers are signed with",
+            "items": {
+              "$ref": "#/components/schemas/DnsKnotKey"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "listen": {
+            "description": "The addresses Knot DNS answers on, as address@port",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "policies": {
+            "description": "DNSSEC signing policies",
+            "items": {
+              "$ref": "#/components/schemas/DnsKnotPolicy"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "remotes": {
+            "description": "Other name servers: secondaries to notify, primaries to copy from and parents to check",
+            "items": {
+              "$ref": "#/components/schemas/DnsKnotRemote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "submission": {
+            "$ref": "#/components/schemas/DnsKnotSubmission",
+            "description": "How Knot DNS checks that a parent zone has a new key's DS record"
+          },
+          "templates": {
+            "description": "Templates for the zones a catalog zone lists",
+            "items": {
+              "$ref": "#/components/schemas/DnsKnotTemplate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "zones": {
+            "description": "The zones Knot DNS serves",
+            "items": {
+              "$ref": "#/components/schemas/DnsKnotZone"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "listen"
+        ],
+        "type": "object"
+      },
+      "DnsKnotKey": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "description": "The key's algorithm, such as hmac-sha256",
+            "type": "string"
+          },
+          "id": {
+            "description": "The key's name, which transfers are signed with",
+            "type": "string"
+          },
+          "secret": {
+            "description": "The key, in base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "algorithm",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "DnsKnotPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "description": "The signing algorithm",
+            "type": "string"
+          },
+          "id": {
+            "description": "What the configuration calls it",
+            "type": "string"
+          },
+          "kskLifetime": {
+            "description": "How long a key-signing key lives, such as 365d; 0 for until rolled over by hand",
+            "type": "string"
+          },
+          "nsec3": {
+            "description": "Whether names are denied with NSEC3",
+            "type": "boolean"
+          },
+          "submission": {
+            "description": "The submission whose parents are checked for a new key's DS record",
+            "type": "string"
+          },
+          "zskLifetime": {
+            "description": "How long a zone-signing key lives, such as 90d",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "algorithm",
+          "kskLifetime",
+          "zskLifetime"
+        ],
+        "type": "object"
+      },
+      "DnsKnotRemote": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "Its addresses, as address or address@port",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "What the configuration calls it",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key messages to it are signed with",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "DnsKnotSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "checkInterval": {
+            "description": "How often they are asked, such as 1h",
+            "type": "string"
+          },
+          "id": {
+            "description": "What the configuration calls it",
+            "type": "string"
+          },
+          "parents": {
+            "description": "The remotes asked for the parent zone's DS records",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "parents",
+          "checkInterval"
+        ],
+        "type": "object"
+      },
+      "DnsKnotTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "acls": {
+            "description": "The ACLs that apply to the zones",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "What the configuration calls it",
+            "type": "string"
+          },
+          "masters": {
+            "description": "The remotes the zones are copied from",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "masters"
+        ],
+        "type": "object"
+      },
+      "DnsKnotZone": {
+        "additionalProperties": false,
+        "properties": {
+          "acls": {
+            "description": "The ACLs that apply to it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "catalogRole": {
+            "description": "generate, member or interpret, for catalog zones",
+            "type": "string"
+          },
+          "catalogTemplate": {
+            "description": "For a catalog this server reads, the template of the zones it lists",
+            "type": "string"
+          },
+          "catalogZone": {
+            "description": "For a member zone, the catalog that lists it",
+            "type": "string"
+          },
+          "domain": {
+            "description": "The zone's name",
+            "type": "string"
+          },
+          "file": {
+            "description": "The zone's file",
+            "type": "string"
+          },
+          "masters": {
+            "description": "For a zone copied from a primary, the remotes it is copied from",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notify": {
+            "description": "The remotes told when it changes",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "policy": {
+            "description": "The DNSSEC policy it is signed with; unsigned when empty",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ],
+        "type": "object"
+      },
+      "DnsLocalResolverInput": {
+        "additionalProperties": false,
+        "properties": {
+          "enable": {
+            "description": "Point the server at the local resolver, or put back the resolver settings it had before",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enable"
+        ],
+        "type": "object"
+      },
+      "DnsPublishZoneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "The zone's file, as Racksail renders it",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The zone's resource, which drift on the file is reported on; the resource the call is made for when left out",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The zone's name",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "content"
+        ],
+        "type": "object"
+      },
+      "DnsResolverConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "forwarders": {
+            "description": "Resolvers asked instead of the internet's name servers",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "stubs": {
+            "description": "The server's own zones, which the resolver asks this server's Knot DNS for directly",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DnsResolverConfigInput": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/DnsResolverConfig",
+            "description": "The configuration to write"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "type": "object"
+      },
+      "DnsServerConfigInput": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/DnsKnotConfig",
+            "description": "The configuration to write"
+          },
+          "optional": {
+            "description": "Do nothing when Knot DNS isn't installed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "type": "object"
+      },
+      "DnsStatsOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "running": {
+            "description": "Whether Knot DNS runs",
+            "type": "boolean"
+          },
+          "values": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "Its counters, by name as knotc stats writes them",
+            "type": "object"
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "type": "object"
+      },
+      "DnsStopServicesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "units": {
+            "description": "The units to stop and keep from starting at boot: knot.service, unbound.service or both",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "type": "object"
+      },
+      "DnsZoneControlInput": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "What to do: sign the zone again, start a key rollover, say the parent has the new DS record, or notify the secondaries",
+            "enum": [
+              "sign",
+              "roll-ksk",
+              "roll-zsk",
+              "ksk-submitted",
+              "notify"
+            ],
+            "type": "string"
+          },
+          "zone": {
+            "description": "The zone's name",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "action"
+        ],
+        "type": "object"
+      },
+      "DnsZoneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "zone": {
+            "description": "The zone's name",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "DnsZoneKey": {
+        "additionalProperties": false,
+        "properties": {
+          "activeAt": {
+            "description": "When the key started signing",
+            "format": "date-time",
+            "type": "string"
+          },
+          "algorithm": {
+            "description": "The key's algorithm number",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdAt": {
+            "description": "When the key was made",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ksk": {
+            "description": "Whether it is a key-signing key, rather than a zone-signing key",
+            "type": "boolean"
+          },
+          "retireAt": {
+            "description": "When the key stops signing",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "Where the key is: published before it is used, ready and waiting for its DS record, active, retiring, or removed",
+            "enum": [
+              "published",
+              "ready",
+              "active",
+              "retiring",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "tag": {
+            "description": "The key's tag, which DS records name",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tag",
+          "algorithm",
+          "ksk",
+          "state"
+        ],
+        "type": "object"
+      },
+      "DnsZoneKeysInput": {
+        "additionalProperties": false,
+        "properties": {
+          "wait": {
+            "description": "Wait a few seconds for the keys of a zone that was just signed for the first time",
+            "type": "boolean"
+          },
+          "zone": {
+            "description": "The zone's name",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "DnsZoneKeysOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "ds": {
+            "description": "The DS records of the active key-signing keys",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "The zone's keys",
+            "items": {
+              "$ref": "#/components/schemas/DnsZoneKey"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "running": {
+            "description": "Whether Knot DNS runs",
+            "type": "boolean"
+          },
+          "serial": {
+            "description": "The serial it serves",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waitingDs": {
+            "description": "The DS records of the key-signing keys waiting for them at the parent",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "type": "object"
+      },
       "DownloadInput": {
         "additionalProperties": false,
         "properties": {
@@ -35010,6 +35720,1814 @@
         "summary": "Stop the server a database package started",
         "tags": [
           "databases"
+        ]
+      }
+    },
+    "/v1/ops/dns.ApplyResolverConfig": {
+      "post": {
+        "description": "Renders Unbound's settings for the server's own resolver and keeps them once unbound-checkconf accepts them, then restarts a running Unbound. When the check fails, the previous settings stay.",
+        "operationId": "dns.ApplyResolverConfig",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsResolverConfigInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Configure the local resolver",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.ApplyServerConfig": {
+      "post": {
+        "description": "Renders knot.conf from typed settings and puts it in place once knotc conf-check accepts it, then has a running Knot DNS reload it, or restart when the addresses it answers on changed. When that fails, the previous configuration is put back.",
+        "operationId": "dns.ApplyServerConfig",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsServerConfigInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Configure Knot DNS",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.BackupZone": {
+      "post": {
+        "description": "Has Knot DNS write a zone's signing keys and their timing into its own storage, and copies them into a backup directory, so a restore keeps the DS record the parent zone has. While Knot DNS is stopped, as DNS is while it is turned off, the backup gets the copy it wrote as it stopped. The records themselves are settings, which the panel's own backup holds.",
+        "operationId": "dns.BackupZone",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsBackupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Back up a zone's DNSSEC keys",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.HoldZoneKeys": {
+      "post": {
+        "description": "Has Knot DNS write every signed zone's keys and their timing into its own storage before it stops, as when DNS is turned off, so backups made while it is stopped have them. Nothing changes the keys until Knot DNS starts again.",
+        "operationId": "dns.HoldZoneKeys",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsHoldKeysInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep the zones' DNSSEC keys for backups",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.PresentChallenge": {
+      "post": {
+        "description": "Adds a TXT record of a DNS-01 challenge to a zone Knot DNS serves, or takes it away, through a zone transaction, so it is signed and served at once. The zone's file doesn't change; the agent keeps the record and puts it back when the file is loaded again, until it is taken away or is 15 minutes old.",
+        "operationId": "dns.PresentChallenge",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsChallengeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Publish a certificate challenge record",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.PublishZone": {
+      "post": {
+        "description": "Writes a zone's file once kzonecheck accepts it and has a running Knot DNS load it, which signs what changed. Nothing happens when Knot DNS already serves the file as it is.",
+        "operationId": "dns.PublishZone",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsPublishZoneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Publish a zone's file",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.ReleaseZoneKeys": {
+      "post": {
+        "description": "Once Knot DNS runs again, as when DNS is turned on, has it load the zones' keys that restores brought while it was stopped, and removes the copies of keys it wrote as it stopped, which no longer say what its keys are.",
+        "operationId": "dns.ReleaseZoneKeys",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Load the DNSSEC keys restored while Knot DNS was stopped",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.RemoveResolverConfig": {
+      "post": {
+        "description": "Removes the settings Racksail gave Unbound, once the server no longer needs its own resolver.",
+        "operationId": "dns.RemoveResolverConfig",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove the local resolver's settings",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.RemoveZone": {
+      "post": {
+        "description": "Removes the file of a zone Knot DNS no longer serves, with its journal and timers. The zone's DNSSEC keys stay, so a zone brought back, as undoing its deletion does, keeps the DS record its parent has.",
+        "operationId": "dns.RemoveZone",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsZoneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove a zone's file",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.RestoreZone": {
+      "post": {
+        "description": "Copies a zone's signing keys from a backup BackupZone wrote into Knot DNS's storage and has Knot DNS load them, so the zone is signed with the keys its parent's DS record names. While Knot DNS is stopped, as DNS is while it is turned off, it loads them once it starts again, and backups made until then have them.",
+        "operationId": "dns.RestoreZone",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsBackupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restore a zone's DNSSEC keys",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.StartServices": {
+      "post": {
+        "description": "Starts Knot DNS or the local resolver and has them start at boot, as when the DNS module is turned on again with zones it kept. Services that aren't installed are left alone.",
+        "operationId": "dns.StartServices",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsStopServicesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Start the DNS services",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.Stats": {
+      "post": {
+        "description": "Reads the counters knotc stats reports: the zones Knot DNS serves and the queries it answered, by protocol and kind.",
+        "operationId": "dns.Stats",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsStatsOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read Knot DNS's counters",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.StopServices": {
+      "post": {
+        "description": "Stops Knot DNS or the local resolver and keeps them from starting at boot, once the server serves no zone or no longer runs its own resolver. Services that aren't installed are left alone.",
+        "operationId": "dns.StopServices",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsStopServicesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stop the DNS services",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.UseLocalResolver": {
+      "post": {
+        "description": "Writes /etc/resolv.conf to ask the local resolver first, keeping what it replaces, its other resolvers as fallbacks included; or puts back what it replaced.",
+        "operationId": "dns.UseLocalResolver",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsLocalResolverInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Point the server at its own resolver",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.ZoneControl": {
+      "post": {
+        "description": "Has Knot DNS sign a zone again, start a key rollover, carry on with a key-signing key rollover once the parent has the new DS record, or notify the zone's secondaries.",
+        "operationId": "dns.ZoneControl",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsZoneControlInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Act on a zone in Knot DNS",
+        "tags": [
+          "dns"
+        ]
+      }
+    },
+    "/v1/ops/dns.ZoneKeys": {
+      "post": {
+        "description": "Lists a zone's signing keys with keymgr, where each is in its life, and the DS records of its key-signing keys.",
+        "operationId": "dns.ZoneKeys",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsZoneKeysInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsZoneKeysOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read a zone's DNSSEC keys",
+        "tags": [
+          "dns"
         ]
       }
     },

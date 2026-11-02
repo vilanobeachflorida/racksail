@@ -107,3 +107,37 @@ func TestOverlayPages(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayFindsPlannedResourcesByIndex(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newTestStore(t)
+	acct := NewID("acct")
+	o := NewOverlay(s, s.kinds)
+	put := func(id ID, spec string) {
+		o.Put(&Resource{Meta: Meta{ID: id, Kind: "test.site", Scope: AccountScope(acct)}, Spec: json.RawMessage(spec)})
+	}
+	a, b := NewID("tsite"), NewID("tsite")
+	put(a, `{"domains":["A.test","x.test"],"runtime":"php"}`)
+	put(b, `{"domains":["b.test"],"runtime":"php"}`)
+	count := func(index map[string]string) int {
+		page, err := o.List(ctx, Query{Kind: "test.site", Index: index})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Items)
+	}
+	if n := count(map[string]string{"domain": "a.TEST", "runtime": "php"}); n != 1 {
+		t.Errorf("both indexes, folded where the index folds: %d", n)
+	}
+	if n := count(map[string]string{"domain": "b.test", "runtime": "go"}); n != 0 {
+		t.Errorf("every index must match: %d", n)
+	}
+	// A new planned state takes the old one's values out of the lookups.
+	put(a, `{"domains":["c.test"],"runtime":"go"}`)
+	if n := count(map[string]string{"domain": "a.test"}); n != 0 {
+		t.Errorf("an old planned value still matches: %d", n)
+	}
+	if n := count(map[string]string{"runtime": "go"}); n != 1 {
+		t.Errorf("the new planned value doesn't match: %d", n)
+	}
+}
