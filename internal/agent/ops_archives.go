@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -44,6 +45,9 @@ type CreateArchiveInput struct {
 	Owner   system.Owner         `json:"owner,omitzero" doc:"Owner of the archive"`
 	// MaxBytes bounds what is packed; the default is 64 GiB.
 	MaxBytes int64 `json:"maxBytes,omitempty"`
+	// First names files at the top of the source packed before the rest,
+	// so readers find them without reading through the whole archive.
+	First []string `json:"first,omitempty" doc:"Names at the top of the source packed before everything else, in this order, such as a manifest"`
 }
 
 // Validate implements Input.
@@ -74,6 +78,14 @@ func (in CreateArchiveInput) Validate() error {
 	}
 	if in.MaxBytes < 0 {
 		return fmt.Errorf("maxBytes must not be negative")
+	}
+	if len(in.First) > 16 {
+		return fmt.Errorf("at most 16 names go first")
+	}
+	for _, n := range in.First {
+		if clean, err := system.CleanTreeName(n); err != nil || clean != n || clean == "." || strings.Contains(n, "/") {
+			return fmt.Errorf("%q isn't a name at the top of the source", n)
+		}
 	}
 	if err := checkFileMode(in.Mode, false); err != nil {
 		return err
@@ -108,7 +120,7 @@ var CreateArchive = Register(Def[CreateArchiveInput, ArchiveResult]{
 		}
 		stats, err := system.Pack(ctx, t, system.PackSpec{
 			Source: in.Source, Dest: in.Dest, Format: in.Format, Exclude: in.Exclude,
-			Perm: in.Mode.FileMode(), Owner: in.Owner, MaxBytes: in.MaxBytes,
+			Perm: in.Mode.FileMode(), Owner: in.Owner, MaxBytes: in.MaxBytes, First: in.First,
 		})
 		if err != nil {
 			return ArchiveResult{}, err

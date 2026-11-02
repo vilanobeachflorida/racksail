@@ -70,14 +70,33 @@ func (p *packages) InstallArchive(ctx context.Context, a system.Archive) error {
 // unpack unpacks the downloaded archive into the staging directory, both
 // named inside parent. xz has no decoder in the standard library, so tar
 // handles those archives; every other format goes through a Tree. A file
-// download is moved in as it is.
+// download is moved in as it is, and a compressed one decompressed.
 func (p *packages) unpack(ctx context.Context, a system.Archive, parent, archive, staging string) error {
-	if a.Format == system.FormatFile {
-		to := p.h.path(path.Join(parent, staging, a.FileName()))
+	to := p.h.path(path.Join(parent, staging, a.FileName()))
+	switch a.Format {
+	case system.FormatFile:
 		if err := os.Rename(p.h.path(path.Join(parent, archive)), to); err != nil {
 			return err
 		}
-		return os.Chmod(to, 0o644)
+		return os.Chmod(to, a.FileMode())
+	case system.FormatFileBzip2:
+		src, err := os.Open(p.h.path(path.Join(parent, archive)))
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		dst, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := a.CopyFile(dst, src); err != nil {
+			dst.Close()
+			return err
+		}
+		if err := dst.Close(); err != nil {
+			return err
+		}
+		return os.Chmod(to, a.FileMode())
 	}
 	if a.Format == "tar.xz" {
 		_, err := p.h.exec(ctx, progTar, "--extract", "--xz", "--file", p.h.path(path.Join(parent, archive)),

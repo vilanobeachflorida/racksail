@@ -165,4 +165,5 @@ var ErrNotInPlan = i18n.Define("capabilities.not_in_plan", http.StatusUnprocessa
 	"The account's plan, {plan}, doesn't include {feature, select, always_on {sites that stay on when nobody visits} git_deploy {deploys from Git} "+
 		"staging {staging copies} cron {scheduled jobs} custom_runtimes {custom builds of runtimes} containers {container images} "+
 		"waf {the web application firewall} page_cache {the page cache} object_cache {the object cache} ssh_keys {SSH keys} "+
-		"assistant {the assistant} analytics {visitor analytics} other {{feature}}}. Choose a plan that does, or leave it off.")
+		"assistant {the assistant} analytics {visitor analytics} backups {backups} hourly_backups {hourly backups} daily_backups {daily backups} "+
+		"backup_retention {keeping that many backups} other {{feature}}}. Choose a plan that does, or leave it off.")
