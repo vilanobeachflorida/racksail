@@ -179,6 +179,8 @@ export interface PortRow {
   container: string;
   protocol: "tcp" | "udp";
   open: boolean;
+  /** The server's address an open port listens on, as typed; every one of the server's when empty. */
+  address: string;
   /** The networks the firewall lets reach an open port, as typed; everyone when empty. */
   from: string;
 }
@@ -187,7 +189,7 @@ export interface PortRow {
 const ipv4Pattern = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
 /** The family of an address, or undefined when the text isn't one. */
-function addressFamily(text: string): 4 | 6 | undefined {
+export function addressFamily(text: string): 4 | 6 | undefined {
   if (ipv4Pattern.test(text)) {
     return 4;
   }
@@ -405,6 +407,7 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
       container: String(p.container),
       protocol: p.protocol === "udp" ? "udp" : "tcp",
       open: Boolean(p.open),
+      address: p.address ?? "",
       from: networksText(p.from),
     })),
     volumes: (spec.volumes ?? []).map((v) => {
@@ -548,6 +551,8 @@ export interface DraftProblems {
   name?: "missing" | "invalid";
   image?: "missing";
   ports: number[];
+  /** Open ports whose address isn't one. */
+  addresses: number[];
   /** Open ports whose networks aren't all networks. */
   from: number[];
   volumes: number[];
@@ -571,6 +576,7 @@ export function draftOK(p: DraftProblems): boolean {
     !p.name &&
     !p.image &&
     p.ports.length === 0 &&
+    p.addresses.length === 0 &&
     p.from.length === 0 &&
     p.volumes.length === 0 &&
     p.env.length === 0 &&
@@ -643,6 +649,9 @@ export function checkDraft(draft: AppDraft): DraftProblems {
     ...(draft.image.trim() === "" ? { image: "missing" as const } : {}),
     ports: draft.ports.flatMap((p, i) =>
       portNumber(p.host) === undefined || portNumber(p.container) === undefined ? [i] : [],
+    ),
+    addresses: draft.ports.flatMap((p, i) =>
+      p.open && p.address.trim() !== "" && addressFamily(p.address.trim()) === undefined ? [i] : [],
     ),
     from: draft.ports.flatMap((p, i) => (p.open && parseNetworks(p.from).bad ? [i] : [])),
     volumes: draft.volumes.flatMap((v, i) => (!volumePathOK(v) || !volumeSourceOK(v) ? [i] : [])),
@@ -745,6 +754,14 @@ export function specFromDraft(
         open: p.open,
         from,
       };
+      // A closed port listens on the loopback address, so another address
+      // means nothing for it.
+      const address = p.address.trim();
+      if (address !== "" && (p.open || loopback(address))) {
+        port.address = address;
+      } else {
+        delete port.address;
+      }
       return [port];
     }),
     volumes: draft.volumes.map((v) => {

@@ -444,6 +444,8 @@ describe("installing an app from an image", () => {
     await user.type(host, "57080");
     expect(host).not.toHaveAttribute("aria-invalid");
     await user.click(screen.getByRole("checkbox", { name: "Open in the firewall" }));
+    // The account's addresses are where it opens, so there's none to choose.
+    expect(screen.queryByRole("textbox", { name: "Address, row 1" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "Who it lets in, row 1" }), "10.8.0.0/24");
     await user.click(screen.getByRole("button", { name: "Review" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
@@ -522,6 +524,20 @@ describe("installing an app from an image", () => {
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     await user.clear(from);
     await user.type(from, "192.168.1.0/24, 2001:db8:1::/48");
+    // It listens on every one of the server's addresses, or the one given.
+    const address = screen.getByRole("textbox", { name: "Address, row 1" });
+    expect(address).toHaveAttribute("placeholder", "Every address");
+    await user.type(address, "192.168.1.300");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(address).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText(
+        "An address is one of the server's, such as 192.168.1.10 or 2001:db8::10, or nothing for every one. Fix the rows marked.",
+      ),
+    ).toBeInTheDocument();
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    await user.clear(address);
+    await user.type(address, "192.168.1.10");
     await user.click(screen.getByRole("button", { name: "Review" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
@@ -532,6 +548,7 @@ describe("installing an app from an image", () => {
             container: 8920,
             protocol: "tcp",
             open: true,
+            address: "192.168.1.10",
             from: ["192.168.1.0/24", "2001:db8:1::/48"],
           },
         ],

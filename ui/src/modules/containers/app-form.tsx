@@ -95,12 +95,14 @@ function Group({
 }
 
 /**
- * The ports an app publishes, a row each, with who the firewall lets
- * reach those that are open. A field's problem shows once the person has
- * left it, or sent the form.
+ * The ports an app publishes, a row each, with the address and who the
+ * firewall lets reach those that are open; an account's open on the
+ * addresses the account is reached at. A field's problem shows once the
+ * person has left it, or sent the form.
  */
 function PortRows({
   rows,
+  badAddress,
   badFrom,
   seen,
   onLeave,
@@ -108,6 +110,8 @@ function PortRows({
   account,
 }: {
   rows: PortRow[];
+  /** The rows whose address isn't one. */
+  badAddress: readonly number[];
   /** The rows whose networks aren't ones. */
   badFrom: readonly number[];
   seen: (field: string) => boolean;
@@ -119,13 +123,18 @@ function PortRows({
   const set = (i: number, patch: Partial<PortRow>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const label = (field: string, row: number) => intl.formatMessage(m.rowField, { field, row });
-  const at = (row: PortRow, field: "host" | "container" | "from") => `ports.${row.key}.${field}`;
+  const at = (row: PortRow, field: "host" | "container" | "address" | "from") =>
+    `ports.${row.key}.${field}`;
   const badHost = rows.flatMap((r, i) =>
     seen(at(r, "host")) && portNumber(r.host) === undefined ? [i] : [],
   );
   const badContainer = rows.flatMap((r, i) =>
     seen(at(r, "container")) && portNumber(r.container) === undefined ? [i] : [],
   );
+  const shownAddress = badAddress.filter((i) => {
+    const r = rows[i];
+    return r !== undefined && seen(at(r, "address"));
+  });
   const shownFrom = badFrom.filter((i) => {
     const r = rows[i];
     return r !== undefined && seen(at(r, "from"));
@@ -187,6 +196,20 @@ function PortRows({
             onChange={(open) => set(i, { open })}
             label={intl.formatMessage(m.portOpen)}
           />
+          {row.open && !account ? (
+            <Input
+              value={row.address}
+              onChange={(e) => set(i, { address: e.target.value })}
+              onBlur={() => onLeave(at(row, "address"))}
+              className="w-44 font-mono"
+              spellCheck={false}
+              autoComplete="off"
+              translate="no"
+              placeholder={intl.formatMessage(m.portAddressEvery)}
+              aria-label={label(intl.formatMessage(m.portAddress), i + 1)}
+              {...(shownAddress.includes(i) ? { "aria-invalid": true } : {})}
+            />
+          ) : null}
           {row.open ? (
             <Input
               value={row.from}
@@ -217,6 +240,11 @@ function PortRows({
           {intl.formatMessage(m.portsBad)}
         </p>
       ) : null}
+      {shownAddress.length > 0 ? (
+        <p className="text-danger text-xs" role="alert">
+          {intl.formatMessage(m.portsAddressBad)}
+        </p>
+      ) : null}
       {shownFrom.length > 0 ? (
         <p className="text-danger text-xs" role="alert">
           {intl.formatMessage(m.portsFromBad, { max: maxNetworks })}
@@ -235,7 +263,15 @@ function PortRows({
         onClick={() =>
           onChange([
             ...rows,
-            { key: rowKey(), host: "", container: "", protocol: "tcp", open: false, from: "" },
+            {
+              key: rowKey(),
+              host: "",
+              container: "",
+              protocol: "tcp",
+              open: false,
+              address: "",
+              from: "",
+            },
           ])
         }
       >
@@ -647,6 +683,7 @@ export function AppForm({
       <Group title={intl.formatMessage(m.ports)} description={intl.formatMessage(m.portsHelp)}>
         <PortRows
           rows={draft.ports}
+          badAddress={problems.addresses}
           badFrom={problems.from}
           seen={seen}
           onLeave={leave}

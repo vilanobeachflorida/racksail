@@ -196,6 +196,7 @@ describe("the app form's draft", () => {
           container: "70000",
           protocol: "tcp" as const,
           open: false,
+          address: "nowhere",
           from: "anywhere",
         },
         {
@@ -204,6 +205,7 @@ describe("the app form's draft", () => {
           container: "443",
           protocol: "tcp" as const,
           open: true,
+          address: "192.168.1.300",
           from: "192.168.1.0/24, the office",
         },
       ],
@@ -224,11 +226,13 @@ describe("the app form's draft", () => {
       privileged: true,
     };
     const problems = checkDraft(draft);
-    // A port the firewall keeps closed names nobody, whatever was typed.
+    // A port the firewall keeps closed names nobody, and no address,
+    // whatever was typed.
     expect(problems).toEqual({
       name: "invalid",
       image: "missing",
       ports: [0],
+      addresses: [1],
       from: [1],
       volumes: [0],
       env: [2],
@@ -253,6 +257,7 @@ describe("the app form's draft", () => {
           container: "8096",
           protocol: "tcp" as const,
           open: true,
+          address: "",
           from: " 192.168.1.0/24,10.8.0.5  2001:db8::/48 ",
         },
         {
@@ -261,6 +266,7 @@ describe("the app form's draft", () => {
           container: "1900",
           protocol: "udp" as const,
           open: false,
+          address: "",
           from: "192.168.1.0/24",
         },
       ],
@@ -620,5 +626,45 @@ describe("the networks a port lets in", () => {
     expect(specFromDraft({ ...draft, ports: [{ ...port, open: false }] }).spec.ports).toEqual([
       { host: 8920, container: 8920, protocol: "tcp" },
     ]);
+  });
+
+  it("listen on the address given while they're open", () => {
+    const draft = draftFromSpec({
+      name: "jellyfin",
+      image: "jellyfin/jellyfin:10.10",
+      ports: [
+        { host: 8920, container: 8920, protocol: "tcp", open: true, address: "192.168.1.10" },
+      ],
+    });
+    expect(draft.ports[0]).toMatchObject({ open: true, address: "192.168.1.10" });
+    const port = draft.ports[0];
+    if (!port) {
+      throw new Error("the port is missing");
+    }
+    expect(specFromDraft(draft).spec.ports).toEqual([
+      { host: 8920, container: 8920, protocol: "tcp", open: true, address: "192.168.1.10" },
+    ]);
+    // Every address again once it is emptied.
+    expect(specFromDraft({ ...draft, ports: [{ ...port, address: " " }] }).spec.ports).toEqual([
+      { host: 8920, container: 8920, protocol: "tcp", open: true },
+    ]);
+    // A closed port listens on the loopback address, which it keeps.
+    expect(specFromDraft({ ...draft, ports: [{ ...port, open: false }] }).spec.ports).toEqual([
+      { host: 8920, container: 8920, protocol: "tcp" },
+    ]);
+    expect(
+      specFromDraft({ ...draft, ports: [{ ...port, open: false, address: "::1" }] }).spec.ports,
+    ).toEqual([{ host: 8920, container: 8920, protocol: "tcp", address: "::1" }]);
+    // An address is one of either family.
+    for (const [address, bad] of [
+      ["2001:db8::10", false],
+      ["192.168.1.10", false],
+      ["192.168.1", true],
+      ["the server", true],
+    ] as const) {
+      expect(checkDraft({ ...draft, ports: [{ ...port, address }] }).addresses).toEqual(
+        bad ? [0] : [],
+      );
+    }
   });
 });
