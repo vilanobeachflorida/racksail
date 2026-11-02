@@ -378,7 +378,7 @@ function Form({ share }: { share?: Share }) {
               <Input
                 {...control}
                 value={form.name}
-                placeholder="Media"
+                placeholder={intl.formatMessage(m("shares.form.namePlaceholder"))}
                 onChange={(e) => set("name", e.target.value.trim())}
                 spellCheck={false}
                 translate="no"

@@ -55,6 +55,14 @@ const shareKind = {
   actions: [
     { name: "snapshot", title: "Take a snapshot", summary: "Take a snapshot now", risk: "low" },
     {
+      name: "delete_snapshots",
+      title: "Remove snapshots",
+      summary: "Remove the share's snapshots for good",
+      risk: "high",
+      destructive: true,
+      hasInput: true,
+    },
+    {
       name: "empty_recycle_bin",
       title: "Empty the recycle bin",
       summary: "Remove the files in the recycle bin",
@@ -64,7 +72,17 @@ const shareKind = {
     },
   ],
 } as unknown as Kind;
-const userKind = kind("shares.user", "Share user", "users", "shuser");
+const userKind = {
+  ...kind("shares.user", "Share user", "users", "shuser"),
+  actions: [
+    {
+      name: "unlock",
+      title: "Let them sign in again",
+      summary: "Let a share user locked out after wrong passwords sign in again",
+      risk: "low",
+    },
+  ],
+} as unknown as Kind;
 const groupKind = kind("shares.group", "Share group", "groups", "shgroup");
 
 const family = {
@@ -349,6 +367,18 @@ describe("the shares list", () => {
     expect(await screen.findByText("No shares yet")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Add a share/ })).toBeInTheDocument();
   });
+
+  it("marks the shares of a suspended account", async () => {
+    show("/shares", {
+      "GET /api/v1/shares/shares": () =>
+        json({ items: [{ ...media, status: { ...media.status, suspended: true } }, backups] }),
+    });
+    const link = await screen.findByRole("link", { name: /Media/ });
+    expect(within(link).getByText("Suspended")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("link", { name: /Backups/ })).queryByText("Suspended"),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe("a share's screen", () => {
@@ -397,6 +427,87 @@ describe("a share's screen", () => {
       "href",
       `/shares/shares/${backups.id}/edit`,
     );
+  });
+
+  it("says nobody reaches a share while its account is suspended", async () => {
+    show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () =>
+        json({ ...media, status: { ...media.status, suspended: true } }),
+    });
+    expect(await screen.findByText("The account is suspended")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Nobody reaches this share, and the account's share users can't sign in, until the account is unsuspended.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("removes a snapshot once its name is typed", async () => {
+    const { sent } = show(`/shares/shares/${media.id}`, {
+      [`POST /api/v1/shares/shares/${media.id}/actions/delete_snapshots`]: () =>
+        json(changeSet({ id: "chg_unsnap", title: "Remove a snapshot of Media", risk: "high" })),
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Remove the snapshot taken / }),
+    );
+    const sentRequest = await request(
+      sent,
+      "POST",
+      `/api/v1/shares/shares/${media.id}/actions/delete_snapshots`,
+    );
+    expect(sentRequest.search).toContain("dryRun=true");
+    expect(sentRequest.body).toEqual({ names: ["GMT-2026.10.25-03.00.00"] });
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Remove the snapshot GMT-2026.10.25-03.00.00");
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Apply" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Type GMT-2026.10.25-03.00.00 to confirm",
+    );
+  });
+
+  it("keeps the snapshots taken before they were turned off until they are removed", async () => {
+    const kept = {
+      ...media,
+      spec: { ...media.spec, snapshots: { enabled: false } },
+      status: {
+        ...media.status,
+        snapshots: [
+          { name: "GMT-2026.10.24-03.00.00", taken: "2026-10-24T03:00:00Z" },
+          { name: "GMT-2026.10.25-03.00.00", taken: "2026-10-25T03:00:00Z" },
+        ],
+      },
+    };
+    const { sent } = show(`/shares/shares/${media.id}`, {
+      [`GET /api/v1/shares/shares/${media.id}`]: () => json(kept),
+      [`POST /api/v1/shares/shares/${media.id}/actions/delete_snapshots`]: () =>
+        json(changeSet({ id: "chg_unsnap", title: "Remove the snapshots of Media", risk: "high" })),
+    });
+    expect(
+      await screen.findByText(
+        "No snapshots are scheduled. The 2 taken before stay, and take space, until you remove them.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Take a snapshot" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove all" }));
+    const sentRequest = await request(
+      sent,
+      "POST",
+      `/api/v1/shares/shares/${media.id}/actions/delete_snapshots`,
+    );
+    expect(sentRequest.body).toEqual({});
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Remove every snapshot of Media");
+  });
+
+  it("leaves the snapshots alone for those who may not remove them", async () => {
+    show(
+      `/shares/shares/${media.id}`,
+      {},
+      (permission) => permission !== "shares.share.delete_snapshots",
+    );
+    expect(await screen.findByText("GMT-2026.10.25-03.00.00")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Remove the snapshot taken / }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -472,9 +583,11 @@ describe("adding a share", () => {
     expect(screen.getByRole("button", { name: "Review the share" })).toBeEnabled();
   });
 
-  it("refuses a name SMB keeps for itself", async () => {
+  it("refuses a name SMB keeps for itself, and suggests one in the person's language", async () => {
     show("/shares/shares/new");
-    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "homes");
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    expect(name).toHaveAttribute("placeholder", "Media");
+    await userEvent.type(name, "homes");
     expect(await screen.findByText(/not a name SMB keeps for itself/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review the share" })).toBeDisabled();
   });
@@ -612,6 +725,52 @@ describe("the share users", () => {
       revision: alice.revision,
     });
   });
+
+  it("says who is locked out or suspended, and lets someone locked out in again", async () => {
+    const locked = { ...alice, status: { ...alice.status, lockedUntil: "2099-01-01T00:00:00Z" } };
+    const dana = {
+      ...alice,
+      id: "shuser_01k70000000000000000000003",
+      spec: { name: "dana", password: "shuser_01k70000000000000000000003/password" },
+      status: { phase: "ready", unixUser: "racksail-share-dana", suspended: true },
+    };
+    const { sent } = show("/shares/users", {
+      "GET /api/v1/shares/users": () => json({ items: [bob, locked, dana] }),
+      [`POST /api/v1/shares/users/${alice.id}/actions/unlock`]: () =>
+        json(changeSet({ id: "chg_unlock", title: "Let alice sign in again", risk: "low" })),
+    });
+    expect(await screen.findByText(/^Locked out until /)).toBeInTheDocument();
+    expect(screen.getByText("Account suspended")).toBeInTheDocument();
+    expect(screen.getByText("Turned off")).toBeInTheDocument();
+    // Only the lockout that shows is ended from the list itself.
+    await userEvent.click(screen.getByRole("button", { name: "Let them sign in again" }));
+    const sentRequest = await request(
+      sent,
+      "POST",
+      `/api/v1/shares/users/${alice.id}/actions/unlock`,
+    );
+    expect(sentRequest.search).toContain("dryRun=true");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("ends a lockout Samba keeps to itself from the user's menu", async () => {
+    const { sent } = show("/shares/users", {
+      [`POST /api/v1/shares/users/${alice.id}/actions/unlock`]: () =>
+        json(changeSet({ id: "chg_unlock", title: "Let alice sign in again", risk: "low" })),
+    });
+    expect(await screen.findByText("alice")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Let them sign in again" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More for alice" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Let them sign in again" }));
+    const sentRequest = await request(
+      sent,
+      "POST",
+      `/api/v1/shares/users/${alice.id}/actions/unlock`,
+    );
+    expect(sentRequest.search).toContain("dryRun=true");
+  });
 });
 
 describe("shares, users and groups of an account", () => {
@@ -684,6 +843,8 @@ describe("the shares settings", () => {
       workgroup: { type: "string", default: "WORKGROUP" },
       mdns: { type: "boolean", default: true },
       wsDiscovery: { type: "boolean", default: true },
+      lockoutAttempts: { type: "integer", minimum: 3, maximum: 100, default: 10 },
+      lockoutMinutes: { type: "integer", minimum: 1, maximum: 1440, default: 15 },
     },
   };
   const mod = {
@@ -698,8 +859,9 @@ describe("the shares settings", () => {
     status: { phase: "ready" },
   };
 
-  it("announce the server to Macs and Windows until someone turns that off", async () => {
-    let body: unknown;
+  /** Shows the settings; what is sent to change them lands in the result's body. */
+  function showSettings(): { body?: unknown } {
+    const sent: { body?: unknown } = {};
     show("/settings/shares/general", {
       "GET /api/v1/kinds": () => json({ kinds: [shareKind, userKind, groupKind, moduleKind] }),
       "GET /api/v1/modules/shares": () =>
@@ -712,12 +874,17 @@ describe("the shares settings", () => {
         }),
       [`GET /api/v1/core/modules/${mod.id}`]: () => json(mod),
       [`PUT /api/v1/core/modules/${mod.id}`]: async (request) => {
-        body = await request.json();
+        sent.body = await request.json();
         return json(
           changeSet({ id: "chg_settings", title: "Change the shares module's settings" }),
         );
       },
     });
+    return sent;
+  }
+
+  it("announce the server to Macs and Windows until someone turns that off", async () => {
+    const sent = showSettings();
     const macs = await screen.findByRole("switch", { name: "Announce to Macs" });
     const windows = screen.getByRole("switch", { name: "Announce to Windows" });
     expect(macs).toBeChecked();
@@ -725,13 +892,36 @@ describe("the shares settings", () => {
     await userEvent.click(windows);
     await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
     await waitFor(() =>
-      expect(body).toEqual({
+      expect(sent.body).toEqual({
         spec: {
           module: "shares",
           enabled: true,
-          settings: { workgroup: "HOME", mdns: true, wsDiscovery: false },
+          settings: {
+            workgroup: "HOME",
+            mdns: true,
+            wsDiscovery: false,
+            lockoutAttempts: 10,
+            lockoutMinutes: 15,
+          },
         },
         revision: 3,
+      }),
+    );
+  });
+
+  it("lock a share user out after as many wrong passwords as they allow", async () => {
+    const sent = showSettings();
+    const attempts = await screen.findByRole("spinbutton", {
+      name: "Wrong passwords before a lockout",
+    });
+    expect(attempts).toHaveValue(10);
+    expect(screen.getByRole("spinbutton", { name: "Lockout minutes" })).toHaveValue(15);
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "5");
+    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    await waitFor(() =>
+      expect(sent.body).toMatchObject({
+        spec: { settings: { lockoutAttempts: 5, lockoutMinutes: 15 } },
       }),
     );
   });

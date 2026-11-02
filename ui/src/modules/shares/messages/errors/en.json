@@ -11,5 +11,7 @@
   "error.shares.pool_read_only": "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.",
   "error.shares.no_volume": "{share} has no volume yet. Wait until the storage module made it, and try again.",
   "error.shares.foreign_member": "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.",
-  "error.shares.nfs_account": "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares."
+  "error.shares.nfs_account": "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.",
+  "error.shares.no_snapshots_left": "{share} has no snapshots to remove.",
+  "error.shares.not_a_snapshot": "{name} isn't the name of a snapshot the share took, such as GMT-2026.10.20-05.30.00."
 }

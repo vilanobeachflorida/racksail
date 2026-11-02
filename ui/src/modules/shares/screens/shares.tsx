@@ -34,6 +34,9 @@ export function ShareRow({ share }: { share: Share }) {
             {share.spec.readOnly ? (
               <Badge variant="outline">{intl.formatMessage(m("shares.list.readOnly"))}</Badge>
             ) : null}
+            {share.status?.suspended ? (
+              <Badge variant="warning">{intl.formatMessage(m("shares.list.suspended"))}</Badge>
+            ) : null}
           </span>
           <span className="truncate text-muted-foreground text-sm">
             {share.spec.description || intl.formatMessage(m("shares.list.noDescription"))}

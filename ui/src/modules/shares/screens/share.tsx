@@ -4,6 +4,7 @@ import { useIntl } from "react-intl";
 import { DetailTabContent, useDetailTabs, useShowOnScreen } from "@/app/contributions";
 import { usePermission } from "@/app/modules";
 import { useResourceChanges } from "@/app/screens/resources/actions";
+import { runAction } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Alert, Badge, Progress } from "@/design/components/ui/display";
@@ -17,6 +18,7 @@ import {
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
+import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import {
   asResource,
@@ -35,17 +37,20 @@ import {
   ProtocolBadges,
   Section,
   ShareState,
+  useChange,
   withScreenMessages,
 } from "../parts";
 
 /** A share's own screen: how clients reach it, its space, who may use it, its snapshots and recycle bin. */
 function ShareScreen() {
   const intl = useIntl();
+  const api = useApi();
   const navigate = useNavigate();
   const allowed = usePermission();
   const { shareId } = useParams({ strict: false }) as { shareId: string };
   const { kind, share, isPending, isError, error, refetch } = useShare(shareId);
   const changes = useResourceChanges();
+  const change = useChange();
   const moduleTabs = useDetailTabs(kind?.name);
   useShowOnScreen(kind && share ? { kind: kind.name, resource: asResource(share) } : null);
 
@@ -78,6 +83,27 @@ function ShareScreen() {
   const deleting = Boolean(share.deletedAt);
   const status = share.status;
   const canSnapshot = Boolean(share.spec.snapshots?.enabled) && may("snapshot") && !deleting;
+  // Snapshots stay when their schedule is turned off, until removed here,
+  // one by one or all at once; what is removed has its name typed first.
+  const removeSnapshots =
+    may("delete_snapshots") && !deleting
+      ? (names?: string[]) => {
+          const [one] = names ?? [];
+          change.start(
+            one
+              ? intl.formatMessage(m("shares.snapshots.removeOneTitle"), { snapshot: one })
+              : intl.formatMessage(m("shares.snapshots.removeAllTitle"), {
+                  share: share.spec.name,
+                }),
+            intl.formatMessage(m("shares.snapshots.removeHelp")),
+            {
+              send: (options) =>
+                runAction(api, kind, share.id, "delete_snapshots", names ? { names } : {}, options),
+            },
+            { confirmText: one ?? share.spec.name },
+          );
+        }
+      : undefined;
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -174,6 +200,11 @@ function ShareScreen() {
             {status.message}
           </Alert>
         ) : null}
+        {status?.suspended ? (
+          <Alert tone="warning" title={intl.formatMessage(m("shares.share.suspended"))}>
+            {intl.formatMessage(m("shares.share.suspendedHelp"))}
+          </Alert>
+        ) : null}
         {status?.snapshotError ? (
           <Alert tone="warning" title={intl.formatMessage(m("shares.share.snapshotFailed"))}>
             {status.snapshotError}
@@ -196,7 +227,7 @@ function ShareScreen() {
           <Connect share={share} />
           <Space share={share} />
           <Access share={share} />
-          <Snapshots share={share} />
+          <Snapshots share={share} {...(removeSnapshots ? { onRemove: removeSnapshots } : {})} />
           <RecycleBin share={share} />
         </TabsContent>
         {moduleTabs.map((t) => (
@@ -206,6 +237,7 @@ function ShareScreen() {
         ))}
       </Tabs>
       {changes.dialog}
+      {change.dialog}
     </div>
   );
 }
@@ -356,8 +388,12 @@ function Access({ share }: { share: Share }) {
   );
 }
 
-/** The share's snapshots, which Windows lists as previous versions. */
-function Snapshots({ share }: { share: Share }) {
+/**
+ * The share's snapshots, which Windows lists as previous versions, with
+ * their removal for those who may: one at a time, or all of them, as once
+ * the share takes no more.
+ */
+function Snapshots({ share, onRemove }: { share: Share; onRemove?: (names?: string[]) => void }) {
   const intl = useIntl();
   const snaps = share.status?.snapshots ?? [];
   const sn = share.spec.snapshots;
@@ -370,7 +406,16 @@ function Snapshots({ share }: { share: Share }) {
               schedule: sn.schedule || "daily",
               keep: sn.keep || 14,
             })
-          : intl.formatMessage(m("shares.snapshots.off"))
+          : snaps.length > 0
+            ? intl.formatMessage(m("shares.snapshots.offKept"), { count: snaps.length })
+            : intl.formatMessage(m("shares.snapshots.off"))
+      }
+      actions={
+        onRemove && snaps.length > 1 ? (
+          <Button variant="outline" size="sm" onClick={() => onRemove()}>
+            {intl.formatMessage(m("shares.snapshots.removeAll"))}
+          </Button>
+        ) : null
       }
     >
       {snaps.length === 0 ? (
@@ -379,14 +424,27 @@ function Snapshots({ share }: { share: Share }) {
         </p>
       ) : (
         <ul className="flex flex-col gap-1">
-          {snaps.map((s) => (
-            <li key={s.name} className="flex items-center justify-between gap-2 text-sm">
-              <span>{intl.formatDate(s.taken, { dateStyle: "medium", timeStyle: "short" })}</span>
-              <code className="font-mono text-muted-foreground text-xs" translate="no">
-                {s.name}
-              </code>
-            </li>
-          ))}
+          {snaps.map((s) => {
+            const taken = intl.formatDate(s.taken, { dateStyle: "medium", timeStyle: "short" });
+            return (
+              <li key={s.name} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="flex-1">{taken}</span>
+                <code className="font-mono text-muted-foreground text-xs" translate="no">
+                  {s.name}
+                </code>
+                {onRemove ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={intl.formatMessage(m("shares.snapshots.removeOne"), { taken })}
+                    onClick={() => onRemove([s.name])}
+                  >
+                    {intl.formatMessage(m("shares.snapshots.remove"))}
+                  </Button>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
       {sn?.enabled ? (

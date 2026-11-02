@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, KeyRound, MoreHorizontal, Plus, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, KeyRound, LockOpen, MoreHorizontal, Plus, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
@@ -28,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/design/components/ui/overlay";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
+import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import {
   accountName,
@@ -48,6 +48,40 @@ import { m, OwnerField, Section, useChange, withScreenMessages } from "../parts"
 
 const namePattern = /^[a-z][a-z0-9._-]{0,16}$/;
 const reservedNames = ["root", "nobody", "guest", "admin", "administrator"];
+
+/**
+ * When the lockout that keeps a share user out after too many wrong
+ * passwords ends, while one does; Samba's own lockouts end by themselves
+ * and aren't shown.
+ */
+function lockedUntil(user: ShareUser, now = Date.now()): Date | undefined {
+  const until = user.status?.lockedUntil ? new Date(user.status.lockedUntil) : undefined;
+  return until && until.getTime() > now ? until : undefined;
+}
+
+/** Whether a share user may sign in, in a word and a color. */
+function UserState({ user }: { user: ShareUser }) {
+  const intl = useIntl();
+  const until = lockedUntil(user);
+  let status: Status = "ok";
+  let label = intl.formatMessage(m("shares.users.on"));
+  if (user.spec.disabled) {
+    status = "off";
+    label = intl.formatMessage(m("shares.users.off"));
+  } else if (user.status?.suspended) {
+    status = "off";
+    label = intl.formatMessage(m("shares.users.suspended"));
+  } else if (until) {
+    status = "warning";
+    label = intl.formatMessage(m("shares.users.lockedOut"), {
+      until: intl.formatDate(until, { dateStyle: "medium", timeStyle: "short" }),
+    });
+  } else if (user.status?.phase === "failed") {
+    status = "error";
+    label = intl.formatMessage(m("shares.users.failing"));
+  }
+  return <StatusDot status={status} label={label} />;
+}
 
 /** The share users and groups: who signs in to shares, and who is let in together. */
 function UsersScreen() {
@@ -76,6 +110,13 @@ function UsersScreen() {
     );
   }
   const groupName = (id: string) => groups.groups.find((g) => g.id === id)?.spec.name ?? id;
+  const unlockAction = kinds.user?.actions?.find((a) => a.name === "unlock");
+  // Lets a share user locked out after too many wrong passwords sign in
+  // again at once, over SMB and WebDAV.
+  const unlock = (u: ShareUser) =>
+    kinds.user &&
+    unlockAction &&
+    changes.launch({ kind: kinds.user, resources: [asResource(u)], action: unlockAction });
   // Whose a share user or group is, when the person sees more than their own.
   const ownedBy = (scope: ShareUser["scope"]) =>
     owners.choose && scope?.level === "account" ? (
@@ -173,18 +214,13 @@ function UsersScreen() {
                       ))}
                     </span>
                   </div>
-                  <StatusDot
-                    status={u.spec.disabled ? "off" : u.status?.phase === "failed" ? "error" : "ok"}
-                    label={intl.formatMessage(
-                      m(
-                        u.spec.disabled
-                          ? "shares.users.off"
-                          : u.status?.phase === "failed"
-                            ? "shares.users.failing"
-                            : "shares.users.on",
-                      ),
-                    )}
-                  />
+                  <UserState user={u} />
+                  {lockedUntil(u) && unlockAction && allowed(`${kindNames.user}.unlock`) ? (
+                    <Button variant="outline" size="sm" onClick={() => unlock(u)}>
+                      <LockOpen aria-hidden="true" />
+                      {intl.formatMessage(m("shares.users.unlock"))}
+                    </Button>
+                  ) : null}
                   {kinds.user ? (
                     <UserMenu
                       user={u}
@@ -192,6 +228,7 @@ function UsersScreen() {
                       onPassword={() => setPassword(u)}
                       onGroups={() => setMembership(u)}
                       onToggle={() => toggle(u)}
+                      {...(unlockAction ? { onUnlock: () => unlock(u) } : {})}
                       onDelete={() =>
                         kinds.user &&
                         changes.launch({ kind: kinds.user, resources: [asResource(u)] })
@@ -306,6 +343,7 @@ function UserMenu({
   onPassword,
   onGroups,
   onToggle,
+  onUnlock,
   onDelete,
 }: {
   user: ShareUser;
@@ -313,6 +351,8 @@ function UserMenu({
   onPassword: () => void;
   onGroups: () => void;
   onToggle: () => void;
+  /** Ends a lockout, which Samba's never show, so it is always offered. */
+  onUnlock?: () => void;
   onDelete: () => void;
 }) {
   const intl = useIntl();
@@ -343,6 +383,12 @@ function UserMenu({
               )}
             </DropdownMenuItem>
           </>
+        ) : null}
+        {onUnlock && may("unlock") ? (
+          <DropdownMenuItem onSelect={onUnlock}>
+            <LockOpen aria-hidden="true" />
+            {intl.formatMessage(m("shares.users.unlock"))}
+          </DropdownMenuItem>
         ) : null}
         {may("delete") ? (
           <>

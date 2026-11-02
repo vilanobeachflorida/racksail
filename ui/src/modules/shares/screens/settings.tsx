@@ -22,13 +22,16 @@ const labels: Record<string, Parameters<typeof m>[0]> = {
   webdavHost: "shares.settings.webdavHost",
   mdns: "shares.settings.mdns",
   wsDiscovery: "shares.settings.wsDiscovery",
+  lockoutAttempts: "shares.settings.lockoutAttempts",
+  lockoutMinutes: "shares.settings.lockoutMinutes",
 };
 
 /**
  * The module's own settings: the workgroup and name computers see, whether
  * the server is announced to Macs and Windows, the networks that may reach
- * SMB and NFS shares, and where WebDAV is served. They are the module's
- * core.module resource's, changed like any other.
+ * SMB and NFS shares, where WebDAV is served, and how many wrong passwords
+ * lock a share user out for how long. They are the module's core.module
+ * resource's, changed like any other.
  */
 function Settings() {
   const intl = useIntl();

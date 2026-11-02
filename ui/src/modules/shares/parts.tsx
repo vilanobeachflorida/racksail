@@ -163,21 +163,45 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+/** What a change that removes data asks to have typed before it is applied. */
+export interface ChangeConfirm {
+  confirmText?: string;
+}
+
 /**
  * Takes a change the module builds through its preview and applying it,
- * in the panel's change dialog: start opens the dialog on the preview.
+ * in the panel's change dialog: start opens the dialog on the preview. A
+ * change that removes data for good names the text to type first.
  */
 export function useChange(options: { onApplied?: (applied: ChangeSet) => void } = {}): {
-  start: (title: string, description: string | undefined, request: ChangeRequest) => void;
+  start: (
+    title: string,
+    description: string | undefined,
+    request: ChangeRequest,
+    confirm?: ChangeConfirm,
+  ) => void;
   dialog: ReactNode;
 } {
   const labels = useKindLabels();
   const flow = useChangeFlow(options.onApplied ? { onApplied: options.onApplied } : {});
   const [open, setOpen] = useState(false);
-  const [what, setWhat] = useState<{ title: string; description?: string } | null>(null);
+  const [what, setWhat] = useState<{
+    title: string;
+    description?: string;
+    confirmText?: string;
+  } | null>(null);
   const start = useCallback(
-    (title: string, description: string | undefined, request: ChangeRequest) => {
-      setWhat(description ? { title, description } : { title });
+    (
+      title: string,
+      description: string | undefined,
+      request: ChangeRequest,
+      confirm: ChangeConfirm = {},
+    ) => {
+      setWhat({
+        title,
+        ...(description ? { description } : {}),
+        ...(confirm.confirmText ? { confirmText: confirm.confirmText } : {}),
+      });
       setOpen(true);
       // What kept the change from planning shows in the dialog.
       flow.preview(request).catch(() => {});
@@ -195,6 +219,7 @@ export function useChange(options: { onApplied?: (applied: ChangeSet) => void } 
       }}
       title={what.title}
       {...(what.description ? { description: what.description } : {})}
+      {...(what.confirmText ? { confirmText: what.confirmText } : {})}
       flow={flow}
       kindLabel={labels.kind}
       resourceName={labels.resourceName}
