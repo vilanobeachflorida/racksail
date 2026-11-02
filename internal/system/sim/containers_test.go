@@ -152,6 +152,17 @@ func TestAccountEnginesNeedTheirAccountsID(t *testing.T) {
 			t.Errorf("%+v: %v", e, err)
 		}
 	}
+	// Nor is root's Podman, the server's own, stopped or reset as an
+	// account's, as the server's backend refuses it.
+	if _, err := b.Containers.EnableRootless(ctx, system.RootlessSetup{User: "root", UID: 0}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("enabling root's: %v", err)
+	}
+	if _, err := b.Containers.DisableRootless(ctx, "root", true); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("resetting root's: %v", err)
+	}
+	if _, err := b.Containers.DisableRootless(ctx, "nobody-here", false); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("a user who isn't there: %v", err)
+	}
 }
 
 // What was put in the place of the server's engine's socket isn't

@@ -482,6 +482,16 @@ func (s simContainers) DisableRootless(ctx context.Context, user string, purge b
 	if err := m.record("containers", "disable_rootless", user); err != nil {
 		return false, err
 	}
+	u, ok := m.users[user]
+	if !ok {
+		return false, notFound("user " + user)
+	}
+	// Only an account's user has a rootless Podman, as on the server: root's
+	// would be the server's own, which a purge would reset.
+	ref := system.EngineRef{Runtime: system.RuntimePodman, User: user, UID: u.UID}
+	if err := ref.Reachable(); err != nil {
+		return false, err
+	}
 	changed := false
 	if _, on := m.rootless[user]; on {
 		delete(m.rootless, user)
@@ -489,12 +499,10 @@ func (s simContainers) DisableRootless(ctx context.Context, user string, purge b
 	}
 	// With nobody signed in and no lingering, logind removes the user's
 	// runtime directory, its Podman's socket with it.
-	if u, ok := m.users[user]; ok && u.UID >= system.AccountUIDMin && u.UID <= system.AccountUIDMax {
-		dir := path.Dir(path.Dir(system.EngineRef{Runtime: system.RuntimePodman, User: user, UID: u.UID}.Socket()))
-		if _, ok := m.files[dir]; ok {
-			m.removeTree(dir)
-			changed = true
-		}
+	dir := path.Dir(path.Dir(ref.Socket()))
+	if _, ok := m.files[dir]; ok {
+		m.removeTree(dir)
+		changed = true
 	}
 	key := system.EngineRef{Runtime: system.RuntimePodman, User: user}.String()
 	if eng := m.engines[key]; eng != nil {
