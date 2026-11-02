@@ -1,0 +1,139 @@
+package shares
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// While the hosting module holds an account back, nobody reaches the
+// account's shares and its share users can't sign in; all comes back once
+// it lets the account go. The module follows the hosting module's events,
+// and looks again for any it missed.
+func TestSuspendedAccount(t *testing.T) {
+	susp := capabilitiestest.NewSuspensions()
+	te := newEnvWith(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{
+		"hosting": {capabilities.Suspensions.Provide(susp)},
+	}}, nil)
+	ctx := context.Background()
+	acct := te.Account(t)
+	jo, shop, docs := store.NewID("shuser"), store.NewID("share"), store.NewID("share")
+	te.apply(t, "Shop",
+		create(t, User.Name(), jo, acct, UserSpec{Name: "jo"}, map[string]string{"password": "jo's password"}),
+		create(t, Share.Name(), shop, acct, ShareSpec{Name: "Shop", Protocols: Protocols{SMB: true, WebDAV: true}, Guest: GuestRead,
+			Access: []Grant{{User: jo, Access: AccessWrite}}}, nil),
+		create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Docs", Protocols: Protocols{SMB: true}, Guest: GuestRead}, nil))
+	te.makeVolumes(t, shop, docs)
+	served := func(name string) bool {
+		conf := te.read(t, sambaConfFile)
+		i := strings.Index(conf, "["+name+"]")
+		if i < 0 {
+			return false
+		}
+		section := conf[i+1:]
+		if j := strings.Index(section, "\n["); j >= 0 {
+			section = section[:j]
+		}
+		return !strings.Contains(section, "available = no")
+	}
+	sambaOff := func(user string) bool {
+		accts, err := simReadPassdb(ctx, te.Machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(accts, func(a simAccount) bool { return a.user == unixUser(user) })
+		return i < 0 || accts[i].disabled
+	}
+	if !served("Shop") || !signsIn(t, te, "jo", "jo's password") || sambaOff("jo") || !strings.Contains(te.read(t, webdavConf), `Alias "/Shop"`) {
+		t.Fatal("before the suspension, the account's share isn't served")
+	}
+
+	// The queue that has resources reconciled again runs, as in the panel.
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	go te.Runner.Run(run, time.Hour)
+
+	susp.Suspend(acct.ID, capabilities.AccountSuspension{State: "suspended", Reason: "billing"})
+	if err := te.Events.Publish(ctx, events.Event{Type: "hosting.customer.suspended", Severity: events.SeverityWarning, Scope: acct,
+		Kind: "hosting.customer", Message: "The account was suspended."}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the account's share and user to follow the suspension", func() bool {
+		return te.share(t, shop).Status.Suspended && te.user(t, jo).Status.Suspended
+	})
+	eventually(t, "smb.conf to follow the suspension", func() bool { return !served("Shop") })
+	if signsIn(t, te, "jo", "jo's password") || !sambaOff("jo") {
+		t.Error("the suspended account's share user signs in")
+	}
+	if strings.Contains(te.read(t, webdavConf), `Alias "/Shop"`) {
+		t.Error("the WebDAV server serves the suspended account's share")
+	}
+	if !served("Docs") || te.share(t, docs).Status.Suspended {
+		t.Error("the server's own share follows the account's suspension")
+	}
+
+	// The account is let go without an event the module sees, as while the
+	// panel restarted; its next look finds it.
+	susp.Lift(acct.ID)
+	if err := te.m.checkHeld(ctx, te.Services); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the account's share and user to be let go", func() bool {
+		return !te.share(t, shop).Status.Suspended && !te.user(t, jo).Status.Suspended
+	})
+	eventually(t, "smb.conf to serve the share again", func() bool { return served("Shop") })
+	if !signsIn(t, te, "jo", "jo's password") || sambaOff("jo") {
+		t.Error("the share user can't sign in once the account is let go")
+	}
+}
+
+// Samba ends the connections to the shares a new configuration no longer
+// serves, as one of an account that was suspended, or deleted.
+func TestApplySambaEndsConnections(t *testing.T) {
+	ctx := context.Background()
+	m, c := newSim(t)
+	installSamba(t, c)
+	shop := sambaShare{Name: "Shop", Path: tankShares + "share_shop/data", Write: []string{unixUser("jo")}}
+	docs := sambaShare{Name: "Docs", Path: tankShares + "share_docs/data", Write: []string{unixUser("ann")}}
+	if _, err := ApplySamba.Call(ctx, c, SambaConfigInput{Config: renderSamba(sambaConfig{Shares: []sambaShare{shop, docs}})}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	disconnects := func(res agent.Result) []string {
+		var out []string
+		for _, e := range res.Effects {
+			if e.Type == system.EffectService && e.Action == "disconnect" {
+				out = append(out, e.Detail)
+			}
+		}
+		return out
+	}
+	held := shop
+	held.Held = true
+	before := countCalls(m, smbcontrolPath)
+	res, err := ApplySamba.Call(ctx, c, SambaConfigInput{Config: renderSamba(sambaConfig{Shares: []sambaShare{held, docs}})}, agent.CallOptions{})
+	if err != nil || !slices.Equal(disconnects(res), []string{"the connections to Shop"}) {
+		t.Fatalf("holding Shop back = %+v, %v", res, err)
+	}
+	if n := countCalls(m, smbcontrolPath) - before; n != 2 {
+		t.Errorf("smbcontrol ran %d times, want a reload and Shop's connections ended", n)
+	}
+	// Removing Docs ends its connections; a share that was unavailable
+	// already has none.
+	res, err = ApplySamba.Call(ctx, c, SambaConfigInput{Config: renderSamba(sambaConfig{Shares: []sambaShare{held}})}, agent.CallOptions{})
+	if err != nil || !slices.Equal(disconnects(res), []string{"the connections to Docs"}) {
+		t.Errorf("removing Docs = %+v, %v", res, err)
+	}
+	if got := sambaClosed(renderSamba(sambaConfig{Shares: []sambaShare{held}}), renderSamba(sambaConfig{Shares: []sambaShare{shop}})); len(got) != 0 {
+		t.Errorf("serving Shop again ends the connections to %v", got)
+	}
+}
