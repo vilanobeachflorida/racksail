@@ -57,7 +57,8 @@ func openContainers(t *testing.T, e *modulestest.Env) []string {
 	return out
 }
 
-// diskFS is what the start of a disk holds, as blkid would say.
+// diskFS is what a disk holds, as blkid would say: at its start, or on
+// its first partition when it is partitioned, as Unraid's disks are.
 func diskFS(t *testing.T, e *modulestest.Env, serial string) string {
 	t.Helper()
 	list, err := e.Machine.Backend().Disks.List(context.Background())
@@ -65,9 +66,15 @@ func diskFS(t *testing.T, e *modulestest.Env, serial string) string {
 		t.Fatal(err)
 	}
 	for _, d := range list {
-		if d.Serial == serial {
-			return d.FSType
+		if d.Serial != serial {
+			continue
 		}
+		for _, p := range d.Partitions {
+			if p.Number == 1 {
+				return p.FSType
+			}
+		}
+		return d.FSType
 	}
 	t.Fatalf("no disk %s", serial)
 	return ""
@@ -166,11 +173,12 @@ func TestEncryptedBtrfsPoolChangesItsDisks(t *testing.T) {
 	if got := openContainers(t, e); !slices.Equal(got, []string{"racksail-cache-c0002", "racksail-cache-c0003"}) {
 		t.Fatalf("open containers after the removal = %v", got)
 	}
-	// What the disk held stays, encrypted.
-	if fs := diskFS(t, e, "C0001"); fs != "" {
-		if _, err := b.Crypt.Opens(ctx, "/dev/disk/by-id/ata-SIM_SSD_C0001-part1", unraidKey); err != nil {
-			t.Errorf("the disk that left: %s, %v", fs, err)
-		}
+	// What the disk held stays, encrypted with the pool's key.
+	if fs := diskFS(t, e, "C0001"); fs != system.FSTypeLUKS {
+		t.Errorf("the disk that left holds %q", fs)
+	}
+	if _, err := b.Crypt.Opens(ctx, "/dev/disk/by-id/ata-SIM_SSD_C0001-part1", unraidKey); err != nil {
+		t.Errorf("the disk that left doesn't open with the pool's key: %v", err)
 	}
 
 	// A disk is replaced by another, which is encrypted and joins; the old
