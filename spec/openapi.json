@@ -10800,12 +10800,12 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "displayName": {
-            "description": "The name devices show for the user",
+            "description": "The name devices show for the user, set when the user is added, since Headscale can't change it after",
             "maxLength": 100,
             "type": "string"
           },
           "email": {
-            "description": "The user's email address",
+            "description": "The user's email address, set when the user is added, since Headscale can't change it after",
             "maxLength": 254,
             "type": "string"
           },

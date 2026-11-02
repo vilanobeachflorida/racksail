@@ -289,10 +289,14 @@ var Mesh = store.Define[MeshSpec, MeshStatus](store.KindInfo{
 
 // MeshUserSpec is a user of the mesh network, whose devices join with keys
 // made for them.
+//
+// Headscale keeps a user's display name and email address as it made the
+// user, with no way to change them, so they are set when the user is added
+// and stay, like the name.
 type MeshUserSpec struct {
 	Name        string `json:"name" pattern:"^[a-z0-9][a-z0-9._-]{0,62}$" doc:"The user's name in Headscale: lowercase letters, digits, dots, - and _" example:"ann"`
-	DisplayName string `json:"displayName,omitempty" maxLength:"100" doc:"The name devices show for the user"`
-	Email       string `json:"email,omitempty" maxLength:"254" doc:"The user's email address"`
+	DisplayName string `json:"displayName,omitempty" maxLength:"100" doc:"The name devices show for the user, set when the user is added, since Headscale can't change it after"`
+	Email       string `json:"email,omitempty" maxLength:"254" doc:"The user's email address, set when the user is added, since Headscale can't change it after"`
 }
 
 // MeshUserStatus is what Headscale last said of a user.
@@ -312,7 +316,7 @@ var MeshUser = store.Define[MeshUserSpec, MeshUserStatus](store.KindInfo{
 	UI: store.UIHints{
 		Icon: "user", TitleField: "name", SubtitleField: "displayName",
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.displayName"}, {Field: "status.nodes"}, {Field: "status.phase", Format: "status"}},
-		Fields:  map[string]store.FieldHint{"name": {CreateOnly: true}},
+		Fields:  map[string]store.FieldHint{"name": {CreateOnly: true}, "displayName": {CreateOnly: true}, "email": {CreateOnly: true}},
 	},
 })
 
@@ -936,13 +940,25 @@ func validateMesh(_ context.Context, obj, _ *store.Object[MeshSpec, MeshStatus])
 
 var emailPattern = regexp.MustCompile(`^[^\s@<>"]{1,64}@[A-Za-z0-9.-]{1,253}$`)
 
-func validateMeshUser(_ context.Context, obj, _ *store.Object[MeshUserSpec, MeshUserStatus]) error {
+func validateMeshUser(_ context.Context, obj, old *store.Object[MeshUserSpec, MeshUserStatus]) error {
 	var f fields
 	if !oneLine(obj.Spec.DisplayName) {
 		f.bad("spec.displayName", "use one line")
 	}
 	if obj.Spec.Email != "" && !emailPattern.MatchString(obj.Spec.Email) {
 		f.bad("spec.email", "use an email address such as ann@example.com")
+	}
+	if old != nil {
+		const again = "; remove the user and add them again to change it, which takes their devices off the network until they join again"
+		if old.Spec.Name != obj.Spec.Name {
+			f = append(f, i18n.Field("spec.name", i18n.ErrImmutable))
+		}
+		if old.Spec.DisplayName != obj.Spec.DisplayName {
+			f.bad("spec.displayName", "Headscale keeps the display name a user was added with"+again)
+		}
+		if old.Spec.Email != obj.Spec.Email {
+			f.bad("spec.email", "Headscale keeps the email address a user was added with"+again)
+		}
 	}
 	return f.err()
 }

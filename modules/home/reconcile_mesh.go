@@ -141,7 +141,28 @@ func (r *meshUserReconciler) Apply(ctx context.Context, obj *store.Object[MeshUs
 		var out HeadscaleUserOutput
 		if json.Unmarshal(res.Output, &out) == nil && out.ID != 0 {
 			st.HeadscaleID = out.ID
+			details := userDetails(obj, out)
+			st.SetCondition(details, now)
+			if details.Status == store.ConditionFalse {
+				// The user's devices join all the same, but the user isn't
+				// as it is set here, which the phase says rather than ready.
+				st.Phase, st.Message, st.Code = store.PhaseDegraded, details.Message, details.Code
+			}
 		}
 	}
 	return st, nil
+}
+
+// conditionDetails says whether Headscale has a user's display name and
+// email address as they are set here. A user it had before Racksail added
+// them keeps its own, since it can't change them.
+const conditionDetails = "Details"
+
+func userDetails(obj *store.Object[MeshUserSpec, MeshUserStatus], have HeadscaleUserOutput) store.Condition {
+	c := store.Condition{Type: conditionDetails, Status: store.ConditionTrue, Reason: "Current", ObservedGeneration: obj.Generation}
+	if have.DisplayName != obj.Spec.DisplayName || have.Email != obj.Spec.Email {
+		e := ErrMeshUserDetails.New("user", obj.Spec.Name)
+		c.Status, c.Reason, c.Message, c.Code = store.ConditionFalse, "KeptByHeadscale", e.Message, e.Code
+	}
+	return c
 }

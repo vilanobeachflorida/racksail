@@ -4,6 +4,7 @@
   "error.home.ddns_taken": "{value} is kept current already.",
   "error.home.headscale_failed": "Headscale refused: {reason}.",
   "error.home.mesh_not_ready": "Headscale isn't running yet. Wait for it to start, then try again.",
+  "error.home.mesh_user_details": "Headscale had {user} already, with another display name or email address, which it can't change. Remove the user and add them again to use these; their devices leave the network until they join again.",
   "error.home.mesh_user_not_ready": "{user} isn't in Headscale yet. Wait for it to be added, then try again.",
   "error.home.mesh_user_taken": "The mesh network has a user called {value} already.",
   "error.home.no_dns": "{name} is kept in a zone this server serves, which needs the DNS module. Turn it on, or keep the name at an outside DNS provider.",

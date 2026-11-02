@@ -16341,9 +16341,9 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         HomeMeshUserSpec: {
-            /** @description The name devices show for the user */
+            /** @description The name devices show for the user, set when the user is added, since Headscale can't change it after */
             displayName?: string;
-            /** @description The user's email address */
+            /** @description The user's email address, set when the user is added, since Headscale can't change it after */
             email?: string;
             /**
              * @description The user's name in Headscale: lowercase letters, digits, dots, - and _

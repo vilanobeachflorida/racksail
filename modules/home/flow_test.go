@@ -365,9 +365,41 @@ func TestMeshFlow(t *testing.T) {
 	if !te.firewall.Opened("udp", stunPort) {
 		t.Error("the relay's STUN port isn't open")
 	}
-	if u := get(t, te, MeshUser, ann); u.Status.HeadscaleID == 0 {
+	if u := get(t, te, MeshUser, ann); u.Status.HeadscaleID == 0 || !u.Status.IsTrue(conditionDetails) {
 		t.Errorf("ann isn't in Headscale: %+v", u.Status)
 	}
+
+	// Headscale keeps a user's name, display name and email address as it
+	// made the user, so they stay as they were set.
+	for path, change := range map[string]func(*MeshUserSpec){
+		"spec.name":        func(s *MeshUserSpec) { s.Name = "anna" },
+		"spec.displayName": func(s *MeshUserSpec) { s.DisplayName = "Ann Lee" },
+		"spec.email":       func(s *MeshUserSpec) { s.Email = "ann@example.com" },
+	} {
+		spec := get(t, te, MeshUser, ann).Spec
+		change(&spec)
+		_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: MeshUser.Name(), ID: ann, Spec: mustJSON(spec)}}})
+		if fields := i18n.From(err).Fields; len(fields) != 1 || fields[0].Path != path {
+			t.Errorf("changing %s: %v", path, err)
+		}
+	}
+
+	// A user Headscale had already keeps its own details, which the
+	// user's status says: the user works, degraded rather than ready.
+	byHand, err := te.Machine.Backend().Exec.Run(ctx, system.Command{
+		Path: headscaleBinary(), Args: []string{"--config", headscaleConfig, "users", "create", "bob", "--display-name=Robert", "--output", "json"},
+	})
+	if err != nil || byHand.ExitCode != 0 {
+		t.Fatalf("making bob in Headscale: %v %s", err, byHand.Stderr)
+	}
+	bob := store.NewID(MeshUser.Info().Prefix)
+	te.apply(t, "Add bob", create(t, MeshUser.Name(), bob, MeshUserSpec{Name: "bob", DisplayName: "Bob"}, nil))
+	if u := get(t, te, MeshUser, bob); u.Status.Phase != store.PhaseDegraded || u.Status.Code != ErrMeshUserDetails.Code || u.Status.HeadscaleID == 0 || u.Status.IsTrue(conditionDetails) {
+		t.Errorf("bob's details: %+v", u.Status)
+	} else if c, _ := u.Status.Condition(conditionDetails); c.Code != ErrMeshUserDetails.Code {
+		t.Errorf("bob's details say %+v", c)
+	}
+	te.apply(t, "Remove bob", remove(MeshUser.Name(), bob))
 
 	// A key for ann's laptop, shown once with the command that joins it.
 	code, body := te.post(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys?dryRun=true", map[string]any{"hours": 48})

@@ -49,7 +49,9 @@ The mesh network is a Headscale server that devices running Tailscale join, so t
 
 Devices relay through Tailscale's public DERP servers when they can't connect directly, or through one Headscale runs here, which opens UDP port 3478. They find each other by name under a domain of yours, `mesh.home.arpa` unless set.
 
-People join devices as **mesh users**. A mesh user's **Keys** tab makes pre-auth keys: for one device or several, for as many hours as you choose, and ephemeral, so their devices leave once offline, if you like. A key is shown once, with the command that joins a device:
+People join devices as **mesh users**. A mesh user's name, display name and email address are set when you add them: Headscale keeps them as it made the user, so changing one means removing the user and adding them again, and their devices join again with new keys. A user Headscale had before you added them keeps the details it had, and shows as degraded, saying so, until you do.
+
+A mesh user's **Keys** tab makes pre-auth keys: for one device or several, for as many hours as you choose, and ephemeral, so their devices leave once offline, if you like. A key is shown once, with the command that joins a device:
 
 ```sh
 tailscale up --login-server https://mesh.example.com --auth-key <the key>

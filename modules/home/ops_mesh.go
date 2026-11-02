@@ -340,17 +340,22 @@ func (in HeadscaleUserInput) Validate() error {
 	return nil
 }
 
-// HeadscaleUserOutput is a user's ID in Headscale.
+// HeadscaleUserOutput is a user as Headscale has it.
 type HeadscaleUserOutput struct {
 	agent.Result
 	ID uint64 `json:"id,omitempty" doc:"The user's ID in Headscale; 0 in a preview of a user not made yet"`
+	// DisplayName and Email are what Headscale has, which it keeps as it
+	// made the user.
+	DisplayName string `json:"displayName,omitempty" doc:"The display name Headscale has for the user"`
+	Email       string `json:"email,omitempty" doc:"The email address Headscale has for the user"`
 }
 
 // EnsureHeadscaleUser makes a user in Headscale when it isn't there.
 var EnsureHeadscaleUser = agent.Register(agent.Def[HeadscaleUserInput, HeadscaleUserOutput]{
-	Name:        "home.EnsureHeadscaleUser",
-	Summary:     "Add a user to Headscale",
-	Description: "Asks Headscale for its users and adds the user when it isn't one of them, with its display name and email address.",
+	Name:    "home.EnsureHeadscaleUser",
+	Summary: "Add a user to Headscale",
+	Description: "Asks Headscale for its users and adds the user when it isn't one of them, with its display name and email address. " +
+		"Headscale can't change those of a user it has, so it answers with the ones it has.",
 	Effects: func(in HeadscaleUserInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectUser, Action: "create", Target: in.Name, Detail: "Headscale"}}
 	},
@@ -369,7 +374,7 @@ var EnsureHeadscaleUser = agent.Register(agent.Def[HeadscaleUserInput, Headscale
 			return HeadscaleUserOutput{}, err
 		}
 		if have != nil {
-			return HeadscaleUserOutput{ID: have.ID}, nil
+			return HeadscaleUserOutput{ID: have.ID, DisplayName: have.DisplayName, Email: have.Email}, nil
 		}
 		if env.Check {
 			return HeadscaleUserOutput{Result: agent.Changed(effect)}, nil
@@ -387,7 +392,7 @@ var EnsureHeadscaleUser = agent.Register(agent.Def[HeadscaleUserInput, Headscale
 		if err := headscale(ctx, env, &made, args...); err != nil {
 			return HeadscaleUserOutput{}, err
 		}
-		return HeadscaleUserOutput{Result: agent.Changed(effect), ID: made.ID}, nil
+		return HeadscaleUserOutput{Result: agent.Changed(effect), ID: made.ID, DisplayName: made.DisplayName, Email: made.Email}, nil
 	},
 })
 

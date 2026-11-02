@@ -27,6 +27,7 @@ var (
 	ErrNoMesh           = i18n.Define("home.no_mesh", http.StatusConflict, "The mesh network isn't set up yet. Set it up first.")
 	ErrMeshNotReady     = i18n.Define("home.mesh_not_ready", http.StatusConflict, "Headscale isn't running yet. Wait for it to start, then try again.")
 	ErrMeshUserNotReady = i18n.Define("home.mesh_user_not_ready", http.StatusConflict, "{user} isn't in Headscale yet. Wait for it to be added, then try again.")
+	ErrMeshUserDetails  = i18n.Define("home.mesh_user_details", http.StatusConflict, "Headscale had {user} already, with another display name or email address, which it can't change. Remove the user and add them again to use these; their devices leave the network until they join again.")
 	ErrNoNode           = i18n.Define("home.no_node", http.StatusNotFound, "The mesh network has no device {node}.")
 	ErrNoKey            = i18n.Define("home.no_key", http.StatusNotFound, "{user} has no pre-auth key {key}.")
 	ErrNoUPSRead        = i18n.Define("home.ups_unreadable", http.StatusBadGateway, "{ups} didn't answer: {reason}.")
