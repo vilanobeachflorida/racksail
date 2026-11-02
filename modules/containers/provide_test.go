@@ -3,6 +3,8 @@ package containers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func TestBackupsCoverAppData(t *testing.T) {
@@ -409,5 +412,74 @@ func TestMigratedAppsAreImported(t *testing.T) {
 	}
 	if host.Network.Mode != NetworkHost || !slices.Contains(host.AcceptRisks, RiskHostNetwork) {
 		t.Errorf("an app on the server's network is made as %+v", host)
+	}
+}
+
+// A stack writes the secrets and configs it has the values of into its
+// directory from the panel's own secrets whenever it is applied: neither
+// its archive nor its backups carry them, though a volume's data by the
+// same name travels.
+func TestStacksKeepTheirSecretsOutOfArchives(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	b := e.Machine.Backend()
+	id := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "pg", Compose: "services:\n  db:\n    image: postgres:17\n    volumes: [data:/var/lib/postgresql/data]\n" +
+			"    secrets: [db]\nvolumes:\n  data: {}\nsecrets:\n  db:\n    environment: DB_PASSWORD\n",
+		SecretEnvNames: []string{"DB_PASSWORD"},
+	}, map[string]string{"secretEnv": "DB_PASSWORD=hunter2"})
+	st, err := StackKind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := path.Join(st.Spec.DataDir, generatedDir, "secrets", "db")
+	if data, err := b.Files.ReadFile(ctx, secret, 0); err != nil || string(data) != "hunter2" {
+		t.Fatalf("the stack's secret: %q, %v", data, err)
+	}
+	kept := path.Join(st.Spec.DataDir, "volumes", "data", generatedDir)
+	if err := b.Files.Mkdir(ctx, kept, 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.WriteFile(ctx, path.Join(kept, "PG_VERSION"), []byte("17"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := e.Store.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := &appArchive{m: moduleOf(t, e)}
+	out, err := archive.Export(ctx, e.Store, res, "/srv/racksail/archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range out.Steps {
+		raw, err := json.Marshal(s.Input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Agent.Call(ctx, s.Op, raw, agent.CallOptions{}); err != nil {
+			t.Fatalf("%s: %v", s.Title, err)
+		}
+	}
+	if len(out.Contents) != 1 {
+		t.Fatalf("contents %+v", out.Contents)
+	}
+	unpack := agent.ExtractArchiveInput{Root: "/srv/racksail", Archive: path.Join("archive", out.Contents[0].Path), Dest: "unpacked", Format: system.FormatTarZst}
+	if _, err := agent.ExtractArchive.Call(ctx, e.Agent, unpack, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Files.Stat(ctx, path.Join("/srv/racksail/unpacked", generatedDir)); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the archive carries the stack's written secrets: %v", err)
+	}
+	if data, err := b.Files.ReadFile(ctx, path.Join("/srv/racksail/unpacked/volumes/data", generatedDir, "PG_VERSION"), 0); err != nil || string(data) != "17" {
+		t.Errorf("the volume's own data: %q, %v", data, err)
+	}
+
+	for _, bk := range moduleOf(t, e).Backups() {
+		if bk.Kind == StackKind.Name() && !slices.Equal(bk.Exclude, []string{generatedDir}) {
+			t.Errorf("a stack's backups leave out %v", bk.Exclude)
+		}
 	}
 }

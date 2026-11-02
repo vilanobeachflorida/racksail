@@ -229,8 +229,9 @@ func (t *monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricS
 }
 
 // Backups implements modules.BackupProvider: an app's and a stack's data
-// are their data directories, kept consistent by pausing their containers
-// while a snapshot is taken.
+// are their data directories, but for what a stack writes from its
+// variables, kept consistent by pausing their containers while a snapshot
+// is taken.
 func (m *Module) Backups() []modules.Backup {
 	return []modules.Backup{
 		{
@@ -263,6 +264,9 @@ func (m *Module) Backups() []modules.Backup {
 				}
 				return []string{obj.Spec.DataDir}, nil
 			},
+			// The secrets and configs it writes from its variables, which
+			// the panel keeps and writes again whenever it is applied.
+			Exclude: []string{generatedDir},
 			Quiesce: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return stackControl(r, "pause") },
 			Resume:  func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return stackControl(r, "unpause") },
 		},
@@ -461,7 +465,7 @@ func (a *appArchive) Export(ctx context.Context, rd store.Reader, r *store.Resou
 }
 
 // packSteps pack a directory into the archive.
-func packSteps(source, dir, rel string) ([]agent.Step, error) {
+func packSteps(source, dir, rel string, exclude ...string) ([]agent.Step, error) {
 	root, err := archiveRoot(source, dir)
 	if err != nil {
 		return nil, err
@@ -469,7 +473,7 @@ func packSteps(source, dir, rel string) ([]agent.Step, error) {
 	dest := path.Join(dir, rel)
 	return []agent.Step{
 		agent.EnsureDir.Titled("Make "+path.Dir(dest), agent.EnsureDirInput{Path: path.Dir(dest), Mode: 0o700, Parents: true}),
-		agent.CreateArchive.Titled("Pack "+source, agent.CreateArchiveInput{Root: root, Source: relTo(root, source), Dest: relTo(root, dest), Format: system.ArchiveFormat("tar.zst"), Mode: 0o600}),
+		agent.CreateArchive.Titled("Pack "+source, agent.CreateArchiveInput{Root: root, Source: relTo(root, source), Dest: relTo(root, dest), Format: system.ArchiveFormat("tar.zst"), Mode: 0o600, Exclude: exclude}),
 	}, nil
 }
 
@@ -586,7 +590,9 @@ func (a *appArchive) exportStack(ctx context.Context, obj *store.Object[StackSpe
 		rel := "data/containers/" + s.Name + "/files.tar.zst"
 		item.Data = []capabilities.ItemData{{Name: "files", Type: capabilities.ContentAppData, Format: capabilities.FormatTar}}
 		out.Contents = append(out.Contents, capabilities.ArchiveContent{Type: capabilities.ContentAppData, Resource: obj.ID, Item: key, Name: "files", Path: rel, Format: capabilities.FormatTar})
-		steps, err := packSteps(s.DataDir, dir, rel)
+		// The secrets and configs the stack writes from its variables are
+		// written again whenever it is applied, and stay out of the archive.
+		steps, err := packSteps(s.DataDir, dir, rel, "/"+generatedDir)
 		if err != nil {
 			return capabilities.ArchiveExport{}, err
 		}

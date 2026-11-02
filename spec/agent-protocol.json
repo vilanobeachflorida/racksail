@@ -2980,7 +2980,7 @@
             "type": "string"
           },
           "exclude": {
-            "description": "Glob patterns of paths to leave out, such as .git",
+            "description": "Glob patterns of paths to leave out, such as .git; one starting with a slash, such as /.cache, only at the source's top",
             "items": {
               "type": "string"
             },

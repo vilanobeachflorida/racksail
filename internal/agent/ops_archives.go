@@ -39,7 +39,7 @@ type CreateArchiveInput struct {
 	Source  string               `json:"source" doc:"Directory to pack, relative to root"`
 	Dest    string               `json:"dest" doc:"Archive to write, relative to root"`
 	Format  system.ArchiveFormat `json:"format" enum:"tar,tar.gz,tar.zst,zip"`
-	Exclude []string             `json:"exclude,omitempty" doc:"Glob patterns of paths to leave out, such as .git"`
+	Exclude []string             `json:"exclude,omitempty" doc:"Glob patterns of paths to leave out, such as .git; one starting with a slash, such as /.cache, only at the source's top"`
 	Mode    Mode                 `json:"mode" doc:"Permission bits of the archive"`
 	Owner   system.Owner         `json:"owner,omitzero" doc:"Owner of the archive"`
 	// MaxBytes bounds what is packed; the default is 64 GiB.
