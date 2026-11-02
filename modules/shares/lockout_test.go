@@ -2,6 +2,7 @@ package shares
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -361,5 +362,38 @@ func TestSignInWatch(t *testing.T) {
 	poll()
 	if w.started || w.cursor != "" {
 		t.Error("the watcher still reads the WebDAV server's log")
+	}
+}
+
+// The lockouts' health check says wrong passwords given over WebDAV lock
+// nobody out once the watcher has failed to read the WebDAV server's log
+// for a minute, and no sooner, and stops once a read works again.
+func TestSignInWatchHealth(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	w := newSignInWatch(New())
+	w.now = func() time.Time { return now }
+	if err := w.healthy(ctx, nil); err != nil {
+		t.Fatalf("a watcher that never read anything: %v", err)
+	}
+	gone := errors.New("the journal is gone")
+	w.noteResult(gone)
+	now = now.Add(30 * time.Second)
+	w.noteResult(gone)
+	if err := w.healthy(ctx, nil); err != nil {
+		t.Errorf("after 30 seconds of failed reads: %v", err)
+	}
+	now = now.Add(time.Minute)
+	if err := w.healthy(ctx, nil); !errors.Is(err, gone) || !strings.Contains(err.Error(), "since 2026-11-01T12:00:00Z") {
+		t.Errorf("after a minute and a half of failed reads: %v", err)
+	}
+	w.noteResult(nil)
+	if err := w.healthy(ctx, nil); err != nil {
+		t.Errorf("once a read works: %v", err)
+	}
+	// A failure after that counts from when it happened.
+	w.noteResult(gone)
+	if err := w.healthy(ctx, nil); err != nil {
+		t.Errorf("right after a new failure: %v", err)
 	}
 }

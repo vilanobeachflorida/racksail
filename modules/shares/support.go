@@ -122,7 +122,8 @@ func (m *Module) Backups() []modules.Backup {
 }
 
 // HealthChecks implements modules.HealthProvider: the services shares use
-// run, and no share failed its last reconcile.
+// run, no share failed its last reconcile, and wrong passwords given over
+// WebDAV are watched for.
 func (m *Module) HealthChecks() []modules.HealthCheck {
 	return []modules.HealthCheck{
 		{Name: "shares", Check: func(ctx context.Context, svc *modules.Services) error {
@@ -145,6 +146,7 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 		{Name: "webdav", Check: m.serviceRuns(webdav, nil, webdavUnits[0], "The WebDAV server")},
 		{Name: "bonjour", Check: m.serviceRuns(smb, settings.announceMacs, avahiUnit, "Avahi, which announces the shares to Macs,")},
 		{Name: "wsdd", Check: m.serviceRuns(smb, settings.announceWindows, wsddUnit, "wsdd, which announces the server to Windows,")},
+		{Name: "lockouts", Check: m.signIns.healthy},
 	}
 }
 

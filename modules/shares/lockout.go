@@ -428,6 +428,10 @@ type signInWatch struct {
 	wrong map[string][]time.Time
 	// released is when the server was last asked for lockouts that ended.
 	released time.Time
+	// failingSince is when polls began to fail, and failure why the last
+	// one did; zero and nil while they succeed.
+	failingSince time.Time
+	failure      error
 }
 
 func newSignInWatch(m *Module) *signInWatch {
@@ -436,6 +440,8 @@ func newSignInWatch(m *Module) *signInWatch {
 
 // run watches until ctx ends.
 func (w *signInWatch) run(ctx context.Context) {
+	// What failed before the module last stopped is no longer news.
+	w.noteResult(nil)
 	ticker := time.NewTicker(signInPoll)
 	defer ticker.Stop()
 	for {
@@ -444,12 +450,48 @@ func (w *signInWatch) run(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		if err := w.poll(ctx); err != nil && ctx.Err() == nil {
+		err := w.poll(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		w.noteResult(err)
+		if err != nil {
 			if svc := w.m.services(); svc != nil && svc.Log != nil {
 				svc.Log.Debug("watching the WebDAV server's sign-ins", "error", err)
 			}
 		}
 	}
+}
+
+// signInWatchGrace is how long polls may fail before the health check
+// says so, which rides out the agent restarting.
+const signInWatchGrace = time.Minute
+
+// noteResult remembers whether a poll failed, and since when polls fail.
+func (w *signInWatch) noteResult(err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case err == nil:
+		w.failingSince, w.failure = time.Time{}, nil
+	case w.failure == nil:
+		w.failingSince, w.failure = w.now(), err
+	default:
+		w.failure = err
+	}
+}
+
+// healthy is the health check of the WebDAV lockouts: it fails once the
+// watcher has failed to read the WebDAV server's log for a while, since
+// wrong passwords given over WebDAV then lock nobody out.
+func (w *signInWatch) healthy(context.Context, *modules.Services) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.failure == nil || w.now().Sub(w.failingSince) < signInWatchGrace {
+		return nil
+	}
+	return fmt.Errorf("wrong passwords given over WebDAV lock nobody out: the WebDAV server's sign-ins can't be watched since %s: %w",
+		w.failingSince.UTC().Format(time.RFC3339), w.failure)
 }
 
 // poll lets back in the share users whose lockouts ended, reads what the

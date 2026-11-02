@@ -141,7 +141,7 @@ Under **Settings → Shares**:
 
 ## Health, metrics and events
 
-The module's health checks say whether Samba, the NFS server and the WebDAV server's socket are up while shares use them, whether Avahi and wsdd are while they announce the server, and which shares failed. Its metrics give what each share takes, its quota, its snapshots and what its recycle bin holds, the number of share users and of those locked out of WebDAV, and whether each service is up. It sends events when a snapshot is taken or fails, when a recycle bin is cleaned, when a share reaches its quota and when a share user is locked out of WebDAV.
+The module's health checks say whether Samba, the NFS server and the WebDAV server's socket are up while shares use them, whether Avahi and wsdd are while they announce the server, which shares failed, and whether the WebDAV server's log has been unreadable for over a minute, which leaves wrong passwords given over WebDAV locking nobody out. Its metrics give what each share takes, its quota, its snapshots and what its recycle bin holds, the number of share users and of those locked out of WebDAV, and whether each service is up. It sends events when a snapshot is taken or fails, when a recycle bin is cleaned, when a share reaches its quota and when a share user is locked out of WebDAV.
 
 ## For add-ons
 
