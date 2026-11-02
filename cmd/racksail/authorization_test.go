@@ -410,6 +410,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getMailAppleProfile":     {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailSieve":            {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailClientSetup":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
+
+		// The shares module: the pools new shares can go in are for who may
+		// make shares.
+		"listSharesPools": {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {
