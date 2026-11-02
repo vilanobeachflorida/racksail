@@ -73,7 +73,10 @@ func TestNUTGolden(t *testing.T) {
 }
 
 // Only the UPSes that power the server count towards its supplies, and a
-// server whose UPSes all power other things never shuts down for them.
+// server whose UPSes all power other things never shuts down for them. A
+// UPS powering other things is watched as a secondary, so shutting the
+// server down for another UPS never raises its forced shutdown, and the
+// drivers' shutdown leaves its outlets on.
 func TestNUTPowerValues(t *testing.T) {
 	c := rackUPS()
 	c.UPS = append(c.UPS, UPSDevice{Name: "lab", Driver: "usbhid-ups", Port: "auto"})
@@ -82,10 +85,14 @@ func TestNUTPowerValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	mon := string(files[upsmonConf])
-	for _, want := range []string{"MONITOR rack@localhost 1 racksail", "MONITOR lab@localhost 0 racksail", "MINSUPPLIES 1\n"} {
+	for _, want := range []string{"MONITOR rack@localhost 1 racksail \"s3cret\\\\pw\" primary\n", "MONITOR lab@localhost 0 racksail \"s3cret\\\\pw\" secondary\n", "MINSUPPLIES 1\n"} {
 		if !strings.Contains(mon, want) {
 			t.Errorf("upsmon.conf lacks %q:\n%s", want, mon)
 		}
+	}
+	rack, lab, _ := strings.Cut(string(files[upsConf]), "[lab]")
+	if strings.Contains(rack, "sdorder") || !strings.Contains(lab, "\tsdorder = -1\n") {
+		t.Errorf("ups.conf turns off the wrong outlets:\n%s", files[upsConf])
 	}
 	c.UPS[0].Powers = false
 	files, _ = c.Render()

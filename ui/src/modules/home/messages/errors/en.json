@@ -21,6 +21,7 @@
   "error.home.peer_key_taken": "Another peer has that public key already. Every peer needs keys of its own.",
   "error.home.sign_in_failed": "The sign-in to {app} can't go on: {reason}.",
   "error.home.unknown_provider": "There is no DNS provider called {provider}. Install the add-on that brings it, or keep the name in a zone this server serves.",
+  "error.home.ups_powers_other": "{ups} powers other equipment, not this server, so the server doesn't shut down for it.",
   "error.home.ups_taken": "A UPS called {value} is set up already.",
   "error.home.ups_unreadable": "{ups} didn't answer: {reason}.",
   "error.home.vpn_not_ready": "The VPN {vpn} isn't set up yet, so it has no key for peers to trust. Wait for it to be ready, then try again.",

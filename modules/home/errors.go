@@ -23,6 +23,7 @@ var (
 	ErrNoZone           = i18n.Define("home.no_zone", http.StatusUnprocessableEntity, "{provider} holds no zone that {name} is in.")
 	ErrNoEdge           = i18n.Define("home.no_edge", http.StatusConflict, "{what} is served through the edge, which isn't available on this server.")
 	ErrNotLocalUPS      = i18n.Define("home.not_local_ups", http.StatusUnprocessableEntity, "{ups} is plugged into another machine, which decides when it shuts down.")
+	ErrUPSPowersOther   = i18n.Define("home.ups_powers_other", http.StatusUnprocessableEntity, "{ups} powers other equipment, not this server, so the server doesn't shut down for it.")
 	ErrNoMesh           = i18n.Define("home.no_mesh", http.StatusConflict, "The mesh network isn't set up yet. Set it up first.")
 	ErrMeshNotReady     = i18n.Define("home.mesh_not_ready", http.StatusConflict, "Headscale isn't running yet. Wait for it to start, then try again.")
 	ErrMeshUserNotReady = i18n.Define("home.mesh_user_not_ready", http.StatusConflict, "{user} isn't in Headscale yet. Wait for it to be added, then try again.")

@@ -36276,7 +36276,7 @@
     },
     "/v1/ops/home.ForceShutdown": {
       "post": {
-        "description": "Runs upsmon -c fsd: upsmon raises the forced shutdown on the UPSes plugged into this server, waits for the machines watching them to shut down, then shuts this server down, and the UPSes turn their outlets off once their delay passes.",
+        "description": "Runs upsmon -c fsd: upsmon raises the forced shutdown on the UPSes plugged into this server that power it, waits for the machines watching them to shut down, then shuts this server down, and those UPSes turn their outlets off once their delay passes. UPSes that power other equipment carry on.",
         "operationId": "home.ForceShutdown",
         "parameters": [
           {

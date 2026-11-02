@@ -42,7 +42,9 @@ type UPSDevice struct {
 	ProductID string `json:"productId,omitempty" doc:"The USB product ID"`
 	Serial    string `json:"serial,omitempty" doc:"The UPS's serial number"`
 	// Powers says the UPS powers this server, so upsmon shuts it down when
-	// the UPS runs out; otherwise it is watched alone.
+	// the UPS runs out; otherwise it is watched alone: upsmon watches it as
+	// a secondary, so it never raises the UPS's forced shutdown, and the
+	// drivers' shutdown at the end of the server's leaves its outlets on.
 	Powers bool `json:"powers,omitempty" doc:"Whether the UPS powers this server"`
 	// ShutdownAfter shuts the server down that many seconds after the
 	// power goes out, instead of waiting for a low battery.
@@ -192,6 +194,12 @@ func (c NUTConfig) upsConf() []byte {
 		if u.Serial != "" {
 			fmt.Fprintf(&b, "\tserial = %s\n", nutQuote(u.Serial))
 		}
+		// Once the server has shut down, upsdrvctl shutdown turns off the
+		// outlets of every UPS but those with sdorder -1, which a UPS
+		// powering other equipment keeps on.
+		if !u.Powers {
+			b.WriteString("\tsdorder = -1\n")
+		}
 	}
 	return b.Bytes()
 }
@@ -254,10 +262,19 @@ type monitored struct {
 	shutdownAfter                      int
 }
 
+// A UPS plugged into this server is watched as its primary, which raises
+// the forced shutdown on it when this server shuts down for it, so the
+// machines watching it shut down too and its outlets go off; upsmon raises
+// it on every UPS it is the primary of, so one that powers other equipment
+// is watched as a secondary, which never raises it.
 func (c NUTConfig) monitored() []monitored {
 	var out []monitored
 	for _, u := range c.UPS {
-		out = append(out, monitored{name: u.Name, system: u.Name + "@localhost", user: nutUser, password: c.Password, role: "primary", powers: u.Powers, shutdownAfter: u.ShutdownAfter})
+		role := "secondary"
+		if u.Powers {
+			role = "primary"
+		}
+		out = append(out, monitored{name: u.Name, system: u.Name + "@localhost", user: nutUser, password: c.Password, role: role, powers: u.Powers, shutdownAfter: u.ShutdownAfter})
 	}
 	for _, r := range c.Remote {
 		out = append(out, monitored{name: r.Name, system: r.RemoteName + "@" + nutHostPort(r.Host, r.Port), user: r.User, password: r.Password, role: "secondary", powers: r.Powers, shutdownAfter: r.ShutdownAfter})

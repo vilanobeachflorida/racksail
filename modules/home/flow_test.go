@@ -124,6 +124,21 @@ func TestUPSFlow(t *testing.T) {
 		t.Errorf("shutting down for another machine's UPS: %v", err)
 	}
 
+	// A UPS here that powers other equipment is watched alone: never
+	// shut down with the server, and never a reason to shut it down.
+	lab := store.NewID(UPS.Info().Prefix)
+	te.apply(t, "Watch the lab's UPS", create(t, UPS.Name(), lab, UPSSpec{Name: "lab", Connection: "usb", Load: "other"}, nil))
+	if conf := te.readFile(t, nutDir+"/"+upsmonConf); !strings.Contains(conf, "MONITOR lab@localhost 0 racksail ") || !strings.Contains(conf, `" secondary`) {
+		t.Errorf("upsmon.conf:\n%s", conf)
+	}
+	if conf := te.readFile(t, nutDir+"/"+upsConf); !strings.Contains(conf, "[lab]\n\tdriver = usbhid-ups\n\tport = \"auto\"\n\tsdorder = -1\n") {
+		t.Errorf("ups.conf:\n%s", conf)
+	}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{action(UPS.Name(), lab, "shutdown_server", nil)}}); !ErrUPSPowersOther.Is(err) {
+		t.Errorf("shutting down for a UPS that powers other equipment: %v", err)
+	}
+	te.apply(t, "Stop watching the lab's UPS", remove(UPS.Name(), lab))
+
 	// What can't work is refused before anything changes.
 	for name, spec := range map[string]UPSSpec{
 		"serial without a port":   {Name: "old", Connection: "serial", Driver: "apcsmart"},

@@ -67365,7 +67365,7 @@
     },
     "/api/v1/home/ups/{id}/actions/shutdown_server": {
       "post": {
-        "description": "Starts the shutdown a low battery would: machines watching the UPS through this server shut down, then this server, and the UPS turns its outlets off a little later. Use it before a long power cut. The server stays off until the power comes back. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "description": "Starts the shutdown a low battery would: machines watching the UPS through this server shut down, then this server, and the UPS turns its outlets off a little later. Use it before a long power cut. The server stays off until the power comes back. Only a UPS plugged into this server that powers it can. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
         "operationId": "shutdownServerHomeUps",
         "parameters": [
           {

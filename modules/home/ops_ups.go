@@ -359,8 +359,8 @@ var TakeUPSEvents = agent.Register(agent.Def[NoInput, UPSEvents]{
 var ForceShutdown = agent.Register(agent.Def[NoInput, agent.Result]{
 	Name:    "home.ForceShutdown",
 	Summary: "Shut down as if the UPS's battery ran low",
-	Description: "Runs upsmon -c fsd: upsmon raises the forced shutdown on the UPSes plugged into this server, waits for the machines watching them to shut down, " +
-		"then shuts this server down, and the UPSes turn their outlets off once their delay passes.",
+	Description: "Runs upsmon -c fsd: upsmon raises the forced shutdown on the UPSes plugged into this server that power it, waits for the machines watching them to shut down, " +
+		"then shuts this server down, and those UPSes turn their outlets off once their delay passes. UPSes that power other equipment carry on.",
 	Effects: func(NoInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "shutdown", Target: "this server", Detail: "upsmon -c fsd"}}
 	},

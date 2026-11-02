@@ -92,7 +92,7 @@ var UPS = store.Define[UPSSpec, UPSStatus](store.KindInfo{
 		{
 			Name: "shutdown_server", Title: "Shut down now", Summary: "Shut the server down as if the UPS's battery ran low",
 			Description: "Starts the shutdown a low battery would: machines watching the UPS through this server shut down, then this server, and the UPS turns its outlets off a little later. " +
-				"Use it before a long power cut. The server stays off until the power comes back.",
+				"Use it before a long power cut. The server stays off until the power comes back. Only a UPS plugged into this server that powers it can.",
 			Risk: store.RiskCritical, Destructive: true, Past: "server_shut_down",
 			ChangeTitle: "Shut the server down for a UPS",
 		},

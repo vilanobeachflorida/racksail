@@ -227,6 +227,9 @@ func (r *upsReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequ
 		if obj.Spec.Connection == "network" {
 			return reconcile.ActionPlan{}, ErrNotLocalUPS.New("ups", obj.Spec.Name)
 		}
+		if obj.Spec.Load == "other" {
+			return reconcile.ActionPlan{}, ErrUPSPowersOther.New("ups", obj.Spec.Name)
+		}
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{
 			ForceShutdown.Titled("Shut the server down as if "+obj.Spec.Name+"'s battery ran low", NoInput{}),
 		}}}, nil
