@@ -21960,6 +21960,10 @@
             "description": "What the panel calls the module",
             "type": "string"
           },
+          "onDemand": {
+            "description": "Whether the module turns itself on when something needs it, such as a catalog item that needs a custom build, in the same change",
+            "type": "boolean"
+          },
           "permissions": {
             "description": "The permissions it adds beyond those of its kinds' operations",
             "items": {

@@ -21148,6 +21148,8 @@ export interface components {
             license: string;
             /** @description What the panel calls the module */
             name: string;
+            /** @description Whether the module turns itself on when something needs it, such as a catalog item that needs a custom build, in the same change */
+            onDemand?: boolean;
             /** @description The permissions it adds beyond those of its kinds' operations */
             permissions?: components["schemas"]["Permission"][] | null;
             /** @description The ports it opens in the firewall while it is active */
