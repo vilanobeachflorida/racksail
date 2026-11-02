@@ -7,6 +7,11 @@ license: AGPL-3.0-or-later
 category: hosting
 dependencies:
   requires: [network]
+  note: >-
+    Cluster servers become secondaries through the cluster module, which places a cluster secondary on each
+    server with the DNS role; external zones need an add-on that provides their DNS service. The zones of a
+    reseller's customers name the reseller's own names for the name servers, which the hosting module keeps
+    in the reseller's settings.
 profiles: [all-in-one, web-hosting, mail-server, dns-server]
 hardware:
   arch: [amd64, arm64]
@@ -14,12 +19,15 @@ cost:
   idleMemoryMB: 5
   activeMemoryMB: 40
   diskMB: 15
-  notes: "Knot DNS for authoritative zones and Unbound as the server's own resolver."
+  notes: >-
+    Knot DNS serves and signs the zones, about 20 MB with a few hundred zones; Unbound, the server's own
+    resolver, keeps a cache of about 15 MB. Neither runs until the first zone is created.
 ports:
   - {port: 53, protocol: udp, description: DNS}
   - {port: 53, protocol: tcp, description: DNS and zone transfers}
 services:
-  - {unit: knot.service, description: Serves the zones.}
+  - {unit: knot.service, description: "Serves the zones and signs them with DNSSEC, rolling their keys over."}
+  - {unit: unbound.service, description: "The server's own validating resolver, on the loopback addresses only."}
 upstream:
   - id: knot
     name: Knot DNS
@@ -28,7 +36,8 @@ upstream:
     source:
       type: debian
       packages: [knot]
-    install: When the first zone is created.
+      verification: Debian's signed archive.
+    install: "When the first zone is created; it answers on the server's addresses and signs zones automatically."
   - id: unbound
     name: Unbound
     license: BSD-3-Clause
@@ -36,12 +45,13 @@ upstream:
     source:
       type: debian
       packages: [unbound]
-    install: "When the first zone is created, as the server's local resolver."
+      verification: Debian's signed archive.
+    install: "When the first zone is created, as the server's local resolver, unless the DNS settings turn the resolver off."
 capabilities:
   provides: [dns.zones, dns.dns01, dns.records, monitoring.targets, accounts.archive]
-  needs: [network.firewall]
+  needs: [network.firewall, network.addresses]
 hooks:
   - point: system.knot.zone
-    description: Patches to a zone before it is signed and published.
+    description: Patches to a zone's records before it is signed and published.
   - point: system.knot.config
-    description: Patches to the Knot DNS server configuration.
+    description: Patches to the Knot DNS server configuration, checked as Knot DNS checks it.
