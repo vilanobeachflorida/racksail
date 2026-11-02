@@ -186,7 +186,10 @@ func checkDataDir(ctx context.Context, rd store.Reader, scope store.Scope, dir s
 }
 
 // checkHostPath holds a directory of the server an app mounts to what its
-// owner may reach.
+// owner may reach: an account's own directory, and for the server's apps,
+// which its engine running as root mounts, what is below /srv/racksail or
+// on a data disk, out of every account's directory, where an account could
+// put a link to anywhere.
 func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p string, readOnly bool) error {
 	if !path.IsAbs(p) || path.Clean(p) != p {
 		return ErrPathNotClean.New("path", p)
@@ -210,7 +213,10 @@ func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p st
 		}
 		return nil
 	}
-	if under(p, "/srv/racksail") || under(p, system.DataDisksDir) {
+	switch {
+	case p == system.AccountsDir || under(p, system.AccountsDir):
+		return ErrPathInAccount.New("path", p)
+	case under(p, "/srv/racksail") || under(p, system.DataDisksDir):
 		return nil
 	}
 	return ErrPathOutsideData.New("path", p)
@@ -218,15 +224,18 @@ func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p st
 
 // checkShare holds the share a volume names to what its owner may reach:
 // a file share that is there, of the account for an account's app, and
-// any of the server's for the server's apps. It reads only what every
-// resource has, its kind, scope and whether it is being deleted, never
-// the share's settings, which are the shares module's own.
+// any of the server's for the server's apps, which mount no account's
+// data. It reads only what every resource has, its kind, scope and whether
+// it is being deleted, never the share's settings, which are the shares
+// module's own.
 func checkShare(ctx context.Context, rd store.Reader, scope store.Scope, id store.ID) error {
 	r, err := rd.Get(ctx, id)
 	switch {
 	case err != nil, r.Kind != shareKind, r.Deleted():
 		return ErrNotAShare.New("share", string(id))
 	case scope.Level == store.ScopeAccount && r.Scope != scope:
+		return ErrNotAShare.New("share", string(id))
+	case scope.Level == store.ScopeServer && r.Scope.Level != store.ScopeServer:
 		return ErrNotAShare.New("share", string(id))
 	}
 	return nil

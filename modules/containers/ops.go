@@ -749,9 +749,10 @@ var RemoveEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 })
 
 // allowedSource reports whether a container of an engine may mount a
-// directory or file of the server: data below /srv/racksail and the data
-// disks, the server's time zone read-only, and the engine's own socket for
-// the server's engines; an account's only what is in its own directory.
+// directory or file of the server: data below /srv/racksail, out of every
+// account's directory, and the data disks, the server's time zone
+// read-only, and the engine's own socket for the server's engines; an
+// account's only what is in its own directory.
 func allowedSource(e system.EngineRef, m system.ContainerMount) error {
 	if m.Type != "bind" {
 		return nil
@@ -771,10 +772,75 @@ func allowedSource(e system.EngineRef, m system.ContainerMount) error {
 		return nil
 	case m.ReadOnly && slices.Contains(readOnlyHostFiles, p):
 		return nil
+	case p == system.AccountsDir || under(p, system.AccountsDir):
+		// An account could put a link to anywhere in its directory, which
+		// the server's engine, running as root, would follow.
+		return fmt.Errorf("the server's containers mount nothing of an account's directory, as %s is", p)
 	case under(p, "/srv/racksail"), under(p, system.DataDisksDir):
 		return nil
 	}
 	return fmt.Errorf("containers mount directories below /srv/racksail or on a data disk, not %s", p)
+}
+
+// rootOwned reports whether a bind mount is of what root alone keeps: the
+// server's engine's socket and the server's time zone.
+func rootOwned(e system.EngineRef, m system.ContainerMount) bool {
+	return !e.Rootless() && m.Source == e.Socket() || m.ReadOnly && slices.Contains(readOnlyHostFiles, m.Source)
+}
+
+// accountOwned reports whether an ID is an account's user's or one its
+// rootless containers run as, which may change what they own.
+func accountOwned(id int) bool {
+	last := system.AccountSubIDs(system.AccountUIDMax)
+	return id >= system.AccountUIDMin && id <= system.AccountUIDMax || id >= system.SubIDStart && id < last.Start+last.Count
+}
+
+// checkBinds refuses what a container would mount through a symbolic link,
+// and for the server's engines through a directory an account or its
+// containers may write in. An engine mounts a path as it finds it each
+// time the container starts, so a link put in its place would have the
+// server's engine, which runs as root, mount whatever it names. What isn't
+// there yet is made by the agent, without following links, before the
+// container is.
+func checkBinds(ctx context.Context, env *agent.Env, e system.EngineRef, mounts []system.ContainerMount) error {
+	for _, m := range mounts {
+		if m.Type != "bind" || rootOwned(e, m) {
+			continue
+		}
+		base, err := dataBase(e, m.Source)
+		if err != nil {
+			return err
+		}
+		var levels []string
+		for d := m.Source; d != base && under(d, base); d = path.Dir(d) {
+			levels = append(levels, d)
+		}
+		levels = append(levels, base)
+		slices.Reverse(levels)
+		files := env.System.Files.Beneath(base)
+		for i, d := range levels {
+			info, err := files.Stat(ctx, d)
+			if errors.Is(err, system.ErrNotFound) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if info.IsSymlink() {
+				return fmt.Errorf("%s is a symbolic link, which containers don't mount: %w", d, system.ErrInvalid)
+			}
+			if !e.Rootless() && i < len(levels)-1 && writableByAccount(info) {
+				return fmt.Errorf("%s may be changed by an account, which could put a link in the place of %s: %w", d, m.Source, system.ErrInvalid)
+			}
+		}
+	}
+	return nil
+}
+
+// writableByAccount reports whether an account's user or containers may
+// write in a directory: they own it, or it is their group's to write.
+func writableByAccount(info system.FileInfo) bool {
+	return accountOwned(info.UID) || accountOwned(info.GID) && info.Mode.Perm()&0o020 != 0
 }
 
 // reservedAgentPath reports paths only the agent may reach.
@@ -1026,6 +1092,9 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 	Run: func(ctx context.Context, env *agent.Env, in EnsureContainerInput) (ContainerResult, error) {
 		e, err := resolve(ctx, env, in.Engine)
 		if err != nil {
+			return ContainerResult{}, err
+		}
+		if err := checkBinds(ctx, env, e, in.Spec.Mounts); err != nil {
 			return ContainerResult{}, err
 		}
 		c := env.System.Containers
