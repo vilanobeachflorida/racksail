@@ -214,16 +214,19 @@ func (m *Module) reserved(ctx context.Context, c *hooks.Context) error {
 	}
 	switch c.Change.Kind {
 	case kindDomain:
-		if strings.EqualFold(doc.Name, hostname) && !mayServer(ctx, c.Actor, "update") {
-			return invalid([]i18n.FieldError{field("spec.name", "the mail hostname is the server's own; use a domain of the account")})
-		}
-		// A domain that named an address before it went to another
-		// account leaves from its own instead, and is refused only when the
-		// change names it.
+		// What a change keeps as it was is checked when it came: the
+		// hostname a domain was given by an admin stays its own through
+		// its owners' changes, and a domain that named an address before
+		// it went to another account leaves from its own instead, refused
+		// only when a change names it.
 		var before struct {
+			Name            string `json:"name"`
 			OutboundAddress string `json:"outboundAddress"`
 		}
 		_ = json.Unmarshal(c.Change.Before, &before)
+		if !strings.EqualFold(doc.Name, before.Name) && strings.EqualFold(doc.Name, hostname) && !mayServer(ctx, c.Actor, "update") {
+			return invalid([]i18n.FieldError{field("spec.name", "the mail hostname is the server's own; use a domain of the account")})
+		}
 		if doc.OutboundAddress != before.OutboundAddress {
 			return m.outboundTaken(ctx, rd, doc.OutboundAddress, c.Change.Scope)
 		}
