@@ -1,0 +1,65 @@
+format: 1
+kind: dns-template
+id: zoho
+name: Zoho Mail
+version: "1"
+summary: The records Zoho Mail needs to receive and send a domain's email, in the data center your account is in.
+description: >-
+  Adds the TXT record that verifies the domain with Zoho, Zoho's three MX records and its SPF record, for the
+  data center your Zoho account is in. Zoho makes the domain's DKIM key in the admin console under Domains,
+  Email configuration; add it as the TXT record it names, such as zmail._domainkey, in the zone's editor.
+license: MIT
+licenseClass: open-source
+homepage: https://www.zoho.com/mail/help/adminconsole/configure-email-delivery.html
+icon: icon.svg
+categories: [mail]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [dns]}
+inputs:
+  - {name: zone, type: resource, label: Zone, kind: dns.zone, required: true}
+  - name: verification
+    type: string
+    label: Verification record
+    description: The TXT record Zoho gives you to verify the domain, such as zoho-verification=zb12345678.zmverify.zoho.com.
+    required: true
+    pattern: "zoho-verification=[a-z0-9]+\\.zmverify\\.zoho\\.[a-z.]+"
+  - name: region
+    type: select
+    label: Data center
+    description: Where your Zoho account is, as the address you sign in at shows, such as mail.zoho.eu.
+    required: true
+    default: com
+    options:
+      - {value: com, label: United States (zoho.com)}
+      - {value: eu, label: Europe (zoho.eu)}
+      - {value: in, label: India (zoho.in)}
+      - {value: com.au, label: Australia (zoho.com.au)}
+      - {value: jp, label: Japan (zoho.jp)}
+resources:
+  - name: verification
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "${inputs.verification}"}
+  - name: mxOne
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "10 mx.zoho.${inputs.region}"}
+  - name: mxTwo
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "20 mx2.zoho.${inputs.region}"}
+  - name: mxThree
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "50 mx3.zoho.${inputs.region}"}
+  - name: spf
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "v=spf1 include:zoho.${inputs.region} ~all"}
+health:
+  - {type: resource, target: verification}
+  - {type: resource, target: mxOne}
+  - {type: resource, target: mxTwo}
+  - {type: resource, target: mxThree}
+  - {type: resource, target: spf}
+tests:
+  inputs:
+    zone: zone_01h455vb4pex5vsknk084sn02q
+    verification: zoho-verification=zb31415926.zmverify.zoho.com
+    region: eu
+  timeoutSeconds: 60

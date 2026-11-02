@@ -573,7 +573,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `network.bridges` | `BridgeAllocation` | network | vms, containers |
 | `network.firewall` | `FirewallOpenings` | network | every module that serves a port, and the panel for the edge's publications and certificates |
 | `edge.routes` | `EdgePublishing` | the panel (`internal/edge/publishing`) | containers, vms, home |
-| `edge.certificates` | `ServiceCertificates` | the panel (`internal/edge/publishing`) | mail, dns |
+| `edge.certificates` | `ServiceCertificates` | the panel (`internal/edge/publishing`) | mail |
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
 | `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
 | `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, network, containers, vms, shares, home, storage, backups, ai, cluster, security, builder; hosting, for its customers' accounts; and the marketplace, for its catalogs and what is installed from them | monitoring |
