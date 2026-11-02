@@ -3,6 +3,7 @@ package shares
 import (
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -124,6 +125,50 @@ func TestWorldUses(t *testing.T) {
 	w.Shares = w.Shares[1:2]
 	if !w.uses(smb) || w.uses(nfs) || w.uses(webdav) {
 		t.Error("a Time Machine share alone uses SMB alone")
+	}
+}
+
+// While the hosting module holds an account back, nobody reaches its
+// shares, Macs aren't told of them, and its share users can't sign in;
+// the server's own shares and users are as they were.
+func TestWorldHoldsSuspendedAccountsBack(t *testing.T) {
+	w := homeWorld()
+	acct := store.ID("acct_01k7000000000000000000000001")
+	jo, staff := store.ID("shuser_01k7000000000000000000000007"), store.ID("shgroup_01k7000000000000000000000007")
+	w.Users[jo] = UserSpec{Name: "jo", Groups: []store.ID{staff}}
+	w.Groups[staff] = GroupSpec{Name: "staff"}
+	w.Shares = append(w.Shares, shareView{ID: "share_01k7000000000000000000000008", Scope: store.AccountScope(acct), Path: tankShares + "share_shop/data", Spec: ShareSpec{
+		Name: "Shop", Protocols: Protocols{SMB: true, WebDAV: true}, Guest: GuestRead, TimeMachine: TimeMachine{Enabled: true},
+		Access: []Grant{{User: jo, Access: AccessWrite}, {Group: staff, Access: AccessRead}},
+	}})
+	shop := func(w world) (sambaShare, bool) {
+		c := w.samba()
+		i := slices.IndexFunc(c.Shares, func(s sambaShare) bool { return s.Name == "Shop" })
+		if i < 0 {
+			return sambaShare{}, false
+		}
+		return c.Shares[i], true
+	}
+	if s, ok := shop(w); !ok || s.Held || !slices.Contains(w.bonjourShares(), "Shop") || len(w.webdav()) != 3 || !w.signsIn(jo) {
+		t.Fatalf("before the suspension: %+v", s)
+	}
+	w.Held, w.HeldUsers = map[store.ID]bool{acct: true}, map[store.ID]bool{jo: true}
+	s, ok := shop(w)
+	if !ok || !s.Held {
+		t.Errorf("the suspended account's share is served: %+v", s)
+	}
+	if conf := string(renderSamba(w.samba())); !strings.Contains(conf, "[Shop]\n   path = "+tankShares+"share_shop/data\n") ||
+		!strings.Contains(conf[strings.Index(conf, "[Shop]"):], "available = no") {
+		t.Errorf("smb.conf lets people into the suspended account's share:\n%s", conf)
+	}
+	if slices.Contains(w.bonjourShares(), "Shop") {
+		t.Error("Macs are told of the suspended account's Time Machine share")
+	}
+	if dav := w.webdav(); len(dav) != 2 || slices.ContainsFunc(dav, func(s webdavShare) bool { return s.Name == "Shop" }) {
+		t.Errorf("the WebDAV server serves %+v", dav)
+	}
+	if w.signsIn(jo) || len(w.membersOf(staff)) != 0 || !w.signsIn("shuser_01k7000000000000000000000001") {
+		t.Error("the suspended account's user may sign in, or the server's may not")
 	}
 }
 

@@ -367,9 +367,24 @@ func TestWebDAVOps(t *testing.T) {
 			t.Fatalf("apply %d = %+v, %v", i, res, err)
 		}
 	}
+	// The shares' group, which every share user is in, never reads the
+	// sign-ins: root alone until the WebDAV server has its user, then that
+	// user too.
 	info, err := m.Backend().Files.Stat(ctx, webdavUsersFile)
-	if err != nil || info.Group != sharesGroup || info.Perm() != 0o640 {
-		t.Errorf("the sign-ins file = %+v, %v; only Apache and root read it", info, err)
+	if err != nil || info.Owner != "root" || info.Group != "root" || info.Perm() != 0o400 {
+		t.Errorf("the sign-ins file = %+v, %v; only root reads it", info, err)
+	}
+	if _, err := agent.EnsureUser.Call(ctx, c, agent.EnsureUserInput{Name: webdavUser, System: true, Locked: true, Home: "/nonexistent", Groups: []string{sharesGroup}}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := ApplyWebDAV.Call(ctx, c, in, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("apply with the WebDAV server's user = %+v, %v", res, err)
+	}
+	for _, f := range []string{webdavUsersFile, webdavGroupsFile} {
+		info, err := m.Backend().Files.Stat(ctx, f)
+		if err != nil || info.Owner != webdavUser || info.Group != "root" || info.Perm() != 0o400 {
+			t.Errorf("%s = %+v, %v; only the WebDAV server's user and root read it", f, info, err)
+		}
 	}
 	if _, err := ApplyWebDAV.Call(ctx, c, WebDAVConfigInput{Config: append(in.Config, []byte("LoadModule cgi_module /x.so\n")...)}, agent.CallOptions{}); err == nil {
 		t.Error("a configuration loading a module was accepted")

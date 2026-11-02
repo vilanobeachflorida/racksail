@@ -88,7 +88,9 @@ upstream:
     install: >-
       When the first share reached over SMB is created, unless announcing to Macs is turned off in
       the settings. It announces the server and its Time Machine shares over Bonjour, so Macs list
-      them in Finder and Time Machine without connecting first, and stops while it announces nothing.
+      them in Finder and Time Machine without connecting first, and stops while it announces
+      nothing. An Avahi that was installed before, that announces services of its own, or that
+      another module uses keeps running.
     downloadMB: 1
     diskMB: 2
   - id: wsdd
@@ -152,6 +154,21 @@ settings:
       description: >-
         Announce the server to Windows computers with WS-Discovery, so it shows up under Network in
         File Explorer.
+    lockoutAttempts:
+      type: integer
+      minimum: 3
+      maximum: 100
+      default: 10
+      description: >-
+        How many wrong passwords a share user may give within the lockout's minutes before they are
+        locked out of SMB and WebDAV.
+    lockoutMinutes:
+      type: integer
+      minimum: 1
+      maximum: 1440
+      default: 15
+      description: >-
+        How long a lockout lasts, and how long a wrong password counts towards one, in minutes.
 hooks:
   - point: system.samba.global
     description: "Patches to Samba's global settings, from the settings hooks may set: the protocol floor, encryption, signing, logging and the networks let in."

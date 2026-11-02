@@ -25,13 +25,23 @@ var (
 	ErrNoVolume          = i18n.Define("shares.no_volume", http.StatusConflict, "{share} has no volume yet. Wait until the storage module made it, and try again.")
 	ErrForeignMember     = i18n.Define("shares.foreign_member", http.StatusUnprocessableEntity, "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.")
 	ErrNFSAccount        = i18n.Define("shares.nfs_account", http.StatusUnprocessableEntity, "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.")
+	ErrNoSnapshotsLeft   = i18n.Define("shares.no_snapshots_left", http.StatusConflict, "{share} has no snapshots to remove.")
+	ErrNotASnapshot      = i18n.Define("shares.not_a_snapshot", http.StatusUnprocessableEntity, "{name} isn't the name of a snapshot the share took, such as GMT-2026.10.20-05.30.00.")
 )
 
 // Action names.
 const (
-	actionSnapshot     = "snapshot"
-	actionEmptyRecycle = "empty_recycle_bin"
+	actionSnapshot        = "snapshot"
+	actionEmptyRecycle    = "empty_recycle_bin"
+	actionDeleteSnapshots = "delete_snapshots"
+	actionUnlock          = "unlock"
 )
+
+// DeleteSnapshotsInput names the snapshots of a share to remove.
+type DeleteSnapshotsInput struct {
+	// Names are snapshots the share took; every one it has when empty.
+	Names []string `json:"names,omitempty" maxItems:"1000" doc:"The snapshots to remove, by name; all of the share's when left out"`
+}
 
 // SnapshotOutput names the snapshot an action took.
 type SnapshotOutput struct {
@@ -80,6 +90,9 @@ type ShareStatus struct {
 	// QuotaWarned is set while the share takes most of its quota, so it is
 	// told once.
 	QuotaWarned bool `json:"quotaWarned,omitempty" doc:"Whether the share takes most of its quota"`
+	// Suspended is set while the hosting module holds back the account
+	// the share belongs to.
+	Suspended bool `json:"suspended,omitempty" doc:"Whether the account the share belongs to is suspended or terminated, so nobody reaches the share until it is let go"`
 }
 
 // UserStatus is what the module found a share user to be.
@@ -91,6 +104,13 @@ type UserStatus struct {
 	// PasswordApplied is the password reference last given to Samba and
 	// the WebDAV server, so a new password is set once.
 	PasswordApplied string `json:"passwordApplied,omitempty" doc:"The version of the password Samba and the WebDAV server have"`
+	// LockedUntil is when the lockout that keeps the user out of WebDAV
+	// after too many wrong passwords ends. Samba keeps its own lockouts,
+	// which end on their own.
+	LockedUntil time.Time `json:"lockedUntil,omitzero" doc:"When the lockout that keeps the user from signing in over WebDAV after too many wrong passwords ends; empty while there is none"`
+	// Suspended is set while the hosting module holds back the account
+	// the user belongs to.
+	Suspended bool `json:"suspended,omitempty" doc:"Whether the account the user belongs to is suspended or terminated, so they can't sign in until it is let go"`
 }
 
 // GroupStatus is what the module found a share group to be.
@@ -124,6 +144,10 @@ var Share = store.Define[ShareSpec, ShareStatus](store.KindInfo{
 		{Name: actionEmptyRecycle, Title: "Empty the recycle bin", Summary: "Remove the files in the share's recycle bin", Past: "recycle_bin_emptied",
 			Description: "Removes the files deleted over SMB that the share's recycle bin keeps, all of them or those deleted a while ago. They can't be brought back.",
 			Risk:        store.RiskHigh, Input: EmptyRecycleInput{}, Destructive: true},
+		{Name: actionDeleteSnapshots, Title: "Remove snapshots", Summary: "Remove the share's snapshots", Past: "snapshots_deleted",
+			Description: "Removes snapshots of the share for good, all of them or those named, and frees the space they take, as once its " +
+				"snapshots are turned off. Windows no longer lists them among previous versions.",
+			Risk: store.RiskHigh, Input: DeleteSnapshotsInput{}, Destructive: true},
 	},
 	UI: store.UIHints{
 		Icon: "folder-tree", TitleField: "name", SubtitleField: "description",
@@ -153,6 +177,12 @@ var User = store.Define[UserSpec, UserStatus](store.KindInfo{
 		{Name: "group", Path: "groups"},
 	},
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskHigh},
+	Actions: []store.Action{
+		{Name: actionUnlock, Title: "Let them sign in again", Summary: "End the share user's lockout", Past: "unlocked",
+			Description: "Lets a share user who was locked out after too many wrong passwords sign in over SMB and WebDAV again at once, " +
+				"rather than when the lockout ends.",
+			Risk: store.RiskLow},
+	},
 	UI: store.UIHints{
 		Icon: "user", TitleField: "name", SubtitleField: "fullName",
 		Columns: []store.Column{{Field: "spec.fullName"}, {Field: "spec.groups"}, {Field: "status.phase", Format: "status"}},

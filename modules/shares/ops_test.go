@@ -373,6 +373,13 @@ func TestSambaConfigInputRefusesWhatRacksailDoesNotWrite(t *testing.T) {
 		"set twice":        "   read only = no\n",
 		"old protocol":     "[old]\n   path = /mnt/racksail/tank/old\n   valid users = " + unixUser("alice") + "\n   smb encrypt = off\n",
 		"veto variables":   "[veto]\n   path = /mnt/racksail/tank/v\n   valid users = " + unixUser("alice") + "\n   veto files = /%U/\n",
+		"a whole pool":     "[pool]\n   path = /mnt/racksail/tank\n   valid users = " + unixUser("alice") + "\n",
+		"another share's snapshots": "[peek]\n   path = /mnt/racksail/tank/shares/p/data\n   valid users = " + unixUser("alice") +
+			"\n   vfs objects = shadow_copy2\n   shadow:mountpoint = /mnt/racksail/tank/shares/p/data\n   shadow:snapdir = /mnt/racksail/tank/shares/q/data.snapshots\n",
+		"snapshots of elsewhere": "[peek]\n   path = /mnt/racksail/tank/shares/p/data\n   valid users = " + unixUser("alice") +
+			"\n   vfs objects = shadow_copy2\n   shadow:mountpoint = /mnt/racksail/tank/shares/q/data\n   shadow:snapdir = /mnt/racksail/tank/shares/q/data.snapshots\n",
+		"a pool's snapshots": "[peek]\n   path = /mnt/racksail/tank/shares/p/data\n   valid users = " + unixUser("alice") +
+			"\n   vfs objects = shadow_copy2\n   shadow:mountpoint = /mnt/racksail/tank/shares/p/data\n   shadow:snapdir = /mnt/racksail/tank\n",
 	} {
 		if err := (SambaConfigInput{Config: []byte(base + extra)}).Validate(); err == nil {
 			t.Errorf("%s: the configuration was accepted", name)

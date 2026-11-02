@@ -129,13 +129,15 @@ func (in SambaConfigInput) Validate() error {
 }
 
 // ApplySamba installs smb.conf: it checks it with testparm before it
-// replaces the running one, and reloads smbd when it runs.
+// replaces the running one, and reloads smbd when it runs. The connections
+// open to shares the new configuration no longer serves, deleted or made
+// unavailable as an account's are while it is suspended, end with it.
 var ApplySamba = agent.Register(agent.Def[SambaConfigInput, agent.Result]{
 	Name:    "shares.ApplySamba",
 	Summary: "Install Samba's configuration",
 	Description: "Writes smb.conf, which may only hold the sections and settings the shares module renders, checks it with testparm " +
-		"before it replaces the running one, and has smbd reload it. Shares' paths must be on the data disks and pass through no " +
-		"symbolic link. Nothing happens when the file already says the same.",
+		"before it replaces the running one, has smbd reload it, and ends the connections to shares it no longer serves. Shares' " +
+		"paths must be on the data disks and pass through no symbolic link. Nothing happens when the file already says the same.",
 	Effects: func(in SambaConfigInput) []system.Effect {
 		return []system.Effect{
 			{Type: system.EffectFile, Action: "write", Target: sambaConfFile},
@@ -149,17 +151,25 @@ var ApplySamba = agent.Register(agent.Def[SambaConfigInput, agent.Result]{
 			}
 		}
 		files := env.System.Files
-		same, err := sameContent(ctx, files, sambaConfFile, in.Config)
-		if err != nil || same {
-			return agent.Unchanged(), err
+		current, err := files.ReadFile(ctx, sambaConfFile, maxConfig)
+		if err != nil && !errors.Is(err, system.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+			return agent.Result{}, err
+		}
+		if err == nil && bytes.Equal(current, in.Config) {
+			return agent.Unchanged(), nil
 		}
 		effects := []system.Effect{{Type: system.EffectFile, Action: "write", Target: sambaConfFile}}
 		running, err := unitActive(ctx, env, smbdUnit)
 		if err != nil {
 			return agent.Result{}, err
 		}
+		var closing []string
 		if running {
 			effects = append(effects, system.Effect{Type: system.EffectService, Action: "reload", Target: smbdUnit})
+			closing = sambaClosed(current, in.Config)
+			for _, name := range closing {
+				effects = append(effects, system.Effect{Type: system.EffectService, Action: "disconnect", Target: smbdUnit, Detail: "the connections to " + name})
+			}
 		}
 		if env.Check {
 			return agent.Changed(effects...), nil
@@ -189,10 +199,51 @@ var ApplySamba = agent.Register(agent.Def[SambaConfigInput, agent.Result]{
 			if out, err := env.System.Exec.Run(ctx, system.Command{Path: smbcontrolPath, Args: []string{"smbd", "reload-config"}}); err != nil {
 				return agent.Result{}, fmt.Errorf("smbd didn't reload its configuration: %s: %w", firstLine(out.Stderr), err)
 			}
+			for _, name := range closing {
+				if out, err := env.System.Exec.Run(ctx, system.Command{Path: smbcontrolPath, Args: []string{"smbd", "close-share", name}}); err != nil {
+					return agent.Result{}, fmt.Errorf("smbd didn't end the connections to %s: %s: %w", name, firstLine(out.Stderr), err)
+				}
+			}
 		}
 		return agent.Changed(effects...), nil
 	},
 })
+
+// sambaServed lists the shares an smb.conf serves, by their names in
+// lowercase, as SMB matches them: its sections but [global], less those it
+// makes unavailable.
+func sambaServed(conf []byte) map[string]string {
+	out := map[string]string{}
+	section := ""
+	for _, line := range strings.Split(string(conf), "\n") {
+		t := strings.TrimSpace(line)
+		if m := sambaSection.FindStringSubmatch(t); m != nil {
+			section = m[1]
+			if !strings.EqualFold(section, "global") && shareNamePattern.MatchString(section) {
+				out[strings.ToLower(section)] = section
+			}
+			continue
+		}
+		if key, value, ok := strings.Cut(t, " = "); ok && strings.TrimSpace(key) == "available" && strings.TrimSpace(value) == "no" {
+			delete(out, strings.ToLower(section))
+		}
+	}
+	return out
+}
+
+// sambaClosed lists the shares the old smb.conf serves and the new one
+// doesn't, whose connections end when the new one is in use.
+func sambaClosed(old, new []byte) []string {
+	served := sambaServed(new)
+	var out []string
+	for key, name := range sambaServed(old) {
+		if _, ok := served[key]; !ok {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // UserMapInput is Samba's username map.
 type UserMapInput struct {
@@ -491,51 +542,57 @@ var StopServices = agent.Register(agent.Def[UnitsInput, agent.Result]{
 		return out
 	},
 	Run: func(ctx context.Context, env *agent.Env, in UnitsInput) (agent.Result, error) {
-		units := env.System.Units
-		var effects []system.Effect
-		type todo struct {
-			unit          string
-			stop, disable bool
-		}
-		var work []todo
-		for _, u := range in.Units {
-			st, err := units.Status(ctx, u)
-			if errors.Is(err, system.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return agent.Result{}, err
-			}
-			if st.LoadState == "not-found" {
-				continue
-			}
-			t := todo{unit: u, stop: st.Active() || st.ActiveState == "activating", disable: st.UnitFileState == "enabled"}
-			if t.stop || t.disable {
-				work = append(work, t)
-				effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: u, MemoryBytes: -st.MemoryBytes})
-			}
-		}
-		if len(work) == 0 {
-			return agent.Unchanged(), nil
-		}
-		if env.Check {
-			return agent.Changed(effects...), nil
-		}
-		for _, t := range work {
-			if t.stop {
-				if err := units.Stop(ctx, t.unit); err != nil {
-					return agent.Result{}, err
-				}
-			}
-			if t.disable {
-				if err := units.Disable(ctx, t.unit); err != nil {
-					return agent.Result{}, err
-				}
-			}
-		}
-		return agent.Changed(effects...), nil
+		return stopUnits(ctx, env, in.Units)
 	},
 })
+
+// stopUnits stops and disables units, leaving alone those that aren't
+// installed and those that are stopped and disabled already.
+func stopUnits(ctx context.Context, env *agent.Env, names []string) (agent.Result, error) {
+	units := env.System.Units
+	var effects []system.Effect
+	type todo struct {
+		unit          string
+		stop, disable bool
+	}
+	var work []todo
+	for _, u := range names {
+		st, err := units.Status(ctx, u)
+		if errors.Is(err, system.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if st.LoadState == "not-found" {
+			continue
+		}
+		t := todo{unit: u, stop: st.Active() || st.ActiveState == "activating", disable: st.UnitFileState == "enabled"}
+		if t.stop || t.disable {
+			work = append(work, t)
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: u, MemoryBytes: -st.MemoryBytes})
+		}
+	}
+	if len(work) == 0 {
+		return agent.Unchanged(), nil
+	}
+	if env.Check {
+		return agent.Changed(effects...), nil
+	}
+	for _, t := range work {
+		if t.stop {
+			if err := units.Stop(ctx, t.unit); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		if t.disable {
+			if err := units.Disable(ctx, t.unit); err != nil {
+				return agent.Result{}, err
+			}
+		}
+	}
+	return agent.Changed(effects...), nil
+}
 
 // SambaUserInput is a share user's Samba account.
 type SambaUserInput struct {
@@ -777,25 +834,27 @@ var LookupGroup = agent.Register(agent.Def[GroupName, GroupInfo]{
 
 // RemoveConfig removes what the module wrote outside Racksail's own
 // directories: Samba's username map and smb.conf once Samba is gone, the
-// shares' exports, the NFS server's settings and the service Avahi
-// announced the shares with. Removing the module runs it after its
-// software is uninstalled.
+// shares' exports, the NFS server's settings, and the service Avahi
+// announced the shares with and the note that Racksail installed Avahi.
+// Removing the module runs it after its software is uninstalled.
 var RemoveConfig = agent.Register(agent.Def[agent.Empty, agent.Result]{
 	Name:    "shares.RemoveConfig",
 	Summary: "Remove the shares module's configuration",
 	Description: "Removes Samba's username map, smb.conf when Samba isn't installed any more, every share's file in /etc/exports.d, " +
-		"the NFS server's settings and the service Avahi announced the shares with. Nothing happens when they are gone.",
+		"the NFS server's settings, the service Avahi announced the shares with and the note that Racksail installed Avahi. " +
+		"Nothing happens when they are gone.",
 	Effects: func(agent.Empty) []system.Effect {
 		return []system.Effect{
 			{Type: system.EffectFile, Action: "delete", Target: sambaUserMap},
 			{Type: system.EffectFile, Action: "delete", Target: exportsDir + "/racksail-*.exports"},
 			{Type: system.EffectFile, Action: "delete", Target: nfsConfFile},
 			{Type: system.EffectFile, Action: "delete", Target: avahiServiceFile},
+			{Type: system.EffectFile, Action: "delete", Target: avahiClaim},
 		}
 	},
 	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
 		files := env.System.Files
-		targets := []string{sambaUserMap, nfsConfFile, avahiServiceFile}
+		targets := []string{sambaUserMap, nfsConfFile, avahiServiceFile, avahiClaim}
 		installed, err := sambaInstalled(ctx, env)
 		if err != nil {
 			return agent.Result{}, err

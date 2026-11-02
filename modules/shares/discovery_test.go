@@ -10,6 +10,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -170,5 +171,130 @@ func TestAnnouncingSettings(t *testing.T) {
 	}
 	if got := te.openings(t); !slices.Equal(got, []uint16{445, mdnsPort}) {
 		t.Errorf("with WS-Discovery off the firewall opens %v", got)
+	}
+}
+
+// Racksail notes that it installs Avahi, and stops it once it announces
+// nothing only then, and only while no other service is announced through
+// it.
+func TestAvahiOwnership(t *testing.T) {
+	ctx := context.Background()
+	m, c := newSim(t)
+	for i, want := range []bool{true, false} {
+		if res, err := ClaimAvahi.Call(ctx, c, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed != want {
+			t.Fatalf("claiming %d = %+v, %v", i, res, err)
+		}
+	}
+	install(t, c, "avahi-daemon")
+	if !fileThere(ctx, m, avahiClaim) || !fileThere(ctx, m, avahiServices) {
+		t.Fatal("installing Avahi lost the note, or Avahi has no services' directory")
+	}
+	if _, err := ApplyBonjour.Call(ctx, c, BonjourInput{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Someone else announces through Avahi too.
+	ssh := avahiServices + "/ssh.service"
+	if err := m.Backend().Files.WriteFile(ctx, ssh, []byte("<service-group/>\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := ReleaseAvahi.Call(ctx, c, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("releasing Avahi that announces SSH = %+v, %v", res, err)
+	}
+	if err := m.Backend().Files.Remove(ctx, ssh); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, false} {
+		if res, err := ReleaseAvahi.Call(ctx, c, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed != want {
+			t.Fatalf("releasing %d = %+v, %v", i, res, err)
+		}
+	}
+	if st, _ := m.Backend().Units.Status(ctx, avahiUnit); st.Active() || st.UnitFileState == "enabled" {
+		t.Errorf("Avahi is %s and %s", st.ActiveState, st.UnitFileState)
+	}
+
+	// An Avahi that was there first is someone else's.
+	other, oc := newSim(t)
+	install(t, oc, "avahi-daemon")
+	if res, err := ClaimAvahi.Call(ctx, oc, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed || fileThere(ctx, other, avahiClaim) {
+		t.Errorf("claiming Avahi installed before = %+v, %v", res, err)
+	}
+	if res, err := ReleaseAvahi.Call(ctx, oc, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("releasing Avahi installed before = %+v, %v", res, err)
+	}
+}
+
+// Turning the announcements to Macs off stops announcing the shares, and
+// leaves running an Avahi the admin installed before the first share.
+func TestAvahiTheAdminInstalled(t *testing.T) {
+	te := newEnv(t)
+	install(t, te.local(), "avahi-daemon")
+	backups, alice := store.NewID("share"), store.NewID("shuser")
+	te.apply(t, "Backups",
+		create(t, User.Name(), alice, store.ServerScope(), UserSpec{Name: "alice"}, map[string]string{"password": "correct horse"}),
+		create(t, Share.Name(), backups, store.ServerScope(), ShareSpec{Name: "Backups", Protocols: Protocols{SMB: true},
+			Access: []Grant{{User: alice, Access: AccessWrite}}}, nil))
+	te.makeVolumes(t, backups)
+	if !te.exists(avahiServiceFile) || te.exists(avahiClaim) {
+		t.Fatal("the shares aren't announced, or Racksail claims the admin's Avahi")
+	}
+	te.setSettings(t, map[string]any{"mdns": false})
+	if err := te.Runner.Reconcile(context.Background(), backups, nil); err != nil {
+		t.Fatal(err)
+	}
+	te.Settle(t)
+	if te.exists(avahiServiceFile) || !te.active(t, avahiUnit) {
+		t.Error("the shares are still announced, or the admin's Avahi was stopped")
+	}
+}
+
+// printing stands in for another module that runs Avahi.
+type printing struct{ modules.Base }
+
+const printingManifest = `id: printing
+name: Printing
+description: Takes the place of a module that announces printers through Avahi in the shares module's tests.
+version: 0.0.0
+license: AGPL-3.0-or-later
+category: operations
+required: true
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}
+services:
+  - {unit: avahi-daemon.service, description: Announces the printers.}
+upstream: []
+`
+
+// An Avahi another module runs keeps running when the shares stop being
+// announced, though Racksail installed it for the shares.
+func TestAvahiAnotherModuleRuns(t *testing.T) {
+	te := newEnvWith(t, modulestest.Options{}, []modules.Module{&printing{Base: modules.NewBase([]byte(printingManifest))}})
+	backups, alice := store.NewID("share"), store.NewID("shuser")
+	te.apply(t, "Backups",
+		create(t, User.Name(), alice, store.ServerScope(), UserSpec{Name: "alice"}, map[string]string{"password": "correct horse"}),
+		create(t, Share.Name(), backups, store.ServerScope(), ShareSpec{Name: "Backups", Protocols: Protocols{SMB: true},
+			Access: []Grant{{User: alice, Access: AccessWrite}}}, nil))
+	te.makeVolumes(t, backups)
+	if !te.exists(avahiClaim) {
+		t.Fatal("Racksail installed Avahi without noting it")
+	}
+	te.setSettings(t, map[string]any{"mdns": false})
+	preview, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{change(t, Share.Name(), backups, ShareSpec{Name: "Backups",
+		Protocols: Protocols{SMB: true}, Description: "Macs", Access: []Grant{{User: alice, Access: AccessWrite}}}, nil)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range preview.Effects {
+		if e.Type == system.EffectService && e.Target == avahiUnit && e.Action == "stop" {
+			t.Errorf("the preview stops Avahi, which another module runs: %+v", e)
+		}
+	}
+	if err := te.Runner.Reconcile(context.Background(), backups, nil); err != nil {
+		t.Fatal(err)
+	}
+	te.Settle(t)
+	if te.exists(avahiServiceFile) || !te.active(t, avahiUnit) {
+		t.Error("the shares are still announced, or Avahi was stopped though another module runs it")
 	}
 }

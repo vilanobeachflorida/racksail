@@ -62,6 +62,9 @@ func (m *Module) housekeepOnce(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if err := m.checkHeld(ctx, svc); err != nil {
+		return err
+	}
 	var shares []*store.Object[ShareSpec, ShareStatus]
 	if err := each(ctx, svc.Store, Share, func(o *store.Object[ShareSpec, ShareStatus]) error {
 		shares = append(shares, o)
@@ -208,21 +211,26 @@ func (m *Module) inspect(ctx context.Context, svc *modules.Services, s *store.Ob
 	return info, err == nil && info.Exists
 }
 
-// updateShare changes a share's status with what fn makes of it. Status
-// writes don't change the resource's revision, so they never conflict with
-// changes of its settings.
+// updateShare changes a share's status with what fn makes of it.
 func (m *Module) updateShare(ctx context.Context, svc *modules.Services, id store.ID, fn func(*ShareStatus)) error {
+	return updateStatus(ctx, svc, Share, id, fn)
+}
+
+// updateStatus changes a resource's status with what fn makes of it.
+// Status writes don't change the resource's revision, so they never
+// conflict with changes of its settings.
+func updateStatus[S, T any](ctx context.Context, svc *modules.Services, kind *store.KindOf[S, T], id store.ID, fn func(*T)) error {
 	err := svc.Store.Write(ctx, store.WriteMeta{Actor: "system:shares"}, func(tx store.Tx) error {
 		r, err := tx.Get(ctx, id)
 		if err != nil {
 			return err
 		}
-		s, err := Share.Decode(r)
+		o, err := kind.Decode(r)
 		if err != nil {
 			return err
 		}
-		fn(&s.Status)
-		enc, err := Share.Encode(s)
+		fn(&o.Status)
+		enc, err := kind.Encode(o)
 		if err != nil {
 			return err
 		}

@@ -2,12 +2,17 @@ package shares
 
 import (
 	"context"
+	"encoding/json"
 	"path"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
@@ -121,5 +126,74 @@ func TestTakeAndRemoveSnapshots(t *testing.T) {
 	}
 	if (SnapshotInput{Source: "/etc", Keep: 1}).Validate() == nil || (SnapshotInput{Source: dir}).Validate() == nil {
 		t.Error("a snapshot outside the data disks, or keeping none, was accepted")
+	}
+}
+
+// Turning a share's snapshots off keeps those it took, which Windows no
+// longer lists, until someone removes them, those named or every one, to
+// free the space they take.
+func TestDeleteSnapshots(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Now().UTC().Truncate(time.Second)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	te := newEnvWith(t, modulestest.Options{Machine: sim.New(sim.Options{Hostname: "nas", Clock: clock})}, nil)
+	ctx := context.Background()
+	docs := store.NewID("share")
+	spec := ShareSpec{Name: "Docs", Protocols: Protocols{SMB: true}, Guest: GuestRead, Snapshots: Snapshots{Enabled: true, Keep: 5}}
+	te.apply(t, "Docs", create(t, Share.Name(), docs, store.ServerScope(), spec, nil))
+	te.makeVolumes(t, docs)
+	var names []string
+	for range 3 {
+		cs := te.apply(t, "Snapshot Docs", action(Share.Name(), docs, actionSnapshot, nil))
+		var out SnapshotOutput
+		if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, out.Name)
+		mu.Lock()
+		now = now.Add(time.Hour)
+		mu.Unlock()
+	}
+	dir := te.share(t, docs).Status.Path
+	there := func() []string {
+		t.Helper()
+		var out []string
+		entries, _ := te.Machine.Backend().Files.ReadDir(ctx, snapshotDir(dir))
+		for _, e := range entries {
+			out = append(out, path.Base(e.Path))
+		}
+		slices.Sort(out)
+		return out
+	}
+	if !slices.Equal(there(), names) {
+		t.Fatalf("the snapshots = %v, want %v", there(), names)
+	}
+
+	spec.Snapshots.Enabled = false
+	te.apply(t, "No more snapshots", change(t, Share.Name(), docs, spec, nil))
+	if s := te.share(t, docs); len(s.Status.Snapshots) != 3 || !slices.Equal(there(), names) {
+		t.Fatalf("turning snapshots off removed some: %+v", s.Status.Snapshots)
+	}
+	if strings.Contains(te.read(t, sambaConfFile), "shadow_copy2") {
+		t.Error("Windows still lists the snapshots of a share that takes none")
+	}
+	te.apply(t, "Remove the oldest", action(Share.Name(), docs, actionDeleteSnapshots, DeleteSnapshotsInput{Names: names[:1]}))
+	if s := te.share(t, docs); len(s.Status.Snapshots) != 2 || !slices.Equal(there(), names[1:]) {
+		t.Errorf("after removing the oldest: %v, %+v", there(), s.Status.Snapshots)
+	}
+	te.apply(t, "Remove the rest", action(Share.Name(), docs, actionDeleteSnapshots, nil))
+	if s := te.share(t, docs); len(s.Status.Snapshots) != 0 || len(there()) != 0 {
+		t.Errorf("after removing them all: %v, %+v", there(), s.Status.Snapshots)
+	}
+	if err := te.refused(t, action(Share.Name(), docs, actionDeleteSnapshots, nil)); !ErrNoSnapshotsLeft.Is(err) {
+		t.Errorf("removing snapshots of a share with none: %v", err)
+	}
+	if err := te.refused(t, action(Share.Name(), docs, actionDeleteSnapshots, DeleteSnapshotsInput{Names: []string{"../data"}})); !ErrNotASnapshot.Is(err) {
+		t.Errorf("removing what isn't a snapshot: %v", err)
+	}
+	for _, bad := range []SnapshotNamesInput{{Path: dir}, {Path: dir, Names: []string{"GMT-x"}}, {Path: "/mnt/racksail/tank", Names: names[:1]}} {
+		if bad.Validate() == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
 	}
 }

@@ -118,12 +118,14 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 		if err != nil {
 			return nil, nil, nil, err
 		}
+		attempts, minutes := w.Settings.lockout()
 		steps = append(steps, install...)
 		steps = append(steps,
 			StopServices.Titled("Keep NetBIOS off", UnitsInput{Units: []string{nmbdUnit}}),
 			sharesGroupStep(),
 			EnsureSambaUsers.Titled("Make the share users' Samba accounts", SambaUsersInput{Users: accounts}),
 			ApplySamba.Titled("Write Samba's configuration", SambaConfigInput{Config: conf}),
+			ApplySambaLockout.Titled("Lock out share users who give too many wrong passwords", SambaLockoutInput{Attempts: attempts, Minutes: minutes}),
 			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{smbdUnit}}),
 			agent.StartUnit.Titled("Start Samba", agent.UnitInput{Name: smbdUnit}),
 		)
@@ -202,7 +204,9 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 // announceSteps keep the server announced to the computers around it
 // while a share is reached over SMB: to Macs by Avahi, with the shares
 // Time Machine backs up to, and to Windows by wsdd, each unless the
-// settings turn it off. What announces nothing is stopped.
+// settings turn it off. What announces nothing is stopped, but an Avahi
+// the module didn't install, that announces something else, or that
+// another module uses keeps running without the shares' service.
 func (m *Module) announceSteps(ctx context.Context, req reconcile.Request, w world) ([]agent.Step, []reconcile.HealthCheck, error) {
 	var steps []agent.Step
 	var checks []reconcile.HealthCheck
@@ -212,6 +216,7 @@ func (m *Module) announceSteps(ctx context.Context, req reconcile.Request, w wor
 		if err != nil {
 			return nil, nil, err
 		}
+		steps = append(steps, ClaimAvahi.Titled("Note whether Racksail installs Avahi", agent.Empty{}))
 		steps = append(steps, install...)
 		steps = append(steps,
 			ApplyBonjour.Titled("Announce the shares to Macs", BonjourInput{TimeMachine: w.bonjourShares()}),
@@ -220,10 +225,14 @@ func (m *Module) announceSteps(ctx context.Context, req reconcile.Request, w wor
 		)
 		checks = append(checks, reconcile.HealthCheck{Name: "Avahi runs", Type: reconcile.CheckUnit, Target: avahiUnit})
 	} else {
-		steps = append(steps,
-			RemoveBonjour.Titled("Stop announcing the shares to Macs", agent.Empty{}),
-			StopServices.Titled("Stop Avahi, which announces nothing", UnitsInput{Units: []string{avahiUnit, avahiSocketUnit}}),
-		)
+		steps = append(steps, RemoveBonjour.Titled("Stop announcing the shares to Macs", agent.Empty{}))
+		used, err := m.usedElsewhere(ctx, req.Read, avahiUnit)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !used {
+			steps = append(steps, ReleaseAvahi.Titled("Stop Avahi, which announces nothing now", agent.Empty{}))
+		}
 	}
 	if w.uses(smb) && w.Settings.announceWindows() {
 		install, err := modules.InstallSteps(ctx, req.Read, man, upstreamWSDD, modules.Install{})
@@ -251,16 +260,17 @@ func (m *Module) announceSteps(ctx context.Context, req reconcile.Request, w wor
 }
 
 // sambaAccounts are every share user's Samba account, for the users who
-// have none yet when Samba is first installed.
+// have none yet when Samba is first installed, turned off for those who
+// may not sign in.
 func sambaAccounts(ctx context.Context, sec secrets.Reader, w world) ([]SambaUserInput, error) {
 	var out []SambaUserInput
-	for _, u := range w.Users {
+	for id, u := range w.Users {
 		pw, err := password(ctx, sec, u.Password)
 		if err != nil || checkPassword(pw) != nil {
 			// The user's own plan reports what is wrong with its password.
 			continue
 		}
-		out = append(out, SambaUserInput{User: unixUser(u.Name), Password: pw, Disabled: u.Disabled})
+		out = append(out, SambaUserInput{User: unixUser(u.Name), Password: pw, Disabled: !w.signsIn(id)})
 	}
 	slices.SortFunc(out, func(a, b SambaUserInput) int { return strings.Compare(a.User, b.User) })
 	return out, nil
@@ -270,12 +280,12 @@ func sambaAccounts(ctx context.Context, sec secrets.Reader, w world) ([]SambaUse
 // have none yet when Apache is first installed.
 func webdavSignIns(ctx context.Context, sec secrets.Reader, w world) ([]WebDAVUserInput, error) {
 	var out []WebDAVUserInput
-	for _, u := range w.Users {
+	for id, u := range w.Users {
 		pw, err := password(ctx, sec, u.Password)
 		if err != nil || checkPassword(pw) != nil {
 			continue
 		}
-		out = append(out, WebDAVUserInput{User: u.Name, Password: pw, Disabled: u.Disabled})
+		out = append(out, WebDAVUserInput{User: u.Name, Password: pw, Disabled: !w.signsIn(id)})
 	}
 	slices.SortFunc(out, func(a, b WebDAVUserInput) int { return strings.Compare(a.User, b.User) })
 	return out, nil
@@ -304,7 +314,7 @@ func (r *shareReconciler) Plan(ctx context.Context, obj *store.Object[ShareSpec,
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	w, err := loadWorld(ctx, req.Read, storage)
+	w, err := loadWorld(ctx, req.Read, storage, r.m.suspensions())
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -406,6 +416,9 @@ func (m *Module) describeShare(ctx context.Context, obj *store.Object[ShareSpec,
 			st.WebDAV = shareAddresses(obj.Spec, "", "", base).WebDAV
 		}
 	}
+	if held, err := m.accountHeld(ctx, svc.Store, obj.Scope); err == nil {
+		st.Suspended = held
+	}
 }
 
 // webdavBase is where the edge serves WebDAV, empty while it doesn't.
@@ -470,6 +483,18 @@ func (r *shareReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{
 			PurgeRecycleBin.Titled("Empty the recycle bin of "+obj.Spec.Name, PurgeRecycleInput{Dir: path, OlderThanDays: in.OlderThanDays}),
 		}}}, nil
+	case actionDeleteSnapshots:
+		var in DeleteSnapshotsInput
+		if len(req.Input) > 0 {
+			if err := json.Unmarshal(req.Input, &in); err != nil {
+				return reconcile.ActionPlan{}, err
+			}
+		}
+		steps, err := deleteSnapshotSteps(ctx, req.Read, storage, obj, in.Names)
+		if err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, nil
 	}
 	return reconcile.ActionPlan{}, fmt.Errorf("shares have no action %q", req.Action)
 }
@@ -497,7 +522,7 @@ type userReconciler struct{ m *Module }
 func (r *userReconciler) Concurrency() int { return 1 }
 
 func (r *userReconciler) Plan(ctx context.Context, obj *store.Object[UserSpec, UserStatus], req reconcile.Request) (reconcile.Plan, error) {
-	w, err := loadWorld(ctx, req.Read, nil)
+	w, err := loadWorld(ctx, req.Read, nil, r.m.suspensions())
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -515,7 +540,9 @@ func (r *userReconciler) Plan(ctx context.Context, obj *store.Object[UserSpec, U
 			return reconcile.Plan{}, err
 		}
 	}
-	steps := userSteps(obj.Spec, userAccount{Groups: w.Groups, Password: pw, SetPassword: obj.Status.PasswordApplied != obj.Spec.Password})
+	steps := userSteps(obj.Spec, userAccount{
+		Groups: w.Groups, Password: pw, SetPassword: obj.Status.PasswordApplied != obj.Spec.Password, Held: w.HeldUsers[obj.ID],
+	})
 	steps = append(steps, signInSteps(w)...)
 	steps = append(steps, agent.LookupUser.Step(agent.NameInput{Name: unixUser(obj.Spec.Name)}))
 	return reconcile.Plan{Steps: steps}, nil
@@ -525,21 +552,70 @@ func (r *userReconciler) Apply(ctx context.Context, obj *store.Object[UserSpec, 
 	st := obj.Status
 	c := &capture{Executor: ex}
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, c, &st.Status, time.Now())
-	if err != nil || obj.Deleted() {
+	if err != nil {
 		return st, err
+	}
+	// The groups the user joined, left or went with count their members
+	// again.
+	r.m.recountGroups(ctx)
+	if obj.Deleted() {
+		return st, nil
 	}
 	st.UnixUser, st.PasswordApplied = unixUser(obj.Spec.Name), obj.Spec.Password
 	var found agent.UserLookup
 	if output(c.results, agent.LookupUser.Name(), &found) && found.Exists {
 		st.UID = found.User.UID
 	}
-	// Each of the user's groups counts its members again.
-	if svc := r.m.services(); svc != nil && svc.Modules != nil {
-		for _, g := range obj.Spec.Groups {
-			svc.Modules.Enqueue(g, "a member changed")
+	// The server says whether a lockout keeps the user out of WebDAV.
+	var signIn WebDAVUserResult
+	if output(c.results, EnsureWebDAVUser.Name(), &signIn) {
+		st.LockedUntil = signIn.LockedUntil
+	}
+	if svc := r.m.services(); svc != nil && svc.Store != nil {
+		if held, err := r.m.accountHeld(ctx, svc.Store, obj.Scope); err == nil {
+			st.Suspended = held
 		}
 	}
 	return st, nil
+}
+
+// PlanAction implements reconcile.ActionPlanner: unlocking lets a share
+// user locked out after too many wrong passwords sign in again at once.
+// The reconcile after it turns them off again where they are or their
+// account is held back.
+func (r *userReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := User.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	if req.Action != actionUnlock {
+		return reconcile.ActionPlan{}, fmt.Errorf("share users have no action %q", req.Action)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: unlockSteps(obj.Spec)}}, nil
+}
+
+// recountGroups has the share groups whose count of members is out of date
+// count them again, as after a user joined or left one, or went.
+func (m *Module) recountGroups(ctx context.Context) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil || svc.Modules == nil {
+		return
+	}
+	members := map[store.ID]int{}
+	if err := each(ctx, svc.Store, User, func(u *store.Object[UserSpec, UserStatus]) error {
+		for _, g := range u.Spec.Groups {
+			members[g]++
+		}
+		return nil
+	}); err != nil {
+		return
+	}
+	_ = each(ctx, svc.Store, Group, func(g *store.Object[GroupSpec, GroupStatus]) error {
+		if g.Status.Members != members[g.ID] {
+			svc.Modules.Enqueue(g.ID, "its members changed")
+		}
+		return nil
+	})
 }
 
 type groupReconciler struct{ m *Module }

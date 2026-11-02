@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -135,10 +137,41 @@ func simServiceControl(pkg, unit string) sim.Program {
 	}
 }
 
-// simAccount is an account in the simulated password database.
+// simAccount is an account in the simulated password database: its line
+// is the user, its flags and its password, where the flags are U, or D
+// for one turned off, then L while a lockout holds it, then how many
+// wrong passwords it was given when there were some, such as UL10.
 type simAccount struct {
 	user, password string
 	disabled       bool
+	locked         bool
+	wrong          int
+}
+
+func (a simAccount) flags() string {
+	f := "U"
+	if a.disabled {
+		f = "D"
+	}
+	if a.locked {
+		f += "L"
+	}
+	if a.wrong > 0 {
+		f += strconv.Itoa(a.wrong)
+	}
+	return f
+}
+
+// accountFlags are an account's flags as pdbedit lists them.
+func (a simAccount) accountFlags() string {
+	f := "U"
+	if a.disabled {
+		f = "DU"
+	}
+	if a.locked {
+		f += "L"
+	}
+	return "[" + f + strings.Repeat(" ", 11-len(f)) + "]"
 }
 
 func simReadPassdb(ctx context.Context, m *sim.Machine) ([]simAccount, error) {
@@ -151,9 +184,13 @@ func simReadPassdb(ctx context.Context, m *sim.Machine) ([]simAccount, error) {
 	}
 	var accts []simAccount
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if f := strings.SplitN(line, ":", 3); len(f) == 3 {
-			accts = append(accts, simAccount{user: f[0], disabled: f[1] == "D", password: f[2]})
+		f := strings.SplitN(line, ":", 3)
+		if len(f) != 3 {
+			continue
 		}
+		letters := strings.TrimRight(f[1], "0123456789")
+		wrong, _ := strconv.Atoi(f[1][len(letters):])
+		accts = append(accts, simAccount{user: f[0], disabled: strings.Contains(letters, "D"), locked: strings.Contains(letters, "L"), wrong: wrong, password: f[2]})
 	}
 	return accts, nil
 }
@@ -161,11 +198,7 @@ func simReadPassdb(ctx context.Context, m *sim.Machine) ([]simAccount, error) {
 func simWritePassdb(ctx context.Context, m *sim.Machine, accts []simAccount) error {
 	var b strings.Builder
 	for _, a := range accts {
-		flag := "U"
-		if a.disabled {
-			flag = "D"
-		}
-		fmt.Fprintf(&b, "%s:%s:%s\n", a.user, flag, a.password)
+		fmt.Fprintf(&b, "%s:%s:%s\n", a.user, a.flags(), a.password)
 	}
 	files := m.Backend().Files
 	for _, dir := range []string{"/var/lib/samba", "/var/lib/samba/private"} {
@@ -174,6 +207,80 @@ func simWritePassdb(ctx context.Context, m *sim.Machine, accts []simAccount) err
 		}
 	}
 	return files.WriteFile(ctx, simPassdb, []byte(b.String()), 0o600, system.Owner{})
+}
+
+// simPolicies is where the simulated account policies are kept, one
+// name=value a line.
+const simPolicies = "/var/lib/samba/account_policy.tdb"
+
+// simPolicyDefaults are Samba's account policies as it starts them.
+var simPolicyDefaults = map[string]int{
+	"min password length": 5, "password history": 0, "user must logon to change password": 0,
+	"maximum password age": -1, "minimum password age": 0, "lockout duration": 30, "reset count minutes": 30,
+	"bad lockout attempt": 0, "disconnect time": -1, "refuse machine password change": 0,
+}
+
+func simReadPolicies(ctx context.Context, m *sim.Machine) (map[string]int, error) {
+	out := maps.Clone(simPolicyDefaults)
+	data, err := m.Backend().Files.ReadFile(ctx, simPolicies, maxConfig)
+	if errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if name, value, ok := strings.Cut(line, "="); ok {
+			if n, err := strconv.Atoi(value); err == nil {
+				out[name] = n
+			}
+		}
+	}
+	return out, nil
+}
+
+// simPolicy answers pdbedit -P, which reads an account policy, and with
+// -C sets it.
+func simPolicy(ctx context.Context, m *sim.Machine, args []string) (system.Output, error) {
+	i := slices.Index(args, "-P")
+	if i < 0 || i+1 >= len(args) {
+		return system.Output{ExitCode: 1, Stderr: []byte("pdbedit: -P needs a policy's name\n")}, nil
+	}
+	name := args[i+1]
+	policies, err := simReadPolicies(ctx, m)
+	if err != nil {
+		return system.Output{}, err
+	}
+	value, ok := policies[name]
+	if !ok {
+		return system.Output{ExitCode: 255, Stderr: []byte("No account policy by that name\n")}, nil
+	}
+	out := fmt.Sprintf("account policy %q description: as Samba describes it\n", name)
+	j := slices.Index(args, "-C")
+	if j < 0 {
+		return system.Output{Stdout: []byte(out + fmt.Sprintf("account policy %q value is: %d\n", name, value))}, nil
+	}
+	if j+1 >= len(args) {
+		return system.Output{ExitCode: 1, Stderr: []byte("pdbedit: -C needs a value\n")}, nil
+	}
+	next, err := strconv.Atoi(args[j+1])
+	if err != nil {
+		return system.Output{ExitCode: 255, Stderr: []byte("Unable to set policy \"" + name + "\"\n")}, nil
+	}
+	policies[name] = next
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(policies)) {
+		fmt.Fprintf(&b, "%s=%d\n", k, policies[k])
+	}
+	files := m.Backend().Files
+	if err := files.Mkdir(ctx, "/var/lib/samba", 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+		return system.Output{}, err
+	}
+	if err := files.WriteFile(ctx, simPolicies, []byte(b.String()), 0o600, system.Owner{}); err != nil {
+		return system.Output{}, err
+	}
+	out += fmt.Sprintf("account policy %q value was: %d\naccount policy %q value is now: %d\n", name, value, name, next)
+	return system.Output{Stdout: []byte(out)}, nil
 }
 
 // simPassword reads a password typed twice on standard input.
@@ -189,26 +296,49 @@ func simPdbedit(ctx context.Context, m *sim.Machine, cmd system.Command) (system
 	if out, ok, err := simInstalled(ctx, m, "samba", "pdbedit"); !ok || err != nil {
 		return out, err
 	}
+	args := cmd.Args
+	if slices.Contains(args, "-P") {
+		return simPolicy(ctx, m, args)
+	}
 	accts, err := simReadPassdb(ctx, m)
 	if err != nil {
 		return system.Output{}, err
 	}
-	args := cmd.Args
 	user := ""
 	if i := slices.Index(args, "-u"); i >= 0 && i+1 < len(args) {
 		user = args[i+1]
 	}
 	i := slices.IndexFunc(accts, func(a simAccount) bool { return a.user == user })
 	switch {
+	case slices.Contains(args, "-L") && slices.Contains(args, "-v"):
+		if i < 0 {
+			return system.Output{ExitCode: 255, Stderr: []byte("Username not found!\n")}, nil
+		}
+		a := accts[i]
+		out := fmt.Sprintf("Unix username:        %s\nNT username:          \nAccount Flags:        %s\nUser SID:             S-1-5-21-1-2-3-3000\n"+
+			"Password last set:    Mon, 26 Oct 2026 10:00:00 UTC\nLast bad password   : 0\nBad password count  : %d\n"+
+			"Logon hours         : FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\n", user, a.accountFlags(), a.wrong)
+		return system.Output{Stdout: []byte(out)}, nil
 	case slices.Contains(args, "-L"):
 		if i < 0 {
 			return system.Output{ExitCode: 255, Stderr: []byte("Username not found!\n")}, nil
 		}
-		flags := "[U          ]"
-		if accts[i].disabled {
-			flags = "[DU         ]"
+		return system.Output{Stdout: []byte(user + ":1000:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX:0123456789ABCDEF0123456789ABCDEF:" + accts[i].accountFlags() + ":LCT-00000000:\n")}, nil
+	case slices.Contains(args, "-z") || slices.Contains(args, "-c"):
+		if i < 0 {
+			return system.Output{ExitCode: 255, Stderr: []byte("Username not found!\n")}, nil
 		}
-		return system.Output{Stdout: []byte(user + ":1000:XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX:0123456789ABCDEF0123456789ABCDEF:" + flags + ":LCT-00000000:\n")}, nil
+		if slices.Contains(args, "-z") {
+			accts[i].wrong = 0
+		}
+		if j := slices.Index(args, "-c"); j >= 0 {
+			if j+1 >= len(args) || !strings.HasPrefix(args[j+1], "[") || strings.Trim(args[j+1], "[]NDHLX ") != "" {
+				return system.Output{ExitCode: 255, Stderr: []byte("Can only set [NDHLX] flags\n")}, nil
+			}
+			accts[i].disabled = strings.Contains(args[j+1], "D")
+			accts[i].locked = strings.Contains(args[j+1], "L")
+		}
+		return system.Output{}, simWritePassdb(ctx, m, accts)
 	case slices.Contains(args, "-a"):
 		if _, err := m.Backend().Users.LookupUser(ctx, user); err != nil {
 			return system.Output{ExitCode: 255, Stderr: []byte("Failed to add entry for user " + user + ".\n")}, nil
@@ -227,7 +357,7 @@ func simPdbedit(ctx context.Context, m *sim.Machine, cmd system.Command) (system
 		}
 		return system.Output{}, simWritePassdb(ctx, m, slices.Delete(accts, i, i+1))
 	}
-	return system.Output{ExitCode: 1, Stderr: []byte("pdbedit: the simulator knows -L, -a and -x\n")}, nil
+	return system.Output{ExitCode: 1, Stderr: []byte("pdbedit: the simulator knows -L, -a, -x, -z, -c and -P\n")}, nil
 }
 
 func simSmbpasswd(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {

@@ -24,6 +24,24 @@ type world struct {
 	Shares   []shareView
 	Users    map[store.ID]UserSpec
 	Groups   map[store.ID]GroupSpec
+	// Held are the accounts the hosting module holds back, suspended or
+	// terminated, and HeldUsers their share users: nobody reaches the
+	// accounts' shares and their share users can't sign in until they are
+	// let go.
+	Held      map[store.ID]bool
+	HeldUsers map[store.ID]bool
+}
+
+// held reports whether whom a resource belongs to is held back.
+func (w world) held(scope store.Scope) bool {
+	return scope.Level == store.ScopeAccount && w.Held[scope.ID]
+}
+
+// signsIn reports whether a share user may sign in: they aren't turned
+// off, and their account isn't held back.
+func (w world) signsIn(id store.ID) bool {
+	u, ok := w.Users[id]
+	return ok && !u.Disabled && !w.HeldUsers[id]
 }
 
 // shareView is a share with where its data is.
@@ -65,6 +83,10 @@ type settings struct {
 	// computers; each is on unless it is turned off.
 	MDNS        *bool `json:"mdns,omitempty"`
 	WSDiscovery *bool `json:"wsDiscovery,omitempty"`
+	// LockoutAttempts wrong passwords within LockoutMinutes lock a share
+	// user out for LockoutMinutes.
+	LockoutAttempts int `json:"lockoutAttempts,omitempty"`
+	LockoutMinutes  int `json:"lockoutMinutes,omitempty"`
 }
 
 // announceMacs reports whether Avahi announces the server and its shares
@@ -119,16 +141,35 @@ func moduleSettings(ctx context.Context, rd store.Reader) (settings, error) {
 }
 
 // loadWorld reads the world as rd has it. Volumes come from the storage
-// module; a share whose volume it can't say yet has no path.
-func loadWorld(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation) (world, error) {
-	w := world{Users: map[store.ID]UserSpec{}, Groups: map[store.ID]GroupSpec{}}
+// module; a share whose volume it can't say yet has no path. Which accounts
+// are held back comes from the hosting module's suspensions, and without
+// them none is.
+func loadWorld(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, suspensions capabilities.AccountSuspensions) (world, error) {
+	w := world{Users: map[store.ID]UserSpec{}, Groups: map[store.ID]GroupSpec{}, Held: map[store.ID]bool{}, HeldUsers: map[store.ID]bool{}}
 	var err error
 	if w.Settings, err = moduleSettings(ctx, rd); err != nil {
 		return w, err
 	}
+	asked := map[store.ID]bool{}
+	isHeld := func(scope store.Scope) (bool, error) {
+		if suspensions == nil || scope.Level != store.ScopeAccount {
+			return false, nil
+		}
+		if !asked[scope.ID] {
+			asked[scope.ID] = true
+			_, held, err := suspensions.Suspension(ctx, rd, scope.ID)
+			if err != nil {
+				return false, fmt.Errorf("asking whether the account %s is suspended: %w", scope.ID, err)
+			}
+			w.Held[scope.ID] = held
+		}
+		return w.Held[scope.ID], nil
+	}
 	if err := each(ctx, rd, User, func(o *store.Object[UserSpec, UserStatus]) error {
 		w.Users[o.ID] = o.Spec
-		return nil
+		held, err := isHeld(o.Scope)
+		w.HeldUsers[o.ID] = held
+		return err
 	}); err != nil {
 		return w, err
 	}
@@ -140,6 +181,9 @@ func loadWorld(ctx context.Context, rd store.Reader, storage capabilities.Storag
 	}
 	err = each(ctx, rd, Share, func(o *store.Object[ShareSpec, ShareStatus]) error {
 		v := shareView{ID: o.ID, Scope: o.Scope, Spec: o.Spec}
+		if _, err := isHeld(o.Scope); err != nil {
+			return err
+		}
 		if storage != nil {
 			vol, _, err := shareVolume(ctx, rd, storage, o.ID)
 			if err != nil {
@@ -221,7 +265,7 @@ func (w world) samba() sambaConfig {
 		share := sambaShare{
 			Name: spec.Name, Comment: spec.Description, Path: s.Path,
 			ReadOnly: spec.ReadOnly, Hidden: spec.Hidden, Guest: spec.guest(),
-			Recycle: spec.RecycleBin.Enabled,
+			Recycle: spec.RecycleBin.Enabled, Held: w.held(s.Scope),
 		}
 		for _, g := range spec.Access {
 			name, ok := w.member(g)
@@ -293,8 +337,8 @@ func (w world) share(id store.ID) (shareView, bool) {
 // sorted.
 func (w world) membersOf(group store.ID) []string {
 	var out []string
-	for _, u := range w.Users {
-		if !u.Disabled && slices.Contains(u.Groups, group) {
+	for id, u := range w.Users {
+		if w.signsIn(id) && slices.Contains(u.Groups, group) {
 			out = append(out, u.Name)
 		}
 	}

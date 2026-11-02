@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -88,13 +89,35 @@ type testEnv struct {
 
 func newEnv(t *testing.T, pools ...capabilities.StoragePool) *testEnv {
 	t.Helper()
+	return newEnvWith(t, modulestest.Options{}, nil, pools...)
+}
+
+// newEnvWith is newEnv with fakes of other modules' capabilities besides
+// the edge, and other modules besides those the shares need.
+func newEnvWith(t *testing.T, opts modulestest.Options, others []modules.Module, pools ...capabilities.StoragePool) *testEnv {
+	t.Helper()
 	te := &testEnv{m: New(), net: newNetwork(), storage: &storage{Storage: capabilitiestest.NewStorage(pools...), used: map[store.ID]int64{}}, edge: capabilitiestest.NewEdge()}
 	te.edge.Hostname = "nas.example.com"
-	te.Env = modulestest.New(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{
-		capabilities.Core: {capabilities.Edge.Provide(te.edge)},
-	}}, te.net, modulestest.StandIn("storage", capabilities.Storage.Provide(te.storage)), te.m)
+	if opts.Capabilities == nil {
+		opts.Capabilities = map[string][]capabilities.Provision{}
+	}
+	opts.Capabilities[capabilities.Core] = append(opts.Capabilities[capabilities.Core], capabilities.Edge.Provide(te.edge))
+	mods := append([]modules.Module{te.net, modulestest.StandIn("storage", capabilities.Storage.Provide(te.storage)), te.m}, others...)
+	te.Env = modulestest.New(t, opts, mods...)
 	te.TurnOn(t, "shares")
 	return te
+}
+
+// eventually waits for something the module does in the background.
+func eventually(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited in vain for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func spec(t testing.TB, v any) json.RawMessage {
@@ -202,6 +225,26 @@ func (te *testEnv) read(t *testing.T, path string) string {
 		t.Fatalf("%s: %v", path, err)
 	}
 	return string(data)
+}
+
+// sambaSettings are the settings of one section of an smb.conf, by key;
+// nil when it has no such section.
+func sambaSettings(conf, section string) map[string]string {
+	i := strings.Index(conf, "["+section+"]\n")
+	if i < 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, line := range strings.Split(conf[i:], "\n")[1:] {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			break
+		}
+		if key, value, ok := strings.Cut(line, " = "); ok {
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func (te *testEnv) exists(path string) bool {

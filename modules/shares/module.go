@@ -24,13 +24,21 @@ type Module struct {
 	// the housekeeping reach the panel through them.
 	svc *modules.Services
 	// stop ends the housekeeping that takes scheduled snapshots and empties
-	// recycle bins, and done closes once it has.
+	// recycle bins, the watcher of WebDAV sign-ins and the following of
+	// suspensions, and done closes once they have.
 	stop context.CancelFunc
 	done chan struct{}
+	// signIns locks share users out of WebDAV after too many wrong
+	// passwords.
+	signIns *signInWatch
 }
 
 // New returns the module.
-func New() *Module { return &Module{Base: modules.NewBase(manifest)} }
+func New() *Module {
+	m := &Module{Base: modules.NewBase(manifest)}
+	m.signIns = newSignInWatch(m)
+	return m
+}
 
 func init() {
 	modules.Register(New())
@@ -91,7 +99,9 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 
 // Start implements modules.Starter: it starts the housekeeping that takes
 // shares' scheduled snapshots, prunes them, and empties recycle bins of
-// what they kept long enough.
+// what they kept long enough, the watcher that locks share users out of
+// WebDAV after too many wrong passwords, and the following of the hosting
+// module's suspensions.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.use(svc)
 	m.mu.Lock()
@@ -103,7 +113,15 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.stop, m.done = cancel, make(chan struct{})
 	go func(done chan struct{}) {
 		defer close(done)
-		m.housekeep(work)
+		var wg sync.WaitGroup
+		for _, run := range []func(context.Context){m.housekeep, m.signIns.run, m.followSuspensions} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				run(work)
+			}()
+		}
+		wg.Wait()
 	}(m.done)
 	return nil
 }

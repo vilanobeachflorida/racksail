@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -125,11 +126,21 @@ func (t *monitoring) Collect(ctx context.Context) ([]capabilities.MetricSample, 
 			used[u] = true
 		}
 	}
-	users := 0
-	if err := each(ctx, svc.Store, User, func(*store.Object[UserSpec, UserStatus]) error { users++; return nil }); err != nil {
+	users, locked := 0, 0
+	now := time.Now()
+	if err := each(ctx, svc.Store, User, func(u *store.Object[UserSpec, UserStatus]) error {
+		users++
+		if now.Before(u.Status.LockedUntil) {
+			locked++
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	out = append(out, capabilities.MetricSample{Name: "racksail_shares_users", Help: "How many share users there are.", Value: float64(users)})
+	out = append(out,
+		capabilities.MetricSample{Name: "racksail_shares_users", Help: "How many share users there are.", Value: float64(users)},
+		capabilities.MetricSample{Name: "racksail_shares_users_locked_out", Help: "How many share users too many wrong passwords keep out of WebDAV now.", Value: float64(locked)},
+	)
 	if svc.Agent == nil {
 		return out, nil
 	}

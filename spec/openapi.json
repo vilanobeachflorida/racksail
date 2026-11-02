@@ -27466,6 +27466,23 @@
         ],
         "type": "object"
       },
+      "SharesDeleteSnapshotsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "description": "The snapshots to remove, by name; all of the share's when left out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SharesEmptyRecycleInput": {
         "additionalProperties": false,
         "properties": {
@@ -28237,6 +28254,10 @@
             ],
             "type": "string"
           },
+          "suspended": {
+            "description": "Whether the account the share belongs to is suspended or terminated, so nobody reaches the share until it is let go",
+            "type": "boolean"
+          },
           "usedBytes": {
             "description": "What the share's data takes, in bytes, as the storage module last measured it",
             "format": "int64",
@@ -28563,6 +28584,11 @@
               "null"
             ]
           },
+          "lockedUntil": {
+            "description": "When the lockout that keeps the user from signing in over WebDAV after too many wrong passwords ends; empty while there is none",
+            "format": "date-time",
+            "type": "string"
+          },
           "message": {
             "description": "English summary of the current state",
             "type": "string"
@@ -28587,6 +28613,10 @@
               "deleting"
             ],
             "type": "string"
+          },
+          "suspended": {
+            "description": "Whether the account the user belongs to is suspended or terminated, so they can't sign in until it is let go",
+            "type": "boolean"
           },
           "uid": {
             "description": "Its user ID",
@@ -84015,6 +84045,100 @@
         "x-racksail-risk": "medium"
       }
     },
+    "/api/v1/shares/shares/{id}/actions/delete_snapshots": {
+      "post": {
+        "description": "Removes snapshots of the share for good, all of them or those named, and frees the space they take, as once its snapshots are turned off. Windows no longer lists them among previous versions. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "deleteSnapshotsSharesShare",
+        "parameters": [
+          {
+            "description": "The share's ID, which starts with share_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesDeleteSnapshotsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove the share's snapshots",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "delete_snapshots",
+        "x-racksail-permission": "shares.share.delete_snapshots",
+        "x-racksail-risk": "high"
+      }
+    },
     "/api/v1/shares/shares/{id}/actions/empty_recycle_bin": {
       "post": {
         "description": "Removes the files deleted over SMB that the share's recycle bin keeps, all of them or those deleted a while ago. They can't be brought back. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
@@ -84729,6 +84853,89 @@
         "x-racksail-permission": "shares.user.update",
         "x-racksail-reversible": true,
         "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/shares/users/{id}/actions/unlock": {
+      "post": {
+        "description": "Lets a share user who was locked out after too many wrong passwords sign in over SMB and WebDAV again at once, rather than when the lockout ends. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "unlockSharesUser",
+        "parameters": [
+          {
+            "description": "The share user's ID, which starts with shuser_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "End the share user's lockout",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.user",
+        "x-racksail-operation": "unlock",
+        "x-racksail-permission": "shares.user.unlock",
+        "x-racksail-risk": "low"
       }
     },
     "/api/v1/shares/users/{id}/history": {

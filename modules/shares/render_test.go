@@ -51,6 +51,13 @@ func TestRenderSamba(t *testing.T) {
 					Write: []string{unixUser("alice"), unixUser("bob")}, TimeMachine: true, TimeMachineMax: 500 << 30},
 				{Name: "Public", Path: tankShares + "share_public/data", Guest: GuestWrite},
 				{Name: "Software", Path: tankShares + "share_soft/data", Guest: GuestRead, ReadOnly: true},
+				// Guests read the scans alice files: the share stays read-only
+				// to all but her.
+				{Name: "Scans", Path: tankShares + "share_scans/data", Guest: GuestRead,
+					Read: []string{unixUser("bob")}, Write: []string{unixUser("alice")}},
+				// An account held back: nobody gets in, guests neither.
+				{Name: "Shop", Path: tankShares + "share_shop/data", Guest: GuestRead,
+					Write: []string{unixUser("jo")}, Held: true},
 			},
 		}},
 		{"office.conf", sambaConfig{
@@ -100,6 +107,44 @@ func TestRenderSambaKeepsValuesOnTheirLine(t *testing.T) {
 	}
 	if sections != 2 {
 		t.Errorf("the comment opened a section:\n%s", out)
+	}
+}
+
+// Who may write, whatever guests may do: a share guests may only read lets
+// every share user in too, so it stays read-only to all but its writers,
+// and only a share guests may change is writable to everyone it lets in.
+func TestRenderSambaWriters(t *testing.T) {
+	settingsOf := func(s sambaShare) map[string]string {
+		return sambaSettings(string(renderSamba(sambaConfig{Shares: []sambaShare{s}})), s.Name)
+	}
+	alice, bob := unixUser("alice"), unixUser("bob")
+	for _, tt := range []struct {
+		name  string
+		share sambaShare
+		want  map[string]string
+	}{
+		{"guests read, alice writes", sambaShare{Guest: GuestRead, Read: []string{bob}, Write: []string{alice}},
+			map[string]string{"read only": "yes", "guest ok": "yes", "write list": alice, "read list": "", "valid users": ""}},
+		{"guests read, nobody writes", sambaShare{Guest: GuestRead, Read: []string{bob}},
+			map[string]string{"read only": "yes", "guest ok": "yes", "write list": ""}},
+		{"guests write, bob only reads", sambaShare{Guest: GuestWrite, Read: []string{bob}, Write: []string{alice}},
+			map[string]string{"read only": "no", "guest ok": "yes", "write list": alice, "read list": bob}},
+		{"no guests, alice writes", sambaShare{Read: []string{bob}, Write: []string{alice}},
+			map[string]string{"read only": "no", "guest ok": "no", "valid users": alice + " " + bob, "write list": alice, "read list": bob}},
+		{"no guests, nobody writes", sambaShare{Read: []string{bob}},
+			map[string]string{"read only": "yes", "guest ok": "no", "valid users": bob, "write list": ""}},
+		{"read-only for all", sambaShare{Guest: GuestRead, ReadOnly: true, Write: []string{alice}},
+			map[string]string{"read only": "yes", "write list": ""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.share.Name, tt.share.Path = "Docs", tankShares+"share_docs/data"
+			got := settingsOf(tt.share)
+			for key, want := range tt.want {
+				if got[key] != want {
+					t.Errorf("%s = %q, want %q", key, got[key], want)
+				}
+			}
+		})
 	}
 }
 

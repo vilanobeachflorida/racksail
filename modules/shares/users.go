@@ -35,12 +35,17 @@ type userAccount struct {
 	// SetPassword gives Samba and the WebDAV server the password again,
 	// when the reference changed since they last got it.
 	SetPassword bool
+	// Held says the hosting module holds back the user's account, which
+	// keeps them from signing in as being turned off does.
+	Held bool
 }
 
 // userSteps make a share user's Linux user, with no shell, home or
 // password of its own, in the shares group and its share groups, its
-// Samba account once Samba is there, and its WebDAV sign-in.
+// Samba account once Samba is there, and its WebDAV sign-in, both turned
+// off while the user is or their account is held back.
 func userSteps(u UserSpec, a userAccount) []agent.Step {
+	off := u.Disabled || a.Held
 	groups := []string{sharesGroup}
 	var steps []agent.Step
 	steps = append(steps, sharesGroupStep())
@@ -61,10 +66,10 @@ func userSteps(u UserSpec, a userAccount) []agent.Step {
 			Groups: groups, Comment: u.FullName,
 		}),
 		EnsureSambaUser.Titled("Keep the Samba account of "+u.Name, SambaUserInput{
-			User: unixUser(u.Name), Password: a.Password, SetPassword: a.SetPassword, Disabled: u.Disabled,
+			User: unixUser(u.Name), Password: a.Password, SetPassword: a.SetPassword, Disabled: off,
 		}),
 		EnsureWebDAVUser.Titled("Keep the WebDAV sign-in of "+u.Name, WebDAVUserInput{
-			User: u.Name, Password: a.Password, SetPassword: a.SetPassword, Disabled: u.Disabled,
+			User: u.Name, Password: a.Password, SetPassword: a.SetPassword, Disabled: off,
 		}),
 	)
 	return steps

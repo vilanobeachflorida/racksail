@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -30,6 +32,11 @@ const (
 	// avahiServiceFile the module's, which no other operation writes.
 	avahiServices    = "/etc/avahi/services"
 	avahiServiceFile = avahiServices + "/racksail-shares.service"
+	// avahiClaim notes that Racksail installed Avahi for the shares, so the
+	// module may stop it once it announces nothing. An Avahi that was there
+	// before has none and keeps running, as does one an admin removes the
+	// note of.
+	avahiClaim = "/etc/avahi/racksail-shares"
 	// debianWSDDUnit is the wsdd Debian's package starts, which the module
 	// keeps stopped for its own, wsddUnit, that runs sandboxed as wsddUser
 	// with the workgroup in the settings.
@@ -57,7 +64,8 @@ const (
 // server, for the services view, health checks and metrics.
 var announcerUnits = []string{avahiUnit, wsddUnit}
 
-// deviceModel is the model Macs draw the server as before they connect.
+// deviceModel is the model Macs draw the server as, a rack server, both
+// from Bonjour before they connect and from Samba after.
 const deviceModel = "RackMac"
 
 // maxTimeMachine bounds the Time Machine shares one announcement lists.
@@ -65,12 +73,13 @@ const maxTimeMachine = 100
 
 // bonjourShares are the shares Macs may back up to with Time Machine, by
 // name, which the announcement lists as backup disks. Hidden shares stay
-// out of it, as they do of the list computers browse.
+// out of it, as they do of the list computers browse, and so do those of
+// accounts held back, which nobody reaches.
 func (w world) bonjourShares() []string {
 	var out []string
 	for _, s := range w.Shares {
 		spec := s.Spec
-		if spec.Protocols.SMB && spec.TimeMachine.Enabled && !spec.Hidden && s.Path != "" {
+		if spec.Protocols.SMB && spec.TimeMachine.Enabled && !spec.Hidden && s.Path != "" && !w.held(s.Scope) {
 			out = append(out, spec.Name)
 		}
 	}
@@ -237,6 +246,96 @@ var RemoveBonjour = agent.Register(agent.Def[agent.Empty, agent.Result]{
 		return agent.Changed(effect), nil
 	},
 })
+
+// avahiClaimNote is what the note that Racksail installed Avahi says.
+const avahiClaimNote = "# Racksail installed Avahi to announce the shares to Macs. The shares module stops Avahi\n" +
+	"# once it announces nothing; remove this file to keep Avahi running then.\n"
+
+// ClaimAvahi notes, before the first share reached over SMB installs
+// Avahi, that Racksail is installing it. An Avahi already there is someone
+// else's, which the module never stops.
+var ClaimAvahi = agent.Register(agent.Def[agent.Empty, agent.Result]{
+	Name:    "shares.ClaimAvahi",
+	Summary: "Note that Racksail installs Avahi",
+	Description: "Before the shares module installs Avahi, writes /etc/avahi/racksail-shares to note that Racksail installed it " +
+		"for the shares, so the module stops it once it announces nothing. Nothing happens when Avahi is installed already, " +
+		"whoever installed it, or the note is there.",
+	Effects: func(agent.Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: avahiClaim}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
+		installed, err := env.System.Packages.Installed(ctx, "avahi-daemon")
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("asking whether Avahi is installed: %w", err)
+		}
+		files := env.System.Files
+		if len(installed) > 0 {
+			return agent.Unchanged(), nil
+		}
+		if _, err := files.Stat(ctx, avahiClaim); err == nil {
+			return agent.Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: avahiClaim}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		if err := mkdirs(ctx, files, path.Dir(avahiClaim)); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), files.WriteFile(ctx, avahiClaim, []byte(avahiClaimNote), 0o644, system.Owner{})
+	},
+})
+
+// ReleaseAvahi stops Avahi once it announces nothing, when Racksail
+// installed it for the shares and no service but the shares' was ever
+// given it to announce. Avahi that came some other way, or that announces
+// something else, keeps running without the shares.
+var ReleaseAvahi = agent.Register(agent.Def[agent.Empty, agent.Result]{
+	Name:    "shares.ReleaseAvahi",
+	Summary: "Stop Avahi when it announces nothing",
+	Description: "Stops and disables Avahi when Racksail installed it for the shares, as /etc/avahi/racksail-shares notes, and no " +
+		"service but the shares' is in /etc/avahi/services. Avahi installed some other way, or that announces something else, " +
+		"keeps running. Nothing happens when it is stopped already.",
+	Effects: func(agent.Empty) []system.Effect {
+		return []system.Effect{
+			{Type: system.EffectService, Action: "stop", Target: avahiUnit},
+			{Type: system.EffectService, Action: "stop", Target: avahiSocketUnit},
+		}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
+		files := env.System.Files
+		if _, err := files.Stat(ctx, avahiClaim); errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			return agent.Unchanged(), nil
+		} else if err != nil {
+			return agent.Result{}, err
+		}
+		entries, err := files.ReadDir(ctx, avahiServices)
+		if err != nil && !errors.Is(err, system.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+			return agent.Result{}, err
+		}
+		for _, e := range entries {
+			if name := path.Base(e.Path); strings.HasSuffix(name, ".service") && name != path.Base(avahiServiceFile) {
+				return agent.Unchanged(), nil
+			}
+		}
+		return stopUnits(ctx, env, []string{avahiUnit, avahiSocketUnit})
+	},
+})
+
+// usedElsewhere reports whether another module runs a unit, as the state
+// rd plans has them, so the shares never stop it.
+func (m *Module) usedElsewhere(ctx context.Context, rd store.Reader, unit string) (bool, error) {
+	svc := m.services()
+	if svc == nil || svc.Modules == nil {
+		return false, nil
+	}
+	shared, err := svc.Modules.Shared(ctx, rd, moduleID)
+	if err != nil {
+		return false, err
+	}
+	_, used := shared.Unit(unit)
+	return used, nil
+}
 
 // wsddUnitFile renders the unit that runs wsdd: sandboxed as a user of its
 // own, binding WS-Discovery's port and the HTTP its metadata is fetched

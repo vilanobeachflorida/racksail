@@ -8068,6 +8068,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shares/shares/{id}/actions/delete_snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the share's snapshots
+         * @description Removes snapshots of the share for good, all of them or those named, and frees the space they take, as once its snapshots are turned off. Windows no longer lists them among previous versions. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["deleteSnapshotsSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/shares/{id}/actions/empty_recycle_bin": {
         parameters: {
             query?: never;
@@ -8175,6 +8195,26 @@ export interface paths {
          * @description Deletes the share user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
          */
         delete: operations["deleteSharesUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users/{id}/actions/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the share user's lockout
+         * @description Lets a share user who was locked out after too many wrong passwords sign in over SMB and WebDAV again at once, rather than when the lockout ends. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unlockSharesUser"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -23015,6 +23055,10 @@ export interface components {
             /** @description The pools, the default first */
             pools: components["schemas"]["SharesPool"][] | null;
         };
+        SharesDeleteSnapshotsInput: {
+            /** @description The snapshots to remove, by name; all of the share's when left out */
+            names?: string[] | null;
+        };
         SharesEmptyRecycleInput: {
             /**
              * Format: int64
@@ -23407,6 +23451,8 @@ export interface components {
              * @enum {string}
              */
             snapshotsBy?: "btrfs" | "zfs";
+            /** @description Whether the account the share belongs to is suspended or terminated, so nobody reaches the share until it is let go */
+            suspended?: boolean;
             /**
              * Format: int64
              * @description What the share's data takes, in bytes, as the storage module last measured it
@@ -23568,6 +23614,11 @@ export interface components {
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
             conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When the lockout that keeps the user from signing in over WebDAV after too many wrong passwords ends; empty while there is none
+             */
+            lockedUntil?: string;
             /** @description English summary of the current state */
             message?: string;
             /**
@@ -23582,6 +23633,8 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the account the user belongs to is suspended or terminated, so they can't sign in until it is let go */
+            suspended?: boolean;
             /**
              * Format: int64
              * @description Its user ID
@@ -51719,6 +51772,57 @@ export interface operations {
             };
         };
     };
+    deleteSnapshotsSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesDeleteSnapshotsInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     emptyRecycleBinSharesShare: {
         parameters: {
             query?: {
@@ -52067,6 +52171,53 @@ export interface operations {
                 };
             };
             /** @description The change set; its job removes the share user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlockSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
             202: {
                 headers: {
                     [name: string]: unknown;

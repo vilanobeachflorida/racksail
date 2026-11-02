@@ -71,6 +71,9 @@ type sambaShare struct {
 	// SnapDir holds the share's snapshots, named as shadow_copy2's format
 	// reads them; empty without snapshots.
 	SnapDir string
+	// Held is a share of an account the hosting module holds back,
+	// suspended or terminated, which nobody reaches until it is let go.
+	Held bool
 	// Extra are settings system.samba.share hooks patched in.
 	Extra map[string]string
 }
@@ -160,7 +163,9 @@ func renderSamba(c sambaConfig) []byte {
 		// they are on for every share once one is for Time Machine.
 		g.set("vfs objects", "catia fruit streams_xattr")
 		g.set("fruit:metadata", "stream")
-		g.set("fruit:model", "MacSamba")
+		// The model Bonjour announces, so Macs draw the server the same
+		// before they connect and after.
+		g.set("fruit:model", deviceModel)
 		g.set("fruit:posix_rename", "yes")
 		g.set("fruit:veto_appledouble", "no")
 		g.set("fruit:nfs_aces", "no")
@@ -186,7 +191,12 @@ func renderSambaShare(b *bytes.Buffer, g sambaGlobal, s sambaShare) {
 		l.set("comment", c)
 	}
 	l.set("browseable", yesNo(!s.Hidden))
-	l.set("read only", yesNo(s.ReadOnly || len(s.Write) == 0 && s.Guest != GuestWrite))
+	// A share is writable to everyone it lets in only when guests may
+	// write, or when it lets in only those given access and some may
+	// write. A share guests may only read lets in every share user too, so
+	// it stays read-only to all but the write list, whoever else may write.
+	readOnly := s.ReadOnly || s.Guest == GuestRead || s.Guest != GuestWrite && len(s.Write) == 0
+	l.set("read only", yesNo(readOnly))
 	guests := s.Guest == GuestRead || s.Guest == GuestWrite
 	l.set("guest ok", yesNo(guests))
 	if !guests {
@@ -200,10 +210,14 @@ func renderSambaShare(b *bytes.Buffer, g sambaGlobal, s sambaShare) {
 			l.set("valid users", strings.Join(users, " "))
 		}
 	}
+	if s.Held {
+		// The account is held back, so nobody gets in, guests included.
+		l.set("available", "no")
+	}
 	if !s.ReadOnly && len(s.Write) > 0 {
 		l.set("write list", strings.Join(sorted(s.Write), " "))
 	}
-	if len(s.Read) > 0 && (!s.ReadOnly && (len(s.Write) > 0 || s.Guest == GuestWrite)) {
+	if !readOnly && len(s.Read) > 0 {
 		// Those who may only read can't write where the share otherwise
 		// lets people.
 		l.set("read list", strings.Join(sorted(s.Read), " "))

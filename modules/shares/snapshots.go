@@ -124,6 +124,109 @@ func snapshotSteps(ctx context.Context, rd store.Reader, storage capabilities.St
 	return steps, plan, err
 }
 
+// deleteSnapshotSteps returns the steps that remove snapshots of a share
+// for good: those named, or every one it has. Turning a share's snapshots
+// off keeps those it took, so this is how their space is freed. A Btrfs
+// share's go by the module's own operation, a ZFS share's by the storage
+// module's.
+func deleteSnapshotSteps(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, obj *store.Object[ShareSpec, ShareStatus], names []string) ([]agent.Step, error) {
+	vol, err := snapshotting(ctx, rd, storage, obj)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range names {
+		if _, ok := snapshotTime(n); !ok {
+			return nil, ErrNotASnapshot.New("name", n)
+		}
+	}
+	if len(names) == 0 {
+		for _, sn := range obj.Status.Snapshots {
+			names = append(names, sn.Name)
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	if len(names) == 0 {
+		return nil, ErrNoSnapshotsLeft.New("share", obj.Spec.Name)
+	}
+	if vol.Snapshots != "zfs" {
+		return []agent.Step{DeleteSnapshots.Titled("Remove snapshots of "+obj.Spec.Name, SnapshotNamesInput{Path: vol.Path, Names: names})}, nil
+	}
+	snapshotter, ok := storage.(capabilities.VolumeSnapshotter)
+	if !ok {
+		return nil, ErrNoSnapshots.New("share", obj.Spec.Name)
+	}
+	return snapshotter.SnapshotSteps(ctx, rd, capabilities.VolumeSnapshotRequest{Owner: obj.ID, Name: volumeName, Delete: names})
+}
+
+// SnapshotNamesInput names snapshots of a share's Btrfs volume.
+type SnapshotNamesInput struct {
+	Path  string   `json:"path" doc:"The share's directory on the data disks, a Btrfs subvolume"`
+	Names []string `json:"names" maxItems:"1000" doc:"The snapshots, as the module names them by when they were taken"`
+}
+
+// Validate implements agent.Input.
+func (in SnapshotNamesInput) Validate() error {
+	if err := checkSharePath(in.Path); err != nil {
+		return err
+	}
+	if len(in.Names) == 0 || len(in.Names) > 1000 {
+		return fmt.Errorf("name 1 to 1000 snapshots: %w", system.ErrInvalid)
+	}
+	for _, n := range in.Names {
+		if _, ok := snapshotTime(n); !ok {
+			return fmt.Errorf("%q isn't a snapshot the shares module takes: %w", n, system.ErrInvalid)
+		}
+	}
+	return nil
+}
+
+// DeleteSnapshots removes some of the snapshots the module took of a
+// Btrfs share, from the directory beside it.
+var DeleteSnapshots = agent.Register(agent.Def[SnapshotNamesInput, agent.Result]{
+	Name:    "shares.DeleteSnapshots",
+	Summary: "Remove some of a share's snapshots",
+	Description: "Removes the named read-only snapshots the shares module took of a share's Btrfs volume, from the directory " +
+		"beside the share. Snapshots that are gone already are left out, and nothing happens when all of them are.",
+	Effects: func(in SnapshotNamesInput) []system.Effect {
+		var out []system.Effect
+		for _, n := range in.Names {
+			out = append(out, system.Effect{Type: system.EffectStorage, Action: "delete-subvolume", Target: path.Join(snapshotDir(in.Path), n), Destructive: true})
+		}
+		return out
+	},
+	Run: func(ctx context.Context, env *agent.Env, in SnapshotNamesInput) (agent.Result, error) {
+		dir := snapshotDir(in.Path)
+		if err := noLinks(ctx, env, dir); err != nil {
+			return agent.Result{}, err
+		}
+		there, err := snapshotNames(ctx, env, dir)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		var gone []string
+		var effects []system.Effect
+		for _, n := range in.Names {
+			if slices.Contains(there, n) {
+				gone = append(gone, n)
+				effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "delete-subvolume", Target: path.Join(dir, n), Destructive: true})
+			}
+		}
+		if len(gone) == 0 {
+			return agent.Unchanged(), nil
+		}
+		if env.Check {
+			return agent.Changed(effects...), nil
+		}
+		for _, n := range gone {
+			if err := env.System.Btrfs.DeleteSubvolume(ctx, path.Join(dir, n)); err != nil {
+				return agent.Result{}, fmt.Errorf("removing the snapshot %s: %w", n, err)
+			}
+		}
+		return agent.Changed(effects...), nil
+	},
+})
+
 // SnapshotInput is a share's data and how many snapshots it keeps. A
 // share on ZFS is snapshotted through the storage module instead, which
 // keeps its datasets' snapshots.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -19,7 +20,19 @@ const (
 	EventSnapshotFailed = "shares.share.snapshot_failed"
 	EventRecycleCleaned = "shares.share.recycle_bin_cleaned"
 	EventQuotaReached   = "shares.share.quota_reached"
+	EventUserLockedOut  = "shares.user.locked_out"
 )
+
+// UserLockedOut says a share user gave too many wrong passwords and can't
+// sign in for a while.
+type UserLockedOut struct {
+	User string `json:"user" doc:"The share user's name"`
+	// Protocol is webdav: Samba keeps its own lockouts, which it doesn't
+	// tell of.
+	Protocol       string    `json:"protocol" enum:"webdav" doc:"What the user is locked out of"`
+	WrongPasswords int       `json:"wrongPasswords" doc:"How many wrong passwords they gave"`
+	Until          time.Time `json:"until" doc:"When the lockout ends"`
+}
 
 // SnapshotTaken says a share's schedule took a snapshot.
 type SnapshotTaken struct {
@@ -57,6 +70,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventSnapshotFailed, Description: "A share's scheduled snapshot couldn't be taken.", Severity: events.SeverityWarning, Data: SnapshotFailed{}},
 		{Name: EventRecycleCleaned, Description: "A share's recycle bin removed files it had kept as long as it keeps them.", Severity: events.SeverityInfo, Data: RecycleCleaned{}},
 		{Name: EventQuotaReached, Description: "A share takes most of its quota.", Severity: events.SeverityWarning, Data: QuotaReached{}},
+		{Name: EventUserLockedOut, Description: "A share user gave too many wrong passwords over WebDAV and can't sign in for a while.", Severity: events.SeverityWarning, Data: UserLockedOut{}},
 	}
 }
 
@@ -175,10 +189,15 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Take a snapshot of Documents before I reorganize it"}},
 		{Kind: Share.Name(), Action: actionEmptyRecycle, Description: "Removes files from the share's recycle bin for good: all of them, or those deleted at least olderThanDays ago.",
 			Examples: []string{"Empty the recycle bin of Media", "Remove what was deleted from Documents more than a month ago"}},
+		{Kind: Share.Name(), Action: actionDeleteSnapshots, Description: "Removes the share's snapshots for good, all of them or those named in names, freeing their space; " +
+			"turning snapshots off keeps those there are until this removes them.",
+			Examples: []string{"Remove the snapshots of Media now that its snapshots are off", "Remove last week's snapshots of Documents"}},
 		{Kind: User.Name(), Description: "Someone who signs in to shares over SMB and WebDAV with a name and password, never to the panel or the server. " +
 			"Set a password of 8 characters to 72 bytes, on one line, with the password secret; disabled keeps them out without removing them; " +
-			"groups puts them in share groups.",
+			"groups puts them in share groups. Too many wrong passwords lock them out for a while, as the module's settings say.",
 			Examples: []string{"Add a share user bob in the family group", "Turn off the share user carol", "Set a new password for alice"}},
+		{Kind: User.Name(), Action: actionUnlock, Description: "Lets a share user locked out after too many wrong passwords sign in over SMB and WebDAV again at once.",
+			Examples: []string{"Let alice sign in again"}},
 		{Kind: Group.Name(), Description: "Share users given access to shares together; a share's access can name the group instead of each member.",
 			Examples: []string{"Make a share group called family", "Give the family group write access to Photos"}},
 	}
@@ -192,7 +211,7 @@ func (m *Module) Hints() []modules.Hint {
 // and Apache are uninstalled from what the manifest names. Shares' data
 // goes with their resources unless it is kept.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
-	w, err := loadWorld(ctx, req.Read, nil)
+	w, err := loadWorld(ctx, req.Read, nil, nil)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -214,16 +233,17 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 		}
 		return reconcile.Plan{Steps: steps}, nil
 	case !req.Remove:
-		// The shares stop being announced with them; Avahi keeps running
-		// while another module uses it.
-		units := append([]string{smbdUnit, nmbdUnit, nfsUnit, wsddUnit}, webdavUnits...)
-		if _, shared := req.Shared.Unit(avahiUnit); !shared {
-			units = append(units, avahiUnit, avahiSocketUnit)
-		}
-		return reconcile.Plan{Steps: []agent.Step{
+		// The shares stop being announced with them. Avahi stops too when
+		// the module installed it and nothing else announces through it,
+		// and keeps running while another module uses it.
+		steps = []agent.Step{
 			RemoveBonjour.Titled("Stop announcing the shares to Macs", agent.Empty{}),
-			StopServices.Titled("Stop the services shares use", UnitsInput{Units: units}),
-		}}, nil
+			StopServices.Titled("Stop the services shares use", UnitsInput{Units: append([]string{smbdUnit, nmbdUnit, nfsUnit, wsddUnit}, webdavUnits...)}),
+		}
+		if _, shared := req.Shared.Unit(avahiUnit); !shared {
+			steps = append(steps, ReleaseAvahi.Titled("Stop Avahi, which announces nothing now", agent.Empty{}))
+		}
+		return reconcile.Plan{Steps: steps}, nil
 	}
 	for _, name := range webdavUnits {
 		steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: name}))

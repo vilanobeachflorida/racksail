@@ -10121,6 +10121,30 @@
         ],
         "type": "object"
       },
+      "SharesSambaLockoutInput": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "description": "Wrong passwords that lock a share user out",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 3,
+            "type": "integer"
+          },
+          "minutes": {
+            "description": "How long a lockout lasts, and how long a wrong password counts towards one, in minutes",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts",
+          "minutes"
+        ],
+        "type": "object"
+      },
       "SharesSambaUserInput": {
         "additionalProperties": false,
         "properties": {
@@ -10262,6 +10286,31 @@
         ],
         "type": "object"
       },
+      "SharesSnapshotNamesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "description": "The snapshots, as the module names them by when they were taken",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The share's directory on the data disks, a Btrfs subvolume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "names"
+        ],
+        "type": "object"
+      },
       "SharesSnapshotResult": {
         "additionalProperties": false,
         "properties": {
@@ -10396,6 +10445,117 @@
         },
         "type": "object"
       },
+      "SharesWebDAVLock": {
+        "additionalProperties": false,
+        "properties": {
+          "until": {
+            "description": "When the lockout ends",
+            "format": "date-time",
+            "type": "string"
+          },
+          "user": {
+            "description": "The name the share user signs in with",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "until"
+        ],
+        "type": "object"
+      },
+      "SharesWebDAVLockInput": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "description": "How long the lockout lasts, in minutes",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "user": {
+            "description": "The name the share user signs in with",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "minutes"
+        ],
+        "type": "object"
+      },
+      "SharesWebDAVLockResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "until": {
+            "description": "When the lockout ends; empty when the user had no sign-in to lock",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
+      "SharesWebDAVReleaseResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "locked": {
+            "description": "The lockouts that go on",
+            "items": {
+              "$ref": "#/components/schemas/SharesWebDAVLock"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "released": {
+            "description": "The share users let back in, whose lockouts ended",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
       "SharesWebDAVUserInput": {
         "additionalProperties": false,
         "properties": {
@@ -10431,6 +10591,34 @@
         },
         "required": [
           "user"
+        ],
+        "type": "object"
+      },
+      "SharesWebDAVUserResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "lockedUntil": {
+            "description": "When the lockout that keeps the user from signing in ends; empty while there is none",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
         ],
         "type": "object"
       },
@@ -39460,7 +39648,7 @@
     },
     "/v1/ops/shares.ApplySamba": {
       "post": {
-        "description": "Writes smb.conf, which may only hold the sections and settings the shares module renders, checks it with testparm before it replaces the running one, and has smbd reload it. Shares' paths must be on the data disks and pass through no symbolic link. Nothing happens when the file already says the same.",
+        "description": "Writes smb.conf, which may only hold the sections and settings the shares module renders, checks it with testparm before it replaces the running one, has smbd reload it, and ends the connections to shares it no longer serves. Shares' paths must be on the data disks and pass through no symbolic link. Nothing happens when the file already says the same.",
         "operationId": "shares.ApplySamba",
         "parameters": [
           {
@@ -39566,6 +39754,119 @@
           }
         },
         "summary": "Install Samba's configuration",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/ops/shares.ApplySambaLockout": {
+      "post": {
+        "description": "Sets the account policies of Samba's password database that lock a share user out over SMB after a number of wrong passwords given within some minutes, for as many minutes. Nothing happens when they are set so already, or Samba isn't installed.",
+        "operationId": "shares.ApplySambaLockout",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesSambaLockoutInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set Samba's lockouts",
         "tags": [
           "shares"
         ]
@@ -39799,7 +40100,7 @@
     },
     "/v1/ops/shares.ApplyWebDAV": {
       "post": {
-        "description": "Writes the configuration of Apache serving shares over WebDAV, which may only hold what the shares module renders: shares on the data disks and who may sign in to each. It checks the file with Apache before it replaces the one in use and has Apache reload it when it runs. Nothing happens when the file already says the same.",
+        "description": "Writes the configuration of Apache serving shares over WebDAV, which may only hold what the shares module renders: shares on the data disks and who may sign in to each. It checks the file with Apache before it replaces the one in use and has Apache reload it when it runs, and gives the files of the share users' sign-ins to the WebDAV server's user, readable by it and root alone. Nothing happens when the files already say the same.",
         "operationId": "shares.ApplyWebDAV",
         "parameters": [
           {
@@ -39912,7 +40213,7 @@
     },
     "/v1/ops/shares.ApplyWebDAVGroups": {
       "post": {
-        "description": "Writes the share groups and their members who may sign in to the file the WebDAV server checks a share's groups against, readable by Apache and root alone. Nothing happens until Apache is installed, or when the file already says the same.",
+        "description": "Writes the share groups and their members who may sign in to the file the WebDAV server checks a share's groups against, readable by the WebDAV server's user and root alone. Nothing happens until Apache is installed, or when the file already says the same.",
         "operationId": "shares.ApplyWebDAVGroups",
         "parameters": [
           {
@@ -40018,6 +40319,119 @@
           }
         },
         "summary": "Write the WebDAV server's share groups",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/ops/shares.ClaimAvahi": {
+      "post": {
+        "description": "Before the shares module installs Avahi, writes /etc/avahi/racksail-shares to note that Racksail installed it for the shares, so the module stops it once it announces nothing. Nothing happens when Avahi is installed already, whoever installed it, or the note is there.",
+        "operationId": "shares.ClaimAvahi",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Note that Racksail installs Avahi",
         "tags": [
           "shares"
         ]
@@ -40249,9 +40663,122 @@
         ]
       }
     },
+    "/v1/ops/shares.DeleteSnapshots": {
+      "post": {
+        "description": "Removes the named read-only snapshots the shares module took of a share's Btrfs volume, from the directory beside the share. Snapshots that are gone already are left out, and nothing happens when all of them are.",
+        "operationId": "shares.DeleteSnapshots",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesSnapshotNamesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove some of a share's snapshots",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/v1/ops/shares.DeleteWebDAVUser": {
       "post": {
-        "description": "Removes the share user from the file the WebDAV server signs share users in with. Nothing happens when they aren't in it.",
+        "description": "Removes the share user from the file the WebDAV server signs share users in with, and the sign-in a lockout keeps out. Nothing happens when they are in neither.",
         "operationId": "shares.DeleteWebDAVUser",
         "parameters": [
           {
@@ -40590,7 +41117,7 @@
     },
     "/v1/ops/shares.EnsureWebDAVUser": {
       "post": {
-        "description": "Adds a bcrypt hash of the share user's password to the file the WebDAV server signs share users in with, replaces it when the password changed, and removes it while the user is turned off. Nothing happens when the file already holds it.",
+        "description": "Adds a bcrypt hash of the share user's password to the file the WebDAV server signs share users in with, replaces it when the password changed, and removes it while the user is turned off. While a lockout keeps the user out after too many wrong passwords, the sign-in waits until the lockout ends, with the new password when one is set, and is back once it has. Nothing happens when the files already hold it.",
         "operationId": "shares.EnsureWebDAVUser",
         "parameters": [
           {
@@ -40628,7 +41155,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Result"
+                  "$ref": "#/components/schemas/SharesWebDAVUserResult"
                 }
               }
             },
@@ -40703,7 +41230,7 @@
     },
     "/v1/ops/shares.EnsureWebDAVUsers": {
       "post": {
-        "description": "Adds a bcrypt hash of the password of every share user who may sign in and has no WebDAV sign-in yet to the file the WebDAV server signs share users in with. Existing sign-ins are left as they are.",
+        "description": "Adds a bcrypt hash of the password of every share user who may sign in and has no WebDAV sign-in yet to the file the WebDAV server signs share users in with. Existing sign-ins are left as they are, and those a lockout keeps out until it ends.",
         "operationId": "shares.EnsureWebDAVUsers",
         "parameters": [
           {
@@ -41034,6 +41561,119 @@
           }
         },
         "summary": "Describe a share on the server",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/ops/shares.LockWebDAVUser": {
+      "post": {
+        "description": "Moves a share user's sign-in out of the file the WebDAV server checks into one it never reads, until the lockout ends some minutes from now, as after too many wrong passwords. A lockout that is on already lasts until whichever ends later. Nothing happens when the user has no sign-in.",
+        "operationId": "shares.LockWebDAVUser",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesWebDAVLockInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesWebDAVLockResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Lock a share user out of WebDAV",
         "tags": [
           "shares"
         ]
@@ -41377,6 +42017,232 @@
         ]
       }
     },
+    "/v1/ops/shares.ReleaseAvahi": {
+      "post": {
+        "description": "Stops and disables Avahi when Racksail installed it for the shares, as /etc/avahi/racksail-shares notes, and no service but the shares' is in /etc/avahi/services. Avahi installed some other way, or that announces something else, keeps running. Nothing happens when it is stopped already.",
+        "operationId": "shares.ReleaseAvahi",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stop Avahi when it announces nothing",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/ops/shares.ReleaseWebDAVLocks": {
+      "post": {
+        "description": "Moves the sign-ins of share users whose WebDAV lockouts have ended back to the file the WebDAV server checks, and lists the lockouts that go on. Nothing happens when none has ended.",
+        "operationId": "shares.ReleaseWebDAVLocks",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesWebDAVReleaseResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "End the WebDAV lockouts whose time is up",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/v1/ops/shares.RemoveBonjour": {
       "post": {
         "description": "Removes the service Avahi announces the server and its shares with. Nothing happens when there is none.",
@@ -41492,7 +42358,7 @@
     },
     "/v1/ops/shares.RemoveConfig": {
       "post": {
-        "description": "Removes Samba's username map, smb.conf when Samba isn't installed any more, every share's file in /etc/exports.d, the NFS server's settings and the service Avahi announced the shares with. Nothing happens when they are gone.",
+        "description": "Removes Samba's username map, smb.conf when Samba isn't installed any more, every share's file in /etc/exports.d, the NFS server's settings, the service Avahi announced the shares with and the note that Racksail installed Avahi. Nothing happens when they are gone.",
         "operationId": "shares.RemoveConfig",
         "parameters": [
           {
@@ -41831,7 +42697,7 @@
     },
     "/v1/ops/shares.RemoveWebDAV": {
       "post": {
-        "description": "Removes the configuration of Apache serving shares over WebDAV, and with signIns the share users' WebDAV sign-ins and groups. Nothing happens when they are gone.",
+        "description": "Removes the configuration of Apache serving shares over WebDAV, and with signIns the share users' WebDAV sign-ins, lockouts and groups; without, the sign-ins stay, readable by root alone. Nothing happens when they are gone.",
         "operationId": "shares.RemoveWebDAV",
         "parameters": [
           {
@@ -41937,6 +42803,119 @@
           }
         },
         "summary": "Remove the WebDAV server's configuration",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/ops/shares.ResetSambaLockout": {
+      "post": {
+        "description": "Clears the count of wrong passwords Samba's password database keeps for a share user, and the lock it put on the account after too many, so they sign in over SMB again at once. An account that is turned off stays so. Nothing happens when there is nothing to clear, or Samba isn't installed.",
+        "operationId": "shares.ResetSambaLockout",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesSambaUserName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "End a share user's lockout in Samba",
         "tags": [
           "shares"
         ]
@@ -42163,6 +43142,119 @@
           }
         },
         "summary": "Snapshot a share",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/ops/shares.UnlockWebDAVUser": {
+      "post": {
+        "description": "Ends a share user's WebDAV lockout before its time: their sign-in goes back to the file the WebDAV server checks. Nothing happens when no lockout keeps them out.",
+        "operationId": "shares.UnlockWebDAVUser",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesWebDAVUserName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Let a share user sign in to WebDAV again",
         "tags": [
           "shares"
         ]

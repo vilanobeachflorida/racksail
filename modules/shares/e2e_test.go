@@ -485,3 +485,43 @@ func TestSambaPatches(t *testing.T) {
 		t.Errorf("a patch Samba mustn't take reached smb.conf:\n%s", conf)
 	}
 }
+
+// Guests read the scans alice files: everyone who comes in may read them,
+// over SMB and WebDAV, and alice alone changes them, though bob and every
+// other share user sign in too.
+func TestGuestShareWithWriters(t *testing.T) {
+	te := newEnv(t)
+	server := store.ServerScope()
+	alice, bob, carol, scans := store.NewID("shuser"), store.NewID("shuser"), store.NewID("shuser"), store.NewID("share")
+	te.apply(t, "Scans",
+		create(t, User.Name(), alice, server, UserSpec{Name: "alice"}, map[string]string{"password": "correct horse"}),
+		create(t, User.Name(), bob, server, UserSpec{Name: "bob"}, map[string]string{"password": "battery staple"}),
+		create(t, User.Name(), carol, server, UserSpec{Name: "carol"}, map[string]string{"password": "tr0ub4dor&3"}),
+		create(t, Share.Name(), scans, server, ShareSpec{Name: "Scans", Protocols: Protocols{SMB: true, WebDAV: true}, Guest: GuestRead,
+			Access: []Grant{{User: alice, Access: AccessWrite}, {User: bob, Access: AccessRead}}}, nil))
+	te.makeVolumes(t, scans)
+
+	got := sambaSettings(te.read(t, sambaConfFile), "Scans")
+	for key, want := range map[string]string{
+		"read only": "yes", "guest ok": "yes", "write list": unixUser("alice"),
+		// Guests let in, nobody is kept out, so no list of who may come in
+		// or only read is needed.
+		"valid users": "", "read list": "",
+	} {
+		if got[key] != want {
+			t.Errorf("smb.conf's [Scans] has %s = %q, want %q", key, got[key], want)
+		}
+	}
+	dav := te.read(t, webdavConf)
+	for _, want := range []string{
+		"<Limit " + readMethods + ">\n        Require all granted\n    </Limit>",
+		"<LimitExcept " + readMethods + ">\n        Require user alice\n    </LimitExcept>",
+	} {
+		if !strings.Contains(dav, want) {
+			t.Errorf("the WebDAV server's configuration lacks %q:\n%s", want, dav)
+		}
+	}
+	if s := te.share(t, scans); s.Status.Phase != store.PhaseReady {
+		t.Errorf("the share is %s: %s", s.Status.Phase, s.Status.Message)
+	}
+}

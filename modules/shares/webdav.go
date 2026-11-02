@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -25,9 +26,10 @@ import (
 // Racksail's wake proxy starts it. It runs as a user of its own in the
 // shares' group, so it reaches the shares' files as Samba's users do, and
 // signs share users in with HTTP basic authentication against bcrypt
-// hashes of their passwords, which only it and root can read. Guests may
-// read a guest share over WebDAV but never write to one, since the edge
-// can make it reachable from anywhere.
+// hashes of their passwords, in files its user owns and only it and root
+// can read: the shares' group, which every share user is in, can't. Guests
+// may read a guest share over WebDAV but never write to one, since the
+// edge can make it reachable from anywhere.
 const (
 	apacheUnit      = "apache2.service"
 	apacheCleanUnit = "apache-htcacheclean.service"
@@ -49,6 +51,15 @@ const (
 	webdavConf       = webdavDir + "/httpd.conf"
 	webdavUsersFile  = webdavDir + "/users"
 	webdavGroupsFile = webdavDir + "/groups"
+	// webdavLockedFile holds the sign-ins of share users locked out after
+	// too many wrong passwords, with when each lockout ends. Apache never
+	// reads it.
+	webdavLockedFile = webdavDir + "/locked"
+	// webdavAppUnit is Apache's unit, whose log says which sign-ins failed.
+	webdavAppUnit = webdavBase + ".service"
+	// signInMode lets the WebDAV server's user, which owns the sign-in
+	// files, read them, and nobody else but root.
+	signInMode = 0o400
 	// webdavIdle is how long Apache stays up without a client.
 	webdavIdle = 10 * time.Minute
 	// racksailBinary runs the wake proxy.
@@ -64,6 +75,12 @@ var webdavUnits = system.WakeUnitNames(webdavBase)
 // readMethods are what a share user who may only read, or a guest, may do.
 const readMethods = "GET HEAD OPTIONS PROPFIND"
 
+// webdavLogFormat writes each line of Apache's log as the module that
+// logged it, its level and the message, such as "[auth_basic:error]
+// AH01617: user alice: authentication failure for "/Media/": Password
+// Mismatch".
+const webdavLogFormat = "[%-m:%l] %M"
+
 // webdavShare is one share as Apache serves it.
 type webdavShare struct {
 	Name, Path string
@@ -75,12 +92,13 @@ type webdavShare struct {
 	ReadUsers, WriteUsers, ReadGroups, WriteGroups []string
 }
 
-// webdav is the WebDAV server's view of the world.
+// webdav is the WebDAV server's view of the world. The shares of accounts
+// held back are left out, so nobody reaches them until they are let go.
 func (w world) webdav() []webdavShare {
 	var out []webdavShare
 	for _, s := range w.Shares {
 		spec := s.Spec
-		if !spec.Protocols.WebDAV || s.Path == "" {
+		if !spec.Protocols.WebDAV || s.Path == "" || w.held(s.Scope) {
 			continue
 		}
 		ws := webdavShare{Name: spec.Name, Path: s.Path, ReadOnly: spec.ReadOnly, GuestRead: spec.guest() != GuestOff}
@@ -132,7 +150,10 @@ func renderWebDAV(shares []webdavShare) []byte {
 	fmt.Fprintf(&b, "PidFile /run/%s/apache2.pid\n", webdavRun)
 	fmt.Fprintf(&b, "DefaultRuntimeDir /run/%s\n", webdavRun)
 	fmt.Fprintf(&b, "Mutex file:/run/%s default\n", webdavRun)
+	// The log goes to the journal, where the module reads the wrong
+	// passwords share users give, one line each in a fixed form.
 	b.WriteString("ErrorLog /dev/stderr\nLogLevel warn\n")
+	fmt.Fprintf(&b, "ErrorLogFormat %q\n", webdavLogFormat)
 	for _, m := range apacheModuleNames {
 		fmt.Fprintf(&b, "LoadModule %s_module %s/mod_%s.so\n", m, apacheModules, m)
 	}
@@ -357,14 +378,15 @@ func (in WebDAVConfigInput) Validate() error {
 
 // ApplyWebDAV installs Apache's configuration for WebDAV: it checks it
 // with Apache before it replaces the one in use, and has Apache reload it
-// when it runs. It also makes sure of the sign-in files, which only Apache
-// and root may read.
+// when it runs. It also makes sure of the sign-in files, which only the
+// WebDAV server's user and root may read.
 var ApplyWebDAV = agent.Register(agent.Def[WebDAVConfigInput, agent.Result]{
 	Name:    "shares.ApplyWebDAV",
 	Summary: "Install the WebDAV server's configuration",
 	Description: "Writes the configuration of Apache serving shares over WebDAV, which may only hold what the shares module renders: " +
 		"shares on the data disks and who may sign in to each. It checks the file with Apache before it replaces the one in use and " +
-		"has Apache reload it when it runs. Nothing happens when the file already says the same.",
+		"has Apache reload it when it runs, and gives the files of the share users' sign-ins to the WebDAV server's user, readable by it " +
+		"and root alone. Nothing happens when the files already say the same.",
 	Effects: func(in WebDAVConfigInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: webdavConf}}
 	},
@@ -375,9 +397,12 @@ var ApplyWebDAV = agent.Register(agent.Def[WebDAVConfigInput, agent.Result]{
 			}
 		}
 		files := env.System.Files
+		signInsMu.Lock()
+		defer signInsMu.Unlock()
+		owner := signInOwner(ctx, env)
 		var effects []system.Effect
-		for _, f := range []string{webdavUsersFile, webdavGroupsFile} {
-			changed, err := ensureSignInFile(ctx, env, f, true)
+		for _, f := range []string{webdavUsersFile, webdavGroupsFile, webdavLockedFile} {
+			changed, err := ensureSignInFile(ctx, env, f, owner, f != webdavLockedFile)
 			if err != nil {
 				return agent.Result{}, err
 			}
@@ -442,12 +467,13 @@ func (in RemoveWebDAVInput) Validate() error { return nil }
 
 // RemoveWebDAV removes the WebDAV server's configuration once no share is
 // reached over WebDAV, and its sign-in files too when the module is
-// removed.
+// removed. Sign-ins it keeps go back to root, since the WebDAV server's
+// user, which owned them, goes next.
 var RemoveWebDAV = agent.Register(agent.Def[RemoveWebDAVInput, agent.Result]{
 	Name:    "shares.RemoveWebDAV",
 	Summary: "Remove the WebDAV server's configuration",
 	Description: "Removes the configuration of Apache serving shares over WebDAV, and with signIns the share users' WebDAV " +
-		"sign-ins and groups. Nothing happens when they are gone.",
+		"sign-ins, lockouts and groups; without, the sign-ins stay, readable by root alone. Nothing happens when they are gone.",
 	Effects: func(in RemoveWebDAVInput) []system.Effect {
 		if in.SignIns {
 			return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: webdavDir}}
@@ -456,10 +482,22 @@ var RemoveWebDAV = agent.Register(agent.Def[RemoveWebDAVInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in RemoveWebDAVInput) (agent.Result, error) {
 		files := env.System.Files
+		signInsMu.Lock()
+		defer signInsMu.Unlock()
 		var effects []system.Effect
 		targets := []string{webdavConf, webdavConf + ".racksail-new"}
 		if in.SignIns {
-			targets = append(targets, webdavUsersFile, webdavGroupsFile)
+			targets = append(targets, webdavUsersFile, webdavGroupsFile, webdavLockedFile)
+		} else {
+			for _, f := range []string{webdavUsersFile, webdavGroupsFile, webdavLockedFile} {
+				changed, err := ensureSignInFile(ctx, env, f, rootOwner, false)
+				if err != nil {
+					return agent.Result{}, err
+				}
+				if changed {
+					effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: f})
+				}
+			}
 		}
 		for _, f := range targets {
 			if _, err := files.Stat(ctx, f); err != nil {
@@ -526,62 +564,127 @@ func (in WebDAVUserInput) Validate() error {
 	return nil
 }
 
+// WebDAVUserResult says what became of a share user's WebDAV sign-in.
+type WebDAVUserResult struct {
+	agent.Result
+	// LockedUntil is when a lockout ends, while one keeps the user out.
+	LockedUntil time.Time `json:"lockedUntil,omitzero" doc:"When the lockout that keeps the user from signing in ends; empty while there is none"`
+}
+
 // EnsureWebDAVUser keeps a share user's WebDAV sign-in: a bcrypt hash of
 // their password in the file Apache checks, made the first time, made
 // again when the password is new, and taken away while they're turned
-// off. A password that already matches its hash changes nothing.
-var EnsureWebDAVUser = agent.Register(agent.Def[WebDAVUserInput, agent.Result]{
+// off. A password that already matches its hash changes nothing. While a
+// lockout keeps the user out, the sign-in waits apart, a new password
+// with it, and once the lockout has ended it is back.
+var EnsureWebDAVUser = agent.Register(agent.Def[WebDAVUserInput, WebDAVUserResult]{
 	Name:    "shares.EnsureWebDAVUser",
 	Summary: "Keep a share user's WebDAV sign-in",
 	Description: "Adds a bcrypt hash of the share user's password to the file the WebDAV server signs share users in with, replaces " +
-		"it when the password changed, and removes it while the user is turned off. Nothing happens when the file already holds it.",
+		"it when the password changed, and removes it while the user is turned off. While a lockout keeps the user out after too many " +
+		"wrong passwords, the sign-in waits until the lockout ends, with the new password when one is set, and is back once it has. " +
+		"Nothing happens when the files already hold it.",
 	Sensitive: true,
 	Effects: func(in WebDAVUserInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectUser, Action: "webdav-sign-in", Target: in.User}}
 	},
-	Run: func(ctx context.Context, env *agent.Env, in WebDAVUserInput) (agent.Result, error) {
+	Run: func(ctx context.Context, env *agent.Env, in WebDAVUserInput) (WebDAVUserResult, error) {
 		installed, err := apacheInstalled(ctx, env)
 		if err != nil || !installed {
-			return agent.Unchanged(), err
+			return WebDAVUserResult{Result: agent.Unchanged()}, err
 		}
+		signInsMu.Lock()
+		defer signInsMu.Unlock()
 		return ensureWebDAVUser(ctx, env, in, false)
 	},
 })
 
 // ensureWebDAVUser keeps a share user's sign-in in the password file;
 // createOnly makes the sign-in of a user who may sign in and has none, and
-// leaves every other as it is.
-func ensureWebDAVUser(ctx context.Context, env *agent.Env, in WebDAVUserInput, createOnly bool) (agent.Result, error) {
-	entries, err := readSignIns(ctx, env.System.Files)
+// leaves every other as it is, but for one whose lockout has ended, which
+// it lets back in. The caller holds signInsMu.
+func ensureWebDAVUser(ctx context.Context, env *agent.Env, in WebDAVUserInput, createOnly bool) (WebDAVUserResult, error) {
+	st, err := loadSignIns(ctx, env.System.Files)
 	if err != nil {
-		return agent.Result{}, err
+		return WebDAVUserResult{}, err
 	}
-	hash, has := entries.get(in.User)
+	hash, has := st.active.get(in.User)
+	lock, locked := st.locked.get(in.User)
+	// newPassword reports whether a hash is of another password than the
+	// one set now.
+	newPassword := func(h string) bool {
+		return !createOnly && in.SetPassword && bcrypt.CompareHashAndPassword([]byte(h), []byte(in.Password)) != nil
+	}
+	// made hashes the password set now; a check changes nothing, so it
+	// hashes nothing either.
+	made := func() (string, error) {
+		if env.Check {
+			return "", nil
+		}
+		return hashPassword(in.Password)
+	}
+	var res WebDAVUserResult
 	effect := system.Effect{Type: system.EffectUser, Action: "webdav-sign-in", Target: in.User}
 	switch {
-	case createOnly && (has || in.Disabled), in.Disabled && !has:
-		return agent.Unchanged(), nil
+	case in.Disabled && (createOnly || !has && !locked):
+		res.Result = agent.Unchanged()
+		return res, nil
 	case in.Disabled:
+		// Turned off, nothing of the sign-in is kept, locked out or not.
 		effect.Action = "remove-webdav-sign-in"
-		entries = entries.without(in.User)
-	case has && (!in.SetPassword || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) == nil):
-		return agent.Unchanged(), nil
+		st.active, st.locked = st.active.without(in.User), st.locked.without(in.User)
+	case locked && machineNow(ctx, env).Before(lock.Until):
+		res.LockedUntil = lock.Until
+		renew := newPassword(lock.Hash)
+		if !has && !renew {
+			res.Result = agent.Unchanged()
+			return res, nil
+		}
+		// The lockout goes on, and a new password waits with the sign-in.
+		effect.Detail = "kept out until " + lock.Until.UTC().Format(time.RFC3339)
+		st.active = st.active.without(in.User)
+		if renew {
+			if lock.Hash, err = made(); err != nil {
+				return WebDAVUserResult{}, err
+			}
+			st.locked = st.locked.with(lock)
+		}
+	case locked:
+		// The lockout has ended, so the sign-in is back.
+		effect.Detail = "after a lockout"
+		h := lock.Hash
+		if newPassword(h) {
+			if h, err = made(); err != nil {
+				return WebDAVUserResult{}, err
+			}
+		}
+		st.locked = st.locked.without(in.User)
+		st.active = st.active.with(in.User, h)
+	case has && !newPassword(hash):
+		res.Result = agent.Unchanged()
+		return res, nil
 	default:
-		if env.Check {
-			return agent.Changed(effect), nil
-		}
-		made, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcryptCost)
+		h, err := made()
 		if err != nil {
-			return agent.Result{}, err
+			return WebDAVUserResult{}, err
 		}
-		// Apache's own htpasswd writes the 2y variant; the hash is the
-		// same.
-		entries = entries.with(in.User, "$2y$"+strings.TrimPrefix(string(made), "$2a$"))
+		st.active = st.active.with(in.User, h)
 	}
+	res.Result = agent.Changed(effect)
 	if env.Check {
-		return agent.Changed(effect), nil
+		return res, nil
 	}
-	return agent.Changed(effect), writeSignIns(ctx, env, entries)
+	return res, st.save(ctx, env)
+}
+
+// hashPassword makes the bcrypt hash Apache checks a password against.
+// Apache's own htpasswd writes the 2y variant; the hash is the same.
+func hashPassword(password string) (string, error) {
+	made, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
+	if err != nil {
+		return "", err
+	}
+	return "$2y$" + strings.TrimPrefix(string(made), "$2a$"), nil
 }
 
 // WebDAVUsersInput are every share user's WebDAV sign-in.
@@ -605,12 +708,14 @@ func (in WebDAVUsersInput) Validate() error {
 // EnsureWebDAVUsers makes the WebDAV sign-ins of share users who have
 // none, as when Apache is installed for the first share reached over
 // WebDAV after share users were made. It leaves existing sign-ins as they
-// are; each share user's own plan keeps its password and state.
+// are, and those a lockout keeps out until it ends; each share user's own
+// plan keeps its password and state.
 var EnsureWebDAVUsers = agent.Register(agent.Def[WebDAVUsersInput, agent.Result]{
 	Name:    "shares.EnsureWebDAVUsers",
 	Summary: "Make share users' missing WebDAV sign-ins",
 	Description: "Adds a bcrypt hash of the password of every share user who may sign in and has no WebDAV sign-in yet to the " +
-		"file the WebDAV server signs share users in with. Existing sign-ins are left as they are.",
+		"file the WebDAV server signs share users in with. Existing sign-ins are left as they are, and those a lockout keeps out " +
+		"until it ends.",
 	Sensitive: true,
 	Effects: func(in WebDAVUsersInput) []system.Effect {
 		var out []system.Effect
@@ -624,6 +729,8 @@ var EnsureWebDAVUsers = agent.Register(agent.Def[WebDAVUsersInput, agent.Result]
 		if err != nil || !installed {
 			return agent.Unchanged(), err
 		}
+		signInsMu.Lock()
+		defer signInsMu.Unlock()
 		var effects []system.Effect
 		for _, u := range in.Users {
 			res, err := ensureWebDAVUser(ctx, env, u, true)
@@ -673,7 +780,8 @@ var ApplyWebDAVGroups = agent.Register(agent.Def[WebDAVGroupsInput, agent.Result
 	Name:    "shares.ApplyWebDAVGroups",
 	Summary: "Write the WebDAV server's share groups",
 	Description: "Writes the share groups and their members who may sign in to the file the WebDAV server checks a share's " +
-		"groups against, readable by Apache and root alone. Nothing happens until Apache is installed, or when the file already says the same.",
+		"groups against, readable by the WebDAV server's user and root alone. Nothing happens until Apache is installed, or when " +
+		"the file already says the same.",
 	Effects: func(in WebDAVGroupsInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: webdavGroupsFile}}
 	},
@@ -682,13 +790,16 @@ var ApplyWebDAVGroups = agent.Register(agent.Def[WebDAVGroupsInput, agent.Result
 		if err != nil || !installed {
 			return agent.Unchanged(), err
 		}
+		signInsMu.Lock()
+		defer signInsMu.Unlock()
 		content := renderWebDAVGroups(in.Groups)
 		files := env.System.Files
 		same, err := sameContent(ctx, files, webdavGroupsFile, content)
 		if err != nil {
 			return agent.Result{}, err
 		}
-		changed, err := ensureSignInFile(ctx, env, webdavGroupsFile, false)
+		owner := signInOwner(ctx, env)
+		changed, err := ensureSignInFile(ctx, env, webdavGroupsFile, owner, false)
 		if err != nil {
 			return agent.Result{}, err
 		}
@@ -704,7 +815,7 @@ var ApplyWebDAVGroups = agent.Register(agent.Def[WebDAVGroupsInput, agent.Result
 		if err := mkdirs(ctx, files, webdavDir); err != nil {
 			return agent.Result{}, err
 		}
-		return agent.Changed(effect), files.WriteFile(ctx, webdavGroupsFile, content, 0o640, signInOwner(ctx, env))
+		return agent.Changed(effect), files.WriteFile(ctx, webdavGroupsFile, content, signInMode, owner)
 	},
 })
 
@@ -733,27 +844,39 @@ func (in WebDAVUserName) Validate() error {
 
 // DeleteWebDAVUser removes a share user's WebDAV sign-in.
 var DeleteWebDAVUser = agent.Register(agent.Def[WebDAVUserName, agent.Result]{
-	Name:        "shares.DeleteWebDAVUser",
-	Summary:     "Remove a share user's WebDAV sign-in",
-	Description: "Removes the share user from the file the WebDAV server signs share users in with. Nothing happens when they aren't in it.",
+	Name:    "shares.DeleteWebDAVUser",
+	Summary: "Remove a share user's WebDAV sign-in",
+	Description: "Removes the share user from the file the WebDAV server signs share users in with, and the sign-in a lockout keeps " +
+		"out. Nothing happens when they are in neither.",
 	Effects: func(in WebDAVUserName) []system.Effect {
 		return []system.Effect{{Type: system.EffectUser, Action: "remove-webdav-sign-in", Target: in.User}}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in WebDAVUserName) (agent.Result, error) {
-		entries, err := readSignIns(ctx, env.System.Files)
+		signInsMu.Lock()
+		defer signInsMu.Unlock()
+		st, err := loadSignIns(ctx, env.System.Files)
 		if err != nil {
 			return agent.Result{}, err
 		}
-		if _, has := entries.get(in.User); !has {
+		_, has := st.active.get(in.User)
+		_, locked := st.locked.get(in.User)
+		if !has && !locked {
 			return agent.Unchanged(), nil
 		}
 		effect := system.Effect{Type: system.EffectUser, Action: "remove-webdav-sign-in", Target: in.User}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		return agent.Changed(effect), writeSignIns(ctx, env, entries.without(in.User))
+		st.active, st.locked = st.active.without(in.User), st.locked.without(in.User)
+		return agent.Changed(effect), st.save(ctx, env)
 	},
 })
+
+// The WebDAV server's sign-ins are read, changed and written whole by the
+// share users' plans, the shares' and the lockouts, which can run at the
+// same time, so signInsMu has them take turns: none writes over a sign-in
+// another just made.
+var signInsMu sync.Mutex
 
 // signIns are the lines of the WebDAV server's password file.
 type signIns [][2]string
@@ -780,51 +903,161 @@ func (s signIns) with(user, hash string) signIns {
 	return out
 }
 
-// readSignIns reads the password file, leaving out lines Racksail didn't
-// write; none when there is no file yet.
-func readSignIns(ctx context.Context, files system.Files) (signIns, error) {
-	data, err := files.ReadFile(ctx, webdavUsersFile, maxConfig)
+func (s signIns) render() []byte {
+	var b bytes.Buffer
+	for _, e := range s {
+		b.WriteString(e[0] + ":" + e[1] + "\n")
+	}
+	return b.Bytes()
+}
+
+// lockedSignIn is a share user's sign-in a lockout keeps out of the file
+// Apache checks until it ends.
+type lockedSignIn struct {
+	User  string
+	Until time.Time
+	Hash  string
+}
+
+// lockedSignIns are the lines of the file of locked sign-ins.
+type lockedSignIns []lockedSignIn
+
+var lockedLine = regexp.MustCompile(`^([a-z][a-z0-9._-]{0,16}):([0-9]{1,12}):(\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53})$`)
+
+func (l lockedSignIns) get(user string) (lockedSignIn, bool) {
+	i := slices.IndexFunc(l, func(e lockedSignIn) bool { return e.User == user })
+	if i < 0 {
+		return lockedSignIn{}, false
+	}
+	return l[i], true
+}
+
+func (l lockedSignIns) without(user string) lockedSignIns {
+	return slices.DeleteFunc(slices.Clone(l), func(e lockedSignIn) bool { return e.User == user })
+}
+
+func (l lockedSignIns) with(e lockedSignIn) lockedSignIns {
+	out := append(l.without(e.User), e)
+	slices.SortFunc(out, func(a, b lockedSignIn) int { return strings.Compare(a.User, b.User) })
+	return out
+}
+
+func (l lockedSignIns) render() []byte {
+	var b bytes.Buffer
+	for _, e := range l {
+		fmt.Fprintf(&b, "%s:%d:%s\n", e.User, e.Until.Unix(), e.Hash)
+	}
+	return b.Bytes()
+}
+
+// signInState is the WebDAV server's sign-ins as their files hold them:
+// those Apache checks, and those lockouts keep out.
+type signInState struct {
+	active signIns
+	locked lockedSignIns
+	// wasActive and wasLocked are what was read, so saving writes only
+	// the files that changed.
+	wasActive, wasLocked []byte
+}
+
+// readSignInFile reads the lines of a sign-in file that a pattern takes,
+// leaving out those Racksail didn't write; none when there is no file.
+func readSignInFile(ctx context.Context, files system.Files, file string, line *regexp.Regexp) ([][]string, error) {
+	data, err := files.ReadFile(ctx, file, maxConfig)
 	if errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var out signIns
-	for _, line := range strings.Split(string(data), "\n") {
-		if m := signInLine.FindStringSubmatch(line); m != nil {
-			out = append(out, [2]string{m[1], m[2]})
+	var out [][]string
+	for _, l := range strings.Split(string(data), "\n") {
+		if m := line.FindStringSubmatch(l); m != nil {
+			out = append(out, m[1:])
 		}
 	}
 	return out, nil
 }
 
-func writeSignIns(ctx context.Context, env *agent.Env, entries signIns) error {
-	var b bytes.Buffer
-	for _, e := range entries {
-		b.WriteString(e[0] + ":" + e[1] + "\n")
+// readSignIns reads the password file Apache checks.
+func readSignIns(ctx context.Context, files system.Files) (signIns, error) {
+	lines, err := readSignInFile(ctx, files, webdavUsersFile, signInLine)
+	var out signIns
+	for _, l := range lines {
+		out = append(out, [2]string{l[0], l[1]})
 	}
-	files := env.System.Files
-	if err := mkdirs(ctx, files, webdavDir); err != nil {
-		return err
-	}
-	return files.WriteFile(ctx, webdavUsersFile, b.Bytes(), 0o640, signInOwner(ctx, env))
+	return out, err
 }
 
-// signInOwner owns the sign-in files: root, with the WebDAV server's group
-// reading them once there is one.
-func signInOwner(ctx context.Context, env *agent.Env) system.Owner {
-	if _, err := env.System.Users.LookupGroup(ctx, sharesGroup); err == nil {
-		return system.Owner{User: "root", Group: sharesGroup}
+// loadSignIns reads both sign-in files.
+func loadSignIns(ctx context.Context, files system.Files) (signInState, error) {
+	active, err := readSignIns(ctx, files)
+	if err != nil {
+		return signInState{}, err
 	}
-	return system.Owner{User: "root", Group: "root"}
+	lines, err := readSignInFile(ctx, files, webdavLockedFile, lockedLine)
+	if err != nil {
+		return signInState{}, err
+	}
+	st := signInState{active: active}
+	for _, l := range lines {
+		secs, err := strconv.ParseInt(l[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		st.locked = append(st.locked, lockedSignIn{User: l[0], Until: time.Unix(secs, 0).UTC(), Hash: l[2]})
+	}
+	st.wasActive, st.wasLocked = st.active.render(), st.locked.render()
+	return st, nil
 }
 
-// ensureSignInFile makes a sign-in file when it is missing and gives it
-// to the shares' group once that exists, so Apache can read it.
-func ensureSignInFile(ctx context.Context, env *agent.Env, file string, create bool) (bool, error) {
+// save writes the sign-in files that changed since they were read, and
+// removes the file of locked sign-ins once no lockout is left.
+func (s signInState) save(ctx context.Context, env *agent.Env) error {
 	files := env.System.Files
 	owner := signInOwner(ctx, env)
+	if active := s.active.render(); !bytes.Equal(active, s.wasActive) {
+		if err := mkdirs(ctx, files, webdavDir); err != nil {
+			return err
+		}
+		if err := files.WriteFile(ctx, webdavUsersFile, active, signInMode, owner); err != nil {
+			return err
+		}
+	}
+	locked := s.locked.render()
+	switch {
+	case bytes.Equal(locked, s.wasLocked):
+	case len(s.locked) == 0:
+		if err := files.Remove(ctx, webdavLockedFile); err != nil && !errors.Is(err, system.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	default:
+		if err := mkdirs(ctx, files, webdavDir); err != nil {
+			return err
+		}
+		if err := files.WriteFile(ctx, webdavLockedFile, locked, signInMode, owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rootOwner owns the sign-in files while there is no WebDAV server's user.
+var rootOwner = system.Owner{User: "root", Group: "root"}
+
+// signInOwner owns the sign-in files: the WebDAV server's user, which
+// alone reads them besides root, once there is one.
+func signInOwner(ctx context.Context, env *agent.Env) system.Owner {
+	if _, err := env.System.Users.LookupUser(ctx, webdavUser); err == nil {
+		return system.Owner{User: webdavUser, Group: "root"}
+	}
+	return rootOwner
+}
+
+// ensureSignInFile makes a sign-in file when it is missing and create says
+// so, and gives it to owner, readable by it alone.
+func ensureSignInFile(ctx context.Context, env *agent.Env, file string, owner system.Owner, create bool) (bool, error) {
+	files := env.System.Files
 	info, err := files.Stat(ctx, file)
 	switch {
 	case errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist):
@@ -837,10 +1070,10 @@ func ensureSignInFile(ctx context.Context, env *agent.Env, file string, create b
 		if err := mkdirs(ctx, files, webdavDir); err != nil {
 			return false, err
 		}
-		return true, files.WriteFile(ctx, file, nil, 0o640, owner)
+		return true, files.WriteFile(ctx, file, nil, signInMode, owner)
 	case err != nil:
 		return false, err
-	case info.Owner == owner.User && info.Group == owner.Group && info.Mode.Perm() == 0o640:
+	case info.Owner == owner.User && info.Group == owner.Group && info.Mode.Perm() == signInMode:
 		return false, nil
 	}
 	if env.Check {
@@ -849,7 +1082,7 @@ func ensureSignInFile(ctx context.Context, env *agent.Env, file string, create b
 	if err := files.Chown(ctx, file, owner); err != nil {
 		return false, err
 	}
-	return true, files.Chmod(ctx, file, 0o640)
+	return true, files.Chmod(ctx, file, signInMode)
 }
 
 // mkdirs makes a directory of Racksail's configuration and those above it.

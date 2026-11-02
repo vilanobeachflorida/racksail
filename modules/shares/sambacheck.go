@@ -51,6 +51,10 @@ func dataPath(v string) bool {
 	return path.Clean(v) == v && strings.HasPrefix(v, system.DataDisksDir+"/") && !strings.ContainsAny(v, "%\\\x00")
 }
 
+// sharePath is a share's directory as checkSharePath takes it: two levels
+// into a pool at least, so no section shares a whole pool.
+func sharePath(v string) bool { return checkSharePath(v) == nil }
+
 var sambaPrincipal = regexp.MustCompile(`^[@+&]{0,2}[a-z][a-z0-9._-]{0,40}$`)
 
 // principals are the users and groups a share lets in: share users' and
@@ -151,13 +155,13 @@ var sambaGlobalRules = withPatches(map[string]sambaRule{
 	"printing": fixed("bsd"), "printcap name": fixed("/dev/null"), "disable spoolss": fixed("yes"),
 	"logging": fixed("systemd"), "log level": fixed("1"), "unix extensions": fixed("no"), "wide links": fixed("no"),
 	"ea support": fixed("yes"), "map to guest": oneOf("Bad User", "Never"), "guest account": fixed("nobody"),
-	"vfs objects": vfsObjects, "fruit:metadata": fixed("stream"), "fruit:model": fixed("MacSamba"),
+	"vfs objects": vfsObjects, "fruit:metadata": fixed("stream"), "fruit:model": fixed(deviceModel),
 	"fruit:posix_rename": fixed("yes"), "fruit:veto_appledouble": fixed("no"), "fruit:nfs_aces": fixed("no"),
 	"fruit:wipe_intentionally_left_blank_rfork": fixed("yes"), "fruit:delete_empty_adfiles": fixed("yes"),
 }, sambaGlobalPatches)
 
 var sambaShareRules = withPatches(map[string]sambaRule{
-	"path": dataPath, "comment": freeText,
+	"path": sharePath, "comment": freeText,
 	"browseable": yesOrNo, "read only": yesOrNo, "guest ok": yesOrNo,
 	"available": fixed("no"), "valid users": principals, "write list": principals, "read list": principals,
 	"force group": fixed(sharesGroup), "create mask": fixed("0660"), "force create mode": fixed("0660"),
@@ -168,7 +172,7 @@ var sambaShareRules = withPatches(map[string]sambaRule{
 	"recycle:touch": fixed("yes"), "recycle:touch_mtime": fixed("no"), "recycle:directory_mode": fixed("0770"),
 	"recycle:subdir_mode": fixed("0770"), "recycle:exclude": fixed("*.tmp,*.temp,~$*,*.~*"),
 	"recycle:exclude_dir": fixed("/tmp,/temp,/cache"),
-	"shadow:mountpoint":   dataPath, "shadow:snapdir": dataPath, "shadow:format": fixed(shadowFormat),
+	"shadow:mountpoint":   sharePath, "shadow:snapdir": sharePath, "shadow:format": fixed(shadowFormat),
 	"shadow:sort": fixed("desc"), "shadow:localtime": fixed("no"),
 }, sambaSharePatches)
 
@@ -209,12 +213,32 @@ func sambaPaths(conf []byte) []string {
 	return slices.Compact(out)
 }
 
+// checkShadow holds a share's snapshot settings to its own: shadow_copy2
+// shows what is in the snapshot directory as earlier versions of the
+// share's files, so it may only name the share's own snapshots, beside a
+// Btrfs share or in a ZFS dataset's hidden directory.
+func checkShadow(section string, values map[string]string) error {
+	mount, snapdir := values["shadow:mountpoint"], values["shadow:snapdir"]
+	if mount == "" && snapdir == "" {
+		return nil
+	}
+	share := values["path"]
+	switch {
+	case share == "" || mount != share:
+		return fmt.Errorf("[%s] takes its snapshots of somewhere other than its own path", section)
+	case snapdir != snapshotDir(share) && snapdir != path.Join(share, ".zfs", "snapshot"):
+		return fmt.Errorf("[%s] shows snapshots other than its own", section)
+	}
+	return nil
+}
+
 // checkSambaConfig reports the first thing in an smb.conf that renderSamba
 // wouldn't have written.
 func checkSambaConfig(conf []byte) error {
 	section := ""
 	seen := map[string]bool{}
 	keys := map[string]bool{}
+	values := map[string]string{}
 	for n, line := range strings.Split(string(conf), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -233,9 +257,13 @@ func checkSambaConfig(conf []byte) error {
 			case seen[name]:
 				return fmt.Errorf("line %d: [%s] appears twice", n+1, m[1])
 			}
+			if err := checkShadow(section, values); err != nil {
+				return err
+			}
 			seen[name] = true
 			section = name
 			keys = map[string]bool{}
+			values = map[string]string{}
 			continue
 		}
 		key, value, ok := strings.Cut(trimmed, " = ")
@@ -258,11 +286,12 @@ func checkSambaConfig(conf []byte) error {
 		if !rule(value) {
 			return fmt.Errorf("line %d: %s can't be %q", n+1, key, value)
 		}
+		values[key] = value
 	}
 	if !seen["global"] {
 		return fmt.Errorf("the configuration has no [global] section")
 	}
-	return nil
+	return checkShadow(section, values)
 }
 
 var sambaMapLine = regexp.MustCompile(`^(\S+) = ([a-z][a-z0-9._-]{0,16})$`)

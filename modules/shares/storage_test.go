@@ -206,6 +206,23 @@ func TestZFSWithTheStorageModule(t *testing.T) {
 		t.Errorf("the share's snapshots = %+v, %q", s.Status.Snapshots, s.Status.SnapshotError)
 	}
 
+	// Turned off, the snapshots stay until the storage module removes
+	// them, as asked.
+	spec.Snapshots.Enabled = false
+	e.MustApply(t, changeset.Request{Title: "No snapshots", Changes: []changeset.Change{change(t, Share.Name(), photos, spec, nil)}})
+	e.Settle(t)
+	if snaps, err := e.Machine.Backend().ZFS.Snapshots(ctx, dataset); err != nil || len(snaps) != 2 {
+		t.Fatalf("turning snapshots off left %+v, %v", snaps, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Remove the snapshots", Changes: []changeset.Change{action(Share.Name(), photos, actionDeleteSnapshots, nil)}})
+	e.Settle(t)
+	if snaps, err := e.Machine.Backend().ZFS.Snapshots(ctx, dataset); err != nil || len(snaps) != 0 {
+		t.Errorf("after removing the snapshots the dataset has %+v, %v", snaps, err)
+	}
+	if s, _ = Share.Get(ctx, e.Store, photos); len(s.Status.Snapshots) != 0 {
+		t.Errorf("the share's snapshots = %+v", s.Status.Snapshots)
+	}
+
 	e.MustApply(t, changeset.Request{Title: "Delete Photos", Changes: []changeset.Change{remove(Share.Name(), photos)}})
 	e.Settle(t)
 	if _, err := e.Machine.Backend().ZFS.Snapshots(ctx, dataset); err == nil {
