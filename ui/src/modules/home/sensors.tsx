@@ -140,7 +140,7 @@ function Readings({ embedded = false }: { embedded?: boolean }) {
                     : intl.formatMessage(m("home.sensors.critical"), {
                         value: sensorValue(intl, r.type, r.critical),
                       }),
-                ].filter(Boolean);
+                ].filter((limit): limit is string => limit !== null);
                 const past = alert || pastLimit(r);
                 return (
                   <TableRow key={`${r.chip}/${r.label}`}>
@@ -149,7 +149,7 @@ function Readings({ embedded = false }: { embedded?: boolean }) {
                       {sensorValue(intl, r.type, r.value)}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
-                      {limits.join(", ")}
+                      {intl.formatList(limits, { type: "unit" })}
                     </TableCell>
                     <TableCell>
                       <StatusDot

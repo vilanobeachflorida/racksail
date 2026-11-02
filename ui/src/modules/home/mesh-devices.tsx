@@ -124,7 +124,7 @@ function Devices({ resource }: ResourceContext) {
                   <TableCell className="font-medium">{node.name}</TableCell>
                   <TableCell>{node.user ?? ""}</TableCell>
                   <TableCell className="font-mono text-xs">
-                    {(node.addresses ?? []).join(", ")}
+                    {intl.formatList(node.addresses ?? [], { type: "unit" })}
                   </TableCell>
                   <TableCell>
                     <StatusDot
@@ -144,14 +144,14 @@ function Devices({ resource }: ResourceContext) {
                     {approved.length > 0 ? (
                       <p>
                         {intl.formatMessage(m("home.mesh.routesApproved"), {
-                          routes: approved.join(", "),
+                          routes: intl.formatList(approved, { type: "unit" }),
                         })}
                       </p>
                     ) : null}
                     {waiting.length > 0 ? (
                       <p className="text-muted-foreground">
                         {intl.formatMessage(m("home.mesh.routesOffered"), {
-                          routes: waiting.join(", "),
+                          routes: intl.formatList(waiting, { type: "unit" }),
                         })}
                       </p>
                     ) : null}

@@ -120,15 +120,16 @@ function Keys({ resource }: ResourceContext) {
                 <TableRow key={key.id}>
                   <TableCell className="font-mono">{key.prefix}…</TableCell>
                   <TableCell>
-                    {[
-                      key.reusable
-                        ? intl.formatMessage(m("home.keys.reusable"))
-                        : intl.formatMessage(m("home.keys.single")),
-                      key.ephemeral ? intl.formatMessage(m("home.keys.ephemeral")) : null,
-                      key.used ? intl.formatMessage(m("home.keys.used")) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
+                    {intl.formatList(
+                      [
+                        key.reusable
+                          ? intl.formatMessage(m("home.keys.reusable"))
+                          : intl.formatMessage(m("home.keys.single")),
+                        key.ephemeral ? intl.formatMessage(m("home.keys.ephemeral")) : null,
+                        key.used ? intl.formatMessage(m("home.keys.used")) : null,
+                      ].filter((word): word is string => word !== null),
+                      { type: "unit" },
+                    )}
                   </TableCell>
                   <TableCell>
                     {expired
@@ -138,7 +139,7 @@ function Keys({ resource }: ResourceContext) {
                         : ""}
                   </TableCell>
                   {manage ? (
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       {!expired ? (
                         <Button variant="ghost" size="sm" onClick={() => setExpiring(key)}>
                           {intl.formatMessage(m("home.keys.expire"))}
