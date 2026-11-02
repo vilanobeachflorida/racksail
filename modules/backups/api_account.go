@@ -3,10 +3,10 @@ package backups
 import (
 	"context"
 	"net/http"
-	"path"
 	"reflect"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -128,8 +128,11 @@ func (m *Module) registerAccounts(a huma.API, svc *modules.Services) {
 
 // backUpAccount starts a backup of an account with each policy that takes
 // it, as often as the account's plan allows, or checks it would on a dry
-// run.
+// run. A plan that backs an account up daily lets its people ask for one
+// backup a day besides, and so on; whoever runs the server isn't held to
+// it.
 func (m *Module) backUpAccount(ctx context.Context, svc *modules.Services, scope store.Scope, dryRun bool) ([]store.ID, error) {
+	var plan *capabilities.AccountPlan
 	if plans, err := capabilities.Plans.Get(svc.Capabilities); err == nil {
 		p, has, err := plans.Plan(ctx, svc.Store, scope.ID)
 		if err != nil {
@@ -137,6 +140,9 @@ func (m *Module) backUpAccount(ctx context.Context, svc *modules.Services, scope
 		}
 		if has && p.Backups.Frequency == capabilities.BackupNone {
 			return nil, p.NotInPlan(featureBackups)
+		}
+		if has && !serverAdmin(ctx, svc) {
+			plan = &p
 		}
 	}
 	data, err := capabilities.Data.Get(svc.Capabilities)
@@ -177,6 +183,21 @@ func (m *Module) backUpAccount(ctx context.Context, svc *modules.Services, scope
 	if len(runs) == 0 {
 		return nil, ErrNoPolicy.New()
 	}
+	if plan != nil {
+		every := frequencyEvery(plan.Backups.Frequency)
+		var pols []store.ID
+		for _, r := range runs {
+			pols = append(pols, r.pol.ID)
+		}
+		last, err := m.lastAskedFor(ctx, scope, pols, m.clock().Add(-every))
+		if err != nil {
+			return nil, err
+		}
+		if !last.IsZero() {
+			return nil, ErrTooSoon.New("plan", plan.Name, "frequency", plan.Backups.Frequency,
+				"last", last.UTC().Format(whenFormat), "next", last.Add(every).UTC().Format(whenFormat))
+		}
+	}
 	started := []store.ID{}
 	if dryRun {
 		return started, nil
@@ -190,6 +211,52 @@ func (m *Module) backUpAccount(ctx context.Context, svc *modules.Services, scope
 		started = append(started, job.ID)
 	}
 	return started, nil
+}
+
+// whenFormat writes times in messages people read in any language.
+const whenFormat = "2006-01-02 15:04 UTC"
+
+// frequencyEvery is how long a plan's backup frequency waits between
+// backups.
+func frequencyEvery(freq string) time.Duration {
+	switch freq {
+	case capabilities.BackupHourly:
+		return time.Hour
+	case capabilities.BackupWeekly:
+		return 7 * 24 * time.Hour
+	}
+	return 24 * time.Hour
+}
+
+// lastAskedFor is when someone last asked for a backup of the account
+// that backed something up, with any of the policies, after a time, or
+// zero when nobody did.
+func (m *Module) lastAskedFor(ctx context.Context, scope store.Scope, policies []store.ID, since time.Time) (time.Time, error) {
+	var last time.Time
+	for _, pol := range policies {
+		cursor := ""
+		for {
+			page, next, err := m.records().Runs(ctx, pol, 100, cursor)
+			if err != nil {
+				return time.Time{}, err
+			}
+			old := false
+			for _, rec := range page {
+				if !rec.Started.After(since) {
+					old = true
+					break
+				}
+				if rec.Manual && rec.Outcome != OutcomeFailed && rec.Outcome != OutcomeHeld && slices.Contains(rec.Scopes, scope) && rec.Started.After(last) {
+					last = rec.Started
+				}
+			}
+			if old || next == "" {
+				break
+			}
+			cursor = next
+		}
+	}
+	return last, nil
 }
 
 type archiveInput struct {
@@ -298,15 +365,9 @@ func (m *Module) registerArchives(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		cleanup := func() {
-			_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: path.Dir(plan.Dir), Recursive: true}, agent.CallOptions{})
-		}
 		submitted, err := api.Submit(ctx, svc.Pipeline, in.ChangeParams, plan.Request)
-		if err != nil || in.DryRun {
-			cleanup()
-			if err != nil {
-				return nil, err
-			}
+		if err != nil {
+			return nil, err
 		}
 		out := &ImportOutput{Status: submitted.Status}
 		out.Body.ChangeSet, out.Body.Skipped = submitted.Body, plan.Skipped
@@ -314,11 +375,10 @@ func (m *Module) registerArchives(a huma.API, svc *modules.Services) {
 			return out, nil
 		}
 		actor, _ := api.Actor(ctx)
-		job, err := svc.Jobs.Enqueue(ctx, jobImport, importArgs{ChangeSet: submitted.Body.ID, Dir: plan.Dir, Steps: plan.Steps}, jobs.Options{
-			Title: "Put the imported archive's data in place", Actor: actor, Scope: scope,
+		job, err := svc.Jobs.Enqueue(ctx, jobImport, importArgsOf(plan, in.Body.Path, submitted.Body.ID), jobs.Options{
+			Title: "Unpack the imported archive and put its data in place", Actor: actor, Scope: scope,
 		})
 		if err != nil {
-			cleanup()
 			return nil, err
 		}
 		out.Body.Job = job.ID

@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
 	"context"
@@ -472,3 +473,134 @@ func fingerprint(blob string) (string, error) {
 	sum := sha256.Sum256(raw)
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), nil
 }
+
+// ReadArchiveInput asks for files at the top of an archive, read out of it
+// without unpacking anything.
+type ReadArchiveInput struct {
+	// Path is the archive, such as one uploaded into an account's files.
+	Path   string               `json:"path" doc:"The archive's file, under /srv/racksail or /mnt/racksail"`
+	Format system.ArchiveFormat `json:"format" enum:"tar,tar.gz,tar.zst" doc:"The archive's format"`
+	// Names are read until each is found, or the archive ends.
+	Names []string `json:"names" doc:"Files at the archive's top to read; reading stops once each of them is found"`
+	// MaxRead bounds each file read, MaxBytes what the archive may unpack
+	// to before reading stops, and MaxEntries how many entries it may
+	// have, so an archive that expands to far more than it weighs costs
+	// no more than an import could take.
+	MaxRead    int64 `json:"maxRead" doc:"The most read of each file, in bytes"`
+	MaxBytes   int64 `json:"maxBytes" doc:"The most the archive may unpack to before reading stops, in bytes"`
+	MaxEntries int   `json:"maxEntries" doc:"The most entries read before reading stops"`
+}
+
+// Validate implements agent.Input.
+func (in ReadArchiveInput) Validate() error {
+	if err := checkPlainPath(in.Path); err != nil {
+		return err
+	}
+	if !underAny(path.Dir(in.Path), restoreRoots) {
+		return fmt.Errorf("%s isn't under /srv/racksail or /mnt/racksail", in.Path)
+	}
+	if !in.Format.Valid() || in.Format == system.FormatZip {
+		return fmt.Errorf("archive format %q", in.Format)
+	}
+	if len(in.Names) == 0 || len(in.Names) > 8 {
+		return fmt.Errorf("name between one and eight files to read")
+	}
+	for _, n := range in.Names {
+		if clean, err := system.CleanTreeName(n); err != nil || clean != n || n == "." || strings.Contains(n, "/") {
+			return fmt.Errorf("%q isn't a name at the archive's top", n)
+		}
+	}
+	switch {
+	case in.MaxRead <= 0 || in.MaxRead > 64<<20:
+		return fmt.Errorf("maxRead must be between 1 byte and 64 MiB")
+	case in.MaxBytes <= 0:
+		return fmt.Errorf("maxBytes must be positive")
+	case in.MaxEntries <= 0 || in.MaxEntries > system.DefaultArchiveMaxEntries:
+		return fmt.Errorf("maxEntries must be between 1 and %d", system.DefaultArchiveMaxEntries)
+	}
+	return nil
+}
+
+// ReadArchiveResult holds the files read.
+type ReadArchiveResult struct {
+	// Files are the files found, by name; one the archive doesn't have is
+	// missing.
+	Files map[string][]byte `json:"files" doc:"The files found, by name"`
+	Size  int64             `json:"size" doc:"The archive's size, in bytes"`
+	// TooBig says reading stopped because the archive unpacks to more
+	// than MaxBytes or has more than MaxEntries entries.
+	TooBig bool `json:"tooBig,omitempty" doc:"Whether reading stopped because the archive unpacks to more than maxBytes, or has more than maxEntries entries"`
+}
+
+// ReadArchive reads files at the top of an archive without unpacking it,
+// such as an account archive's manifest before it is imported.
+var ReadArchive = agent.Register(agent.Def[ReadArchiveInput, ReadArchiveResult]{
+	Name:        "backups.ReadArchive",
+	Summary:     "Read files out of an archive",
+	Description: "Reads files at the top of a tar, tar.gz or tar.zst archive under /srv/racksail or /mnt/racksail without unpacking anything, stopping once it has them or the archive unpacks to more than it may.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *agent.Env, in ReadArchiveInput) (ReadArchiveResult, error) {
+		root := restoreRoots[0]
+		if !underAny(in.Path, restoreRoots[:1]) {
+			root = restoreRoots[1]
+		}
+		t, err := env.System.Files.Beneath(root).OpenTree(ctx, path.Dir(in.Path))
+		if err != nil {
+			return ReadArchiveResult{}, err
+		}
+		defer t.Close()
+		name := path.Base(in.Path)
+		info, err := t.Lstat(name)
+		if err != nil {
+			return ReadArchiveResult{}, err
+		}
+		if !info.Mode.IsRegular() {
+			return ReadArchiveResult{}, fmt.Errorf("%s isn't a file: %w", in.Path, system.ErrInvalid)
+		}
+		f, err := t.Open(name)
+		if err != nil {
+			return ReadArchiveResult{}, err
+		}
+		defer f.Close()
+		dr, err := system.Decompress(in.Format, f)
+		if err != nil {
+			return ReadArchiveResult{}, fmt.Errorf("reading %s: %v: %w", in.Path, err, system.ErrInvalid)
+		}
+		defer dr.Close()
+		out := ReadArchiveResult{Files: map[string][]byte{}, Size: info.Size}
+		tr := tar.NewReader(dr)
+		var total int64
+		for entries := 1; len(out.Files) < len(in.Names); entries++ {
+			if err := ctx.Err(); err != nil {
+				return ReadArchiveResult{}, err
+			}
+			h, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return ReadArchiveResult{}, fmt.Errorf("reading %s: %v: %w", in.Path, err, system.ErrInvalid)
+			}
+			if total += max(h.Size, 0); entries > in.MaxEntries || total > in.MaxBytes {
+				out.TooBig = true
+				return out, nil
+			}
+			n := strings.TrimPrefix(h.Name, "./")
+			if h.Typeflag != tar.TypeReg || !slices.Contains(in.Names, n) {
+				continue
+			}
+			if _, seen := out.Files[n]; seen {
+				return ReadArchiveResult{}, fmt.Errorf("it holds %s twice: %w", n, system.ErrInvalid)
+			}
+			if h.Size > in.MaxRead {
+				return ReadArchiveResult{}, fmt.Errorf("%s is larger than %d bytes: %w", n, in.MaxRead, system.ErrTooLarge)
+			}
+			body, err := io.ReadAll(io.LimitReader(tr, in.MaxRead))
+			if err != nil {
+				return ReadArchiveResult{}, fmt.Errorf("reading %s: %v: %w", in.Path, err, system.ErrInvalid)
+			}
+			out.Files[n] = body
+		}
+		return out, nil
+	},
+})

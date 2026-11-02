@@ -128,8 +128,13 @@ func (w fakeWeb) Capabilities(*modules.Services) []capabilities.Provision {
 }
 
 // siteArchive is the web module's part of the portable archive in the
-// tests: the fake's, which also makes again each site it imports.
+// tests: the fake's, which also makes again each site it imports, and
+// writes where each site's data was found once the import's job unpacked
+// it, as importedFrom says.
 type siteArchive struct{ *capabilitiestest.Archive }
+
+// importedFrom is where an imported site says where its data was.
+func importedFrom(slug, name string) string { return accountHome(slug) + "/imported-" + name }
 
 func (a siteArchive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
 	plan, err := a.Archive.Import(ctx, rd, req)
@@ -146,6 +151,13 @@ func (a siteArchive) Import(ctx context.Context, rd store.Reader, req capabiliti
 		plan.Changes = append(plan.Changes, changeset.Change{
 			Op: changeset.OpCreate, Kind: siteKind.Name(), ID: id, Scope: req.Scope, Spec: mustJSON(siteSpec{Name: name}),
 		})
+		for _, d := range req.Data {
+			if d.Item == it.Key {
+				plan.Steps = append(plan.Steps, agent.WriteFile.Step(agent.WriteFileInput{
+					Path: importedFrom(slugOf(ctx, rd, req.Scope), name), Content: []byte(d.Path), Mode: 0o600,
+				}))
+			}
+		}
 	}
 	return plan, nil
 }
@@ -189,6 +201,7 @@ type testEnv struct {
 	*modulestest.Env
 	m       *Module
 	plans   *capabilitiestest.Plans
+	disk    *diskUsage
 	cluster *capabilitiestest.Cluster
 	archive *capabilitiestest.Archive
 
@@ -203,7 +216,7 @@ func newEnv(t *testing.T) *testEnv { return newEnvWith(t, nil) }
 // module provides when storage isn't nil.
 func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 	t.Helper()
-	te := &testEnv{m: New(), plans: capabilitiestest.NewPlans(), archive: capabilitiestest.NewArchive([]string{siteKind.Name()}, capabilities.ItemSite),
+	te := &testEnv{m: New(), plans: capabilitiestest.NewPlans(), disk: &diskUsage{}, archive: capabilitiestest.NewArchive([]string{siteKind.Name()}, capabilities.ItemSite),
 		now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
 	te.m.now = te.clock
 	var st store.Reader
@@ -217,7 +230,7 @@ func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 		pools = modulestest.StandIn("storage", capabilities.Storage.Provide(storage))
 	}
 	te.Env = modulestest.New(t, modulestest.Options{Machine: machine},
-		pools, modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
+		pools, modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans), capabilities.Usage.Provide(te.disk)),
 		modulestest.StandIn("cluster", capabilities.Servers.Provide(te.cluster)), web, dbs, te.m)
 	st = te.Store
 	// The reconcile queue runs as in the panel, for what is reconciled
@@ -237,6 +250,32 @@ func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 	}
 	t.Cleanup(func() { _ = te.m.Stop(context.Background()) })
 	return te
+}
+
+// diskUsage measures the space accounts' files take, as the hosting
+// module does, at what the tests set.
+type diskUsage struct {
+	mu   sync.Mutex
+	used map[store.ID]int64
+}
+
+func (d *diskUsage) set(acct store.ID, used int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.used == nil {
+		d.used = map[store.ID]int64{}
+	}
+	d.used[acct] = used
+}
+
+func (d *diskUsage) Meters() []capabilities.UsageMeter {
+	return []capabilities.UsageMeter{{Name: diskMeter, Title: "Disk space", Unit: capabilities.UsageBytes}}
+}
+
+func (d *diskUsage) Usage(_ context.Context, _ store.Reader, acct store.ID) ([]capabilities.UsageMeasurement, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return []capabilities.UsageMeasurement{{Meter: diskMeter, Value: d.used[acct], At: time.Now()}}, nil
 }
 
 // newMachine is a simulated server.

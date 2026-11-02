@@ -3,6 +3,8 @@ package backups
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -390,8 +393,14 @@ func (m *Module) runArchive(ctx context.Context, job *jobs.Job, raw json.RawMess
 	}
 	r.Progress(3, 4, "Packing the archive")
 	name := path.Base(dir)
+	// The manifest and the secrets go first, so an import reads them
+	// without reading through the data.
+	first := []string{capabilities.ManifestFile}
+	if s := ex.Manifest.Secrets; s != nil {
+		first = append(first, s.File())
+	}
 	if _, err := agent.CreateArchive.Call(ctx, svc.Agent, agent.CreateArchiveInput{
-		Root: ArchivesDir, Source: name, Dest: path.Base(archiveFile(arc.ID)), Format: system.FormatTarZst, Mode: 0o600,
+		Root: ArchivesDir, Source: name, Dest: path.Base(archiveFile(arc.ID)), Format: system.FormatTarZst, Mode: 0o600, First: first,
 	}, agent.CallOptions{Owner: arc.ID}); err != nil {
 		return nil, err
 	}
@@ -466,18 +475,127 @@ type ImportRequest struct {
 	Domains map[string]string `json:"domains,omitempty" doc:"Domains of the archive to import under other names, such as example.com to example.net"`
 }
 
-// importPlan is an archive unpacked and planned for an import.
+// importPlan is an archive planned for an import: read without unpacking
+// anything, which the import's job does once its change set is submitted.
 type importPlan struct {
+	// Dir is where the job unpacks the archive, in a directory of the
+	// import's own in the backups' work, which nobody but root reaches.
 	Dir      string
+	Size     int64
 	Manifest capabilities.ArchiveManifest
-	Request  changeset.Request
-	Steps    []agent.Step
-	Skipped  []capabilities.SkippedItem
+	// ManifestSum and SecretsSum are the SHA-256 of the manifest and the
+	// secrets file planned with, which the job checks the unpacked ones
+	// against, since the file the archive came from may change meanwhile.
+	ManifestSum string
+	SecretsSum  string
+	// Bytes and Entries are what the archive unpacks to as its manifest
+	// says, and all the job lets it unpack to.
+	Bytes   int64
+	Entries int
+	Request changeset.Request
+	Steps   []agent.Step
+	Skipped []capabilities.SkippedItem
 }
 
-// planImport unpacks an archive next to the backups' work, checks it and
-// asks each module to turn the items it takes into changes in the
-// account, and steps that put their data in place once they apply.
+// maxArchiveMeta bounds an archive's manifest and its secrets file.
+const maxArchiveMeta = 64 << 20
+
+// diskMeter is the hosting module's meter of the space an account's files
+// take, whose limit an import into the account is held to.
+const diskMeter = "hosting.disk"
+
+// importRoom is how much an import may take: what the filesystem of the
+// backups' work has to spare beyond what the server keeps free, which
+// holds the archive's copy and what it unpacks to, and what the account's
+// plan leaves of its disk space, when the plan limits it.
+type importRoom struct {
+	Server int64
+	Plan   int64
+	ByPlan bool
+}
+
+// most is the most an archive may unpack to.
+func (r importRoom) most() int64 {
+	if r.ByPlan {
+		return max(min(r.Server, r.Plan), 1)
+	}
+	return max(r.Server, 1)
+}
+
+// check refuses an archive that unpacks to bytes, whose copy is size.
+func (r importRoom) check(bytes, size int64) error {
+	if r.ByPlan && bytes > r.Plan {
+		return ErrImportTooBig.New("size", sizeText(bytes), "room", sizeText(r.Plan), "limit", "plan")
+	}
+	if bytes > r.Server-size {
+		return ErrImportTooBig.New("size", sizeText(bytes), "room", sizeText(max(r.Server-size, 0)), "limit", "server")
+	}
+	return nil
+}
+
+// roomForImport measures the room an import into scope has.
+func roomForImport(ctx context.Context, svc *modules.Services, scope store.Scope) (importRoom, error) {
+	room := importRoom{Server: system.DefaultArchiveMaxBytes}
+	if m, err := agent.GetMetrics.Call(ctx, svc.Agent, agent.MetricsInput{}, agent.CallOptions{}); err == nil {
+		var fs *system.FSUsage
+		for i, f := range m.System.Filesystems {
+			if (f.Mount == "/" || underAny(ArchivesDir, []string{f.Mount})) && (fs == nil || len(f.Mount) > len(fs.Mount)) {
+				fs = &m.System.Filesystems[i]
+			}
+		}
+		if fs != nil {
+			room.Server = max(fs.FreeBytes-agent.KeptFree(fs.SizeBytes), 0)
+		}
+	}
+	if scope.Level != store.ScopeAccount {
+		return room, nil
+	}
+	plans, err := capabilities.Plans.Get(svc.Capabilities)
+	if err != nil {
+		return room, nil
+	}
+	p, has, err := plans.Plan(ctx, svc.Store, scope.ID)
+	if err != nil {
+		return room, err
+	}
+	limit, ok := p.Limits[diskMeter]
+	if !has || !ok {
+		return room, nil
+	}
+	used, err := usageOf(ctx, svc, scope.ID, diskMeter)
+	if err != nil {
+		return room, err
+	}
+	room.Plan, room.ByPlan = max(limit-used, 0), true
+	return room, nil
+}
+
+// usageOf is an account's usage on a meter, as the module that measures
+// it last did, and 0 when no module that is on measures it.
+func usageOf(ctx context.Context, svc *modules.Services, acct store.ID, meter string) (int64, error) {
+	for _, u := range capabilities.Usage.All(svc.Capabilities) {
+		if !slices.ContainsFunc(u.Impl.Meters(), func(m capabilities.UsageMeter) bool { return m.Name == meter }) {
+			continue
+		}
+		got, err := u.Impl.Usage(ctx, svc.Store, acct)
+		if err != nil {
+			return 0, err
+		}
+		for _, x := range got {
+			if x.Meter == meter {
+				return x.Value, nil
+			}
+		}
+	}
+	return 0, nil
+}
+
+// planImport reads an archive's manifest and secrets out of it, checks
+// them, and asks each module to turn the items it takes into changes in
+// the account, and steps that put their data in place once the job has
+// unpacked it and the changes have applied. It writes nothing: what the
+// archive unpacks to is only unpacked by the job, and only as much as its
+// manifest says, within the room the import has.
 func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope store.Scope, req ImportRequest) (*importPlan, error) {
 	format := system.FormatOf(req.Path)
 	if checkPlainPath(req.Path) != nil || !underAny(req.Path, restoreRoots) || format == "" || format == system.FormatZip {
@@ -492,68 +610,77 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 			return nil, ErrBadArchive.New("reason", "an account's archive is imported from its own directory")
 		}
 	}
-	work := ArchivesDir + "/import-" + idPart(store.NewID("bkimp"))
-	staged := work + "/archive" + archiveExt(format)
-	if _, err := agent.Execute(ctx, svc.Agent, []agent.Step{
-		agent.EnsureDir.Step(agent.EnsureDirInput{Path: work + "/unpacked", Mode: 0o700, Parents: true}),
-	}, agent.CallOptions{}, nil); err != nil {
+	room, err := roomForImport(ctx, svc, scope)
+	if err != nil {
 		return nil, err
 	}
-	plan := &importPlan{Dir: work + "/unpacked"}
-	fail := func(err error) (*importPlan, error) {
-		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: work, Recursive: true}, agent.CallOptions{})
+	read := func(name string) ([]byte, int64, error) {
+		out, err := ReadArchive.Call(ctx, svc.Agent, ReadArchiveInput{
+			Path: req.Path, Format: format, Names: []string{name}, MaxRead: maxArchiveMeta,
+			MaxBytes: room.most(), MaxEntries: system.DefaultArchiveMaxEntries,
+		}, agent.CallOptions{})
+		switch {
+		case err != nil:
+			return nil, 0, ErrBadArchive.New("reason", i18n.From(err).Message)
+		case out.TooBig:
+			limit := "server"
+			if room.ByPlan && room.Plan < room.Server {
+				limit = "plan"
+			}
+			return nil, 0, ErrImportTooBig.New("size", "more than "+sizeText(room.most()), "room", sizeText(room.most()), "limit", limit)
+		}
+		raw, ok := out.Files[name]
+		if !ok {
+			return nil, 0, ErrBadArchive.New("reason", "it has no "+name+" at its top")
+		}
+		return raw, out.Size, nil
+	}
+	raw, size, err := read(capabilities.ManifestFile)
+	if err != nil {
 		return nil, err
 	}
-	streamer, ok := svc.Agent.(agent.Streamer)
-	if !ok {
-		return fail(errors.New("the agent can't move files here"))
-	}
-	pr, pw := io.Pipe()
-	go func() { pw.CloseWithError(streamer.Download(ctx, req.Path, pw)) }()
-	err := streamer.Upload(ctx, agent.UploadInput{Path: staged, Mode: 0o600}, pr)
-	pr.CloseWithError(err)
-	if err != nil {
-		return fail(ErrBadArchive.New("reason", i18n.From(err).Message))
-	}
-	if _, err := agent.ExtractArchive.Call(ctx, svc.Agent, agent.ExtractArchiveInput{
-		Root: work, Archive: path.Base(staged), Dest: "unpacked", Format: format, Merge: true,
-	}, agent.CallOptions{}); err != nil {
-		return fail(ErrBadArchive.New("reason", i18n.From(err).Message))
-	}
-	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: plan.Dir + "/" + capabilities.ManifestFile, MaxBytes: 64 << 20}, agent.CallOptions{})
-	if err != nil {
-		return fail(ErrBadArchive.New("reason", "it has no manifest.json at its top"))
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw.Content))
+	plan := &importPlan{Dir: ArchivesDir + "/import-" + idPart(store.NewID("bkimp")) + "/unpacked", Size: size, ManifestSum: sha256Hex(raw)}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&plan.Manifest); err != nil {
-		return fail(ErrBadArchive.New("reason", "its manifest can't be read: "+err.Error()))
+		return nil, ErrBadArchive.New("reason", "its manifest can't be read: "+err.Error())
 	}
 	if err := plan.Manifest.Validate(); err != nil {
-		return fail(ErrBadArchive.New("reason", err.Error()))
+		return nil, ErrBadArchive.New("reason", err.Error())
 	}
-	var names []string
+	plan.Bytes, plan.Entries = int64(len(raw)), 1
+	var secretsRaw []byte
+	if s := plan.Manifest.Secrets; s != nil {
+		if secretsRaw, _, err = read(s.File()); err != nil {
+			return nil, err
+		}
+		plan.SecretsSum = sha256Hex(secretsRaw)
+		plan.Bytes, plan.Entries = plan.Bytes+int64(len(secretsRaw)), plan.Entries+1
+	}
+	dirs := map[string]bool{}
 	for _, c := range plan.Manifest.Contents {
-		names = append(names, c.Path)
-	}
-	if len(names) > 0 {
-		sums, err := HashFiles.Call(ctx, svc.Agent, HashInput{Dir: plan.Dir, Names: names}, agent.CallOptions{})
-		if err != nil {
-			return fail(ErrBadArchive.New("reason", "a file its manifest lists is missing: "+i18n.From(err).Message))
+		if c.Size < 0 || c.Size > system.DefaultArchiveMaxBytes {
+			return nil, ErrBadArchive.New("reason", c.Path+" has a size no file has")
 		}
-		for i, c := range plan.Manifest.Contents {
-			if sums.Files[i].SHA256 != c.SHA256 || sums.Files[i].Size != c.Size {
-				return fail(ErrBadArchive.New("reason", c.Path+" isn't the file its manifest describes"))
-			}
+		plan.Bytes += c.Size
+		plan.Entries++
+		for d := path.Dir(c.Path); d != "." && !dirs[d]; d = path.Dir(d) {
+			dirs[d] = true
 		}
 	}
-	secretsList, err := m.importSecrets(ctx, svc, plan, req.Identity)
+	// Directories are entries too, and archives may hold one for their
+	// top and a header or two of their own.
+	plan.Entries += len(dirs) + 8
+	if err := room.check(plan.Bytes, plan.Size); err != nil {
+		return nil, err
+	}
+	secretsList, err := m.importSecrets(ctx, svc, &plan.Manifest, secretsRaw, req.Identity)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	data, err := plan.Manifest.ImportData(plan.Dir)
 	if err != nil {
-		return fail(ErrBadArchive.New("reason", err.Error()))
+		return nil, ErrBadArchive.New("reason", err.Error())
 	}
 	resources := map[store.ID]capabilities.ArchivedResource{}
 	for _, r := range plan.Manifest.Resources {
@@ -590,7 +717,7 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 				Secrets: secretsList, IDs: ids, Domains: req.Domains,
 			})
 			if err != nil {
-				return fail(err)
+				return nil, err
 			}
 			plan.Request.Changes = append(plan.Request.Changes, out.Changes...)
 			plan.Steps = append(plan.Steps, out.Steps...)
@@ -607,9 +734,28 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 		}
 	}
 	if len(plan.Request.Changes) == 0 {
-		return fail(ErrBadArchive.New("reason", "nothing in it can be imported here"))
+		return nil, ErrBadArchive.New("reason", "nothing in it can be imported here")
 	}
 	return plan, nil
+}
+
+// sha256Hex is the SHA-256 of b, in hex.
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// sizeText writes a size for people, such as 1.5 GiB.
+func sizeText(n int64) string {
+	if n < 1024 {
+		return strconv.FormatInt(n, 10) + " bytes"
+	}
+	v, unit := float64(n)/1024, 0
+	for v >= 1024 && unit < 4 {
+		v /= 1024
+		unit++
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0") + " " + []string{"KiB", "MiB", "GiB", "TiB", "PiB"}[unit]
 }
 
 // archiveExt is the extension of an archive of a format.
@@ -623,20 +769,16 @@ func archiveExt(f system.ArchiveFormat) string {
 	return ".tar"
 }
 
-// importSecrets reads an archive's secrets: in plain text, or opened with
-// the backup key or the identity given.
-func (m *Module) importSecrets(ctx context.Context, svc *modules.Services, plan *importPlan, identity string) ([]capabilities.ArchiveSecret, error) {
-	s := plan.Manifest.Secrets
+// importSecrets reads an archive's secrets file, raw: in plain text, or
+// opened with the backup key or the identity given.
+func (m *Module) importSecrets(ctx context.Context, svc *modules.Services, manifest *capabilities.ArchiveManifest, raw []byte, identity string) ([]capabilities.ArchiveSecret, error) {
+	s := manifest.Secrets
 	if s == nil {
 		return nil, nil
 	}
-	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: plan.Dir + "/" + s.File(), MaxBytes: 64 << 20}, agent.CallOptions{})
-	if err != nil {
-		return nil, ErrBadArchive.New("reason", "its secrets file is missing")
-	}
 	var file capabilities.ArchiveSecretsFile
 	if s.Encryption == capabilities.SecretsNone {
-		if err := json.Unmarshal(raw.Content, &file); err != nil {
+		if err := json.Unmarshal(raw, &file); err != nil {
 			return nil, ErrBadArchive.New("reason", "its secrets can't be read")
 		}
 	} else {
@@ -661,25 +803,49 @@ func (m *Module) importSecrets(ctx context.Context, svc *modules.Services, plan 
 		if len(ids) == 0 {
 			return nil, ErrSecrets.New("reason", "no key was given to open them")
 		}
-		if file, err = decryptSecrets(raw.Content, ids...); err != nil {
+		var err error
+		if file, err = decryptSecrets(raw, ids...); err != nil {
 			return nil, err
 		}
 	}
-	if err := plan.Manifest.ValidateSecrets(file); err != nil {
+	if err := manifest.ValidateSecrets(file); err != nil {
 		return nil, ErrBadArchive.New("reason", err.Error())
 	}
 	return file.Secrets, nil
 }
 
-// importArgs are what an import job does once its change set applied.
+// importArgs are what an import's job unpacks and does once its change
+// set applied.
 type importArgs struct {
-	ChangeSet store.ID     `json:"changeSet"`
-	Dir       string       `json:"dir"`
-	Steps     []agent.Step `json:"steps"`
+	ChangeSet store.ID `json:"changeSet"`
+	// Source is the archive's file, which the job copies before it
+	// unpacks it, Size its size when it was planned, and Format its
+	// format.
+	Source string               `json:"source"`
+	Size   int64                `json:"size"`
+	Format system.ArchiveFormat `json:"format"`
+	// Dir is where the archive is unpacked.
+	Dir         string       `json:"dir"`
+	ManifestSum string       `json:"manifestSum"`
+	SecretsSum  string       `json:"secretsSum,omitempty"`
+	Bytes       int64        `json:"bytes"`
+	Entries     int          `json:"entries"`
+	Steps       []agent.Step `json:"steps"`
 }
 
-// runImport waits for an import's change set to apply, then puts the
-// imported items' data in place, and removes the unpacked archive.
+// importArgsOf are what an import's job needs of its plan.
+func importArgsOf(plan *importPlan, source string, cs store.ID) importArgs {
+	return importArgs{
+		ChangeSet: cs, Source: source, Size: plan.Size, Format: system.FormatOf(source), Dir: plan.Dir,
+		ManifestSum: plan.ManifestSum, SecretsSum: plan.SecretsSum, Bytes: plan.Bytes, Entries: plan.Entries, Steps: plan.Steps,
+	}
+}
+
+// runImport copies an import's archive into its directory, unpacks it no
+// further than its manifest says and checks it is the archive that was
+// planned, then waits for the import's change set to apply and puts the
+// imported items' data in place. An archive that turns out not to be what
+// was planned leaves nothing behind: its change set is undone.
 func (m *Module) runImport(ctx context.Context, job *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
 	var args importArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
@@ -690,10 +856,20 @@ func (m *Module) runImport(ctx context.Context, job *jobs.Job, raw json.RawMessa
 		return nil, errors.New("the backups module isn't started")
 	}
 	work := path.Dir(args.Dir)
+	if path.Base(args.Dir) != "unpacked" || path.Dir(work) != ArchivesDir || !strings.HasPrefix(path.Base(work), "import-") {
+		return nil, fmt.Errorf("an import unpacks into a directory of its own under %s, not %s", ArchivesDir, args.Dir)
+	}
 	defer func() {
 		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: work, Recursive: true}, agent.CallOptions{})
 	}()
-	r.Progress(0, 2, "Waiting for the imported resources to be made")
+	r.Progress(0, 4, "Unpacking the archive")
+	if err := m.unpackImport(ctx, svc, job.Scope, args); err != nil {
+		if !errors.Is(err, context.Canceled) {
+			m.undoImport(ctx, svc, args.ChangeSet, "undo-"+string(job.ID))
+		}
+		return nil, err
+	}
+	r.Progress(1, 4, "Waiting for the imported resources to be made")
 	cs, err := waitChangeSet(ctx, svc, args.ChangeSet)
 	if err != nil {
 		return nil, err
@@ -701,14 +877,110 @@ func (m *Module) runImport(ctx context.Context, job *jobs.Job, raw json.RawMessa
 	if cs.State != changeset.StateApplied {
 		return nil, ErrBadArchive.New("reason", "the change that makes its resources ended "+string(cs.State))
 	}
-	r.Progress(1, 2, "Putting the imported data in place")
+	r.Progress(2, 4, "Putting the imported data in place")
 	if _, err := agent.Execute(ctx, svc.Agent, args.Steps, agent.CallOptions{}, func(i int, s agent.Step) {
 		r.Log(slog.LevelInfo, firstNonEmpty(s.Title, s.Op))
 	}); err != nil {
 		return nil, err
 	}
-	r.Progress(2, 2, "The archive is imported")
+	r.Progress(4, 4, "The archive is imported")
 	return map[string]int{"steps": len(args.Steps)}, nil
+}
+
+// unpackImport copies an import's archive into the import's directory and
+// unpacks it there, within the room the import has and no further than
+// its manifest says, and checks that what it unpacked to is what was
+// planned: the same manifest and secrets, and every file the manifest
+// lists, as it describes it.
+func (m *Module) unpackImport(ctx context.Context, svc *modules.Services, scope store.Scope, args importArgs) error {
+	room, err := roomForImport(ctx, svc, scope)
+	if err != nil {
+		return err
+	}
+	// The account's own use has grown by what it has already imported
+	// meanwhile, so only the server's room is measured again.
+	room.ByPlan = false
+	if err := room.check(args.Bytes, args.Size); err != nil {
+		return err
+	}
+	work := path.Dir(args.Dir)
+	staged := work + "/archive" + archiveExt(args.Format)
+	if _, err := agent.Execute(ctx, svc.Agent, []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: args.Dir, Mode: 0o700, Parents: true}),
+	}, agent.CallOptions{}, nil); err != nil {
+		return err
+	}
+	streamer, ok := svc.Agent.(agent.Streamer)
+	if !ok {
+		return errors.New("the agent can't move files here")
+	}
+	// The copy stops a byte past the size planned, so an archive that grew
+	// meanwhile is found out without copying all of it.
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(streamer.Download(ctx, args.Source, pw)) }()
+	counted := &countingReader{r: io.LimitReader(pr, args.Size+1)}
+	err = streamer.Upload(ctx, agent.UploadInput{Path: staged, Mode: 0o600}, counted)
+	pr.CloseWithError(errors.New("the copy ended"))
+	if err != nil {
+		return ErrBadArchive.New("reason", i18n.From(err).Message)
+	}
+	if counted.n != args.Size {
+		return ErrBadArchive.New("reason", "it changed since the import was planned")
+	}
+	if _, err := agent.ExtractArchive.Call(ctx, svc.Agent, agent.ExtractArchiveInput{
+		Root: work, Archive: path.Base(staged), Dest: path.Base(args.Dir), Format: args.Format, Merge: true,
+		MaxBytes: args.Bytes, MaxEntries: args.Entries,
+	}, agent.CallOptions{}); err != nil {
+		return ErrBadArchive.New("reason", i18n.From(err).Message)
+	}
+	if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: staged}, agent.CallOptions{}); err != nil {
+		return err
+	}
+	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: args.Dir + "/" + capabilities.ManifestFile, MaxBytes: maxArchiveMeta}, agent.CallOptions{})
+	if err != nil || sha256Hex(raw.Content) != args.ManifestSum {
+		return ErrBadArchive.New("reason", "its manifest changed since the import was planned")
+	}
+	var manifest capabilities.ArchiveManifest
+	if err := json.Unmarshal(raw.Content, &manifest); err != nil {
+		return ErrBadArchive.New("reason", "its manifest can't be read: "+err.Error())
+	}
+	if s := manifest.Secrets; s != nil {
+		got, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: args.Dir + "/" + s.File(), MaxBytes: maxArchiveMeta}, agent.CallOptions{})
+		if err != nil || sha256Hex(got.Content) != args.SecretsSum {
+			return ErrBadArchive.New("reason", "its secrets changed since the import was planned")
+		}
+	}
+	var names []string
+	for _, c := range manifest.Contents {
+		names = append(names, c.Path)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sums, err := HashFiles.Call(ctx, svc.Agent, HashInput{Dir: args.Dir, Names: names}, agent.CallOptions{})
+	if err != nil {
+		return ErrBadArchive.New("reason", "a file its manifest lists is missing: "+i18n.From(err).Message)
+	}
+	for i, c := range manifest.Contents {
+		if sums.Files[i].SHA256 != c.SHA256 || sums.Files[i].Size != c.Size {
+			return ErrBadArchive.New("reason", c.Path+" isn't the file its manifest describes")
+		}
+	}
+	return nil
+}
+
+// undoImport undoes the change set of an import whose archive turned out
+// not to be the one planned, once it has applied, so the resources it
+// made without their data go again.
+func (m *Module) undoImport(ctx context.Context, svc *modules.Services, id store.ID, key string) {
+	ctx = context.WithoutCancel(ctx)
+	cs, err := waitChangeSet(ctx, svc, id)
+	if err == nil && (cs.State == changeset.StateApplied || cs.State == changeset.StateFailed) {
+		_, err = svc.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: systemActor(), ChangeSet: id, IdempotencyKey: key})
+	}
+	if err != nil && svc.Log != nil {
+		svc.Log.Warn("undoing an import whose archive isn't the one planned", "changeSet", id, "error", err)
+	}
 }
 
 // waitChangeSet waits for a change set's job to end.

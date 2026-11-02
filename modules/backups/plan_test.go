@@ -3,7 +3,9 @@ package backups
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -173,6 +175,33 @@ func TestBackingAnAccountUpNow(t *testing.T) {
 	rec := te.runOf(t, jobs[0])
 	if rec.Outcome != OutcomeSucceeded || !slices.Equal(rec.Scopes, []store.Scope{scope}) {
 		t.Errorf("the backup = %+v", rec)
+	}
+
+	// A daily plan lets the account's people ask for one backup a day,
+	// counting the one just made, while the server's admins aren't held
+	// to it.
+	te.plans.Put(scope.ID, capabilities.AccountPlan{ID: "plan_basic", Name: "Basic", Backups: capabilities.PlanBackups{Frequency: capabilities.BackupDaily, KeepDaily: 7}})
+	te.advance(time.Hour)
+	_, err = te.m.backUpAccount(ctx, te.Services, scope, false)
+	if e := i18n.From(err); !ErrTooSoon.Is(err) || e.Params["next"] != rec.Started.Add(24*time.Hour).UTC().Format(whenFormat) {
+		t.Errorf("a second backup the same day: %v", err)
+	}
+	if _, err := te.m.backUpAccount(ctx, te.Services, scope, true); !ErrTooSoon.Is(err) {
+		t.Errorf("checking a second backup the same day: %v", err)
+	}
+	if jobs, err := te.m.backUpAccount(auth.WithActor(ctx, te.Admin), te.Services, scope, true); err != nil || len(jobs) != 0 {
+		t.Errorf("an admin checking a backup of the account = %v, %v", jobs, err)
+	}
+	te.advance(23 * time.Hour)
+	jobs, err = te.m.backUpAccount(ctx, te.Services, scope, false)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("a backup the next day = %v, %v", jobs, err)
+	}
+	te.runOf(t, jobs[0])
+	te.plans.Put(scope.ID, capabilities.AccountPlan{ID: "plan_pro", Name: "Pro", Backups: capabilities.PlanBackups{Frequency: capabilities.BackupHourly, KeepHourly: 24}})
+	te.advance(61 * time.Minute)
+	if jobs, err := te.m.backUpAccount(ctx, te.Services, scope, false); err != nil || len(jobs) != 1 {
+		t.Errorf("an hourly plan's backup an hour later = %v, %v", jobs, err)
 	}
 
 	te.plans.Put(scope.ID, capabilities.AccountPlan{ID: "plan_free", Name: "Free", Backups: capabilities.PlanBackups{Frequency: capabilities.BackupNone}})
