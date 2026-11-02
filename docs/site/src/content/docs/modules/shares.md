@@ -5,7 +5,7 @@ description: "SMB, NFS and WebDAV shares, share users, permissions, Time Machine
 
 The shares module shares folders with the computers, phones and TVs on your network. A share is reached over SMB, which Windows, macOS, Linux, Android and iOS all speak, over NFS for Linux and other Unix machines, and over WebDAV through the edge, with HTTPS, from anywhere you let in. Each share keeps its data in a volume of its own in a storage pool, so it has its own quota and snapshots.
 
-The module needs the storage module, and a pool to keep shares in. Its software is installed the first time a share needs it: Samba, with Avahi and wsdd, which announce the server to Macs and to Windows, for the first share reached over SMB; the kernel's NFS server for the first reached over NFS; and Apache, which serves WebDAV, for the first reached over WebDAV. Each stops while no share uses it.
+The module needs the storage module, and a pool to keep shares in. Its software is installed the first time a share needs it: Samba, with Avahi and wsdd, which announce the server to Macs and to Windows, for the first share reached over SMB; the kernel's NFS server for the first reached over NFS; and Apache, which serves WebDAV, for the first reached over WebDAV. Each stops while no share uses it, except an Avahi that was installed before, announces services of its own, or another module uses: that one keeps running.
 
 ## Adding a share
 
@@ -41,6 +41,10 @@ Both are on unless you turn them off under **Settings → Shares**, as you might
 
 Share users are the people who sign in to shares, each with a name and password of their own. They aren't people who sign in to the panel, and they can't sign in to the server any other way. **Shares → Share users** adds them, sets new passwords, changes their groups, and turns them off without removing them. Names are up to 17 lowercase letters, digits, dots, dashes and underscores, starting with a letter. Passwords are at least 8 characters and at most 72 bytes, on one line: the WebDAV server reads no more than 72 bytes of a password, which is 72 letters without accents and fewer with them. A password outside those is refused in the preview, whether it comes from the screens, the API, the command line or the assistant, before anything is made. Samba and the WebDAV server take a new password once the change is applied.
 
+Guessing a share user's password is slowed down by lockouts, as signing in to the panel is. A share user who gives 10 wrong passwords within 15 minutes is locked out for 15 minutes, wherever the guesses come from; both numbers are in the module's settings. Samba counts the wrong passwords given over SMB and locks the user out of SMB, and Racksail counts those the WebDAV server logs and locks the user out of WebDAV, each by itself. Lockouts go by share user rather than by address, since every WebDAV client reaches the WebDAV server through the edge, and programs on the server reach Samba from the server itself.
+
+**Shares → Share users** says until when someone is locked out of WebDAV, with **Let them sign in again** beside them to end the lockout at once. Samba doesn't say whom it locked out, so **Let them sign in again** is also in each share user's menu, and ends both lockouts.
+
 Share groups give access to people together, such as `family` or `accounts`. Give a group access to a share and every member has it; add someone to the group later and they get it too.
 
 A share user belongs to the server or to an account, like the shares they reach, and a share only lets in share users and groups of its own owner.
@@ -51,9 +55,13 @@ Files people make over SMB belong to them and to the shares' group, so everyone 
 
 Each share user or group with access to a share may **read**, or **read and change** files. Nobody else gets in.
 
-- **Guests** come in without a share user, over SMB and WebDAV: they may read, or read and change files over SMB. It suits a folder of installers or a drop box for scans. Over WebDAV guests only ever read, since the edge can make the share reachable from anywhere.
+- **Guests** come in without a share user, over SMB and WebDAV: they may read, or read and change files over SMB. It suits a folder of installers or a drop box for scans. Over WebDAV guests only ever read, since the edge can make the share reachable from anywhere. When guests may only read, the share users and groups who may read and change files still change them once they sign in, so a family's photos can be open to everyone to look at while only some add to them.
 - **Read-only** shares can't be changed over the network by anyone, whatever their access.
 - **Hidden** shares are left out of the list of shares a computer shows when it opens the server, but still open by their name.
+
+## Suspended accounts
+
+When the hosting module suspends or terminates an account, nobody reaches the account's shares and its share users can't sign in, over SMB or WebDAV, until the account is unsuspended or reinstated. Connections open to the shares are closed, and Macs no longer list its Time Machine shares. The shares list marks the account's shares **Suspended**, and each share's page says why nobody reaches it. Their data, settings and share users are kept as they are.
 
 ## Time Machine
 
@@ -72,6 +80,8 @@ Files deleted over NFS or WebDAV are deleted at once, and WebDAV doesn't show th
 Turn on **snapshots** and the share is snapshotted every hour, day or week, keeping as many as you choose, 14 unless you say otherwise; older ones are removed as new ones are taken. Snapshots are read-only copies of the whole share as it was, and they take space only for what changed since.
 
 On Windows, right-click a file or folder in the share and choose **Restore previous versions** to open, copy or restore it as it was in any snapshot. **Take a snapshot** on the share's page takes one now, such as before reorganizing a folder, and the page lists the snapshots there are. When a scheduled snapshot can't be taken, the share's page says why, and it's tried again an hour later.
+
+Turning snapshots off stops taking them, but keeps those already taken, which still take space and still show among previous versions. The share's page lists them with **Remove** beside each, and **Remove all** once there are several; you type the snapshot's name, or the share's, before they go. Removed snapshots free their space and can't be brought back.
 
 Snapshots need a pool that takes them: a Btrfs or ZFS pool, or an mdadm array formatted with Btrfs. On Btrfs a share's snapshots are kept beside it, out of its quota; on ZFS the share is a dataset of its own, whose snapshots the storage module takes, and they also show among the volume's snapshots on the storage screen. A share a migration took in place keeps its files in a folder rather than a volume of its own, so it takes none, and a share on a pool that is read-only takes none until the pool is made writable.
 
@@ -126,10 +136,12 @@ Under **Settings → Shares**:
 | WebDAV host name | The host name WebDAV shares are served at; a name under the server's own when left empty |
 | Announce to Macs | Whether Avahi announces the server and its Time Machine shares over Bonjour; on unless turned off |
 | Announce to Windows | Whether wsdd announces the server with WS-Discovery; on unless turned off |
+| Wrong passwords before a lockout | How many wrong passwords a share user may give within the lockout's minutes before they are locked out of SMB and WebDAV, from 3 to 100; 10 unless changed |
+| Lockout minutes | How long a lockout lasts, and how long a wrong password counts towards one, from 1 to 1440 minutes; 15 unless changed |
 
 ## Health, metrics and events
 
-The module's health checks say whether Samba, the NFS server and the WebDAV server's socket are up while shares use them, whether Avahi and wsdd are while they announce the server, and which shares failed. Its metrics give what each share takes, its quota, its snapshots and what its recycle bin holds, the number of share users, and whether each service is up. It sends events when a snapshot is taken or fails, when a recycle bin is cleaned and when a share reaches its quota.
+The module's health checks say whether Samba, the NFS server and the WebDAV server's socket are up while shares use them, whether Avahi and wsdd are while they announce the server, and which shares failed. Its metrics give what each share takes, its quota, its snapshots and what its recycle bin holds, the number of share users and of those locked out of WebDAV, and whether each service is up. It sends events when a snapshot is taken or fails, when a recycle bin is cleaned, when a share reaches its quota and when a share user is locked out of WebDAV.
 
 ## For add-ons
 
@@ -137,4 +149,4 @@ Add-ons patch Samba's settings through two hook points: `system.samba.global` fo
 
 ## Turning the module off
 
-Turning the module off stops Samba, the NFS server, the WebDAV server, and Avahi and wsdd, which stop announcing the server, and keeps everything; turning it on again starts those its shares use. Removing it uninstalls them, with the configuration Racksail wrote and the Linux users and groups made for share users, and deletes the shares, share users and groups with the shares' data unless you choose to keep them. Kept share users and groups get their Linux users and groups again, and kept shares their files, when the module is added again.
+Turning the module off stops Samba, the NFS server, the WebDAV server and wsdd, and keeps everything. The server is no longer announced to Macs, and Avahi stops too unless it was installed before, announces services of its own, or another module uses it; turning it on again starts those its shares use. Removing it uninstalls them, with the configuration Racksail wrote and the Linux users and groups made for share users, and deletes the shares, share users and groups with the shares' data unless you choose to keep them. Kept share users and groups get their Linux users and groups again, and kept shares their files, when the module is added again.
