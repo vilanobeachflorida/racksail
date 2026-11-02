@@ -56,7 +56,7 @@ var execUserPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}(:[a-zA-Z0-9_.-]{
 
 // Validate implements Input.
 func (in ExecContainerInput) Validate() error {
-	if err := in.Engine.Validate(); err != nil {
+	if err := in.Engine.ValidateNamed(); err != nil {
 		return err
 	}
 	if !system.ValidContainerName(in.Name) {

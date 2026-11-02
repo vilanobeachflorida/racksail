@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net/netip"
 	"path"
@@ -235,10 +236,71 @@ func (m *Machine) engineUp(e system.EngineRef) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// engineSocket checks the way to an engine's socket as the server's
+// backend does before it connects: nothing on it is a link, every
+// directory on it belongs to root or to the engine's own user and nobody
+// else may write in it, and the socket belongs to the engine's user. An
+// account's socket is where its user's systemd made it, and while it isn't
+// there the engine doesn't answer; the server's engines' sockets come and
+// go with their units, which engineUp tells, so only what was put in their
+// place is looked at. Whoever listens runs as the engine's user, root for
+// the server's engines, which is what the kernel would tell the backend.
+// The caller holds m.mu.
+func (m *Machine) engineSocket(e system.EngineRef) error {
+	socket, owner := e.Socket(), e.Owner()
+	var steps []string
+	for dir := path.Dir(socket); dir != "/"; dir = path.Dir(dir) {
+		steps = append([]string{dir}, steps...)
+	}
+	for _, p := range append(steps, socket) {
+		n, ok := m.files[p]
+		switch {
+		case !ok && e.Rootless():
+			return fmt.Errorf("%s: %w", e, system.ErrEngineStopped)
+		case !ok:
+			continue
+		}
+		if err := system.CheckSocketStep(p, n.mode, n.uid, 0, owner, p == socket); err != nil {
+			return fmt.Errorf("%s: %w", e, err)
+		}
+	}
+	return nil
+}
+
+// makeRuntimeDir makes an account's runtime directory as logind does once
+// its user lingers, and the socket its user's systemd listens on there for
+// Podman, unless something is in their place. It reports whether anything
+// was made. The caller holds m.mu.
+func (m *Machine) makeRuntimeDir(u *system.User) bool {
+	socket := system.EngineRef{Runtime: system.RuntimePodman, User: u.Name, UID: u.UID}.Socket()
+	now := m.now()
+	made := false
+	for _, n := range []struct {
+		path string
+		node node
+	}{
+		{"/run/user", node{mode: fs.ModeDir | 0o755}},
+		{path.Dir(path.Dir(socket)), node{mode: fs.ModeDir | 0o700, uid: u.UID, gid: u.GID}},
+		{path.Dir(socket), node{mode: fs.ModeDir | 0o755, uid: u.UID, gid: u.GID}},
+		{socket, node{mode: fs.ModeSocket | 0o660, uid: u.UID, gid: u.GID}},
+	} {
+		if _, ok := m.files[n.path]; ok {
+			continue
+		}
+		made = true
+		n.node.modTime = now
+		m.files[n.path] = &n.node
+	}
+	return made
+}
+
 // engine returns an engine that answers, starting what its restart
 // policies say to once it has started again. The caller holds m.mu.
 func (m *Machine) engine(e system.EngineRef) (*simEngine, error) {
-	if err := e.Validate(); err != nil {
+	if err := e.Reachable(); err != nil {
+		return nil, err
+	}
+	if err := m.engineSocket(e); err != nil {
 		return nil, err
 	}
 	since, up := m.engineUp(e)
@@ -355,6 +417,8 @@ func (s simContainers) Ping(ctx context.Context, e system.EngineRef) (system.Eng
 	if err != nil {
 		return system.EngineInfo{}, err
 	}
+	// What the engine says of itself: an account's runs as its user, the
+	// rootless Podman the backend insists on finding there.
 	info := system.EngineInfo{Runtime: e.Runtime, Rootless: e.Rootless(), Containers: len(eng.Containers), Images: len(eng.Images), StorageDriver: "overlay2", CgroupDriver: "systemd"}
 	switch e.Runtime {
 	case system.RuntimeDocker:
@@ -400,8 +464,9 @@ func (s simContainers) EnableRootless(ctx context.Context, setup system.Rootless
 	if _, ok := m.packages["podman"]; !ok {
 		return false, fmt.Errorf("podman isn't installed: %w", system.ErrNotFound)
 	}
+	made := m.makeRuntimeDir(u)
 	if _, on := m.rootless[setup.User]; on {
-		return false, nil
+		return made, nil
 	}
 	m.rootless[setup.User] = m.now()
 	m.logSystemd(fmt.Sprintf("user@%d.service", u.UID), system.PriorityInfo, "Started podman.socket - Podman API Socket for %s.", setup.User)
@@ -421,6 +486,15 @@ func (s simContainers) DisableRootless(ctx context.Context, user string, purge b
 	if _, on := m.rootless[user]; on {
 		delete(m.rootless, user)
 		changed = true
+	}
+	// With nobody signed in and no lingering, logind removes the user's
+	// runtime directory, its Podman's socket with it.
+	if u, ok := m.users[user]; ok && u.UID >= system.AccountUIDMin && u.UID <= system.AccountUIDMax {
+		dir := path.Dir(path.Dir(system.EngineRef{Runtime: system.RuntimePodman, User: user, UID: u.UID}.Socket()))
+		if _, ok := m.files[dir]; ok {
+			m.removeTree(dir)
+			changed = true
+		}
 	}
 	key := system.EngineRef{Runtime: system.RuntimePodman, User: user}.String()
 	if eng := m.engines[key]; eng != nil {

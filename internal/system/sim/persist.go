@@ -460,5 +460,12 @@ func load(data []byte, opts Options) (*Machine, error) {
 	if m.rootless == nil {
 		m.rootless = map[string]time.Time{}
 	}
+	// Machines saved before accounts' Podman listened in their runtime
+	// directories get them where it runs.
+	for name := range m.rootless {
+		if u, ok := m.users[name]; ok {
+			m.makeRuntimeDir(u)
+		}
+	}
 	return m, nil
 }

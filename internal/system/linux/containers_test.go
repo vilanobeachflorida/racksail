@@ -66,9 +66,9 @@ func engineBackend(t *testing.T, routes map[string]http.HandlerFunc) (*system.Ba
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	c := b.Containers.(*containers)
-	c.dial = func(ctx context.Context, socket string) (net.Conn, error) {
+	c.dial = func(ctx context.Context, e system.EngineRef) (net.Conn, error) {
 		f.mu.Lock()
-		f.sockets = append(f.sockets, socket)
+		f.sockets = append(f.sockets, e.Socket())
 		f.mu.Unlock()
 		var d net.Dialer
 		return d.DialContext(ctx, "tcp", srv.Listener.Addr().String())
@@ -133,7 +133,7 @@ func TestContainersEngineStopped(t *testing.T) {
 	b, _, _, _ := newTestBackend(t, nil)
 	// No engine listens: its socket isn't there, or nothing answers on it.
 	for _, errno := range []syscall.Errno{syscall.ENOENT, syscall.ECONNREFUSED} {
-		b.Containers.(*containers).dial = func(ctx context.Context, socket string) (net.Conn, error) {
+		b.Containers.(*containers).dial = func(ctx context.Context, e system.EngineRef) (net.Conn, error) {
 			return nil, &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", errno)}
 		}
 		if _, err := b.Containers.Ping(context.Background(), dockerRef); !errors.Is(err, system.ErrEngineStopped) {
@@ -591,6 +591,17 @@ func TestRootlessPodman(t *testing.T) {
 	}
 	if _, err := b.Containers.EnableRootless(ctx, system.RootlessSetup{User: "blog", UID: 20001, Slice: "system.slice"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("a rootless engine outside the account's slice: %v", err)
+	}
+	// Root's Podman is the server's own, which a purge would reset; no
+	// other user than an account's has one here either.
+	before := len(runner.argv())
+	for _, user := range []string{"root", "tester"} {
+		if _, err := b.Containers.DisableRootless(ctx, user, true); !errors.Is(err, system.ErrInvalid) {
+			t.Errorf("disabling the rootless Podman of %s: %v", user, err)
+		}
+	}
+	if ran := runner.argv()[before:]; len(ran) != 0 {
+		t.Errorf("ran %v", ran)
 	}
 }
 

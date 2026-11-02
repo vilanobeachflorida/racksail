@@ -116,3 +116,44 @@ func TestExecContainerOverHTTP(t *testing.T) {
 		t.Errorf("a command-less exec: %v", err)
 	}
 }
+
+// Streams reach an account's engine as the operations on engines do: by
+// its user's name, and only an account's. Root, a system user or an ID
+// given with the name would have the agent look for an engine in another
+// user's runtime directory.
+func TestStreamsReachOnlyAccountsEngines(t *testing.T) {
+	ctx := context.Background()
+	m := runningContainer(t)
+	b := m.Backend()
+	if err := b.Users.CreateUser(ctx, system.User{Name: "admin", UID: 1000, Home: "/home/admin", Shell: "/bin/bash"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Users.CreateUser(ctx, system.User{Name: "acme", UID: 20001, Home: system.AccountDir("acme"), Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	local := NewLocal(b, nil)
+	none := func(system.LogLine) error { return nil }
+	for _, e := range []system.EngineRef{
+		{Runtime: system.RuntimePodman, User: "root"},
+		{Runtime: system.RuntimePodman, User: "racksail"},
+		{Runtime: system.RuntimePodman, User: "admin"},
+		{Runtime: system.RuntimePodman, User: "acme", UID: 20001},
+	} {
+		if err := local.FollowContainerLogs(ctx, FollowContainerLogsInput{Engine: e, Name: "web"}, none); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("following a container in %+v: %v", e, err)
+		}
+		s, err := local.ExecContainer(ctx, ExecContainerInput{Engine: e, Name: "web", Command: []string{"sh"}})
+		if s != nil {
+			s.Close()
+		}
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("a shell in %+v: %v", e, err)
+		}
+	}
+	// The account's own engine is reached by its name; its Podman doesn't
+	// run here.
+	err := local.FollowContainerLogs(ctx, FollowContainerLogsInput{Engine: system.EngineRef{Runtime: system.RuntimePodman, User: "acme"}, Name: "web"}, none)
+	if err == nil || errors.Is(err, ErrInvalidInput) {
+		t.Errorf("following a container in the account's engine: %v", err)
+	}
+}

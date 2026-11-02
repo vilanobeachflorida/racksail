@@ -15,10 +15,14 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -44,17 +48,100 @@ const (
 type containers struct {
 	h     *host
 	units *units
-	// dial connects to a socket on the machine; tests answer it themselves.
-	dial func(ctx context.Context, socket string) (net.Conn, error)
+	// dial connects to an engine; tests answer it themselves.
+	dial func(ctx context.Context, e system.EngineRef) (net.Conn, error)
+	// ids are who may own the way to an engine's socket and who must
+	// listen on it: root, and the engine's own user. Tests, which can
+	// make files and listen only as themselves, stand in for both.
+	ids func(e system.EngineRef) (root, owner int)
 }
 
 func newContainers(h *host, u *units) *containers {
-	c := &containers{h: h, units: u}
-	c.dial = func(ctx context.Context, socket string) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", h.path(socket))
-	}
+	c := &containers{h: h, units: u, ids: func(e system.EngineRef) (int, int) { return 0, e.Owner() }}
+	c.dial = c.dialEngine
 	return c
+}
+
+// dialEngine connects to an engine's socket without trusting what an
+// account can change on the way, since the agent runs as root and an
+// account owns its runtime directory, where its Podman listens: the way is
+// opened one directory at a time without following a link, each held to
+// root and the engine's own user (system.CheckSocketStep), the socket is
+// reached through the last of them, and the process listening on it must
+// run as the engine's user, as the kernel tells it, so neither a link nor
+// a socket swapped in meanwhile hands the call to another engine, such as
+// the server's own.
+func (c *containers) dialEngine(ctx context.Context, e system.EngineRef) (net.Conn, error) {
+	root, owner := c.ids(e)
+	socket := e.Socket()
+	dir, name, err := c.socketDir(socket, root, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.close()
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", socketAddress(c.h, dir, name))
+	if err != nil {
+		return nil, err
+	}
+	uid, err := peerUID(conn)
+	if err == nil {
+		err = system.CheckEnginePeer(socket, uid, owner)
+	}
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// socketDir opens the directory an engine's socket is in, from the
+// machine's root and without following a link, checking each directory
+// and then the socket. A step that isn't there means the engine doesn't
+// listen. The caller closes the directory.
+func (c *containers) socketDir(socket string, root, owner int) (*fdDir, string, error) {
+	fd, err := unix.Open(c.h.path("/"), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, "", mapErr("open", "/", err)
+	}
+	where := "/"
+	var st unix.Stat_t
+	for _, part := range strings.Split(strings.Trim(path.Dir(socket), "/"), "/") {
+		next, err := unix.Openat(fd, part, dirFlags, 0)
+		full := path.Join(where, part)
+		if err != nil {
+			if errors.Is(err, unix.ENOENT) {
+				err = fmt.Errorf("%s isn't there: %w", full, system.ErrEngineStopped)
+			} else {
+				err = componentError(fd, part, full, err)
+			}
+			unix.Close(fd)
+			return nil, "", err
+		}
+		unix.Close(fd)
+		fd, where = next, full
+		if err := unix.Fstat(fd, &st); err != nil {
+			unix.Close(fd)
+			return nil, "", mapErr("stat", where, err)
+		}
+		if err := system.CheckSocketStep(where, statMode(&st), int(st.Uid), root, owner, false); err != nil {
+			unix.Close(fd)
+			return nil, "", err
+		}
+	}
+	name := path.Base(socket)
+	if err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		unix.Close(fd)
+		if errors.Is(err, unix.ENOENT) {
+			return nil, "", fmt.Errorf("%s isn't there: %w", socket, system.ErrEngineStopped)
+		}
+		return nil, "", mapErr("stat", socket, err)
+	}
+	if err := system.CheckSocketStep(socket, statMode(&st), int(st.Uid), root, owner, true); err != nil {
+		unix.Close(fd)
+		return nil, "", err
+	}
+	return &fdDir{h: c.h, fd: fd, path: where}, name, nil
 }
 
 // engineError is what an engine answered when it refused a call.
@@ -78,11 +165,10 @@ func (e *engineError) Unwrap() error {
 }
 
 func (c *containers) client(e system.EngineRef, timeout time.Duration) *http.Client {
-	socket := e.Socket()
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return c.dial(ctx, socket) },
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return c.dial(ctx, e) },
 			// One connection per call: engines hijack some of them.
 			DisableKeepAlives: true,
 		},
@@ -110,7 +196,7 @@ func (c *containers) call(ctx context.Context, e system.EngineRef, method, path 
 
 // send sends a request and returns the answer once it is known to be good.
 func (c *containers) send(ctx context.Context, e system.EngineRef, method, path string, q url.Values, body []byte, header http.Header, timeout time.Duration) (*http.Response, error) {
-	if err := e.Validate(); err != nil {
+	if err := e.Reachable(); err != nil {
 		return nil, err
 	}
 	target := "http://engine" + engineAPI + path
@@ -134,7 +220,7 @@ func (c *containers) send(ctx context.Context, e system.EngineRef, method, path 
 	resp, err := c.client(e, timeout).Do(req)
 	if err != nil {
 		var errno syscall.Errno
-		if errors.As(err, &errno) && (errno == syscall.ENOENT || errno == syscall.ECONNREFUSED) {
+		if errors.Is(err, system.ErrEngineStopped) || errors.As(err, &errno) && (errno == syscall.ENOENT || errno == syscall.ECONNREFUSED) {
 			return nil, fmt.Errorf("%s: %w", e, system.ErrEngineStopped)
 		}
 		return nil, fmt.Errorf("%s: %w", e, err)
@@ -173,20 +259,30 @@ func (c *containers) Ping(ctx context.Context, e system.EngineRef) (system.Engin
 		DockerRootDir     string   `json:"DockerRootDir"`
 		CgroupDriver      string   `json:"CgroupDriver"`
 		SecurityOptions   []string `json:"SecurityOptions"`
+		// Rootless is how Podman says it; Docker Engine lists a security
+		// option instead.
+		Rootless bool `json:"Rootless"`
 	}
 	if err := c.call(ctx, e, http.MethodGet, "/info", nil, nil, nil, &info); err != nil {
 		return system.EngineInfo{}, err
 	}
 	out := system.EngineInfo{
 		Runtime: e.Runtime, Version: v.Version, APIVersion: v.APIVersion, Containers: info.Containers, Running: info.ContainersRunning,
-		Images: info.Images, StorageDriver: info.Driver, DataRoot: info.DockerRootDir, CgroupDriver: info.CgroupDriver, Rootless: e.Rootless(),
+		Images: info.Images, StorageDriver: info.Driver, DataRoot: info.DockerRootDir, CgroupDriver: info.CgroupDriver,
+		Rootless: info.Rootless || slices.ContainsFunc(info.SecurityOptions, rootlessOption),
 	}
-	for _, o := range info.SecurityOptions {
-		if strings.Contains(o, "rootless") {
-			out.Rootless = true
-		}
+	// An engine with root's privileges behind an account's socket would make
+	// the account's containers with them.
+	if e.Rootless() && !out.Rootless {
+		return system.EngineInfo{}, fmt.Errorf("%s doesn't run rootless, so it isn't the account's Podman: %w", e, system.ErrInvalid)
 	}
 	return out, nil
+}
+
+// rootlessOption reports whether a security option an engine lists, such
+// as name=seccomp,profile=builtin, says that it runs rootless.
+func rootlessOption(o string) bool {
+	return slices.Contains(strings.Split(o, ","), "name=rootless")
 }
 
 // rootlessDropIn is where the account's slice is given to its user's
@@ -259,8 +355,10 @@ func (c *containers) DisableRootless(ctx context.Context, user string, purge boo
 	if err != nil {
 		return false, err
 	}
+	// Only an account's user has a rootless Podman here: root's would be
+	// the server's own, which a purge would reset.
 	ref := system.EngineRef{Runtime: system.RuntimePodman, User: user, UID: u.UID}
-	if err := ref.Validate(); err != nil {
+	if err := ref.Reachable(); err != nil {
 		return false, err
 	}
 	f := &files{c.h}

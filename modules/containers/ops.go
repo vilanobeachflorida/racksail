@@ -64,30 +64,15 @@ func engineErr(e system.EngineRef, err error) error {
 }
 
 // resolve fills in the user ID of an account's rootless engine, which only
-// the machine knows.
+// the machine knows, as the agent's streams do: only an account's user has
+// an engine reached here.
 func resolve(ctx context.Context, env *agent.Env, e system.EngineRef) (system.EngineRef, error) {
-	if !e.Rootless() {
-		return e, nil
-	}
-	u, err := env.System.Users.LookupUser(ctx, e.User)
-	if err != nil {
-		return e, err
-	}
-	if u.UID < system.AccountUIDMin || u.UID > system.AccountUIDMax {
-		return e, fmt.Errorf("%s isn't an account's user: %w", e.User, system.ErrInvalid)
-	}
-	e.UID = u.UID
-	return e, e.Validate()
+	return system.ResolveEngine(ctx, env.System.Users, e)
 }
 
 // checkEngine validates an engine named in an input; rootless engines get
 // their user ID on the machine.
-func checkEngine(e system.EngineRef) error {
-	if e.UID != 0 {
-		return errors.New("the engine's user ID is looked up on the machine, not given")
-	}
-	return e.Validate()
-}
+func checkEngine(e system.EngineRef) error { return e.ValidateNamed() }
 
 // EnsureEngineInput makes an engine ready to run containers.
 type EnsureEngineInput struct {
@@ -555,8 +540,20 @@ var StopEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 			if err != nil {
 				return agent.Result{}, err
 			}
+			stop := system.Effect{Type: system.EffectService, Action: "stop", Target: engineName(e)}
 			if _, err := env.System.Containers.Ping(ctx, e); err != nil {
-				return agent.Unchanged(), nil
+				if !errors.Is(err, system.ErrInvalid) || in.IfUnused {
+					return agent.Unchanged(), nil
+				}
+				// Something the account put in the place of its Podman's
+				// socket doesn't keep it running: its user's systemd stops
+				// its Podman and containers all the same.
+				if !env.Check {
+					if _, err := env.System.Containers.DisableRootless(ctx, e.User, false); err != nil {
+						return agent.Result{}, err
+					}
+				}
+				return agent.Changed(stop), nil
 			}
 			if in.IfUnused {
 				if used, err := engineUsed(ctx, env.System.Containers, e); err != nil || used {
@@ -567,7 +564,7 @@ var StopEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 			if err != nil {
 				return agent.Result{}, err
 			}
-			effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: engineName(e)})
+			effects = append(effects, stop)
 			if env.Check {
 				return agent.Changed(effects...), nil
 			}
@@ -711,11 +708,13 @@ var RemoveEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 			if _, err := env.System.Users.LookupUser(ctx, in.Engine.User); errors.Is(err, system.ErrNotFound) {
 				return agent.Unchanged(), nil
 			}
+			// Only an account's user has a Podman to remove: root's is the
+			// server's own.
+			e, err := resolve(ctx, env, in.Engine)
+			if err != nil {
+				return agent.Result{}, err
+			}
 			if in.IfUnused {
-				e, err := resolve(ctx, env, in.Engine)
-				if err != nil {
-					return agent.Result{}, err
-				}
 				if _, err := env.System.Containers.Ping(ctx, e); err != nil {
 					// A Podman that doesn't run can't say what it holds.
 					return agent.Unchanged(), nil
@@ -727,7 +726,7 @@ var RemoveEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 			if env.Check {
 				return agent.Changed(effect), nil
 			}
-			changed, err := env.System.Containers.DisableRootless(ctx, in.Engine.User, true)
+			changed, err := env.System.Containers.DisableRootless(ctx, e.User, true)
 			if err != nil || !changed {
 				return agent.Unchanged(), err
 			}

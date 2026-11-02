@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/netip"
 	"path"
 	"regexp"
@@ -145,8 +146,105 @@ func (e EngineRef) Validate() error {
 	return nil
 }
 
+// ValidateNamed checks an engine as a caller names it: an account's engine
+// by its user alone, since only the machine knows the user's ID
+// (ResolveEngine).
+func (e EngineRef) ValidateNamed() error {
+	if e.UID != 0 {
+		return fmt.Errorf("the engine's user ID is looked up on the machine, not given: %w", ErrInvalid)
+	}
+	return e.Validate()
+}
+
+// Reachable checks an engine as a backend reaches it: an account's engine
+// needs its user's ID, which says where its socket is and who must listen
+// on it, and that ID must be an account's, so no engine is looked for in
+// root's runtime directory or another user's.
+func (e EngineRef) Reachable() error {
+	if err := e.Validate(); err != nil {
+		return err
+	}
+	if e.Rootless() && (e.UID < AccountUIDMin || e.UID > AccountUIDMax) {
+		return fmt.Errorf("%s needs its account user's ID: %w", e, ErrInvalid)
+	}
+	return nil
+}
+
+// ResolveEngine fills in the user ID of an account's rootless engine,
+// which callers name by user, from the machine's users. A user who isn't an
+// account's, such as root, has no engine Racksail reaches, and an ID given
+// must be the user's.
+func ResolveEngine(ctx context.Context, users Users, e EngineRef) (EngineRef, error) {
+	if err := e.Validate(); err != nil {
+		return e, err
+	}
+	if !e.Rootless() {
+		return e, nil
+	}
+	u, err := users.LookupUser(ctx, e.User)
+	if err != nil {
+		return e, err
+	}
+	if u.System || u.UID < AccountUIDMin || u.UID > AccountUIDMax {
+		return e, fmt.Errorf("%s isn't an account's user: %w", e.User, ErrInvalid)
+	}
+	if e.UID != 0 && e.UID != u.UID {
+		return e, fmt.Errorf("%s has the user ID %d, not %d: %w", e.User, u.UID, e.UID, ErrInvalid)
+	}
+	e.UID = u.UID
+	return e, e.Reachable()
+}
+
 // Rootless reports whether the engine is an account's rootless Podman.
 func (e EngineRef) Rootless() bool { return e.User != "" }
+
+// Owner is the user ID that owns the engine's socket and runs the process
+// listening on it: root for the server's engines, and the account's user
+// for its own.
+func (e EngineRef) Owner() int {
+	if e.Rootless() {
+		return e.UID
+	}
+	return 0
+}
+
+// CheckSocketStep holds one step of the way to an engine's socket, as a
+// backend finds it without following links, to who may change it, since
+// the agent reaches engines as root: a directory on the way must belong to
+// root or to the engine's own user and be writable by nobody else, who
+// could swap the socket below it, and the socket itself must belong to the
+// engine's user. A link is refused wherever it is. root and owner are the
+// IDs of those two users.
+func CheckSocketStep(p string, mode fs.FileMode, uid, root, owner int, socket bool) error {
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		return fmt.Errorf("%s is a symbolic link, which isn't followed to an engine: %w", p, ErrInvalid)
+	case socket && mode.Type() != fs.ModeSocket:
+		return fmt.Errorf("%s isn't a socket: %w", p, ErrInvalid)
+	case socket && uid != owner:
+		return fmt.Errorf("%s belongs to user %d, not to the engine's user %d: %w", p, uid, owner, ErrInvalid)
+	case socket:
+		return nil
+	case !mode.IsDir():
+		return fmt.Errorf("%s isn't a directory: %w", p, ErrInvalid)
+	case uid != root && uid != owner:
+		return fmt.Errorf("%s belongs to user %d, who could swap the engine's socket: %w", p, uid, ErrInvalid)
+	case mode.Perm()&0o022 != 0:
+		return fmt.Errorf("%s may be written by others, who could swap the engine's socket: %w", p, ErrInvalid)
+	}
+	return nil
+}
+
+// CheckEnginePeer holds the process listening on an engine's socket, as the
+// kernel tells it once connected, to the engine's user, so neither a link
+// nor a socket swapped in after the way was checked hands a call to another
+// engine, such as the server's own.
+func CheckEnginePeer(socket string, uid, owner int) error {
+	if uid != owner {
+		return fmt.Errorf("the process listening on %s runs as user %d, not as the engine's user %d: %w", socket, uid, owner, ErrInvalid)
+	}
+	return nil
+}
 
 // Socket is where the engine's API listens.
 func (e EngineRef) Socket() string {

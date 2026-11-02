@@ -33,7 +33,7 @@ type FollowContainerLogsInput struct {
 
 // Validate implements Input.
 func (in FollowContainerLogsInput) Validate() error {
-	if err := in.Engine.Validate(); err != nil {
+	if err := in.Engine.ValidateNamed(); err != nil {
 		return err
 	}
 	if !system.ValidContainerName(in.Name) {
@@ -55,17 +55,10 @@ type ContainerLogFollower interface {
 }
 
 // engineFor fills in the user ID of an account's rootless engine, which
-// callers name by user.
+// callers name by user, as the operations on engines do: only an account's
+// user has an engine the agent reaches.
 func engineFor(ctx context.Context, env *Env, e system.EngineRef) (system.EngineRef, error) {
-	if !e.Rootless() {
-		return e, nil
-	}
-	u, err := env.System.Users.LookupUser(ctx, e.User)
-	if err != nil {
-		return e, err
-	}
-	e.UID = u.UID
-	return e, e.Validate()
+	return system.ResolveEngine(ctx, env.System.Users, e)
 }
 
 // followLogs validates, runs and audits a follow.

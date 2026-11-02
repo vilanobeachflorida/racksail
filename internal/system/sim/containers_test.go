@@ -1,0 +1,190 @@
+package sim
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"path"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+var acmeEngine = system.EngineRef{Runtime: system.RuntimePodman, User: "acme", UID: 20001}
+
+// accountWithPodman is a machine where the account acme's rootless Podman
+// runs.
+func accountWithPodman(t *testing.T) (*Machine, *system.Backend) {
+	t.Helper()
+	ctx := context.Background()
+	m, b := newMachine(t)
+	if err := b.Users.CreateUser(ctx, system.User{Name: "acme", UID: 20001, Home: system.AccountDir("acme"), Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "podman"}, system.PackageRequest{Name: "docker.io"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Containers.EnableRootless(ctx, system.RootlessSetup{User: "acme", UID: 20001, Slice: system.AccountSlice("acme")}); err != nil {
+		t.Fatal(err)
+	}
+	return m, b
+}
+
+func TestAccountsPodmanListensInItsRuntimeDirectory(t *testing.T) {
+	ctx := context.Background()
+	_, b := accountWithPodman(t)
+	socket := acmeEngine.Socket()
+	for p, want := range map[string]fs.FileMode{
+		path.Dir(path.Dir(socket)): fs.ModeDir | 0o700,
+		path.Dir(socket):           fs.ModeDir | 0o755,
+		socket:                     fs.ModeSocket | 0o660,
+	} {
+		info, err := b.Files.Stat(ctx, p)
+		if err != nil || info.Mode != want || info.UID != 20001 {
+			t.Errorf("%s: %+v, %v", p, info, err)
+		}
+	}
+	info, err := b.Containers.Ping(ctx, acmeEngine)
+	if err != nil || !info.Rootless {
+		t.Fatalf("the account's Podman: %+v, %v", info, err)
+	}
+	if info, err := b.Containers.Ping(ctx, system.EngineRef{Runtime: system.RuntimeDocker}); err != nil || info.Rootless {
+		t.Errorf("the server's engine: %+v, %v", info, err)
+	}
+	// Enabling it again changes nothing.
+	if changed, err := b.Containers.EnableRootless(ctx, system.RootlessSetup{User: "acme", UID: 20001, Slice: system.AccountSlice("acme")}); err != nil || changed {
+		t.Errorf("enabling it again: %v, %v", changed, err)
+	}
+	// Without lingering the user's runtime directory goes, and the engine
+	// stops answering.
+	if changed, err := b.Containers.DisableRootless(ctx, "acme", false); err != nil || !changed {
+		t.Fatalf("disabling it: %v, %v", changed, err)
+	}
+	if _, err := b.Files.Stat(ctx, path.Dir(path.Dir(socket))); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the runtime directory after: %v", err)
+	}
+	if _, err := b.Containers.Ping(ctx, acmeEngine); !errors.Is(err, system.ErrEngineStopped) {
+		t.Errorf("the disabled engine: %v", err)
+	}
+	if changed, err := b.Containers.EnableRootless(ctx, system.RootlessSetup{User: "acme", UID: 20001, Slice: system.AccountSlice("acme")}); err != nil || !changed {
+		t.Errorf("enabling it again: %v, %v", changed, err)
+	}
+	if _, err := b.Containers.Ping(ctx, acmeEngine); err != nil {
+		t.Errorf("enabled again: %v", err)
+	}
+}
+
+// An account owns its runtime directory, where its Podman listens, so it
+// can put anything there: the server's engine, which runs as root, is
+// never reached in its place.
+func TestAccountsCanNotRedirectTheirEngines(t *testing.T) {
+	ctx := context.Background()
+	socket := acmeEngine.Socket()
+	runtimeDir := path.Dir(path.Dir(socket))
+	for _, c := range []struct {
+		name  string
+		setup func(b *system.Backend) error
+		want  string
+	}{
+		{"the socket is a link to the server's engine", func(b *system.Backend) error {
+			if err := b.Files.Remove(ctx, socket); err != nil {
+				return err
+			}
+			return b.Files.Symlink(ctx, "/run/docker.sock", socket)
+		}, "symbolic link"},
+		{"its directory is a link", func(b *system.Backend) error {
+			if err := b.Files.Rename(ctx, path.Dir(socket), runtimeDir+"/old"); err != nil {
+				return err
+			}
+			return b.Files.Symlink(ctx, "/run", path.Dir(socket))
+		}, "symbolic link"},
+		{"the socket is a file", func(b *system.Backend) error {
+			if err := b.Files.Remove(ctx, socket); err != nil {
+				return err
+			}
+			return b.Files.WriteFile(ctx, socket, nil, 0o600, system.Owner{User: "acme"})
+		}, "isn't a socket"},
+		{"others may write in its directory", func(b *system.Backend) error {
+			return b.Files.Chmod(ctx, runtimeDir, 0o777)
+		}, "written by others"},
+		{"the socket is another account's", func(b *system.Backend) error {
+			return b.Files.Chown(ctx, socket, system.Owner{User: "other"})
+		}, "not to the engine's user"},
+		{"a directory on the way is another account's", func(b *system.Backend) error {
+			return b.Files.Chown(ctx, path.Dir(socket), system.Owner{User: "other"})
+		}, "could swap"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, b := accountWithPodman(t)
+			if err := b.Users.CreateUser(ctx, system.User{Name: "other", UID: 20002, Home: system.AccountDir("other"), Shell: "/usr/sbin/nologin"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.setup(b); err != nil {
+				t.Fatal(err)
+			}
+			_, err := b.Containers.Ping(ctx, acmeEngine)
+			if !errors.Is(err, system.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("Ping = %v, want %q", err, c.want)
+			}
+			if _, err := b.Containers.ListContainers(ctx, acmeEngine, nil); !errors.Is(err, system.ErrInvalid) {
+				t.Errorf("listing its containers: %v", err)
+			}
+			if _, err := b.Containers.CreateContainer(ctx, acmeEngine, system.ContainerSpec{Name: "x", Image: "alpine:3.20"}); !errors.Is(err, system.ErrInvalid) {
+				t.Errorf("creating a container: %v", err)
+			}
+		})
+	}
+}
+
+// An account's engine is reached with its user's ID, and only an
+// account's: root's own runtime directory is no account's.
+func TestAccountEnginesNeedTheirAccountsID(t *testing.T) {
+	ctx := context.Background()
+	_, b := accountWithPodman(t)
+	for _, e := range []system.EngineRef{
+		{Runtime: system.RuntimePodman, User: "acme"},
+		{Runtime: system.RuntimePodman, User: "root"},
+		{Runtime: system.RuntimePodman, User: "acme", UID: 1000},
+	} {
+		if _, err := b.Containers.Ping(ctx, e); !errors.Is(err, system.ErrInvalid) {
+			t.Errorf("%+v: %v", e, err)
+		}
+	}
+}
+
+// What was put in the place of the server's engine's socket isn't
+// followed either.
+func TestServerEnginesSocketsAreNotFollowed(t *testing.T) {
+	ctx := context.Background()
+	_, b := accountWithPodman(t)
+	docker := system.EngineRef{Runtime: system.RuntimeDocker}
+	if err := b.Files.Symlink(ctx, acmeEngine.Socket(), docker.Socket()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Containers.Ping(ctx, docker); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("Docker Engine's socket as a link: %v", err)
+	}
+}
+
+// A machine saved before accounts' Podman listened in their runtime
+// directories gets them where it runs.
+func TestSavedMachinesGetRuntimeDirectories(t *testing.T) {
+	ctx := context.Background()
+	m, _ := accountWithPodman(t)
+	m.mu.Lock()
+	m.removeTree(path.Dir(path.Dir(acmeEngine.Socket())))
+	data, err := json.Marshal(m.snapshot())
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := load(data, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loaded.Backend().Containers.Ping(ctx, acmeEngine); err != nil {
+		t.Errorf("the account's Podman after loading: %v", err)
+	}
+}
