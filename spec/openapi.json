@@ -1852,7 +1852,7 @@
           },
           "switchFailed": {
             "$ref": "#/components/schemas/BuilderSwitchFailure",
-            "description": "A switch that didn't pass its checks and was rolled back"
+            "description": "A switch to a new build that didn't work, because a service didn't start on it or a check failed, and whether the build before is back"
           },
           "version": {
             "description": "The exact version the recipe builds now; for a line, its newest release",
@@ -1921,15 +1921,19 @@
             "type": "integer"
           },
           "hash": {
-            "description": "The build that was switched back from",
+            "description": "The build that didn't work",
             "type": "string"
           },
           "message": {
-            "description": "Why its checks failed, in English",
+            "description": "What went wrong and where the switch ended, in English",
             "type": "string"
           },
+          "switchedBack": {
+            "description": "Whether the build in use before is back; otherwise there was none, or going back to it failed too",
+            "type": "boolean"
+          },
           "time": {
-            "description": "When it was switched back",
+            "description": "When the switch failed",
             "format": "date-time",
             "type": "string"
           }

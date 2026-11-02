@@ -353,6 +353,40 @@ describe("the builder's screens", () => {
     );
   });
 
+  it("say whether a build that didn't work left the one before in use", async () => {
+    const failed = (switchedBack: boolean) => ({
+      ...recipe,
+      status: {
+        ...recipe.status,
+        phase: switchedBack ? "degraded" : "failed",
+        switchFailed: {
+          hash,
+          generation: 1,
+          message: "The switch's own words.",
+          switchedBack,
+          time: "2026-10-15T12:00:00Z",
+        },
+      },
+    });
+    for (const [back, title] of [
+      [true, "The new build was switched back"],
+      [false, "The new build didn't work"],
+    ] as const) {
+      const { api } = panel({
+        [`GET /api/v1/builder/recipes/${recipe.id}`]: () => json(failed(back)),
+      });
+      const { unmount } = renderShell({
+        modules: [builder],
+        messages: catalog,
+        path: `/builder/recipes/${recipe.id}`,
+        api,
+      });
+      expect(await screen.findByText(title)).toBeInTheDocument();
+      expect(screen.getAllByText("The switch's own words.").length).toBeGreaterThan(0);
+      unmount();
+    }
+  });
+
   it("have words for every extension and option, loaded apart from the shell's", async () => {
     for (const offer of offers) {
       for (const version of offer.versions ?? []) {

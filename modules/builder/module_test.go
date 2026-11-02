@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -17,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func newModule() *Module {
@@ -185,7 +188,7 @@ func TestSwitchesWhoseChecksFailAreRolledBack(t *testing.T) {
 	if obj.Status.Active == nil || obj.Status.Active.Hash != firstHash {
 		t.Fatalf("the failed build is in use: %+v", obj.Status.Active)
 	}
-	if obj.Status.Failed == nil || obj.Status.Failed.Hash != obj.Spec.Hash() || obj.Status.Phase != store.PhaseFailed && obj.Status.Phase != store.PhaseDegraded {
+	if f := obj.Status.Failed; f == nil || f.Hash != obj.Spec.Hash() || !f.SwitchedBack || f.Code != ErrSwitchFailed.Code || obj.Status.Phase != store.PhaseFailed && obj.Status.Phase != store.PhaseDegraded {
 		t.Fatalf("status: phase %s failed %+v", obj.Status.Phase, obj.Status.Failed)
 	}
 	if got := linkTarget(t, e, id); got != BundlePath(firstHash) {
@@ -233,23 +236,263 @@ func TestSwitchesWhoseRestartsFailAreRolledBack(t *testing.T) {
 	if obj.Status.Active == nil || obj.Status.Active.Hash != first.Hash || linkTarget(t, e, id) != BundlePath(first.Hash) {
 		t.Fatalf("after the failed restart, %+v is in use and the link points at %q", obj.Status.Active, linkTarget(t, e, id))
 	}
-	if f := obj.Status.Failed; f == nil || f.Hash != newHash || obj.Status.Phase == store.PhaseReady {
+	if f := obj.Status.Failed; f == nil || f.Hash != newHash || !f.SwitchedBack || f.Code != ErrStartFailed.Code || obj.Status.Phase == store.PhaseReady {
 		t.Fatalf("status: phase %s failed %+v", obj.Status.Phase, obj.Status.Failed)
 	}
-	if !hasEvent(t, e, "builder.recipe.switched_back") {
-		t.Error("no builder.recipe.switched_back event")
+	if !strings.Contains(obj.Status.Failed.Message, "didn't start on the new build") || !strings.Contains(obj.Status.Failed.Message, site) {
+		t.Errorf("the failure says %q", obj.Status.Failed.Message)
 	}
-	// The resync neither tries the build again nor calls it ready.
+	if !hasEvent(t, e, "builder.recipe.switched_back") || hasEvent(t, e, "builder.recipe.switch_failed") {
+		t.Error("the events don't say the build before is back")
+	}
+	// The resync neither tries the build again nor calls it ready: what
+	// runs on the recipe works, on the build before.
 	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
 		t.Fatal(err)
 	}
 	obj = getRecipe(t, e, id)
-	if linkTarget(t, e, id) != BundlePath(first.Hash) || obj.Status.Active.Hash != first.Hash || obj.Status.Phase == store.PhaseReady {
+	if linkTarget(t, e, id) != BundlePath(first.Hash) || obj.Status.Active.Hash != first.Hash || obj.Status.Phase != store.PhaseDegraded {
 		t.Fatalf("after the resync: link %q, active %+v, phase %s", linkTarget(t, e, id), obj.Status.Active, obj.Status.Phase)
+	}
+	if obj.Status.Message != obj.Status.Failed.Message {
+		t.Errorf("after the resync the recipe says %q", obj.Status.Message)
 	}
 	if st, err := e.Machine.Backend().Units.Status(ctx, site); err != nil || !st.Active() {
 		t.Errorf("the site's service on the build before: %+v %v", st, err)
 	}
+}
+
+// A recipe's first build that a service doesn't start on stays in place,
+// with nothing to go back to, and says so rather than that the build
+// before is back; it isn't tried again until the recipe changes.
+func TestFirstBuildsWhoseServicesDontStart(t *testing.T) {
+	ctx := context.Background()
+	m := newModule()
+	e := newEnv(t, m)
+	site := "racksail-site-acme-shop.service"
+	startUnit(t, e.Machine, site, "")
+	e.Machine.FailNext("units.restart", site, errors.New("php-fpm exited with status 78"))
+	id := createRecipe(t, e, RecipeSpec{Runtime: PHP, Version: "8.3.35", Restart: []string{site}})
+	obj := getRecipe(t, e, id)
+	hash := obj.Spec.Hash()
+	if f := obj.Status.Failed; f == nil || f.Hash != hash || f.SwitchedBack || f.Code != ErrNoBuildBefore.Code {
+		t.Fatalf("status: %+v", obj.Status.Failed)
+	}
+	if obj.Status.Active == nil || obj.Status.Active.Hash != hash || linkTarget(t, e, id) != BundlePath(hash) {
+		t.Fatalf("the link leads to %q and the status says %+v is in use", linkTarget(t, e, id), obj.Status.Active)
+	}
+	if !hasEvent(t, e, "builder.recipe.switch_failed") || hasEvent(t, e, "builder.recipe.switched_back") {
+		t.Error("the events say the build before is back")
+	}
+	e.Machine.ResetCalls()
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	obj = getRecipe(t, e, id)
+	if obj.Status.Phase != store.PhaseFailed || obj.Status.Code != ErrNoBuildBefore.Code {
+		t.Errorf("after the resync: phase %s, %q", obj.Status.Phase, obj.Status.Message)
+	}
+	if n := restarts(e, site); n != 0 {
+		t.Errorf("the resync restarted %s %d times", site, n)
+	}
+}
+
+// A new build that doesn't work, whose recipe can't go back to the build
+// before either, says so, and the status follows the link where going
+// back left it: back on the build before, whose service didn't start
+// either.
+func TestSwitchesThatCantGoBack(t *testing.T) {
+	m := newModule()
+	e := newEnv(t, m)
+	site := "racksail-site-acme-shop.service"
+	startUnit(t, e.Machine, site, "")
+	spec := RecipeSpec{Runtime: PHP, Version: "8.3.35", Restart: []string{site}}
+	id := createRecipe(t, e, spec)
+	first := getRecipe(t, e, id).Status.Active
+	for range 2 {
+		e.Machine.FailNext("units.restart", site, errors.New("php-fpm exited with status 78"))
+	}
+	spec.Extensions = []RecipeExtension{{Name: "intl"}}
+	updateRecipe(t, e, id, spec)
+	obj := getRecipe(t, e, id)
+	if f := obj.Status.Failed; f == nil || f.SwitchedBack || f.Code != ErrSwitchBackFailed.Code {
+		t.Fatalf("status: %+v", obj.Status.Failed)
+	}
+	if !strings.Contains(obj.Status.Failed.Message, "going back to the build in use before failed too") {
+		t.Errorf("the failure says %q", obj.Status.Failed.Message)
+	}
+	if linkTarget(t, e, id) != BundlePath(first.Hash) || obj.Status.Active == nil || obj.Status.Active.Hash != first.Hash {
+		t.Fatalf("the link leads to %q and the status says %+v is in use", linkTarget(t, e, id), obj.Status.Active)
+	}
+	if !hasEvent(t, e, "builder.recipe.switch_failed") || hasEvent(t, e, "builder.recipe.switched_back") {
+		t.Error("the events say the build before is back")
+	}
+}
+
+// A switch refused before the link moves, as when a service it would
+// restart runs in another account's slice, isn't held against the build:
+// nothing is recorded, and once the service is the account's own the next
+// reconcile switches.
+func TestSwitchesRefusedBeforeTheLinkMoves(t *testing.T) {
+	ctx := context.Background()
+	m := newModule()
+	e := newEnv(t, m)
+	acme := e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, acme.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := "racksail-site-" + acct.Spec.Slug + "-shop.service"
+	startUnit(t, e.Machine, site, "racksail-accounts-zzother.slice")
+	id := store.NewID(Recipe.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Build", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Recipe.Name(), ID: id, Scope: acme,
+		Spec: modulestest.JSON(t, RecipeSpec{Runtime: PHP, Version: "8.3.35", Restart: []string{site}}),
+	}}})
+	e.Settle(t)
+	obj := getRecipe(t, e, id)
+	if obj.Status.Failed != nil || obj.Status.Active != nil || linkTarget(t, e, id) != "" || obj.Status.Code != ErrForeignUnit.Code {
+		t.Fatalf("after the refusal: failed %+v, active %+v, link %q, %s %q", obj.Status.Failed, obj.Status.Active, linkTarget(t, e, id), obj.Status.Code, obj.Status.Message)
+	}
+	startUnit(t, e.Machine, site, system.AccountSlice(acct.Spec.Slug))
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	obj = getRecipe(t, e, id)
+	if obj.Status.Active == nil || obj.Status.Phase != store.PhaseReady || linkTarget(t, e, id) != BundlePath(obj.Spec.Hash()) {
+		t.Fatalf("once the service is the account's: phase %s %q, link %q", obj.Status.Phase, obj.Status.Message, linkTarget(t, e, id))
+	}
+}
+
+// countingChecker counts the checks it runs, which pass.
+type countingChecker struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *countingChecker) Check(context.Context, store.ID, reconcile.HealthCheck) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+	return nil
+}
+
+func (c *countingChecker) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+// A switch the status doesn't record as done, as one a restart of the
+// panel cut off once the link moved, restarts what runs on the recipe and
+// runs its checks again, rather than take the build as working.
+func TestSwitchesCutOffAfterTheLinkMoved(t *testing.T) {
+	ctx := context.Background()
+	m := newModule()
+	checker := &countingChecker{}
+	m.checker = checker
+	e := newEnv(t, m)
+	site := "racksail-site-acme-shop.service"
+	startUnit(t, e.Machine, site, "")
+	spec := RecipeSpec{Runtime: PHP, Version: "8.3.35", Restart: []string{site},
+		Checks: []reconcile.HealthCheck{{Name: "php", Type: reconcile.CheckUnit, Target: site}}}
+	id := createRecipe(t, e, spec)
+	first := getRecipe(t, e, id).Status.Active
+	spec.Extensions = []RecipeExtension{{Name: "intl"}}
+	updateRecipe(t, e, id, spec)
+	obj := getRecipe(t, e, id)
+	second := obj.Status.Active
+	if second == nil || second.Hash == first.Hash || linkTarget(t, e, id) != BundlePath(second.Hash) {
+		t.Fatalf("the change didn't switch: %+v", second)
+	}
+	// The status as it was before the switch, as when its write never
+	// happened.
+	st := obj.Status
+	st.Active, st.Previous = first, nil
+	if err := m.writeStatus(ctx, Recipe.Name(), id, st); err != nil {
+		t.Fatal(err)
+	}
+	checks := checker.count()
+	e.Machine.ResetCalls()
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := restarts(e, site); n != 1 {
+		t.Errorf("the reconcile restarted %s %d times", site, n)
+	}
+	if checker.count() == checks {
+		t.Error("the reconcile took the build as working without its checks")
+	}
+	obj = getRecipe(t, e, id)
+	if obj.Status.Active == nil || obj.Status.Active.Hash != second.Hash || obj.Status.Previous == nil || obj.Status.Previous.Hash != first.Hash {
+		t.Errorf("after the reconcile: active %+v, previous %+v", obj.Status.Active, obj.Status.Previous)
+	}
+	// Once it is recorded, a resync restarts nothing.
+	e.Machine.ResetCalls()
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := restarts(e, site); n != 0 {
+		t.Errorf("the resync restarted %s %d times", site, n)
+	}
+}
+
+// A restart cut off by the panel stopping says nothing about the build:
+// the switch isn't recorded as failed or undone, and the next reconcile
+// tries it again.
+func TestRestartsCutOffByStopping(t *testing.T) {
+	m := newModule()
+	e := newEnv(t, m)
+	site := "racksail-site-acme-shop.service"
+	startUnit(t, e.Machine, site, "")
+	spec := RecipeSpec{Runtime: PHP, Version: "8.3.35", Restart: []string{site}}
+	id := createRecipe(t, e, spec)
+	obj := getRecipe(t, e, id)
+	first := obj.Status.Active
+	obj.Spec.Extensions = []RecipeExtension{{Name: "intl"}}
+	obj.Generation++
+	steps := m.recipeSteps(obj, "amd64", CacheSpec{}, "", false)
+	if len(steps) != 2 || steps[1].Op != SwitchBuild.Name() {
+		t.Fatalf("steps: %+v", steps)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	runs := 0
+	run := func(_ context.Context, s []agent.Step) ([]agent.StepResult, error) {
+		runs++
+		cancel()
+		out, err := json.Marshal(InstallBundleOutput{State: BundleInstalled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []agent.StepResult{{Step: s[0], Output: out}}, ErrRestartFailed.Wrap(context.Canceled, "unit", site, "reason", context.Canceled.Error())
+	}
+	st, err := m.applyRecipe(ctx, obj, steps, run, true)
+	if err == nil || st.Failed != nil || st.Active == nil || st.Active.Hash != first.Hash || st.Phase != store.PhaseFailed {
+		t.Fatalf("after the cut-off: %v, failed %+v, active %+v, phase %s", err, st.Failed, st.Active, st.Phase)
+	}
+	if c, ok := st.Condition(reconcile.ConditionReady); !ok || c.Reason != "ApplyFailed" {
+		t.Errorf("ready: %+v", c)
+	}
+	if runs != 1 {
+		t.Errorf("%d runs: the cut-off switch was undone", runs)
+	}
+	if hasEvent(t, e, "builder.recipe.switch_failed") || hasEvent(t, e, "builder.recipe.switched_back") {
+		t.Error("the events say the switch failed")
+	}
+	if steps := m.recipeSteps(&store.Object[RecipeSpec, RecipeStatus]{Meta: obj.Meta, Spec: obj.Spec, Status: st}, "amd64", CacheSpec{}, "", false); len(steps) != 2 {
+		t.Errorf("the next reconcile doesn't switch again: %+v", steps)
+	}
+}
+
+// restarts counts the restarts of a unit the machine saw.
+func restarts(e *modulestest.Env, unit string) int {
+	n := 0
+	for _, c := range e.Machine.Calls() {
+		if c.Area == "units" && c.Op == "restart" && c.Target == unit {
+			n++
+		}
+	}
+	return n
 }
 
 func hasEvent(t *testing.T, e *modulestest.Env, typ string) bool {

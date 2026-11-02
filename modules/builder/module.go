@@ -169,6 +169,7 @@ func (m *Module) loop(ctx context.Context, done chan struct{}) {
 	kick := time.NewTicker(kickEvery)
 	defer kick.Stop()
 	m.kick(ctx)
+	m.sweepOrphans(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -181,6 +182,17 @@ func (m *Module) loop(ctx context.Context, done chan struct{}) {
 					svc.Log.Warn("cleaning up the build cache", "error", err)
 				}
 			}
+			m.sweepOrphans(ctx)
+		}
+	}
+}
+
+// sweepOrphans releases the recipes of owners that went while the builder
+// was off.
+func (m *Module) sweepOrphans(ctx context.Context) {
+	if err := m.releaseOrphans(ctx); err != nil && ctx.Err() == nil {
+		if svc := m.services(); svc != nil && svc.Log != nil {
+			svc.Log.Warn("removing the recipes made for resources that are gone", "error", err)
 		}
 	}
 }
@@ -227,6 +239,18 @@ func (m *Module) cleaned(ctx context.Context, out CacheOutput) {
 		Type: "builder.cache.pruned", Severity: events.SeverityInfo, Kind: Cache.Name(), Scope: store.ServerScope(),
 		Message: fmt.Sprintf("The build cache removed %d builds and build roots nothing uses.", len(out.Removed)),
 	}, CleanOutput{Removed: out.Removed, Freed: out.Freed})
+}
+
+// ownerMoved has what a recipe was made for reconciled again once the
+// build its link leads to changed, or failed to: a site waiting for its
+// first build starts on it, and one that switches sees what it runs on.
+func (m *Module) ownerMoved(obj *store.Object[RecipeSpec, RecipeStatus]) {
+	svc := m.services()
+	owner := store.ID(obj.Labels[capabilities.OwnerLabel])
+	if svc == nil || svc.Modules == nil || owner == "" {
+		return
+	}
+	svc.Modules.Enqueue(owner, "the build of its "+recipeTitle(obj.Spec.Content())+" changed")
 }
 
 // publish puts an event of the builder on the timeline, with its data.
@@ -330,6 +354,7 @@ func (m *Module) Events() []events.Type {
 		{Name: "builder.recipe.build_failed", Description: "A build of a recipe failed; its job's log says why.", Severity: events.SeverityError, Data: BuildEvent{}},
 		{Name: "builder.recipe.switched", Description: "What runs on a recipe switched to a new build.", Severity: events.SeverityInfo, Data: SwitchEvent{}},
 		{Name: "builder.recipe.switched_back", Description: "A new build didn't work, as when a service didn't start on it or it didn't pass its checks, so the build in use before is back.", Severity: events.SeverityWarning, Data: SwitchEvent{}},
+		{Name: "builder.recipe.switch_failed", Description: "A new build didn't work, and there was no build before it to go back to, or going back failed too.", Severity: events.SeverityError, Data: SwitchEvent{}},
 		{Name: "builder.cache.pruned", Description: "The build cache removed builds and build roots nothing used any more.", Severity: events.SeverityInfo, Data: CleanOutput{}},
 	}
 }

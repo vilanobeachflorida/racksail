@@ -19,10 +19,19 @@ import (
 
 // Errors of switching builds.
 var (
-	ErrSwitchFailed  = i18n.Define("builder.switch_failed", 503, "The new build of {what} didn't pass its checks, so the build in use before is back: {reason}.")
-	ErrNothingBefore = i18n.Define("builder.nothing_before", 409, "There is no build before this one to go back to.")
-	ErrNotBuildable  = i18n.Define("builder.not_buildable", 409, "This version of Racksail has no {runtime} {version} in its tables, so the build in use stays, and nothing builds it again.")
-	ErrBuildStopped  = i18n.Define("builder.build_stopped", 409, "The build of {what} failed, so the recipe stays as it is. Rebuild it to try again, or change the recipe.")
+	ErrSwitchFailed = i18n.Define("builder.switch_failed", 503, "The new build of {what} didn't pass its checks, so the build in use before is back: {reason}.")
+	// ErrStartFailed is a switch whose services didn't start on the new
+	// build, which went back to the build before.
+	ErrStartFailed = i18n.Define("builder.start_failed", 503, "A service didn't start on the new build of {what}, so the build in use before is back: {reason}.")
+	// ErrNoBuildBefore is a recipe's first build that didn't work, which
+	// stays in place with nothing to go back to.
+	ErrNoBuildBefore = i18n.Define("builder.no_build_before", 503, "The new build of {what} didn't work, and there is no build before it to go back to: {reason}.")
+	// ErrSwitchBackFailed is a new build that didn't work, whose recipe
+	// couldn't go back to the build before either.
+	ErrSwitchBackFailed = i18n.Define("builder.switch_back_failed", 503, "The new build of {what} didn't work ({reason}), and going back to the build in use before failed too: {back}.")
+	ErrNothingBefore    = i18n.Define("builder.nothing_before", 409, "There is no build before this one to go back to.")
+	ErrNotBuildable     = i18n.Define("builder.not_buildable", 409, "This version of Racksail has no {runtime} {version} in its tables, so the build in use stays, and nothing builds it again.")
+	ErrBuildStopped     = i18n.Define("builder.build_stopped", 409, "The build of {what} failed, so the recipe stays as it is. Rebuild it to try again, or change the recipe.")
 )
 
 // recipeReconciler installs a recipe's build, from the cache or the
@@ -76,6 +85,9 @@ func (m *Module) recipeSteps(obj *store.Object[RecipeSpec, RecipeStatus], arch s
 	steps := []agent.Step{InstallBundle.Titled("Install the build of "+recipeTitle(c), InstallBundleInput{Recipe: c, Arch: arch, Registry: cache.registry(), TrustedRoot: m.trustedRoot})}
 	if f := obj.Status.Failed; f != nil && f.Hash == hash && f.Generation == obj.Generation {
 		return steps
+	}
+	if a := obj.Status.Active; a == nil || a.Hash != hash {
+		replaced = true
 	}
 	return append(steps, SwitchBuild.Titled("Switch "+recipeTitle(c)+" to its build", SwitchBuildInput{
 		Link: LinkPath(obj.ID), Runtime: c.Runtime, Version: c.Version, Hash: hash, Restart: obj.Spec.Restart, Slice: slice, Replaced: replaced,
@@ -181,25 +193,6 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 		return st, err
 	}
 	results, err := run(ctx, steps)
-	if i := len(results); err != nil && i < len(steps) && steps[i].Op == SwitchBuild.Name() {
-		// The switch failed part way, as when a service didn't start on the
-		// new build: the link may have moved already, so the build in use
-		// before is put back, as when the checks fail, and the switch isn't
-		// tried again for these settings.
-		return fail(m.switchBack(ctx, obj, &st, steps, run, st.Active, err, now), "SwitchFailed")
-	}
-	if err != nil {
-		return fail(err, "ApplyFailed")
-	}
-	if !known {
-		e := i18n.From(ErrNotBuildable.New("runtime", runtimeTitles[c.Runtime], "version", c.Version))
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
-		if st.Active == nil {
-			st.Phase = store.PhaseFailed
-		}
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "NotBuildable", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
-		return st, nil
-	}
 	var install InstallBundleOutput
 	var sw *SwitchBuildOutput
 	for _, res := range results {
@@ -212,6 +205,27 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 				sw = &out
 			}
 		}
+	}
+	if i := len(results); err != nil && i < len(steps) && steps[i].Op == SwitchBuild.Name() && ErrRestartFailed.Is(err) && ctx.Err() == nil {
+		// A service didn't start on the new build, the usual sign that it
+		// can't run on it: the link has moved, so the build in use before
+		// is put back, as when a check fails, and the switch isn't tried
+		// again for these settings. Anything else the switch reports comes
+		// before the link moves, and the next reconcile tries again.
+		to := &BuildRef{Hash: hash, Path: st.Path, Source: install.Source, Size: install.Size, Since: now, Recipe: c}
+		return fail(m.switchBack(ctx, obj, &st, steps, run, switchAttempt{to: to, before: st.Active, previous: st.Previous}, err, now), "SwitchFailed")
+	}
+	if err != nil {
+		return fail(err, "ApplyFailed")
+	}
+	if !known {
+		e := i18n.From(ErrNotBuildable.New("runtime", runtimeTitles[c.Runtime], "version", c.Version))
+		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+		if st.Active == nil {
+			st.Phase = store.PhaseFailed
+		}
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "NotBuildable", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		return st, nil
 	}
 	if install.State == BundleBuild {
 		switch b := st.Build; {
@@ -251,25 +265,35 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 		// done by another recipe's job.
 		b.State, b.Finished = BuildSucceeded, now
 	}
-	if sw != nil && sw.Changed && (st.Active == nil || st.Active.Hash != hash) {
-		before := st.Active
-		st.Active = &BuildRef{Hash: hash, Path: st.Path, Source: install.Source, Size: install.Size, Since: now, Recipe: c}
-		if before != nil && before.Hash != hash {
-			st.Previous = before
+	if sw != nil && !sw.Pending && (st.Active == nil || st.Active.Hash != hash) {
+		// The link leads to the new build, whose services restarted on it:
+		// its checks say whether it stays.
+		attempt := switchAttempt{
+			to:     &BuildRef{Hash: hash, Path: st.Path, Source: install.Source, Size: install.Size, Since: now, Recipe: c},
+			before: st.Active, previous: st.Previous, started: true,
 		}
 		if err := m.check(ctx, obj); err != nil {
-			return fail(m.switchBack(ctx, obj, &st, steps, run, before, err, now), "SwitchFailed")
+			return fail(m.switchBack(ctx, obj, &st, steps, run, attempt, err, now), "SwitchFailed")
 		}
-		st.Failed = nil
-		m.publish(ctx, events.Event{
-			Type: "builder.recipe.switched", Severity: events.SeverityInfo, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
-			Message: fmt.Sprintf("%s switched to a new build.", recipeTitle(c)),
-		}, SwitchEvent{Hash: hash, Previous: hashOf(st.Previous)})
-	} else if sw != nil && !sw.Pending && (st.Active == nil || st.Active.Hash != hash) {
-		st.Active = &BuildRef{Hash: hash, Path: st.Path, Source: install.Source, Size: install.Size, Since: now, Recipe: c}
+		st.Active, st.Failed = attempt.to, nil
+		if b := attempt.before; b != nil && b.Hash != hash {
+			st.Previous = b
+		}
+		if sw.Changed {
+			m.publish(ctx, events.Event{
+				Type: "builder.recipe.switched", Severity: events.SeverityInfo, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
+				Message: fmt.Sprintf("%s switched to a new build.", recipeTitle(c)),
+			}, SwitchEvent{Hash: hash, Previous: hashOf(st.Previous)})
+		}
+		m.ownerMoved(obj)
 	}
 	if f := st.Failed; f != nil && f.Hash == hash && f.Generation == obj.Generation {
-		st.Phase, st.Message, st.Code = store.PhaseDegraded, f.Message, f.Code
+		// Back on the build before, what runs on the recipe works; on a
+		// build that didn't work, with nothing to go back to, it doesn't.
+		st.Phase, st.Message, st.Code = store.PhaseFailed, f.Message, f.Code
+		if f.SwitchedBack {
+			st.Phase = store.PhaseDegraded
+		}
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "SwitchFailed", Message: f.Message, Code: f.Code, ObservedGeneration: obj.Generation}, now)
 		return st, nil
 	}
@@ -281,32 +305,71 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	return st, nil
 }
 
+// switchAttempt is a switch of a recipe's link to a new build that didn't
+// work.
+type switchAttempt struct {
+	// to is the new build, before the one in use before it and previous
+	// the one before that.
+	to, before, previous *BuildRef
+	// started says the services started on the new build, so one of its
+	// checks failed; otherwise one of them didn't start.
+	started bool
+}
+
 // switchBack records that the switch of a recipe to its new build failed,
-// in its restarts or its checks, so it isn't tried again for the same
-// settings, and puts the build in use before back when there is one. It
-// returns the error the switch fails with.
-func (m *Module) switchBack(ctx context.Context, obj *store.Object[RecipeSpec, RecipeStatus], st *RecipeStatus, steps []agent.Step, run stepRunner, before *BuildRef, cause error, now time.Time) error {
+// so it isn't tried again for the same settings, and puts the build in use
+// before back when there is one. The status's builds end as the link
+// leads: back on the build before, still on the new one when there is
+// none or going back failed before the link moved, or back with a service
+// that didn't start on the build before either. It returns the error the
+// switch fails with, which says which of these happened.
+func (m *Module) switchBack(ctx context.Context, obj *store.Object[RecipeSpec, RecipeStatus], st *RecipeStatus, steps []agent.Step, run stepRunner, a switchAttempt, cause error, now time.Time) error {
 	c := obj.Spec.Content()
-	hash := c.Hash()
-	e := i18n.From(cause)
-	st.Failed = &SwitchFailure{Hash: hash, Generation: obj.Generation, Message: e.Message, Code: e.Code, Time: now}
-	if before != nil && before.Hash != hash {
+	title := recipeTitle(c)
+	reason := i18n.From(cause).Message
+	var failed *i18n.Error
+	back := false
+	if a.before == nil || a.before.Hash == a.to.Hash {
+		st.Active, st.Previous = a.to, a.previous
+		failed = ErrNoBuildBefore.Wrap(cause, "what", title, "reason", reason)
+	} else {
 		slice, _ := switchSlice(steps)
-		back := SwitchBuild.Titled("Switch "+recipeTitle(c)+" back", SwitchBuildInput{
-			Link: LinkPath(obj.ID), Runtime: before.Recipe.Runtime, Version: before.Recipe.Version, Hash: before.Hash, Restart: obj.Spec.Restart, Slice: slice,
+		step := SwitchBuild.Titled("Switch "+title+" back", SwitchBuildInput{
+			Link: LinkPath(obj.ID), Runtime: a.before.Recipe.Runtime, Version: a.before.Recipe.Version, Hash: a.before.Hash, Restart: obj.Spec.Restart, Slice: slice,
 		})
-		message := fmt.Sprintf("The new build of %s didn't work, so the build in use before is back.", recipeTitle(c))
-		if _, err := run(context.WithoutCancel(ctx), []agent.Step{back}); err == nil {
-			st.Active, st.Previous = before, nil
-		} else {
-			message = fmt.Sprintf("The new build of %s didn't work, and switching back to the build in use before failed too: %s", recipeTitle(c), i18n.From(err).Message)
+		_, err := run(context.WithoutCancel(ctx), []agent.Step{step})
+		switch {
+		case err == nil:
+			back = true
+			st.Active, st.Previous = a.before, a.previous
+			failed = ErrSwitchFailed.Wrap(cause, "what", title, "reason", reason)
+			if !a.started {
+				failed = ErrStartFailed.Wrap(cause, "what", title, "reason", reason)
+			}
+		case ErrRestartFailed.Is(err):
+			// The link is back, and a service didn't start on that build
+			// either.
+			st.Active, st.Previous = a.before, a.previous
+			failed = ErrSwitchBackFailed.Wrap(cause, "what", title, "reason", reason, "back", i18n.From(err).Message)
+		default:
+			st.Active, st.Previous = a.to, a.before
+			failed = ErrSwitchBackFailed.Wrap(cause, "what", title, "reason", reason, "back", i18n.From(err).Message)
 		}
+	}
+	st.Failed = &SwitchFailure{Hash: a.to.Hash, Generation: obj.Generation, Message: failed.Message, Code: failed.Code, SwitchedBack: back, Time: now}
+	if back {
 		m.publish(ctx, events.Event{
 			Type: "builder.recipe.switched_back", Severity: events.SeverityWarning, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
-			Message: message,
-		}, SwitchEvent{Hash: hash, Previous: hashOf(st.Active), Reason: e.Message})
+			Message: failed.Message,
+		}, SwitchEvent{Hash: a.to.Hash, Previous: hashOf(st.Active), Reason: reason})
+	} else {
+		m.publish(ctx, events.Event{
+			Type: "builder.recipe.switch_failed", Severity: events.SeverityError, Subject: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
+			Message: failed.Message,
+		}, SwitchEvent{Hash: a.to.Hash, Previous: hashOf(a.before), Reason: reason})
 	}
-	return ErrSwitchFailed.Wrap(cause, "what", recipeTitle(c), "reason", e.Message)
+	m.ownerMoved(obj)
+	return failed
 }
 
 // switchSlice is the slice the steps' switch restarts services in, which

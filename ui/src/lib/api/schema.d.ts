@@ -11653,7 +11653,7 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description The build in use before, kept to switch back to */
             previous?: components["schemas"]["BuilderBuildRef"];
-            /** @description A switch that didn't pass its checks and was rolled back */
+            /** @description A switch to a new build that didn't work, because a service didn't start on it or a check failed, and whether the build before is back */
             switchFailed?: components["schemas"]["BuilderSwitchFailure"];
             /** @description The exact version the recipe builds now; for a line, its newest release */
             version?: string;
@@ -11690,13 +11690,15 @@ export interface components {
              * @description The generation of the settings it was tried for
              */
             generation: number;
-            /** @description The build that was switched back from */
+            /** @description The build that didn't work */
             hash: string;
-            /** @description Why its checks failed, in English */
+            /** @description What went wrong and where the switch ended, in English */
             message: string;
+            /** @description Whether the build in use before is back; otherwise there was none, or going back to it failed too */
+            switchedBack?: boolean;
             /**
              * Format: date-time
-             * @description When it was switched back
+             * @description When the switch failed
              */
             time: string;
         };
