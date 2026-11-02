@@ -44,8 +44,9 @@ type MigrationSpec struct {
 	Selection Selection `json:"selection,omitzero" doc:"What comes over and where it goes"`
 	// Cutover says how the switch to this server goes.
 	Cutover CutoverSettings `json:"cutover,omitzero" doc:"How the switch to this server goes"`
-	// BandwidthKiB caps every copy from the source.
-	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most a copy takes, in KiB a second, so the old server keeps serving; no cap when left out"`
+	// BandwidthKiB caps the copies of files from the source, which rsync
+	// makes; dumps and mail over IMAP aren't capped.
+	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most a copy of files takes, in KiB a second, so the old server keeps serving; dumps and mail copied over IMAP aren't capped. No cap when left out"`
 }
 
 // Selection is what of the source comes over and where it goes.
@@ -136,16 +137,25 @@ type MigrationStatus struct {
 	// Transfers are the copies of the chosen items' data.
 	Transfers []TransferState `json:"transfers,omitempty" doc:"The copies of what comes over"`
 	// Imports are the change sets that imported accounts.
-	Imports  []ImportRecord `json:"imports,omitempty" doc:"The changes that imported accounts"`
+	Imports []ImportRecord `json:"imports,omitempty" doc:"The changes that imported accounts"`
+	// Pending are imports previewed and not applied yet: each becomes one
+	// of Imports once its change set is applied, however it is.
+	Pending  []ImportRecord `json:"pending,omitempty" doc:"Imports previewed and not applied yet, which become imports once they are"`
 	Previews []PreviewLink  `json:"previews,omitempty" doc:"Where each imported site can be seen before its domain moves"`
 	Cutover  *CutoverState  `json:"cutover,omitempty" doc:"How the switch to this server went"`
+	// MailPasswords are the mailboxes whose passwords people typed and the
+	// migration keeps, for mail copied over IMAP.
+	MailPasswords []string `json:"mailPasswords,omitempty" doc:"The mailboxes whose passwords the migration keeps, for mail copied over IMAP"`
 }
 
 // Plan is what comes over, where it goes and what to know first.
 type Plan struct {
 	Accounts []AccountPlan `json:"accounts,omitempty" doc:"What becomes of each account"`
 	// Plans are the source's plans that come over.
-	Plans    []string  `json:"plans,omitempty" doc:"The keys of the source's plans that come over"`
+	Plans []string `json:"plans,omitempty" doc:"The keys of the source's plans that come over"`
+	// Server are the source's own items that come over beside its
+	// accounts, such as virtual machines.
+	Server   []string  `json:"server,omitempty" doc:"The keys of the source's own items that come over beside its accounts"`
 	Warnings []Warning `json:"warnings,omitempty" doc:"What won't come over as it is, and what is in the way"`
 	// Modules are those that keep what comes over, with whether each is
 	// on.
@@ -220,12 +230,15 @@ type ImportRecord struct {
 	Resources map[string]store.ID `json:"resources,omitempty" doc:"What it made of each item, by the item's key"`
 	// Skipped are the items the modules' importers left out, with why.
 	Skipped []capabilities.SkippedItem `json:"skipped,omitempty" doc:"What the importers left out, with why"`
+	// ServerItems are the source's own items it imported.
+	ServerItems []string `json:"serverItems,omitempty" doc:"The keys of the source's own items it imported, beside the accounts"`
 	// Loads are the steps that put the imported data in place, by the
 	// module whose import planned them, which a final copy and a mail
 	// catch-up run again.
 	Loads []ModuleLoad `json:"loads,omitempty" doc:"The steps that put the imported data in place, by module"`
-	// State is applying, loading, loaded, failed or rolled_back.
-	State string `json:"state" enum:"applying,loading,loaded,failed,rolled_back" doc:"Where the import is"`
+	// State is pending, while its change set is a preview, then applying,
+	// loading, loaded, failed or rolled_back.
+	State string `json:"state" enum:"pending,applying,loading,loaded,failed,rolled_back" doc:"Where the import is"`
 	Error string `json:"error,omitempty" doc:"Why it failed"`
 }
 
@@ -241,25 +254,41 @@ type PreviewLink struct {
 	Item   string `json:"item" doc:"The key of the site's item"`
 	Domain string `json:"domain" doc:"The site's domain"`
 	URL    string `json:"url" doc:"Where the site can be seen now"`
+	// Hosts are the preview's names, one for each of the site's names.
+	Hosts []string `json:"hosts,omitempty" doc:"Every name the preview answers on, one for each of the site's names"`
 }
 
 // CutoverState is how the switch to this server went.
 type CutoverState struct {
-	// TTLLoweredAt is when the TTLs came down; resolvers forget the old
-	// records within the TTL they had before.
-	TTLLoweredAt time.Time `json:"ttlLoweredAt,omitzero" doc:"When the records' TTLs came down"`
+	// PreparedAt is when the switch was prepared, with the TTL records
+	// were to come down to.
+	PreparedAt time.Time `json:"preparedAt,omitzero" doc:"When the switch was prepared"`
+	TTL        int       `json:"ttl,omitempty" doc:"The TTL, in seconds, records were to come down to"`
+	// TTLLoweredAt is when the TTLs came down on the old server; resolvers
+	// forget the old records within the TTL they had before.
+	TTLLoweredAt time.Time `json:"ttlLoweredAt,omitzero" doc:"When the records' TTLs came down on the old server"`
 	// WaitUntil is when resolvers have forgotten the records as they were
 	// before their TTLs came down.
 	WaitUntil time.Time `json:"waitUntil,omitzero" doc:"When resolvers have forgotten the records' old TTLs"`
+	// LowerByHand are the domains whose TTLs the migration didn't lower,
+	// which to lower where their DNS is hosted before the switch.
+	LowerByHand []string `json:"lowerByHand,omitempty" doc:"The domains whose records' TTLs to lower where their DNS is hosted before the switch"`
 	// SourceZones are the zones changed on the old server, which a
 	// rollback puts back.
 	SourceZones []string `json:"sourceZones,omitempty" doc:"The zones changed on the old server"`
 	// Nameservers are the name servers each domain's registrar should
 	// delegate to, when this server serves the domain's zone.
 	Nameservers []string `json:"nameservers,omitempty" doc:"The name servers domains should be delegated to"`
-	// Manual are the records to change where a domain's DNS is hosted,
-	// when neither this server nor the old one serves it.
-	Manual      []capabilities.DNSRecord `json:"manual,omitempty" doc:"Records to change by hand where a domain's DNS is hosted"`
+	// Manual are the records to make where a domain's DNS is hosted,
+	// when neither this server nor the migration changed it: those that
+	// pointed at the old server, pointing here.
+	Manual []capabilities.DNSRecord `json:"manual,omitempty" doc:"Records to make where a domain's DNS is hosted, pointing here what pointed at the old server"`
+	// Missing are records the zones this server serves don't have yet,
+	// which pointed at the old server in its zones.
+	Missing []capabilities.DNSRecord `json:"missing,omitempty" doc:"Records to add to the zones this server serves, which pointed at the old server there"`
+	// Remove are records that pointed at the old server and have no
+	// counterpart here, as an IPv6 address when this server has none.
+	Remove      []capabilities.DNSRecord `json:"remove,omitempty" doc:"Records to remove where a domain's DNS is hosted: they point at the old server, and this server has no address of their kind"`
 	CatchUps    int                      `json:"catchUps,omitempty" doc:"How many times mail was caught up"`
 	LastCatchUp time.Time                `json:"lastCatchUp,omitzero" doc:"When mail was last caught up"`
 	// MailCopied counts the messages the last catch-up brought.
@@ -313,12 +342,14 @@ var Migration = store.Define[MigrationSpec, MigrationStatus](store.KindInfo{
 		{Name: ActionSync, Title: "Copy data", ChangeTitle: "Copy the source's data", Summary: "Copy the chosen data from the source",
 			Description: "Copies the files, databases and mail of what comes over into the migration's staging directory. Copying again only brings what changed.",
 			Risk:        store.RiskLow, Long: true, Output: JobOutput{}, Past: "synced"},
-		{Name: ActionPrepareCutover, Title: "Prepare the switch", ChangeTitle: "Prepare the switch", Summary: "Lower the TTLs of the domains' records",
-			Description: "Lowers the TTLs of the imported zones' records, and of the old server's when the migration may change them, so resolvers see the switch soon.",
-			Risk:        store.RiskMedium, Long: true, Output: JobOutput{}, Past: "cutover_prepared"},
+		{Name: ActionPrepareCutover, Title: "Prepare the switch", ChangeTitle: "Prepare the switch", Summary: "Get the domains' records ready to move",
+			Description: "Lowers the TTLs of the domains' records in the old server's zones when the migration may change them, so resolvers see the switch within minutes, " +
+				"and lists the domains whose TTLs to lower where their DNS is hosted otherwise.",
+			Risk: store.RiskMedium, Long: true, Output: JobOutput{}, Past: "cutover_prepared"},
 		{Name: ActionCutover, Title: "Switch", ChangeTitle: "Switch to this server", Summary: "Point the domains at this server",
-			Description: "Copies what changed once more and puts it in place, then points the domains' records at this server, here and on the old server when the migration may change it, and says which name servers and records to change elsewhere.",
-			Risk:        store.RiskHigh, Long: true, Input: CutoverInput{}, Output: JobOutput{}, Past: "cut_over"},
+			Description: "Copies what changed once more and puts it in place, points the old server's zones at this server when the migration may change them, " +
+				"and lists the name servers to delegate to and the records to make, in the zones this server serves and where each domain's DNS is hosted.",
+			Risk: store.RiskHigh, Long: true, Input: CutoverInput{}, Output: JobOutput{}, Past: "cut_over"},
 		{Name: ActionCatchUp, Title: "Catch up mail", ChangeTitle: "Catch up mail", Summary: "Bring the mail that arrived on the old server since",
 			Description: "Copies the mailboxes again and adds the messages that arrived on the old server since, for mail that went there while the domains' records moved.",
 			Risk:        store.RiskLow, Long: true, Output: JobOutput{}, Past: "caught_up"},
@@ -326,7 +357,7 @@ var Migration = store.Define[MigrationSpec, MigrationStatus](store.KindInfo{
 			Description: "Takes the previews down and deletes the copies in the staging directory. What was imported stays.",
 			Risk:        store.RiskMedium, Long: true, Output: JobOutput{}, Past: "finished"},
 		{Name: ActionRollback, Title: "Roll back", ChangeTitle: "Roll the migration back", Summary: "Undo what the migration imported",
-			Description: "Undoes the imports, removing the accounts, sites, databases, mailboxes and zones they made, and puts back the old server's zones it changed.",
+			Description: "Undoes the imports, removing the accounts and everything they made here, and puts back the old server's zones it changed.",
 			Risk:        store.RiskHigh, Long: true, Destructive: true, Output: JobOutput{}, Past: "rolled_back"},
 	},
 	UI: store.UIHints{

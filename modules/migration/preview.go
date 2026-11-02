@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,8 +25,11 @@ var labelChars = regexp.MustCompile(`[^a-z0-9-]+`)
 
 // previewHost is the preview name of one of a site's names: its labels
 // joined by dashes, the migration's ID after them, under the server's own
-// name; under sslip.io or localhost when the server has none.
-func previewHost(name string, id store.ID, fqdn string) string {
+// name when it has a fully qualified one, otherwise under a name that
+// resolves to its address through sslip.io, as the web module names sites
+// before their domains point here, otherwise under localhost, which
+// browsers send to this machine.
+func previewHost(name string, id store.ID, fqdn string, address netip.Addr) string {
 	suffix := string(id)
 	if i := strings.LastIndexByte(suffix, '_'); i >= 0 {
 		suffix = suffix[i+1:]
@@ -40,8 +44,11 @@ func previewHost(name string, id store.ID, fqdn string) string {
 	}
 	label += "-" + suffix
 	fqdn = strings.ToLower(strings.TrimSuffix(fqdn, "."))
-	if strings.Contains(fqdn, ".") && !strings.HasSuffix(fqdn, ".local") && !strings.HasSuffix(fqdn, ".localdomain") {
+	switch {
+	case strings.Contains(fqdn, ".") && !strings.HasSuffix(fqdn, ".local") && !strings.HasSuffix(fqdn, ".localdomain"):
 		return label + "." + fqdn
+	case address.IsValid():
+		return label + "." + strings.NewReplacer(".", "-", ":", "-").Replace(address.Unmap().String()) + ".sslip.io"
 	}
 	return label + ".localhost"
 }
@@ -91,7 +98,7 @@ func siteNames(spec MigrationSpec, it capabilities.ArchiveItem) []string {
 
 // previewRoutes are the edge's routes of a migration's previews, and the
 // links people open them at.
-func previewRoutes(mig *store.Object[MigrationSpec, MigrationStatus], fqdn string) ([]edge.Route, []PreviewLink) {
+func previewRoutes(mig *store.Object[MigrationSpec, MigrationStatus], fqdn string, address netip.Addr) ([]edge.Route, []PreviewLink) {
 	var routes []edge.Route
 	var links []PreviewLink
 	for i, it := range importedSites(mig) {
@@ -101,7 +108,7 @@ func previewRoutes(mig *store.Object[MigrationSpec, MigrationStatus], fqdn strin
 			if strings.HasPrefix(n, "*.") {
 				continue
 			}
-			p := previewHost(n, mig.ID, fqdn)
+			p := previewHost(n, mig.ID, fqdn, address)
 			names[n], hosts = p, append(hosts, p)
 		}
 		if len(names) == 0 {
@@ -116,7 +123,7 @@ func previewRoutes(mig *store.Object[MigrationSpec, MigrationStatus], fqdn strin
 			continue
 		}
 		routes = append(routes, r)
-		links = append(links, PreviewLink{Item: it.Key, Domain: siteNames(mig.Spec, it)[0], URL: "https://" + hosts[0]})
+		links = append(links, PreviewLink{Item: it.Key, Domain: siteNames(mig.Spec, it)[0], URL: "https://" + hosts[0], Hosts: hosts})
 	}
 	return routes, links
 }
@@ -132,9 +139,25 @@ func (m *Module) publishPreviews(ctx context.Context, mig *store.Object[Migratio
 	case StageFinished, StageRolledBack:
 		return nil, svc.Edge.DeleteRoutes(ctx, mig.ID)
 	}
-	routes, links := previewRoutes(mig, m.serverName())
+	routes, links := previewRoutes(mig, m.serverName(), m.previewAddress(ctx))
 	if len(routes) == 0 {
 		return nil, svc.Edge.DeleteRoutes(ctx, mig.ID)
 	}
 	return links, svc.Edge.SetRoutes(ctx, mig.ID, routes)
+}
+
+// previewAddress is the address previews' names resolve to when the server
+// has no name of its own: its first IPv4 address the world reaches, or
+// IPv6 one without it.
+func (m *Module) previewAddress(ctx context.Context) netip.Addr {
+	addrs, err := m.serverAddresses(ctx)
+	if err != nil || len(addrs) == 0 {
+		return netip.Addr{}
+	}
+	for _, a := range addrs {
+		if a.Unmap().Is4() {
+			return a.Unmap()
+		}
+	}
+	return addrs[0]
 }

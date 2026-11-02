@@ -4,12 +4,19 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io/fs"
+	"math/big"
+	"net"
+	"net/netip"
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -24,6 +31,20 @@ type SimFixture struct {
 	Passwords   map[string]string     `json:"passwords"`
 	PHP         string                `json:"php,omitempty"`
 	Mail        map[string]SimMailbox `json:"mail,omitempty"`
+	// TLSNames are the names and addresses its IMAP server's certificate
+	// is good for.
+	TLSNames []string `json:"tlsNames,omitempty"`
+	// Certificates are certificates among its files, with their keys,
+	// made when the source is loaded, so no key is kept anywhere.
+	Certificates []SimCertificateFile `json:"certificates,omitempty"`
+}
+
+// SimCertificateFile is a certificate a simulated source keeps, and its
+// key.
+type SimCertificateFile struct {
+	Cert  string   `json:"cert"`
+	Key   string   `json:"key"`
+	Hosts []string `json:"hosts"`
 }
 
 // HostKeyFor is the ed25519 host key a seed makes, as known_hosts writes
@@ -36,6 +57,45 @@ func HostKeyFor(seed string) (key, fingerprint string) {
 		panic(err)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))), ssh.FingerprintSHA256(sp)
+}
+
+// SimCertificate is a certificate a seed makes, good for names, which may
+// be addresses, in PEM: the same on every run.
+func SimCertificate(seed string, names []string) []byte {
+	cert, _ := simCertificate(seed, names)
+	return cert
+}
+
+// simCertificate makes a certificate and its key from a seed, both in PEM.
+func simCertificate(seed string, names []string) (cert, key []byte) {
+	sum := sha256.Sum256([]byte("tls " + seed))
+	priv := ed25519.NewKeyFromSeed(sum[:])
+	tmpl := &x509.Certificate{
+		SerialNumber: new(big.Int).SetBytes(sum[:8]),
+		NotBefore:    time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		NotAfter:     time.Date(2036, 1, 1, 0, 0, 0, 0, time.UTC),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	for _, n := range names {
+		if a, err := netip.ParseAddr(n); err == nil {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, net.IP(a.AsSlice()))
+		} else {
+			tmpl.DNSNames = append(tmpl.DNSNames, n)
+		}
+	}
+	if len(names) > 0 {
+		tmpl.Subject = pkix.Name{CommonName: names[0]}
+	}
+	der, err := x509.CreateCertificate(nil, tmpl, tmpl, priv.Public(), priv)
+	if err != nil {
+		panic(err)
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		panic(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})
 }
 
 // LoadSimSource builds a simulated source from a fixture: its files, its
@@ -57,6 +117,17 @@ func LoadSimSource(fixture fs.FS, queries map[string]string) (*SimSource, SimFix
 	key, _ := HostKeyFor(info.HostKeySeed)
 	src := &SimSource{
 		HostKeys: []string{key}, Passwords: info.Passwords, Hostname: info.Hostname, Files: files, Mail: info.Mail,
+		TLSNames: info.TLSNames,
+	}
+	if len(info.Mail) > 0 {
+		src.Certificate = SimCertificate(info.HostKeySeed, info.TLSNames)
+	}
+	for _, c := range info.Certificates {
+		if !path.IsAbs(c.Cert) || !path.IsAbs(c.Key) || len(c.Hosts) == 0 {
+			return nil, info, fmt.Errorf("source.json: a certificate needs its file, its key's file and its hosts")
+		}
+		cert, key := simCertificate(info.HostKeySeed+" "+c.Cert, c.Hosts)
+		src.made = append(src.made, simFile{c.Cert, cert}, simFile{c.Key, key})
 	}
 	byQuery := map[string]string{}
 	for name, q := range queries {

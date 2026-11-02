@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -24,14 +26,17 @@ import (
 )
 
 // The cutover moves a migration's domains here. A day or so before, the
-// records' TTLs come down, on the old server when the migration may change
-// its zones, so the switch is seen within minutes. At the switch, what
-// changed on the old server is copied once more and put in place, then the
-// old server's zones point the names that pointed at it here, so visitors
-// and mail come here even before the domains' name servers change; the
-// plan says which name servers to delegate to, and which records to change
-// where neither server serves a domain. Mail that still arrives on the old
-// server meanwhile is caught up afterwards.
+// records' TTLs come down in the old server's zones when the migration may
+// change them, so the switch is seen within minutes; the domains whose
+// zones it doesn't change are listed, for their TTLs to come down where
+// their DNS is hosted. At the switch, what changed on the old server is
+// copied once more and put in place, then the old server's zones point the
+// names that pointed at it here, so visitors and mail come here even
+// before the domains' name servers change. For the rest, the switch lists
+// the name servers to delegate to and the records to make, in the zones
+// this server serves and wherever else a domain's DNS is hosted: every
+// name of the old server's zones that pointed at it, pointing here. Mail
+// that still arrives on the old server meanwhile is caught up afterwards.
 
 // defaultTTL is what records come down to before the switch.
 const defaultTTL = 300
@@ -65,27 +70,67 @@ func zonesOf(mig *store.Object[MigrationSpec, MigrationStatus]) []string {
 	return slices.Compact(out)
 }
 
-// domainsOf are the names a migration's imported sites and mail domains
-// answer on here.
-func domainsOf(mig *store.Object[MigrationSpec, MigrationStatus]) []string {
+// siteDomains are the names a migration's imported sites answer on here.
+func siteDomains(mig *store.Object[MigrationSpec, MigrationStatus]) []string {
 	var out []string
 	for _, it := range importedSites(mig) {
-		out = append(out, siteNames(mig.Spec, it)...)
-	}
-	c := choose(mig.Spec, mig.Status.Inventory)
-	for _, a := range c.accounts {
-		for _, it := range a.items {
-			if it.Type == capabilities.ItemMailDomain {
-				d := it.MailDomain.Domain
-				if to, ok := mig.Spec.Selection.Domains[d]; ok {
-					d = to
-				}
-				out = append(out, d)
+		for _, n := range siteNames(mig.Spec, it) {
+			if !strings.HasPrefix(n, "*.") {
+				out = append(out, n)
 			}
 		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// mailDomains are the mail domains of a migration's chosen accounts, by
+// their names here.
+func mailDomains(mig *store.Object[MigrationSpec, MigrationStatus]) []string {
+	var out []string
+	c := choose(mig.Spec, mig.Status.Inventory)
+	for _, a := range c.accounts {
+		for _, it := range a.items {
+			if it.Type == capabilities.ItemMailDomain {
+				out = append(out, renamed(mig.Spec, it.MailDomain.Domain))
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// domainsOf are the names a migration's imported sites and mail domains
+// answer on here.
+func domainsOf(mig *store.Object[MigrationSpec, MigrationStatus]) []string {
+	return union(siteDomains(mig), mailDomains(mig))
+}
+
+// renamed is a name of the source as it is called here: the selection
+// renames domains, and the names under them with them.
+func renamed(spec MigrationSpec, name string) string {
+	name = strings.ToLower(name)
+	best := ""
+	for from := range spec.Selection.Domains {
+		f := strings.ToLower(from)
+		if (name == f || strings.HasSuffix(name, "."+f)) && len(f) > len(best) {
+			best = f
+		}
+	}
+	if best == "" {
+		return name
+	}
+	for from, to := range spec.Selection.Domains {
+		if strings.ToLower(from) == best {
+			return strings.TrimSuffix(name, best) + strings.ToLower(to)
+		}
+	}
+	return name
+}
+
+// covers reports whether a zone holds a name.
+func covers(zone, name string) bool {
+	return name == zone || strings.HasSuffix(name, "."+zone)
 }
 
 // zonePath is where the zone of a name was kept, as it was on the source
@@ -165,20 +210,6 @@ func (m *Module) runPrepare(ctx context.Context, job *jobs.Job, raw json.RawMess
 	if ttl == 0 {
 		ttl = defaultTTL
 	}
-	// Resolvers may keep a record as long as its TTL was before.
-	var longest uint32
-	c := choose(mig.Spec, mig.Status.Inventory)
-	for _, a := range c.accounts {
-		for _, it := range a.items {
-			if it.Type != capabilities.ItemDNSZone {
-				continue
-			}
-			longest = max(longest, it.DNSZone.TTL)
-			for _, r := range it.DNSZone.Records {
-				longest = max(longest, r.TTL)
-			}
-		}
-	}
 	var changed []string
 	if mig.Spec.Cutover.UpdateSource {
 		changed, err = m.rewriteSourceZones(ctx, mig, rep, func(z string, data []byte, _ []netip.Addr) ([]byte, error) {
@@ -188,18 +219,54 @@ func (m *Module) runPrepare(ctx context.Context, job *jobs.Job, raw json.RawMess
 			return nil, err
 		}
 	}
+	// Resolvers may keep a record of a lowered zone as long as its TTL
+	// was before.
+	var longest uint32
+	c := choose(mig.Spec, mig.Status.Inventory)
+	for _, a := range c.accounts {
+		for _, it := range a.items {
+			if it.Type != capabilities.ItemDNSZone || !slices.Contains(changed, it.DNSZone.Name) {
+				continue
+			}
+			longest = max(longest, it.DNSZone.TTL)
+			for _, r := range it.DNSZone.Records {
+				longest = max(longest, r.TTL)
+			}
+		}
+	}
+	// The names of zones it didn't change have their TTLs lowered where
+	// their DNS is hosted.
+	var byHand []string
+	for _, d := range domainsOf(mig) {
+		if !slices.ContainsFunc(changed, func(z string) bool { return covers(renamed(mig.Spec, z), d) }) {
+			byHand = append(byHand, d)
+		}
+	}
 	now := time.Now().UTC()
+	out := PrepareData{Zones: changed, LowerByHand: byHand, TTL: int(ttl)}
 	if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
 		if st.Cutover == nil {
 			st.Cutover = &CutoverState{}
 		}
-		st.Cutover.TTLLoweredAt = now
-		st.Cutover.WaitUntil = now.Add(time.Duration(longest) * time.Second)
+		st.Cutover.PreparedAt, st.Cutover.TTL, st.Cutover.LowerByHand = now, int(ttl), byHand
+		if len(changed) > 0 {
+			st.Cutover.TTLLoweredAt = now
+			st.Cutover.WaitUntil = now.Add(time.Duration(longest) * time.Second)
+			out.WaitUntil = st.Cutover.WaitUntil
+		}
 		st.Cutover.SourceZones = union(st.Cutover.SourceZones, changed)
 	}); err != nil {
 		return nil, err
 	}
-	return map[string]any{"zones": changed, "waitUntil": now.Add(time.Duration(longest) * time.Second)}, nil
+	return out, nil
+}
+
+// PrepareData is what preparing the switch did.
+type PrepareData struct {
+	Zones       []string  `json:"zones,omitempty" doc:"The zones whose TTLs came down on the old server"`
+	WaitUntil   time.Time `json:"waitUntil,omitzero" doc:"When resolvers have forgotten the lowered records' old TTLs"`
+	LowerByHand []string  `json:"lowerByHand,omitempty" doc:"The domains whose TTLs to lower where their DNS is hosted"`
+	TTL         int       `json:"ttl" doc:"The TTL records come down to, in seconds"`
 }
 
 func union(a, b []string) []string {
@@ -299,14 +366,17 @@ func (m *Module) runCutover(ctx context.Context, job *jobs.Job, raw json.RawMess
 			return nil, err
 		}
 	}
-	nameservers, manual := m.delegation(ctx, mig, domains, addrs)
+	sw, err := m.planSwitch(ctx, mig, addrs, changed)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
 		if st.Cutover == nil {
 			st.Cutover = &CutoverState{}
 		}
 		st.Cutover.SourceZones = union(st.Cutover.SourceZones, changed)
-		st.Cutover.Nameservers, st.Cutover.Manual = nameservers, manual
+		st.Cutover.Nameservers, st.Cutover.Manual, st.Cutover.Missing, st.Cutover.Remove = sw.nameservers, sw.manual, sw.missing, sw.remove
 		st.Stage, st.CutoverAt = StageCutover, now
 	}); err != nil {
 		return nil, err
@@ -314,37 +384,168 @@ func (m *Module) runCutover(ctx context.Context, job *jobs.Job, raw json.RawMess
 	if svc.Hooks != nil {
 		svc.Hooks.Notify(ctx, hooks.MigrationCutoverAfter, actor, hookData)
 	}
-	data := CutoverData{Domains: domains, SourceZones: changed, Manual: len(manual)}
+	data := CutoverData{Domains: domains, SourceZones: changed, Manual: len(sw.manual) + len(sw.missing) + len(sw.remove)}
 	m.publish(ctx, mig.ID, EventCutoverCompleted, events.SeverityNotice,
 		fmt.Sprintf("%s switched %d domains to this server.", mig.Spec.Name, len(domains)), data)
 	return data, nil
 }
 
-// delegation says where each domain's DNS should point once it moves: the
-// name servers of the zones this server serves, and the records to make by
-// hand for names no zone here serves.
-func (m *Module) delegation(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], domains []string, addrs []netip.Addr) ([]string, []capabilities.DNSRecord) {
+// switchPlan is what the switch leaves to people: the name servers to
+// delegate to and the records to make or remove.
+type switchPlan struct {
+	nameservers             []string
+	manual, missing, remove []capabilities.DNSRecord
+}
+
+// planSwitch works out the records of a migration's domains as they are
+// once they point here: in the source's zones, every A and AAAA record
+// that pointed at the old server, at its SSH address or its zones' apexes',
+// points at this server's addresses instead, under the names the selection
+// gives; domains the source has no zone for get their sites' addresses and
+// their mail domains' MX. Zones the switch changed on the old server need
+// nothing more; the records of names a zone here serves go to missing,
+// unless the zone has them, and the rest to manual.
+func (m *Module) planSwitch(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], addrs []netip.Addr, changed []string) (switchPlan, error) {
 	svc := m.services()
-	dns, err := capabilities.DNS.Get(svc.Capabilities)
-	var nameservers []string
-	var manual []capabilities.DNSRecord
-	for _, d := range domains {
-		if err == nil {
-			if zone, ok, zerr := dns.Zone(ctx, svc.Store, d); zerr == nil && ok {
-				nameservers = append(nameservers, zone.Nameservers...)
+	ttl := uint32(mig.Spec.Cutover.TTL)
+	if ttl == 0 {
+		ttl = defaultTTL
+	}
+	var old []netip.Addr
+	if a, err := m.sourceAddress(ctx, mig); err == nil {
+		old = append(old, a)
+	}
+	pointHere := func(name string, t capabilities.DNSRecordType) ([]capabilities.DNSRecord, bool) {
+		var out []capabilities.DNSRecord
+		for _, a := range addrs {
+			if (t == capabilities.DNSA) == a.Unmap().Is4() {
+				out = append(out, capabilities.DNSRecord{Name: name, Type: t, Value: a.Unmap().String(), TTL: ttl})
+			}
+		}
+		return out, len(out) > 0
+	}
+	var want, remove []capabilities.DNSRecord
+	var zones []string
+	c := choose(mig.Spec, mig.Status.Inventory)
+	for _, a := range c.accounts {
+		for _, it := range a.items {
+			if it.Type != capabilities.ItemDNSZone {
+				continue
+			}
+			z := it.DNSZone
+			zones = append(zones, renamed(mig.Spec, z.Name))
+			if slices.Contains(changed, z.Name) {
+				continue
+			}
+			from := slices.Clone(old)
+			for _, r := range z.Records {
+				if a, err := netip.ParseAddr(r.Value); err == nil && r.Name == z.Name && (r.Type == capabilities.DNSA || r.Type == capabilities.DNSAAAA) {
+					from = append(from, a.Unmap())
+				}
+			}
+			for _, r := range z.Records {
+				a, err := netip.ParseAddr(r.Value)
+				if err != nil || (r.Type != capabilities.DNSA && r.Type != capabilities.DNSAAAA) || !slices.Contains(from, a.Unmap()) {
+					continue
+				}
+				name := renamed(mig.Spec, r.Name)
+				if here, ok := pointHere(name, r.Type); ok {
+					want = append(want, here...)
+				} else {
+					remove = append(remove, capabilities.DNSRecord{Name: name, Type: r.Type, Value: r.Value, TTL: r.TTL})
+				}
+			}
+		}
+	}
+	inZone := func(name string) bool {
+		return slices.ContainsFunc(zones, func(z string) bool { return covers(z, name) })
+	}
+	for _, d := range siteDomains(mig) {
+		if !inZone(d) {
+			for _, t := range []capabilities.DNSRecordType{capabilities.DNSA, capabilities.DNSAAAA} {
+				here, _ := pointHere(d, t)
+				want = append(want, here...)
+			}
+		}
+	}
+	mx := strings.ToLower(strings.TrimSuffix(m.serverName(), "."))
+	for _, d := range mailDomains(mig) {
+		if !inZone(d) && capabilities.ValidDNSName(mx) && strings.Contains(mx, ".") {
+			want = append(want, capabilities.DNSRecord{Name: d, Type: capabilities.DNSMX, Value: "10 " + mx, TTL: ttl})
+		}
+	}
+
+	var out switchPlan
+	dns, derr := capabilities.DNS.Get(svc.Capabilities)
+	for _, r := range want {
+		if derr != nil {
+			out.manual = append(out.manual, r)
+			continue
+		}
+		zone, ok, err := dns.Zone(ctx, svc.Store, r.Name)
+		if err != nil {
+			return out, err
+		}
+		if !ok {
+			out.manual = append(out.manual, r)
+			continue
+		}
+		out.nameservers = append(out.nameservers, zone.Nameservers...)
+		if r.Type == capabilities.DNSMX {
+			// The mail module keeps the MX of the mail domains a zone
+			// here serves.
+			continue
+		}
+		have, err := dns.Records(ctx, svc.Store, r.Name, r.Type)
+		if err != nil {
+			return out, err
+		}
+		if !slices.ContainsFunc(have, func(h capabilities.DNSRecord) bool { return h.Value == r.Value }) {
+			out.missing = append(out.missing, r)
+		}
+	}
+	for _, r := range remove {
+		if derr == nil {
+			if _, ok, err := dns.Zone(ctx, svc.Store, r.Name); err == nil && ok {
 				continue
 			}
 		}
-		for _, a := range addrs {
-			t := capabilities.DNSRecordType("A")
-			if !a.Unmap().Is4() {
-				t = "AAAA"
+		out.remove = append(out.remove, r)
+	}
+	for _, d := range domainsOf(mig) {
+		if derr == nil {
+			if zone, ok, err := dns.Zone(ctx, svc.Store, d); err == nil && ok {
+				out.nameservers = append(out.nameservers, zone.Nameservers...)
 			}
-			manual = append(manual, capabilities.DNSRecord{Name: d, Type: t, Value: a.Unmap().String(), TTL: defaultTTL})
 		}
 	}
-	slices.Sort(nameservers)
-	return slices.Compact(nameservers), manual
+	slices.Sort(out.nameservers)
+	out.nameservers = slices.Compact(out.nameservers)
+	byName := func(a, b capabilities.DNSRecord) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(string(a.Type), string(b.Type)), strings.Compare(a.Value, b.Value))
+	}
+	for _, list := range []*[]capabilities.DNSRecord{&out.manual, &out.missing, &out.remove} {
+		slices.SortFunc(*list, byName)
+		*list = slices.CompactFunc(*list, func(a, b capabilities.DNSRecord) bool { return byName(a, b) == 0 })
+	}
+	return out, nil
+}
+
+// sourceAddress is the address the migration reaches its source at over
+// SSH.
+func (m *Module) sourceAddress(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) (netip.Addr, error) {
+	ssh := mig.Spec.Settings.SSH
+	if ssh == nil || ssh.Host == "" {
+		return netip.Addr{}, errors.New("the source isn't reached over SSH")
+	}
+	if a, err := netip.ParseAddr(strings.Trim(ssh.Host, "[]")); err == nil {
+		return a.Unmap(), nil
+	}
+	own, err := remote.OwnAddresses(ctx, m.services().Agent)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return remote.Address(ctx, ssh.Host, own, m.resolve)
 }
 
 // restoreSourceZones puts back the zones a migration changed on the

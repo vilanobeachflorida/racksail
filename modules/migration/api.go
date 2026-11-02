@@ -148,12 +148,31 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
+		// The import waits as pending before its changes go in, since the
+		// hook that records an applied import may see them first.
+		if !in.DryRun {
+			if err := m.addPending(ctx, mig.ID, plan.record); err != nil {
+				return nil, err
+			}
+		}
 		out, err := api.Submit(ctx, svc.Pipeline, in.ChangeParams, plan.req)
-		if err != nil || in.DryRun || out == nil || out.Body == nil {
+		if err != nil || out == nil || out.Body == nil {
+			if !in.DryRun {
+				m.dropPending(ctx, mig.ID, plan.record)
+			}
 			return out, err
 		}
+		if in.DryRun {
+			// A preview applied later, from the changes screen or by its
+			// ID, becomes an import then.
+			plan.record.ChangeSet = out.Body.ID
+			if err := m.addPending(ctx, mig.ID, plan.record); err != nil {
+				return nil, err
+			}
+			return out, nil
+		}
 		actor, _ := auth.ActorFrom(ctx)
-		if err := m.recordImport(ctx, mig, out.Body, plan.record, actor); err != nil {
+		if err := m.promote(ctx, mig.ID, out.Body.ID, actor, accountIDs(plan.record)); err != nil {
 			return nil, err
 		}
 		return out, nil

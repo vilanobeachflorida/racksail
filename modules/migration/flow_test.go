@@ -2,12 +2,14 @@ package migration
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -285,6 +287,18 @@ func TestMigrationFromCWP(t *testing.T) {
 	if ok, _ := f.m.approveName(ctx, strings.TrimPrefix(mig.Status.Previews[0].URL, "https://")); !ok {
 		t.Error("a preview's name isn't approved for a certificate")
 	}
+	aliased := slices.IndexFunc(mig.Status.Previews, func(p PreviewLink) bool { return len(p.Hosts) > 1 })
+	if aliased < 0 {
+		t.Fatalf("no preview has its aliases' names: %+v", mig.Status.Previews)
+	}
+	for _, h := range mig.Status.Previews[aliased].Hosts {
+		if ok, _ := f.m.approveName(ctx, strings.ToUpper(h)); !ok {
+			t.Errorf("the preview name %s isn't approved for a certificate", h)
+		}
+	}
+	if ok, _ := f.m.approveName(ctx, "elsewhere-084sn02q.example.net"); ok {
+		t.Error("a name no preview has is approved for a certificate")
+	}
 
 	// The switch: TTLs first, then the zones point here on the old server.
 	f.act(t, id, ActionPrepareCutover, nil)
@@ -292,7 +306,8 @@ func TestMigrationFromCWP(t *testing.T) {
 	if !ok || !strings.Contains(string(lowered), "\t120\tIN\tA\t198.51.100.24") {
 		t.Fatalf("the lowered zone:\n%s", lowered)
 	}
-	if mig = f.get(t, id); mig.Status.Cutover == nil || mig.Status.Cutover.WaitUntil.IsZero() {
+	if mig = f.get(t, id); mig.Status.Cutover == nil || mig.Status.Cutover.WaitUntil.IsZero() || mig.Status.Cutover.TTLLoweredAt.IsZero() ||
+		len(mig.Status.Cutover.LowerByHand) != 0 || !slices.Equal(mig.Status.Cutover.SourceZones, []string{"bluebird.example.org", "example.com", "example.net"}) {
 		t.Fatalf("cutover = %+v", mig.Status.Cutover)
 	}
 	var before, after int
@@ -321,8 +336,8 @@ func TestMigrationFromCWP(t *testing.T) {
 	if before != 1 || after == 0 {
 		t.Errorf("cutover hooks ran %d and %d times", before, after)
 	}
-	if len(mig.Status.Cutover.Manual) == 0 {
-		t.Error("without a DNS module, the switch lists no records to change by hand")
+	if c := mig.Status.Cutover; len(c.Manual)+len(c.Missing)+len(c.Remove) != 0 {
+		t.Errorf("the old server's zones point here, yet the switch lists records to set: %+v", c)
 	}
 
 	f.act(t, id, ActionCatchUp, nil)
@@ -356,6 +371,114 @@ func TestMigrationFromCWP(t *testing.T) {
 	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: KindMigration, ID: id}}})
 	if f.exists(t, remote.StagingRoot) {
 		t.Error("deleting the last migration left the staging root")
+	}
+}
+
+// An import whose change set was applied while nothing waited for it, as
+// when the panel stopped before its hook ran, is found from its accounts'
+// history the next time the migration is reconciled; a preview nobody
+// applied is forgotten after a day.
+func TestPendingCaughtUp(t *testing.T) {
+	f := newFlow(t, "192.0.2.103")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+	plan, err := f.m.buildImport(ctx, f.get(t, id), []string{"bluebird"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.req.Actor = f.Admin
+	cs := f.MustApply(t, plan.req)
+	if mig := f.get(t, id); len(mig.Status.Imports) != 0 {
+		t.Fatalf("an import nothing waited for was recorded: %+v", mig.Status.Imports)
+	}
+	if err := f.m.addPending(ctx, id, plan.record); err != nil {
+		t.Fatal(err)
+	}
+	old, err := f.m.buildImport(ctx, f.get(t, id), []string{"acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.record.At = time.Now().Add(-25 * time.Hour)
+	if err := f.m.addPending(ctx, id, old.record); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.catchUpPending(ctx, f.get(t, id)); err != nil {
+		t.Fatal(err)
+	}
+	f.Settle(t)
+	mig := f.get(t, id)
+	if len(mig.Status.Imports) != 1 || mig.Status.Imports[0].ChangeSet != cs.ID || mig.Status.Imports[0].State != "loaded" {
+		t.Fatalf("imports = %+v", mig.Status.Imports)
+	}
+	if len(mig.Status.Pending) != 0 {
+		t.Errorf("pending = %+v", mig.Status.Pending)
+	}
+}
+
+// When the migration may not change the old server's zones, preparing
+// changes nothing there and lists the domains whose TTLs to lower, and the
+// switch lists every record that pointed at the old server, pointing here.
+func TestSwitchByHand(t *testing.T) {
+	f := newFlow(t, "192.0.2.102")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{TTL: 120})
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	mig.Spec.Selection.Accounts = []AccountChoice{{Source: "Old_User", Skip: true}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	f.act(t, id, ActionSync, nil)
+	f.importAll(t, id)
+
+	f.act(t, id, ActionPrepareCutover, nil)
+	c := f.get(t, id).Status.Cutover
+	if c == nil || c.PreparedAt.IsZero() || !c.TTLLoweredAt.IsZero() || !c.WaitUntil.IsZero() || c.TTL != 120 || len(c.SourceZones) != 0 {
+		t.Fatalf("after preparing: %+v", c)
+	}
+	for _, d := range []string{"bluebird.example.org", "example.com", "example.net", "shop.example.com"} {
+		if !slices.Contains(c.LowerByHand, d) {
+			t.Errorf("%s isn't among the domains to lower by hand: %q", d, c.LowerByHand)
+		}
+	}
+	zoneFiles := []string{"/var/named/bluebird.example.org.db", "/var/named/example.com.db", "/var/named/example.net.db"}
+	for _, z := range zoneFiles {
+		if _, ok := f.src.Sim.Written(z); ok {
+			t.Errorf("preparing wrote %s on the old server", z)
+		}
+	}
+
+	f.act(t, id, ActionCutover, CutoverInput{})
+	c = f.get(t, id).Status.Cutover
+	addrs, err := f.m.serverAddresses(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, name := range []string{"bluebird.example.org", "example.com", "example.net", "mail.example.com", "shop.example.com", "www.bluebird.example.org"} {
+		for _, a := range addrs {
+			if a.Is4() {
+				want = append(want, name+" A "+a.String()+" 120")
+			}
+		}
+	}
+	if len(want) == 0 {
+		t.Fatalf("the simulated server has no IPv4 address: %v", addrs)
+	}
+	var got []string
+	for _, r := range c.Manual {
+		got = append(got, fmt.Sprintf("%s %s %s %d", r.Name, r.Type, r.Value, r.TTL))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("records to make by hand:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(c.Missing) != 0 || len(c.Remove) != 0 || len(c.Nameservers) != 0 || len(c.SourceZones) != 0 {
+		t.Errorf("without a DNS module or changes to the old server: %+v", c)
+	}
+	for _, z := range zoneFiles {
+		if _, ok := f.src.Sim.Written(z); ok {
+			t.Errorf("the switch wrote %s on the old server", z)
+		}
 	}
 }
 

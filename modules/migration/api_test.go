@@ -2,11 +2,14 @@ package migration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
@@ -57,8 +60,26 @@ func call(t *testing.T, method, url string, body any, out any) int {
 	return resp.StatusCode
 }
 
-// The module's operations: the sources, a server's host keys, and an
-// import previewed, then made, through the API as the screens make them.
+// waitFor waits until a migration's status is as ok says, as the hook that
+// records an applied import leaves it a moment after the change set.
+func waitFor(t *testing.T, f *flow, id store.ID, ok func(MigrationStatus) bool) *store.Object[MigrationSpec, MigrationStatus] {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mig := f.get(t, id)
+		if ok(mig.Status) {
+			return mig
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the migration's status stayed %+v", mig.Status)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The module's operations: the sources, a server's host keys, and imports
+// previewed, then made, through the API as the screens make them, one
+// applied from its preview and one at once.
 func TestAPI(t *testing.T) {
 	f := newFlow(t, "192.0.2.130")
 	srv := f.server(t, f.Admin)
@@ -104,24 +125,50 @@ func TestAPI(t *testing.T) {
 	if accounts != 1 {
 		t.Errorf("the preview makes %d accounts: %+v", accounts, preview.Changes)
 	}
-	if mig := f.get(t, id); len(mig.Status.Imports) != 0 {
-		t.Error("a preview recorded an import")
+	if mig := f.get(t, id); len(mig.Status.Imports) != 0 || len(mig.Status.Pending) != 1 || mig.Status.Pending[0].ChangeSet != preview.ID {
+		t.Fatalf("after the preview: imports %+v, pending %+v", mig.Status.Imports, mig.Status.Pending)
 	}
+	// A second preview of the same account goes once the first is applied.
+	var second changeset.ChangeSet
+	if code := call(t, http.MethodPost, base+"/migrations/"+string(id)+"/import?dryRun=true", map[string]any{"accounts": []string{"bluebird"}}, &second); code != http.StatusOK {
+		t.Fatalf("the second preview = %d", code)
+	}
+
+	// The preview applied by its ID, as the changes screen applies one,
+	// becomes the import, and its data is put in place.
+	ctx := context.Background()
+	applied, err := f.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: f.Admin, ChangeSet: preview.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Queue.Wait(ctx, applied.Job); err != nil {
+		t.Fatal(err)
+	}
+	mig := waitFor(t, f, id, func(st MigrationStatus) bool { return len(st.Imports) == 1 })
+	f.Settle(t)
+	mig = f.get(t, id)
+	if rec := mig.Status.Imports[0]; rec.ChangeSet != preview.ID || rec.State != "loaded" || rec.Accounts["bluebird"] == "" || len(mig.Status.Pending) != 0 {
+		t.Fatalf("imports %+v, pending %+v", mig.Status.Imports, mig.Status.Pending)
+	}
+	if _, err := f.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: f.Admin, ChangeSet: second.ID}); err == nil {
+		t.Error("a second preview of an imported account was applied")
+	}
+
 	var cs changeset.ChangeSet
-	if code := call(t, http.MethodPost, base+"/migrations/"+string(id)+"/import", map[string]any{"accounts": []string{"bluebird"}}, &cs); code != http.StatusAccepted {
+	if code := call(t, http.MethodPost, base+"/migrations/"+string(id)+"/import", map[string]any{"accounts": []string{"acme"}}, &cs); code != http.StatusAccepted {
 		t.Fatalf("the import = %d", code)
 	}
 	f.Settle(t)
-	mig := f.get(t, id)
-	if len(mig.Status.Imports) != 1 || mig.Status.Imports[0].ChangeSet != cs.ID || mig.Status.Imports[0].State != "loaded" {
-		t.Fatalf("imports = %+v", mig.Status.Imports)
+	mig = f.get(t, id)
+	if len(mig.Status.Imports) != 2 || mig.Status.Imports[1].ChangeSet != cs.ID || mig.Status.Imports[1].State != "loaded" || len(mig.Status.Pending) != 0 {
+		t.Fatalf("imports %+v, pending %+v", mig.Status.Imports, mig.Status.Pending)
 	}
 	// What was imported isn't imported twice.
 	var again changeset.ChangeSet
 	call(t, http.MethodPost, base+"/migrations/"+string(id)+"/import?dryRun=true", map[string]any{}, &again)
 	for _, c := range again.Changes {
-		if c.Kind == "core.account" && c.ID == mig.Status.Imports[0].Accounts["bluebird"] {
-			t.Error("bluebird would be imported again")
+		if c.Kind == "core.account" && !strings.Contains(string(c.After), `"olduser"`) {
+			t.Errorf("an imported account would be imported again: %s", c.After)
 		}
 	}
 

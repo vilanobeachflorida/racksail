@@ -3,9 +3,11 @@ package remote
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/netip"
 	"path"
 	"slices"
@@ -20,9 +22,9 @@ import (
 )
 
 // A simulated machine has no network, so the servers migrations import
-// from are simulated too: a SimSource answers ssh, ssh-keyscan, rsync and
-// mbsync from its files, as a real server would, for tests and racksail
-// dev.
+// from are simulated too: a SimSource answers ssh, ssh-keyscan, rsync,
+// openssl s_client and mbsync from its files, as a real server would, for
+// tests and racksail dev.
 
 // SimOutput is what a program on a simulated source printed.
 type SimOutput struct {
@@ -53,10 +55,25 @@ type SimSource struct {
 	Exec func(argv []string, stdin []byte) (out SimOutput, handled bool)
 	// Mail are the mailboxes its IMAP server has, by user.
 	Mail map[string]SimMailbox
+	// Certificate is the certificate its IMAP server shows, in PEM, which
+	// the simulated machine's authorities vouch for for TLSNames, names
+	// and addresses alike.
+	Certificate []byte
+	TLSNames    []string
+
+	// made are files made when the source was loaded, such as
+	// certificates' keys, which reading finds but listing doesn't.
+	made []simFile
 
 	mu      sync.Mutex
 	written map[string][]byte
+	removed map[string]bool
 	ran     [][]string
+}
+
+type simFile struct {
+	path string
+	data []byte
 }
 
 // Written returns what was written to a file of the source, such as a
@@ -78,9 +95,18 @@ func (s *SimSource) Ran() [][]string {
 func (s *SimSource) readFile(p string) ([]byte, error) {
 	s.mu.Lock()
 	data, ok := s.written[p]
+	gone := s.removed[p]
 	s.mu.Unlock()
 	if ok {
 		return data, nil
+	}
+	if gone {
+		return nil, fs.ErrNotExist
+	}
+	for _, f := range s.made {
+		if f.path == path.Clean(p) {
+			return f.data, nil
+		}
 	}
 	if s.Files == nil {
 		return nil, fs.ErrNotExist
@@ -128,6 +154,7 @@ func init() {
 	sim.RegisterProgram(programSSHPass, simSSHPass)
 	sim.RegisterProgram(programRsync, simRsync)
 	sim.RegisterProgram(programMbsync, simMbsync)
+	sim.RegisterProgram(programOpenSSL, simOpenSSL)
 }
 
 func fail(code int, format string, args ...any) system.Output {
@@ -310,6 +337,8 @@ func (s *SimSource) run(argv []string, stdin []byte) SimOutput {
 		return s.du(args)
 	case "tee":
 		return s.tee(args, stdin)
+	case "cp", "mv", "rm":
+		return s.change(path.Base(argv[0]), args)
 	case "hostname":
 		return SimOutput{Stdout: []byte(s.Hostname + "\n")}
 	}
@@ -369,13 +398,56 @@ func (s *SimSource) tee(args []string, stdin []byte) SimOutput {
 	if i < 0 || i+1 >= len(args) {
 		return SimOutput{Code: 1, Stderr: []byte("tee: missing file\n")}
 	}
+	s.put(args[i+1], slices.Clone(stdin))
+	return SimOutput{Stdout: stdin}
+}
+
+// put writes a file of the source.
+func (s *SimSource) put(p string, data []byte) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.written == nil {
 		s.written = map[string][]byte{}
 	}
-	s.written[args[i+1]] = slices.Clone(stdin)
-	s.mu.Unlock()
-	return SimOutput{Stdout: stdin}
+	s.written[p] = data
+	delete(s.removed, p)
+}
+
+// remove removes a file of the source.
+func (s *SimSource) remove(p string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.removed == nil {
+		s.removed = map[string]bool{}
+	}
+	delete(s.written, p)
+	s.removed[p] = true
+}
+
+// change answers cp -p, mv -f and rm -f of files, each with -- before the
+// paths, as a zone is replaced.
+func (s *SimSource) change(prog string, args []string) SimOutput {
+	i := slices.Index(args, "--")
+	if i < 0 {
+		return SimOutput{Code: 1, Stderr: []byte(prog + ": unexpected arguments\n")}
+	}
+	paths := args[i+1:]
+	switch {
+	case prog == "rm" && len(paths) == 1:
+		s.remove(paths[0])
+		return SimOutput{}
+	case (prog == "cp" || prog == "mv") && len(paths) == 2:
+		data, err := s.readFile(paths[0])
+		if err != nil {
+			return SimOutput{Code: 1, Stderr: []byte(prog + ": cannot stat '" + paths[0] + "': No such file or directory\n")}
+		}
+		s.put(paths[1], slices.Clone(data))
+		if prog == "mv" {
+			s.remove(paths[0])
+		}
+		return SimOutput{}
+	}
+	return SimOutput{Code: 1, Stderr: []byte(prog + ": unexpected arguments\n")}
 }
 
 // walk visits what is below dir among the source's files, with each
@@ -683,8 +755,47 @@ func unquoteMbsync(v string) string {
 	return b.String()
 }
 
+// simOpenSSL answers openssl s_client as certArgs runs it: it prints the
+// certificate a simulated source's IMAP server shows, once the name it is
+// asked for is one the certificate is good for.
+func simOpenSSL(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
+	args := cmd.Args
+	value := func(flag string) string {
+		if i := slices.Index(args, flag); i >= 0 && i+1 < len(args) {
+			return args[i+1]
+		}
+		return ""
+	}
+	if len(args) == 0 || args[0] != "s_client" || !slices.Contains(args, "-verify_return_error") {
+		return fail(1, "openssl: unexpected arguments"), nil
+	}
+	host, _, err := net.SplitHostPort(value("-connect"))
+	if err != nil {
+		return fail(1, "s_client: -connect: %v", err), nil
+	}
+	src, ok := simSource(host)
+	if !ok || len(src.Certificate) == 0 {
+		return fail(1, "connect:errno=113"), nil
+	}
+	name := value("-verify_hostname")
+	if name == "" || value("-servername") != name {
+		return fail(1, "openssl: unexpected arguments"), nil
+	}
+	if !slices.Contains(src.TLSNames, name) {
+		return fail(1, "verify error:num=62:hostname mismatch"), nil
+	}
+	var b strings.Builder
+	b.WriteString("CONNECTED(00000003)\n---\nServer certificate\n")
+	b.Write(src.Certificate)
+	b.WriteString("---\nVerify return code: 0 (ok)\n---\n")
+	return system.Output{Stdout: []byte(b.String()), Stderr: []byte("DONE\n")}, nil
+}
+
 // simMbsync copies a simulated source's mailbox into a Maildir, bringing
-// only messages the Maildir doesn't have.
+// only messages the Maildir doesn't have. It refuses what isync refuses
+// of the configurations the panel writes, and checks the server's
+// certificate as mbsync does: one in CertificateFile is taken as it is,
+// and the system's authorities vouch for the host connected to.
 func simMbsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	i := slices.Index(cmd.Args, "--config")
 	if i < 0 || i+1 >= len(cmd.Args) {
@@ -704,16 +815,42 @@ func simMbsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 			}
 		}
 	}
-	src, ok := simSource(conf["Host"])
+	if _, ok := conf["Path"]; ok && conf["SubFolders"] == "Maildir++" {
+		return fail(1, "Maildir error: store 'near': Setting Path is incompatible with 'SubFolders Maildir++'"), nil
+	}
+	if conf["Inbox"] == "" {
+		return fail(1, "Maildir error: store 'near' has neither Path nor Inbox"), nil
+	}
+	host := conf["Host"]
+	if _, err := netip.ParseAddr(host); err != nil {
+		return fail(1, "IMAP error: Cannot resolve server '%s'", host), nil
+	}
+	src, ok := simSource(host)
 	if !ok {
-		return fail(1, "Error: cannot connect to %s", conf["Host"]), nil
+		return fail(1, "Error: cannot connect to %s", host), nil
+	}
+	if !simTrusts(ctx, files, src, host, conf) {
+		return fail(1, "Error: cannot connect to %s: certificate verify failed", host), nil
 	}
 	mb, ok := src.Mail[conf["User"]]
 	if !ok || mb.Password != conf["Pass"] {
 		return fail(1, "IMAP error: LOGIN failed"), nil
 	}
-	dest := path.Clean(conf["Path"])
+	dest := path.Clean(conf["Inbox"])
 	owner := system.Owner{User: User}
+	// Create Near makes the inbox and the directories above it.
+	var parts []string
+	for d := dest; d != "/" && d != "."; d = path.Dir(d) {
+		parts = append(parts, d)
+	}
+	for _, d := range slices.Backward(parts) {
+		if info, err := files.Stat(ctx, d); err == nil && info.IsDir() {
+			continue
+		}
+		if err := files.Mkdir(ctx, d, 0o700, owner); err != nil {
+			return fail(1, "Maildir error: cannot create %s: %v", d, err), nil
+		}
+	}
 	err = src.walk(mb.Maildir, func(p string, d fs.DirEntry, depth int) error {
 		rel := strings.TrimPrefix(strings.TrimPrefix(p, path.Clean(mb.Maildir)), "/")
 		if rel == "" {
@@ -739,4 +876,30 @@ func simMbsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 		return fail(1, "mbsync: %v", err), nil
 	}
 	return system.Output{}, nil
+}
+
+// simTrusts reports whether mbsync with conf takes the certificate src
+// shows when it connects to host.
+func simTrusts(ctx context.Context, files system.Files, src *SimSource, host string, conf map[string]string) bool {
+	shown, _ := pem.Decode(src.Certificate)
+	if shown == nil {
+		return false
+	}
+	if file := conf["CertificateFile"]; file != "" {
+		data, err := files.ReadFile(ctx, file, 1<<20)
+		if err != nil {
+			return false
+		}
+		for len(data) > 0 {
+			block, rest := pem.Decode(data)
+			if block == nil {
+				break
+			}
+			if bytes.Equal(block.Bytes, shown.Bytes) {
+				return true
+			}
+			data = rest
+		}
+	}
+	return conf["SystemCertificates"] != "no" && slices.Contains(src.TLSNames, host)
 }

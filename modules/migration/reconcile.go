@@ -101,6 +101,16 @@ func (r *reconciler) Apply(ctx context.Context, obj *store.Object[MigrationSpec,
 		r.m.forgetSecrets(ctx, obj.ID)
 		return st, nil
 	}
+	// Imports applied from their previews whose hook didn't run become
+	// imports now, and the passwords people typed join those kept. Both
+	// are tried again at the next reconcile, and until then the import
+	// waits and the passwords are read where they were typed.
+	if err := r.m.catchUpPending(ctx, obj); err != nil {
+		r.m.log().Warn("recording the migration's applied imports", "migration", obj.ID, "err", err)
+	}
+	if err := r.m.mergeMailPasswords(ctx, obj); err != nil {
+		r.m.log().Warn("keeping the migration's mailbox passwords", "migration", obj.ID, "err", err)
+	}
 	// Jobs write the status as they go, so this keeps what they wrote
 	// since the reconcile started and adds the plan and the previews.
 	fresh, err := Migration.Get(ctx, svc.Store, obj.ID)
@@ -241,11 +251,26 @@ func (r *reconciler) ApplyAction(ctx context.Context, req reconcile.ActionReques
 // busy reports the job working on a migration, when one is.
 func (m *Module) busy(ctx context.Context, obj *store.Object[MigrationSpec, MigrationStatus]) (store.ID, bool) {
 	svc := m.services()
-	if obj.Status.Job == "" || svc == nil || svc.Jobs == nil {
+	if svc == nil || svc.Jobs == nil {
 		return "", false
 	}
-	j, err := svc.Jobs.Get(ctx, obj.Status.Job)
-	return obj.Status.Job, err == nil && (j.State == jobs.StateQueued || j.State == jobs.StateRunning)
+	// A load that started while another job was at work isn't the
+	// migration's job, and keeps it busy all the same.
+	ids := []store.ID{obj.Status.Job}
+	for _, rec := range obj.Status.Imports {
+		if rec.State == "loading" {
+			ids = append(ids, rec.Job)
+		}
+	}
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if j, err := svc.Jobs.Get(ctx, id); err == nil && (j.State == jobs.StateQueued || j.State == jobs.StateRunning) {
+			return id, true
+		}
+	}
+	return "", false
 }
 
 // PlanTransition implements modules.TransitionPlanner: removing the

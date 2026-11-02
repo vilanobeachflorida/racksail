@@ -10,5 +10,6 @@
       "password": "imap-demo-password",
       "maildir": "/var/mail/imap/jo"
     }
-  }
+  },
+  "tlsNames": ["mail.example.org"]
 }

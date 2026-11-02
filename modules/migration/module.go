@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -126,16 +127,18 @@ func (m *Module) serverName() string {
 	return m.fqdn
 }
 
-// approveName lets the edge obtain a certificate for a site's preview.
+// approveName lets the edge obtain a certificate for any of the names of
+// a site's preview, its aliases' included.
 func (m *Module) approveName(ctx context.Context, name string) (bool, error) {
 	svc := m.services()
 	if svc == nil {
 		return false, nil
 	}
+	same := func(h string) bool { return strings.EqualFold(h, name) }
 	found := false
 	err := eachMigration(ctx, svc.Store, func(mig *store.Object[MigrationSpec, MigrationStatus]) {
 		for _, p := range mig.Status.Previews {
-			if strings.EqualFold(strings.TrimPrefix(p.URL, "https://"), name) {
+			if same(strings.TrimPrefix(p.URL, "https://")) || slices.ContainsFunc(p.Hosts, same) {
 				found = true
 			}
 		}
@@ -198,9 +201,11 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Scan the old server again"}},
 		{Kind: KindMigration, Action: ActionSync, Description: "Copies the chosen sites, databases and mail into the staging directory; running it again only copies what changed.",
 			Examples: []string{"Copy the data from the old server", "Copy again what changed since yesterday"}},
-		{Kind: KindMigration, Action: ActionPrepareCutover, Description: "Lowers the TTLs of the domains' records a day or so before the switch.",
+		{Kind: KindMigration, Action: ActionPrepareCutover, Description: "Lowers the TTLs of the domains' records in the old server's zones when the migration may change them, " +
+			"and lists the domains whose TTLs to lower where their DNS is hosted otherwise. Run it a day or so before the switch.",
 			Examples: []string{"Prepare the switch of example.com"}},
-		{Kind: KindMigration, Action: ActionCutover, Description: "Copies what changed one last time and points the domains at this server. High risk: visitors and mail go to this server from then on.",
+		{Kind: KindMigration, Action: ActionCutover, Description: "Copies what changed one last time, points the old server's zones at this server when the migration may change them, " +
+			"and lists the name servers and records to set where each domain's DNS is hosted. High risk: visitors and mail go to this server from then on.",
 			Examples: []string{"Switch the migrated sites to this server"}},
 		{Kind: KindMigration, Action: ActionCatchUp, Description: "Brings mail that still arrived on the old server after the switch.",
 			Examples: []string{"Catch up the mail from the old server"}},

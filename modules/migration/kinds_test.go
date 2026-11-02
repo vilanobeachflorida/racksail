@@ -2,6 +2,7 @@ package migration
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -76,11 +77,25 @@ func TestNames(t *testing.T) {
 		t.Error("a safe name starts with a dot")
 	}
 	id := store.ID("mig_01h455vb4pex5vsknk084sn02q")
-	if got := previewHost("www.Example.com", id, "server.example.net"); got != "www-example-com-4sn02q.server.example.net" && !strings.HasSuffix(got, ".server.example.net") {
-		t.Errorf("preview host = %q", got)
+	addr := netip.MustParseAddr("203.0.113.9")
+	for _, c := range []struct {
+		name, fqdn string
+		addr       netip.Addr
+		want       string
+	}{
+		{"www.Example.com", "server.example.net", addr, "www-example-com-084sn02q.server.example.net"},
+		{"www.Example.com", "server.example.net.", netip.Addr{}, "www-example-com-084sn02q.server.example.net"},
+		{"example.com", "racksail", addr, "example-com-084sn02q.203-0-113-9.sslip.io"},
+		{"example.com", "box.local", netip.MustParseAddr("2001:db8::9"), "example-com-084sn02q.2001-db8--9.sslip.io"},
+		{"example.com", "racksail", netip.Addr{}, "example-com-084sn02q.localhost"},
+	} {
+		if got := previewHost(c.name, id, c.fqdn, c.addr); got != c.want {
+			t.Errorf("previewHost(%q, %q, %s) = %q, want %q", c.name, c.fqdn, c.addr, got, c.want)
+		}
 	}
-	if got := previewHost(strings.Repeat("a", 70)+".example.com", id, "racksail"); len(strings.Split(got, ".")[0]) > 63 || !strings.HasSuffix(got, ".localhost") {
-		t.Errorf("long preview host = %q", got)
+	long := previewHost(strings.Repeat("a", 70)+".example.com", id, "racksail", netip.Addr{})
+	if label := strings.Split(long, ".")[0]; len(label) > 63 || !strings.HasSuffix(label, "-084sn02q") || !strings.HasSuffix(long, ".localhost") {
+		t.Errorf("long preview host = %q", long)
 	}
 	p, dir := dataPath(id, "acme", "site:example.com", capabilities.ItemData{Name: "files", Format: capabilities.FormatTar})
 	if !dir || !strings.HasPrefix(p, "/srv/racksail/migration/"+string(id)+"/acme/") {

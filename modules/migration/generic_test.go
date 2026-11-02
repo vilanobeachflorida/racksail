@@ -2,6 +2,8 @@ package migration
 
 import (
 	"context"
+	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -17,15 +19,22 @@ import (
 
 // A server that is no panel: the scan finds what could come over, people
 // map it, and what they mapped comes over, its mail from the server's IMAP
-// with the password they typed.
+// with the password they typed, checked against the certificate the
+// server shows for its name.
 func TestMigrationFromAnyServer(t *testing.T) {
 	const addr = "192.0.2.120"
 	f := newFlowOf(t, addr, fixtures.Generic(), generic.Queries)
+	f.m.resolve = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "mail.example.org" {
+			return []netip.Addr{netip.MustParseAddr(addr)}, nil
+		}
+		return nil, fmt.Errorf("%s isn't known", host)
+	}
 	ctx := context.Background()
 	id := store.NewID("mig")
 	spec := MigrationSpec{Name: "Old web server", Source: generic.Name, Settings: source.Settings{
 		SSH:  &source.SSHSettings{Host: addr, User: "root", HostKey: f.src.Fingerprint},
-		Mail: &source.MailSettings{Host: addr},
+		Mail: &source.MailSettings{Host: "mail.example.org"},
 	}}
 	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"net/netip"
 	"os"
@@ -9,6 +10,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -52,7 +58,66 @@ func TestRendering(t *testing.T) {
 		Exclude: []string{"/shop/", "*.log"}, BandwidthKiB: 2048})
 	golden(t, "rsync.golden", []byte(strings.Join(args, "\n")+"\n"))
 
-	golden(t, "mbsyncrc.golden", mbsyncConfig(IMAPSpec{Addr: addr, Username: `jo"@example.com`, Password: `p\a"ss`, Dest: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/acme/mailbox/mail", Name: "mail.example.com"}))
+	mail := IMAPSpec{Addr: addr, Username: `jo"@example.com`, Password: `p\a"ss`, Dest: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/acme/mailbox/mail"}
+	golden(t, "mbsyncrc-system.golden", mbsyncConfig(mail))
+	mail.CertFile, mail.STARTTLS = dir+"/"+certFile, true
+	golden(t, "mbsyncrc.golden", mbsyncConfig(mail))
+	golden(t, "openssl.golden", []byte(strings.Join(certArgs(netip.MustParseAddr("2001:db8::7"), 0, true, "mail.example.com"), "\n")+"\n"))
+}
+
+// isync refuses a Maildir++ store with a Path, and so does the
+// simulation, which takes what the panel writes.
+func TestSimulatedMbsync(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{})
+	t.Cleanup(func() { _ = m.Close() })
+	if _, err := agent.EnsureUser.Call(ctx, agent.NewLocal(m.Backend(), nil), agent.EnsureUserInput{
+		Name: User, System: true, Home: "/nonexistent", Locked: true,
+	}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	addr := netip.MustParseAddr("192.0.2.77")
+	src := &SimSource{Mail: map[string]SimMailbox{"jo": {Password: "pw", Maildir: "/mail/jo"}},
+		Files: fstest.MapFS{"mail/jo/cur/1:2,S": {Data: []byte("Subject: hi\n\nhi\n")}}, TLSNames: []string{"mail.example.com"},
+		Certificate: SimCertificate("test", []string{"mail.example.com"})}
+	t.Cleanup(SimulateSource(addr, src))
+	files := m.Backend().Files
+	dest := StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/jo/mail"
+	run := func(conf []byte) system.Output {
+		t.Helper()
+		if err := files.WriteFile(ctx, "/run/mbsyncrc", conf, 0o600, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+		out, err := simMbsync(ctx, m, system.Command{Path: programMbsync, Args: []string{"--config", "/run/mbsyncrc", "--quiet", "mail"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	spec := IMAPSpec{Addr: addr, Username: "jo", Password: "pw", Dest: dest}
+	withPath := bytes.Replace(mbsyncConfig(spec), []byte("MaildirStore near\n"), []byte("MaildirStore near\nPath \""+dest+"/\"\n"), 1)
+	if out := run(withPath); out.ExitCode == 0 || !strings.Contains(string(out.Stderr), "incompatible") {
+		t.Errorf("a Path beside Maildir++ was taken: %+v", out)
+	}
+	byName := bytes.Replace(mbsyncConfig(spec), []byte("Host 192.0.2.77"), []byte("Host mail.example.com"), 1)
+	if out := run(byName); out.ExitCode == 0 {
+		t.Error("mbsync looked a name up, which the panel never has it do")
+	}
+	// The certificate isn't good for the address, so only pinning it
+	// gets through.
+	if out := run(mbsyncConfig(spec)); out.ExitCode == 0 || !strings.Contains(string(out.Stderr), "certificate") {
+		t.Errorf("a certificate that doesn't name the address was taken: %+v", out)
+	}
+	if err := files.WriteFile(ctx, "/run/server.pem", src.Certificate, 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	spec.CertFile = "/run/server.pem"
+	if out := run(mbsyncConfig(spec)); out.ExitCode != 0 {
+		t.Fatalf("the copy failed: %s", out.Stderr)
+	}
+	if _, err := files.Stat(ctx, dest+"/cur/1:2,S"); err != nil {
+		t.Errorf("the message didn't reach the inbox: %v", err)
+	}
 }
 
 // A remote command reads back as the argument vector it was written from,
@@ -106,6 +171,8 @@ func TestCheckRead(t *testing.T) {
 		{"/usr/bin/mysql", "--batch", "--skip-column-names", "-e", "SELECT User FROM mysql.user"},
 		{"/usr/bin/find", "/home", "-maxdepth", "1", "-print0"},
 		{"/usr/bin/crontab", "-l", "-u", "acme"},
+		{"/usr/bin/hostname"},
+		{"/bin/hostname", "--fqdn"},
 		{"/usr/sbin/runuser", "-u", "postgres", "--", "/usr/bin/psql", "-XAt", "-F", "\t", "-c", "SELECT datname FROM pg_database"},
 	} {
 		if err := checkRead(argv); err != nil {
@@ -123,6 +190,12 @@ func TestCheckRead(t *testing.T) {
 		{"/usr/bin/find", "/", "-exec", "rm", "{}", ";"},
 		{"/usr/bin/crontab", "-r"},
 		{"/usr/sbin/runuser", "-u", "root", "--", "/bin/sh"},
+		{"/usr/bin/hostname", "attacker.example"},
+		{"/usr/bin/hostname", "-F", "/tmp/name"},
+		{"/usr/bin/hostname", "-f", "-s"},
+		{"/usr/bin/mysql", "-e", `SELECT 1 \! touch /tmp/x`},
+		{"/usr/bin/mysql", "-e", `SELECT 1 \. /root/script.sql`},
+		{"/usr/sbin/runuser", "-u", "postgres", "--", "/usr/bin/psql", "-c", `SELECT 1 \! id`},
 	} {
 		if err := checkRead(argv); err == nil {
 			t.Errorf("%q was let through", argv)

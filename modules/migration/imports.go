@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -268,24 +269,195 @@ func moduleOrder(p providers) []string {
 	return ids
 }
 
-// recordImport keeps what an import made once its change set is applied,
-// and starts the job that puts the data in place when it has been.
+// An import is kept as pending from the moment it is submitted, or its
+// preview made, until its change set is applied, which promotes it to one
+// of the migration's imports and starts the job that puts its data in
+// place. The API promotes an import applied as it is asked for at once;
+// the hook on applied accounts promotes one previewed first and applied
+// from the changes screen later; and the reconciler promotes one whose
+// hook didn't run, as when the panel stopped. Whichever comes first does
+// it, once.
+
+// maxPending is how many previews of imports a migration remembers; the
+// oldest go first.
+const maxPending = 20
+
+// pendingFor is how long a preview of an import is remembered without its
+// accounts being made.
+const pendingFor = 24 * time.Hour
+
+// accountIDs are the accounts an import makes.
+func accountIDs(rec ImportRecord) []store.ID {
+	return slices.Sorted(maps.Values(rec.Accounts))
+}
+
+// makes reports whether an import makes any of the accounts or items
+// given, as its change set's creations name them.
+func makes(rec ImportRecord, ids []store.ID) bool {
+	for _, id := range ids {
+		if slices.Contains(accountIDs(rec), id) || slices.Contains(slices.Collect(maps.Values(rec.Resources)), id) {
+			return true
+		}
+	}
+	return false
+}
+
+// addPending remembers an import until its change set is applied.
+func (m *Module) addPending(ctx context.Context, id store.ID, rec ImportRecord) error {
+	rec.State = "pending"
+	if rec.At.IsZero() {
+		rec.At = time.Now().UTC()
+	}
+	return m.setStatus(ctx, id, func(st *MigrationStatus) {
+		st.Pending = slices.DeleteFunc(st.Pending, func(p ImportRecord) bool {
+			return p.ChangeSet != "" && p.ChangeSet == rec.ChangeSet || makes(p, accountIDs(rec))
+		})
+		st.Pending = append(st.Pending, rec)
+		if n := len(st.Pending); n > maxPending {
+			st.Pending = slices.Clone(st.Pending[n-maxPending:])
+		}
+	})
+}
+
+// dropPending forgets an import that won't be applied.
+func (m *Module) dropPending(ctx context.Context, id store.ID, rec ImportRecord) {
+	_ = m.setStatus(ctx, id, func(st *MigrationStatus) {
+		st.Pending = slices.DeleteFunc(st.Pending, func(p ImportRecord) bool { return makes(p, accountIDs(rec)) })
+	})
+}
+
+// recordImport keeps an import applied as it was asked for, and starts the
+// job that puts its data in place.
 func (m *Module) recordImport(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], cs *changeset.ChangeSet, rec ImportRecord, actor *auth.Actor) error {
+	rec.ChangeSet = cs.ID
+	if err := m.addPending(ctx, mig.ID, rec); err != nil {
+		return err
+	}
+	return m.promote(ctx, mig.ID, cs.ID, actor, accountIDs(rec))
+}
+
+// promote makes the pending import that made the accounts or items given
+// one of the migration's imports, recorded under the change set that was
+// applied, and starts the job that puts its data in place. It does
+// nothing when another call promoted it first.
+func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor, made []store.ID) error {
 	svc := m.services()
-	rec.ChangeSet, rec.At = cs.ID, time.Now().UTC()
+	var rec *ImportRecord
+	err := m.setStatus(ctx, id, func(st *MigrationStatus) {
+		rec = nil
+		if importRecord(st, cs) != nil {
+			return
+		}
+		i := slices.IndexFunc(st.Pending, func(p ImportRecord) bool { return p.ChangeSet == cs || makes(p, made) })
+		if i < 0 {
+			return
+		}
+		r := st.Pending[i]
+		// Other previews of the same accounts can't be applied any more:
+		// their names are taken.
+		st.Pending = slices.DeleteFunc(slices.Delete(slices.Clone(st.Pending), i, i+1), func(p ImportRecord) bool {
+			for name := range p.Accounts {
+				if _, ok := r.Accounts[name]; ok {
+					return true
+				}
+			}
+			return false
+		})
+		r.ChangeSet, r.State, r.At = cs, "loading", time.Now().UTC()
+		st.Imports = append(st.Imports, r)
+		st.ImportedAt = r.At
+		rec = &r
+	})
+	if err != nil || rec == nil {
+		return err
+	}
 	if actor == nil {
 		actor = auth.System(ID)
 	}
-	j, err := svc.Jobs.Enqueue(ctx, JobLoad, loadArgs{Migration: mig.ID, ChangeSet: cs.ID}, jobs.Options{
-		Title: "Put the imported data in place", Actor: actor, Scope: store.ServerScope(), Resource: mig.ID,
+	j, err := svc.Jobs.Enqueue(ctx, JobLoad, loadArgs{Migration: id, ChangeSet: cs}, jobs.Options{
+		Title: "Put the imported data in place", Actor: actor, Scope: store.ServerScope(), Resource: id,
 	})
 	if err != nil {
+		_ = m.setStatus(ctx, id, func(st *MigrationStatus) { setImport(st, cs, "failed", err.Error()) })
 		return err
 	}
-	rec.Job, rec.State = j.ID, "loading"
-	return m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
-		st.Imports = append(st.Imports, rec)
-		st.ImportedAt = rec.At
-		st.Job, st.Work, st.Failed = j.ID, "load", ""
+	return m.setStatus(ctx, id, func(st *MigrationStatus) {
+		if r := importRecord(st, cs); r != nil {
+			r.Job = j.ID
+		}
+		// A job already working on the migration keeps it; the load waits
+		// for that job before it starts.
+		if st.Job == "" {
+			st.Job, st.Work, st.Failed = j.ID, "load", ""
+		}
 	})
+}
+
+// accountsApplied promotes the pending imports whose accounts a change set
+// made, whichever migration they belong to: the observer of
+// core.account.create.applied.
+func (m *Module) accountsApplied(ctx context.Context, hc *hooks.Context) {
+	svc := m.services()
+	if svc == nil || hc.ChangeSet == nil {
+		return
+	}
+	var made []store.ID
+	for _, i := range hc.Changes {
+		if i >= 0 && i < len(hc.ChangeSet.Changes) {
+			made = append(made, hc.ChangeSet.Changes[i].ID)
+		}
+	}
+	var mine []store.ID
+	err := eachMigration(ctx, svc.Store, func(mig *store.Object[MigrationSpec, MigrationStatus]) {
+		if slices.ContainsFunc(mig.Status.Pending, func(p ImportRecord) bool { return makes(p, made) }) {
+			mine = append(mine, mig.ID)
+		}
+	})
+	if err != nil {
+		m.log().Warn("finding the imports of applied accounts", "changeSet", hc.ChangeSet.ID, "err", err)
+		return
+	}
+	for _, id := range mine {
+		if err := m.promote(ctx, id, hc.ChangeSet.ID, hc.Actor, made); err != nil {
+			m.log().Warn("recording an applied import", "migration", id, "changeSet", hc.ChangeSet.ID, "err", err)
+		}
+	}
+}
+
+// catchUpPending promotes the pending imports of a migration whose
+// accounts exist, finding the change set that made them in their history,
+// and forgets those whose previews are long gone.
+func (m *Module) catchUpPending(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) error {
+	svc := m.services()
+	var stale []ImportRecord
+	for _, p := range mig.Status.Pending {
+		// The accounts an import makes are new; of the rest, only what
+		// was made after the import was asked for is its own.
+		ids := slices.Concat(accountIDs(p), slices.Sorted(maps.Values(p.Resources)))
+		var cs store.ID
+		for _, id := range ids {
+			history, err := svc.Store.History(ctx, id)
+			if err != nil || len(history) == 0 || history[0].ChangeSet == "" || history[0].Time.Before(p.At.Add(-time.Minute)) {
+				continue
+			}
+			cs = history[0].ChangeSet
+			break
+		}
+		switch {
+		case cs != "":
+			if err := m.promote(ctx, mig.ID, cs, nil, ids); err != nil {
+				return err
+			}
+		case time.Since(p.At) > pendingFor:
+			stale = append(stale, p)
+		}
+	}
+	if len(stale) > 0 {
+		return m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+			st.Pending = slices.DeleteFunc(st.Pending, func(p ImportRecord) bool {
+				return slices.ContainsFunc(stale, func(s ImportRecord) bool { return makes(p, accountIDs(s)) })
+			})
+		})
+	}
+	return nil
 }

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -327,33 +329,104 @@ func (m *Module) pullMail(ctx context.Context, mig *store.Object[MigrationSpec, 
 	return out.Messages, err
 }
 
+// ErrCopiesFailed says some of a migration's copies failed.
+var ErrCopiesFailed = i18n.Define("migration.copies_failed", http.StatusBadGateway,
+	"{failed} of {total} copies failed. Each one's error is on the migration's Copies tab; copy again once it's fixed.")
+
 // ErrNoMailPassword says a mailbox copied over IMAP has no password.
 var ErrNoMailPassword = i18n.Define("migration.no_mail_password", http.StatusUnprocessableEntity,
 	"{user}'s mail can't be copied without its password: type it on the mapping screen.")
 
 // imapPassword is the password a mailbox is copied with: the secret
 // setting's value, or, when that is a JSON object, its entry for the
-// mailbox's user, as the mapping screen keeps the passwords people type.
+// mailbox's user, as the mapping screen keeps the passwords people type;
+// for the mapping screen's setting, the passwords the migration kept from
+// what people typed before too.
 func (m *Module) imapPassword(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], ep *hooks.IMAPEndpoint) (string, error) {
 	if ep.Password == "" {
 		return "", ErrNoMailPassword.New("user", ep.Username)
 	}
+	typed := ep.Password == source.SettingMailPasswords
 	v, err := m.secret(ctx, mig, ep.Password)
-	if err != nil {
+	switch {
+	case err != nil && !typed:
 		return "", err
-	}
-	var byUser map[string]string
-	if json.Unmarshal([]byte(v), &byUser) == nil {
-		if pw := byUser[ep.Username]; pw != "" {
+	case err == nil:
+		var byUser map[string]string
+		if json.Unmarshal([]byte(v), &byUser) != nil {
+			return v, nil
+		}
+		if pw, ok := byUser[ep.Username]; ok {
+			if pw == "" {
+				return "", ErrNoMailPassword.New("user", ep.Username)
+			}
 			return pw, nil
 		}
-		return "", ErrNoMailPassword.New("user", ep.Username)
 	}
-	return v, nil
+	if typed {
+		if pw := m.keptMailPasswords(ctx, mig.ID)[ep.Username]; pw != "" {
+			return pw, nil
+		}
+	}
+	return "", ErrNoMailPassword.New("user", ep.Username)
 }
 
-// secretsRef is where a migration keeps the secrets its source's items
-// need, such as password hashes, as one JSON document.
+// mailPasswordsRef keeps the passwords people typed for mailboxes, from
+// every value of the mapping screen's setting they gave.
+func mailPasswordsRef(id store.ID) secrets.Ref { return secrets.NewRef(id, "mail-passwords") }
+
+func (m *Module) keptMailPasswords(ctx context.Context, id store.ID) map[string]string {
+	out := map[string]string{}
+	if raw, err := m.services().Secrets.Get(ctx, mailPasswordsRef(id)); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// mergeMailPasswords merges what the mapping screen's setting holds now
+// into the passwords the migration keeps: a mailbox's password replaces
+// the one kept and an empty one forgets it, while the others stay, so
+// typing one password never drops the rest. Merging the same value again
+// changes nothing.
+func (m *Module) mergeMailPasswords(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) error {
+	svc := m.services()
+	kept := m.keptMailPasswords(ctx, mig.ID)
+	if mail := mig.Spec.Settings.Mail; mail != nil && mail.Passwords != "" {
+		v, err := m.secret(ctx, mig, source.SettingMailPasswords)
+		if err != nil {
+			return err
+		}
+		var typed map[string]string
+		if err := json.Unmarshal([]byte(v), &typed); err == nil {
+			changed := false
+			for user, pw := range typed {
+				if pw == "" {
+					if _, ok := kept[user]; ok {
+						delete(kept, user)
+						changed = true
+					}
+				} else if kept[user] != pw {
+					kept[user], changed = pw, true
+				}
+			}
+			if changed {
+				raw, err := json.Marshal(kept)
+				if err != nil {
+					return err
+				}
+				if err := svc.Secrets.Put(ctx, mailPasswordsRef(mig.ID), raw); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	users := slices.Sorted(maps.Keys(kept))
+	if slices.Equal(users, mig.Status.MailPasswords) {
+		return nil
+	}
+	return m.setStatus(ctx, mig.ID, func(st *MigrationStatus) { st.MailPasswords = users })
+}
+
 func secretsRef(id store.ID) secrets.Ref { return secrets.NewRef(id, "source-secrets") }
 
 // keepSecrets keeps the secrets items need, those the importer read and
@@ -416,6 +489,7 @@ func (m *Module) sourceSecrets(ctx context.Context, id store.ID) []capabilities.
 func (m *Module) forgetSecrets(ctx context.Context, id store.ID) {
 	if svc := m.services(); svc != nil && svc.Secrets != nil {
 		_ = svc.Secrets.Delete(context.WithoutCancel(ctx), secretsRef(id))
+		_ = svc.Secrets.Delete(context.WithoutCancel(ctx), mailPasswordsRef(id))
 	}
 }
 
@@ -494,7 +568,7 @@ func (m *Module) runSync(ctx context.Context, job *jobs.Job, raw json.RawMessage
 		data.Bytes += s.SizeBytes
 	}
 	if failed > 0 {
-		return data, fmt.Errorf("%d of %d copies failed; their errors are in the migration's copies", failed, len(states))
+		return data, ErrCopiesFailed.New("failed", strconv.Itoa(failed), "total", strconv.Itoa(len(states)))
 	}
 	m.publish(ctx, mig.ID, EventCopyCompleted, events.SeverityInfo, fmt.Sprintf("Copied %d items' data from %s.", len(states), mig.Spec.Name), data)
 	return data, nil
@@ -550,6 +624,19 @@ func (m *Module) runLoad(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	mig, err := Migration.Get(ctx, svc.Store, args.Migration)
 	if err != nil {
 		return nil, err
+	}
+	// An import applied later, from its preview, may find another job at
+	// work on the migration's copies; the data goes in place after it.
+	if other := mig.Status.Job; other != "" && other != job.ID {
+		if j, err := svc.Jobs.Get(ctx, other); err == nil && (j.State == jobs.StateQueued || j.State == jobs.StateRunning) {
+			rep.Progress(0, 1, "Waiting for the migration's other job to finish")
+			if _, err := svc.Jobs.Wait(ctx, other); err != nil {
+				return nil, err
+			}
+			if mig, err = Migration.Get(ctx, svc.Store, args.Migration); err != nil {
+				return nil, err
+			}
+		}
 	}
 	rec := importRecord(&mig.Status, args.ChangeSet)
 	if rec == nil {

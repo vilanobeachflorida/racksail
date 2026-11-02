@@ -3,8 +3,11 @@ package remote
 import (
 	"bufio"
 	"bytes"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"regexp"
 	"strconv"
@@ -20,6 +23,7 @@ const (
 	programSSHPass = "/usr/bin/sshpass"
 	programRsync   = "/usr/bin/rsync"
 	programMbsync  = "/usr/bin/mbsync"
+	programOpenSSL = "/usr/bin/openssl"
 )
 
 // hostAlias is the name a source's host key is kept under in a call's
@@ -32,6 +36,7 @@ const (
 	passwordFile   = "password"
 	knownHostsFile = "known_hosts"
 	mbsyncFile     = "mbsyncrc"
+	certFile       = "server.pem"
 )
 
 // safeArgument is what the remote shell reads as it is, without quotes.
@@ -299,6 +304,7 @@ func checkKnown(key, fingerprint string) error {
 
 // IMAPSpec is what a copy of mailboxes with mbsync takes.
 type IMAPSpec struct {
+	// Addr is the address the panel checked, which mbsync connects to.
 	Addr     netip.Addr
 	Port     int
 	Username string
@@ -309,9 +315,23 @@ type IMAPSpec struct {
 	// Dest is the Maildir the mail goes to, with its folders beside the
 	// inbox, as Dovecot keeps them.
 	Dest string
-	// Name is the server's name, which mbsync connects to and checks the
-	// certificate against; the address the panel checked when empty.
-	Name string
+	// CertFile is the certificate the server showed for its name, checked
+	// then, which mbsync takes as the server's own: mbsync checks a
+	// certificate against the host it connects to, which is an address.
+	// The system's authorities check it against the address when empty.
+	CertFile string
+}
+
+// imapPort is the port of an IMAP server: the one given, or 993, or 143
+// for STARTTLS.
+func imapPort(port int, starttls bool) int {
+	switch {
+	case port != 0:
+		return port
+	case starttls:
+		return 143
+	}
+	return 993
 }
 
 // mbsyncQuote writes a value as mbsync reads a quoted string.
@@ -324,33 +344,61 @@ func mbsyncQuote(s string) string {
 // dates mail arrived on kept, and what was copied remembered beside each
 // folder, so the next copy only brings what arrived since.
 func mbsyncConfig(s IMAPSpec) []byte {
-	port := s.Port
 	tlsType := "IMAPS"
 	if s.STARTTLS {
 		tlsType = "STARTTLS"
 	}
-	if port == 0 {
-		port = 993
-		if s.STARTTLS {
-			port = 143
-		}
-	}
-	host := s.Addr.Unmap().String()
-	if s.Name != "" {
-		host = s.Name
-	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "IMAPAccount source\n")
-	fmt.Fprintf(&b, "Host %s\n", host)
-	fmt.Fprintf(&b, "Port %d\n", port)
+	fmt.Fprintf(&b, "Host %s\n", s.Addr.Unmap().String())
+	fmt.Fprintf(&b, "Port %d\n", imapPort(s.Port, s.STARTTLS))
 	fmt.Fprintf(&b, "User %s\n", mbsyncQuote(s.Username))
 	fmt.Fprintf(&b, "Pass %s\n", mbsyncQuote(s.Password))
 	fmt.Fprintf(&b, "TLSType %s\n", tlsType)
 	fmt.Fprintf(&b, "TLSVersions +1.2 +1.3\n")
-	fmt.Fprintf(&b, "SystemCertificates yes\n")
+	if s.CertFile != "" {
+		fmt.Fprintf(&b, "CertificateFile %s\nSystemCertificates no\n", mbsyncQuote(s.CertFile))
+	} else {
+		fmt.Fprintf(&b, "SystemCertificates yes\n")
+	}
 	fmt.Fprintf(&b, "Timeout 120\n\n")
 	fmt.Fprintf(&b, "IMAPStore far\nAccount source\n\n")
-	fmt.Fprintf(&b, "MaildirStore near\nPath %s\nInbox %s\nSubFolders Maildir++\n\n", mbsyncQuote(s.Dest+"/"), mbsyncQuote(s.Dest))
+	// Maildir++ keeps the folders in the inbox's directory, and isync
+	// refuses a Path beside it.
+	fmt.Fprintf(&b, "MaildirStore near\nInbox %s\nSubFolders Maildir++\n\n", mbsyncQuote(s.Dest))
 	fmt.Fprintf(&b, "Channel mail\nFar :far:\nNear :near:\nPatterns *\nCreate Near\nSync Pull\nExpunge None\nRemove None\nCopyArrivalDate yes\nSyncState *\n")
 	return []byte(b.String())
+}
+
+// certArgs are openssl's arguments that fetch the certificate an IMAP
+// server shows for a name at the address the panel checked, checked
+// against the system's authorities and the name, so the copy that pins it
+// reaches that server and no other.
+func certArgs(addr netip.Addr, port int, starttls bool, name string) []string {
+	args := []string{"s_client", "-connect", net.JoinHostPort(addr.Unmap().String(), strconv.Itoa(imapPort(port, starttls))),
+		"-servername", name, "-verify_hostname", name, "-verify_return_error"}
+	if starttls {
+		args = append(args, "-starttls", "imap")
+	}
+	return args
+}
+
+// ParseServerCertificate reads the server's certificate from what openssl
+// s_client printed: the first certificate in it, which is the server's own.
+func ParseServerCertificate(out []byte) ([]byte, error) {
+	for len(out) > 0 {
+		block, rest := pem.Decode(out)
+		if block == nil {
+			break
+		}
+		out = rest
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return nil, fmt.Errorf("the server's certificate can't be read: %w", err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes}), nil
+	}
+	return nil, errors.New("the server showed no certificate")
 }

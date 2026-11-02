@@ -4,5 +4,12 @@
   "passwords": {
     "root": "cwp-demo-password"
   },
-  "php": "PHP 7.4.33 (cli) (built: Nov  8 2022 11:10:12) ( NTS )\nCopyright (c) The PHP Group\n"
+  "php": "PHP 7.4.33 (cli) (built: Nov  8 2022 11:10:12) ( NTS )\nCopyright (c) The PHP Group\n",
+  "certificates": [
+    {
+      "cert": "/etc/pki/tls/certs/example.com.cert",
+      "key": "/etc/pki/tls/private/example.com.key",
+      "hosts": ["example.com", "www.example.com"]
+    }
+  ]
 }

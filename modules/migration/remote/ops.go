@@ -138,6 +138,11 @@ type call struct {
 	dir   string
 }
 
+// write keeps a file in the call's directory, which only User reads.
+func (cl *call) write(ctx context.Context, name string, data []byte) error {
+	return cl.files.WriteFile(ctx, cl.dir+"/"+name, data, 0o600, system.Owner{User: User})
+}
+
 // openCall makes the private directory of a call with the connection's
 // host key, key or password, and the extra files given.
 func openCall(ctx context.Context, env *agent.Env, c *Conn, extra map[string][]byte) (*call, error) {
@@ -154,30 +159,26 @@ func openCall(ctx context.Context, env *agent.Env, c *Conn, extra map[string][]b
 		return nil, err
 	}
 	cl := &call{files: files, dir: callRoot + "/" + hex.EncodeToString(b[:])}
-	owner := system.Owner{User: User}
-	if err := files.Mkdir(ctx, cl.dir, 0o700, owner); err != nil {
+	if err := files.Mkdir(ctx, cl.dir, 0o700, system.Owner{User: User}); err != nil {
 		return nil, fmt.Errorf("making the call's directory: %w", err)
-	}
-	write := func(name string, data []byte) error {
-		return files.WriteFile(ctx, cl.dir+"/"+name, data, 0o600, owner)
 	}
 	var err error
 	if c != nil {
-		err = write(knownHostsFile, knownHosts(c.HostKey))
+		err = cl.write(ctx, knownHostsFile, knownHosts(c.HostKey))
 		if err == nil && c.Key != "" {
 			key := c.Key
 			if !strings.HasSuffix(key, "\n") {
 				key += "\n"
 			}
-			err = write(keyFile, []byte(key))
+			err = cl.write(ctx, keyFile, []byte(key))
 		}
 		if err == nil && c.Password != "" {
-			err = write(passwordFile, []byte(c.Password+"\n"))
+			err = cl.write(ctx, passwordFile, []byte(c.Password+"\n"))
 		}
 	}
 	for name, data := range extra {
 		if err == nil {
-			err = write(name, data)
+			err = cl.write(ctx, name, data)
 		}
 	}
 	if err != nil {
@@ -216,6 +217,9 @@ var (
 	writeSQL      = regexp.MustCompile(`(?is)\binto\s+(outfile|dumpfile)\b|\bload_file\s*\(|\bsleep\s*\(|\bbenchmark\s*\(|\bget_lock\s*\(`)
 	findWrites    = []string{"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
 	phpReadFlags  = []string{"-v", "-m", "-i", "--version"}
+	// hostnameFlags only print: hostname with a name, or -F and -b, sets
+	// the host's name.
+	hostnameFlags = []string{"-f", "--fqdn", "--long", "-s", "--short", "-d", "--domain", "-A", "--all-fqdns", "-i", "--ip-address", "-I", "--all-ip-addresses"}
 	sqlEnd        = regexp.MustCompile(`;\s*\S`)
 )
 
@@ -263,6 +267,10 @@ func checkRead(argv []string) error {
 	case "php":
 		if len(args) != 1 || !slices.Contains(phpReadFlags, args[0]) {
 			return errors.New("php only says what it is while the source is read")
+		}
+	case "hostname":
+		if len(args) > 1 || len(args) == 1 && !slices.Contains(hostnameFlags, args[0]) {
+			return errors.New("hostname only prints the host's name while the source is read")
 		}
 	}
 	return nil
@@ -325,9 +333,13 @@ func checkPsqlRead(args []string) error {
 }
 
 // checkQuery lets one statement through that selects or shows, without
-// writing a file or holding the server up.
+// writing a file or holding the server up. The clients read a backslash
+// as one of their own commands, which run programs or read files, so a
+// statement has none.
 func checkQuery(q string) error {
 	switch {
+	case strings.Contains(q, "\\"):
+		return errors.New("a statement that reads a source has no backslashes")
 	case !readSQL.MatchString(q):
 		return errors.New("a source is only read with statements that select or show")
 	case sqlEnd.MatchString(q):
@@ -754,7 +766,7 @@ var Dump = agent.Register(agent.Def[DumpInput, DumpOutput]{
 // migration's staging directory.
 type PullMailInput struct {
 	Addr     netip.Addr `json:"addr" doc:"The IMAP server's address, as the panel checked it"`
-	Name     string     `json:"name,omitempty" doc:"The server's name, which its certificate is checked against" example:"mail.example.com"`
+	Name     string     `json:"name,omitempty" doc:"The server's name: the certificate it shows for it is checked, then the only one the copy takes" example:"mail.example.com"`
 	Port     int        `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Its port; 993 when left out, or 143 with STARTTLS"`
 	STARTTLS bool       `json:"starttls,omitempty" doc:"Whether it speaks plain IMAP and upgrades"`
 	Username string     `json:"username" doc:"The mailbox's user"`
@@ -795,7 +807,9 @@ var PullMail = agent.Register(agent.Def[PullMailInput, MailStats]{
 	Name:    "migration.PullMail",
 	Summary: "Copy a mailbox from an IMAP server",
 	Description: "Copies every folder of a mailbox from another server's IMAP into a Maildir in a migration's staging directory " +
-		"with mbsync, as the migration's own user, deleting nothing on either side. Copying again only brings what arrived since.",
+		"with mbsync, as the migration's own user, deleting nothing on either side. Copying again only brings what arrived since. " +
+		"mbsync connects to the address the panel checked; with the server's name, the certificate the server shows for it is " +
+		"checked with openssl first and then the only one mbsync takes.",
 	Sensitive: true,
 	Effects: func(in PullMailInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: "imap://" + in.Username}}
@@ -811,12 +825,25 @@ var PullMail = agent.Register(agent.Def[PullMailInput, MailStats]{
 		if err := stagingParents(ctx, files, in.Dest+"/new"); err != nil {
 			return MailStats{}, err
 		}
-		cfg := mbsyncConfig(IMAPSpec{Addr: in.Addr, Port: in.Port, Username: in.Username, Password: in.Password, STARTTLS: in.STARTTLS, Dest: in.Dest, Name: in.Name})
-		cl, err := openCall(ctx, env, nil, map[string][]byte{mbsyncFile: cfg})
+		cl, err := openCall(ctx, env, nil, nil)
 		if err != nil {
 			return MailStats{}, err
 		}
 		defer cl.close(ctx)
+		spec := IMAPSpec{Addr: in.Addr, Port: in.Port, Username: in.Username, Password: in.Password, STARTTLS: in.STARTTLS, Dest: in.Dest}
+		if in.Name != "" {
+			cert, err := serverCertificate(ctx, env, in)
+			if err != nil {
+				return MailStats{}, err
+			}
+			if err := cl.write(ctx, certFile, cert); err != nil {
+				return MailStats{}, fmt.Errorf("preparing the call: %w", err)
+			}
+			spec.CertFile = cl.dir + "/" + certFile
+		}
+		if err := cl.write(ctx, mbsyncFile, mbsyncConfig(spec)); err != nil {
+			return MailStats{}, fmt.Errorf("preparing the call: %w", err)
+		}
 		out, err := env.System.Exec.Run(ctx, system.Command{
 			Path: programMbsync, Args: []string{"--config", cl.dir + "/" + mbsyncFile, "--quiet", "mail"},
 			User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
@@ -831,6 +858,28 @@ var PullMail = agent.Register(agent.Def[PullMailInput, MailStats]{
 		return MailStats{Messages: countMaildir(ctx, files, in.Dest)}, nil
 	},
 })
+
+// certTimeout bounds fetching an IMAP server's certificate.
+const certTimeout = time.Minute
+
+// serverCertificate fetches the certificate the IMAP server at the checked
+// address shows for its name, once the system's authorities vouch for it
+// and the name. mbsync then takes that certificate alone: it connects to
+// the address, which the certificate doesn't name.
+func serverCertificate(ctx context.Context, env *agent.Env, in PullMailInput) ([]byte, error) {
+	out, err := env.System.Exec.Run(ctx, system.Command{
+		Path: programOpenSSL, Args: certArgs(in.Addr, in.Port, in.STARTTLS, in.Name),
+		User: User, Timeout: certTimeout, MaxOutput: 256 << 10,
+	})
+	code, err := exitOf(out, err)
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("%s at %s didn't show a certificate for its name that this server trusts: %s", in.Name, in.Addr, trimStderr(out.Stderr))
+	}
+	return ParseServerCertificate(out.Stdout)
+}
 
 // countMaildir counts the messages of a Maildir and its folders.
 func countMaildir(ctx context.Context, files system.Files, dir string) int {
@@ -908,14 +957,10 @@ var UpdateZone = agent.Register(agent.Def[UpdateZoneInput, agent.Result]{
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		out, code, err := runSSH(ctx, env, &in.Conn, []string{"/usr/bin/tee", "--", in.Path}, in.Content, 64<<10, runTimeout)
-		if err != nil {
+		if err := replaceFile(ctx, env, &in.Conn, in.Path, in.Content); err != nil {
 			return agent.Result{}, err
 		}
-		if code != 0 {
-			return agent.Result{}, fmt.Errorf("writing %s on the source failed: %s", in.Path, trimStderr(out.Stderr))
-		}
-		out, code, err = runSSH(ctx, env, &in.Conn, []string{"/usr/sbin/rndc", "reload", in.Zone}, nil, 64<<10, runTimeout)
+		out, code, err := runSSH(ctx, env, &in.Conn, []string{"/usr/sbin/rndc", "reload", in.Zone}, nil, 64<<10, runTimeout)
 		if err != nil {
 			return agent.Result{}, err
 		}
@@ -925,3 +970,34 @@ var UpdateZone = agent.Register(agent.Def[UpdateZoneInput, agent.Result]{
 		return agent.Changed(effect), nil
 	},
 })
+
+// newSuffix names the copy of a file on a source that replaces it.
+const newSuffix = ".racksail-new"
+
+// replaceFile writes a file on the source as a copy of it beside it, which
+// keeps the file's owner and mode, and then renames the copy over it, so
+// the name server never reads a file half written.
+func replaceFile(ctx context.Context, env *agent.Env, c *Conn, p string, content []byte) error {
+	tmp := p + newSuffix
+	run := func(argv []string, stdin []byte) error {
+		out, code, err := runSSH(ctx, env, c, argv, stdin, 64<<10, runTimeout)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return fmt.Errorf("writing %s on the source failed: %s", p, trimStderr(out.Stderr))
+		}
+		return nil
+	}
+	err := run([]string{"/usr/bin/cp", "-p", "--", p, tmp}, nil)
+	if err == nil {
+		err = run([]string{"/usr/bin/tee", "--", tmp}, content)
+	}
+	if err == nil {
+		err = run([]string{"/usr/bin/mv", "-f", "--", tmp, p}, nil)
+	}
+	if err != nil {
+		_ = run([]string{"/usr/bin/rm", "-f", "--", tmp}, nil)
+	}
+	return err
+}
