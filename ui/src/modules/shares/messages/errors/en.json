@@ -1,0 +1,17 @@
+{
+  "error.shares.name_taken": "There is already a share called {value}.",
+  "error.shares.user_taken": "There is already a share user called {value}.",
+  "error.shares.group_taken": "There is already a share group called {value}.",
+  "error.shares.no_snapshots": "{share}'s pool can't take snapshots, so the share has none. Snapshots need a Btrfs or ZFS pool, or an mdadm array formatted with Btrfs.",
+  "error.shares.snapshots_in_place": "{share} keeps its files in a folder taken in place from another server, which can't take snapshots. Copy them into a new share to have snapshots.",
+  "error.shares.snapshots_read_only": "{share}'s pool {pool} is read-only, so the share can't take snapshots until someone makes the pool writable.",
+  "error.shares.bad_password": "Use a password of 8 characters to 72 bytes, on one line.",
+  "error.shares.no_quotas": "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.",
+  "error.shares.no_pool": "There is no storage pool to keep shares in yet. Make one on the storage screen first.",
+  "error.shares.pool_read_only": "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.",
+  "error.shares.no_volume": "{share} has no volume yet. Wait until the storage module made it, and try again.",
+  "error.shares.foreign_member": "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.",
+  "error.shares.nfs_account": "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.",
+  "error.shares.no_snapshots_left": "{share} has no snapshots to remove.",
+  "error.shares.not_a_snapshot": "{name} isn't the name of a snapshot the share took, such as GMT-2026.10.20-05.30.00."
+}

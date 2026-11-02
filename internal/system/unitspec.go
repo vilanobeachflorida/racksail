@@ -323,15 +323,20 @@ type ServiceSpec struct {
 	// own, such as its account's.
 	LogNamespace     string
 	SyslogIdentifier string
-	Limits           ResourceLimits
-	Sandbox          *Sandbox
-	WantedBy         []string
+	// UMask is the file mode creation mask, such as 0007 for a service
+	// whose files its group must be able to change; systemd's 0022 when
+	// empty.
+	UMask    string
+	Limits   ResourceLimits
+	Sandbox  *Sandbox
+	WantedBy []string
 }
 
 var (
 	serviceTypes    = []string{"simple", "exec", "notify", "oneshot", "forking"}
 	restartValues   = []string{"no", "on-failure", "on-abnormal", "always"}
 	identPattern    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+	umaskPattern    = regexp.MustCompile(`^0[0-7]{3}$`)
 	userNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 )
 
@@ -449,6 +454,12 @@ func (s ServiceSpec) Unit() (UnitFile, error) {
 			return u, fmt.Errorf("syslog identifier %q: %w", s.SyslogIdentifier, ErrInvalid)
 		}
 		svc.Add("SyslogIdentifier", s.SyslogIdentifier)
+	}
+	if s.UMask != "" {
+		if !umaskPattern.MatchString(s.UMask) {
+			return u, fmt.Errorf("umask %q: %w", s.UMask, ErrInvalid)
+		}
+		svc.Add("UMask", s.UMask)
 	}
 	limits, err := s.Limits.Entries()
 	if err != nil {
