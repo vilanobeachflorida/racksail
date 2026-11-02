@@ -8,6 +8,7 @@ import { StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useLiveEvents } from "@/lib/live";
+import { HomeCatalog } from "./catalog";
 import { paths } from "./links";
 import { m } from "./m";
 
@@ -24,9 +25,30 @@ const changes = "/api/v1/resources/stream?kind=home.ups&kind=home.vpn_peer&kind=
 /**
  * The home server at a glance: whether the power is on, how many VPN peers
  * are connected and whether the dynamic DNS names are current. It reads
- * the lists itself, so the home screen loads none of the module's screens.
+ * the lists itself, so the home screen loads none of the module's screens,
+ * and its words load with the screens' own, so they stay out of what the
+ * shell loads first.
  */
 export default function HomeCard() {
+  return (
+    <HomeCatalog fallback={<CardSkeleton />}>
+      <Summary />
+    </HomeCatalog>
+  );
+}
+
+function CardSkeleton() {
+  return (
+    <Card aria-busy className="h-full">
+      <CardContent className="flex flex-col gap-3 pt-6">
+        <Skeleton className="h-5 w-2/3" />
+        <Skeleton className="h-5 w-1/2" />
+      </CardContent>
+    </Card>
+  );
+}
+
+function Summary() {
   const intl = useIntl();
   const api = useApi();
   const queryClient = useQueryClient();

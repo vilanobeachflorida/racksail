@@ -1,4 +1,10 @@
 {
+  "home.home.empty": "No UPS, VPN or dynamic DNS name is set up yet.",
+  "home.home.onBattery": "The power is out: {ups} runs on its battery, at {charge}%.",
+  "home.home.power": "{count, plural, one {The UPS runs on line power.} other {The # UPSes run on line power.}}",
+  "home.home.peers": "{connected} of {peers, plural, one {# VPN peer is} other {# VPN peers are}} connected.",
+  "home.home.stale": "{count, plural, one {A dynamic DNS name isn't current.} other {# dynamic DNS names aren't current.}}",
+  "home.home.names": "{count, plural, one {The dynamic DNS name is current.} other {The # dynamic DNS names are current.}}",
   "home.copied": "Copied",
   "home.copyFailed": "The browser didn't let Racksail copy it. Select the text and copy it yourself.",
   "home.once.warning": "This is shown once. Racksail keeps no copy, so save it or set the device up now.",

@@ -10,9 +10,10 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 /*
  * The module's catalog in messages/ loads with the shell, so it holds only
  * what the shell shows before any of the module's screens: its name, its
- * entries in the rail, the command bar and the inbox, its home card and
- * its kinds' words. What the screens say is in messages/screens/, one file
- * per language like the other, which loads with the first of them.
+ * entries in the rail, the command bar and the inbox, its home card's
+ * title, the assistant's hint and its kinds' words. What the screens and
+ * the home card say is in messages/screens/, one file per language like
+ * the other, which loads with the first of them.
  */
 const catalogs = import.meta.glob<Messages>("./messages/screens/*.json", { import: "default" });
 
@@ -31,8 +32,12 @@ async function load(locale: string): Promise<Messages> {
   return Object.assign({}, ...loaded);
 }
 
-/** Shows its children with the module's screens' messages beside the others, once they've loaded. */
-function HomeCatalog({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
+/**
+ * Shows its children with the module's screens' messages beside the
+ * others, once they've loaded. The home card needs no more; the module's
+ * screens are wrapped in HomeMessages.
+ */
+export function HomeCatalog({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
   const intl = useIntl();
   const locale = useShownLocale();
   const loaded = useQuery({

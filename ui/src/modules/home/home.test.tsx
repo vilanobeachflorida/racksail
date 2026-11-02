@@ -1031,7 +1031,7 @@ describe("the module's first screen", () => {
 });
 
 describe("the module's home card", () => {
-  it("says when the power is out", async () => {
+  it("says when the power is out, with words it loads itself", async () => {
     const api = fakeApi({
       "GET /api/v1/home/ups": () =>
         json({
@@ -1042,7 +1042,8 @@ describe("the module's home card", () => {
       "GET /api/v1/home/vpn-peers": () => json({ items: [phone] }),
       "GET /api/v1/home/dynamic-dns": () => json({ items: [] }),
     });
-    renderPart(HomeCard, {}, api);
+    // The home screen shows it with no more than the shell has loaded.
+    renderPart(HomeCard, {}, api, fakeLive().live, shellOnly);
     expect(
       await screen.findByText("The power is out: rack runs on its battery, at 87%."),
     ).toBeInTheDocument();

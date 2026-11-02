@@ -501,7 +501,7 @@ function Overview() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("home.overview.title"))}</h1>
+        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("home.name"))}</h1>
         <p className="text-muted-foreground text-sm">
           {intl.formatMessage(m("home.overview.lead"))}
         </p>

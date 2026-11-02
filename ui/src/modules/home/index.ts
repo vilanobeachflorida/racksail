@@ -1,29 +1,23 @@
 // The entry is part of what the shell loads before it renders, so it stays
-// small: its icons are ones the shell or other modules load already, but
-// for the UPS's and Wake-on-LAN's, which nothing else shows as well; its
-// parts load through lazy.ts, which it names once; and its lists are made
-// by the small functions below.
+// small: its icons are ones the shell or other modules load already; its
+// parts load through lazy.ts, which it names once; its lists are made by
+// the small functions below; and it gives the assistant one hint, about
+// the module, since the server tells it about each kind.
 import {
   AppWindow,
-  BatteryCharging,
   Gauge,
   Globe,
   House,
   LayoutDashboard,
   type LucideIcon,
+  Monitor,
   Network,
   Plus,
-  Power,
   ShieldCheck,
+  Zap,
 } from "lucide-react";
 import { messageIds } from "@/lib/messages";
-import {
-  type AssistantHint,
-  type DetailTab,
-  defineModule,
-  type LazyComponent,
-  type NavEntry,
-} from "../types";
+import { type DetailTab, defineModule, type LazyComponent, type NavEntry } from "../types";
 import type messages from "./messages/en.json";
 
 const m = messageIds<typeof messages>();
@@ -67,35 +61,32 @@ function tab(
   };
 }
 
-/** A hint about a kind, or about the module with none, with one request people might make. */
-function hint(id: Exclude<Under<"home.hint">, `${string}.example`>, kind?: string): AssistantHint {
-  return { id, kind, description: m(`home.hint.${id}`), examples: [m(`home.hint.${id}.example`)] };
-}
-
 export default defineModule({
   id: "home",
   name: m("home.name"),
   description: m("home.description"),
   icon: House,
   nav: [
-    nav("overview", LayoutDashboard, "/"),
-    nav("ups", BatteryCharging, "/ups", "home.ups.read"),
+    // The rail keeps an entry lit while any screen below it shows, so the
+    // first one is named for the whole module.
+    { id: "overview", label: m("home.name"), icon: LayoutDashboard, to: "/" },
+    nav("ups", Zap, "/ups", "home.ups.read"),
     nav("vpns", ShieldCheck, "/vpns", "home.vpn.read"),
     nav("mesh", Network, "/meshes", "home.mesh.read"),
-    nav("wake", Power, "/wake-devices", "home.wake_device.read"),
+    nav("wake", Monitor, "/wake-devices", "home.wake_device.read"),
     nav("dns", Globe, "/dynamic-dns", "home.dynamic_dns.read"),
     nav("sensors", Gauge, "/sensor-readings", "home.sensors.read"),
     nav("apps", AppWindow, "/sign-in", "home.sso_app.read"),
   ].map((entry, i) => ({ ...entry, order: i + 1 })),
   routes: [
-    { path: "/", title: m("home.overview.title"), screen: page("overview") },
+    { path: "/", title: m("home.name"), screen: page("overview") },
     { path: "/sensor-readings", title: m("home.sensors.title"), screen: page("sensors") },
-    { path: "/sign-in", title: m("home.signIn.title"), screen: page("signIn") },
+    { path: "/sign-in", title: m("home.nav.apps"), screen: page("signIn") },
   ],
   settings: [
     {
       id: "sensors",
-      title: m("home.settings.sensors"),
+      title: m("home.sensors.title"),
       description: m("home.settings.sensorsHelp"),
       page: page("sensorSettings"),
       permission: "home.sensors.read",
@@ -123,7 +114,7 @@ export default defineModule({
     {
       id: "wake",
       label: m("home.command.wake"),
-      icon: Power,
+      icon: Monitor,
       keywords: ["wake-on-lan", "wol", "magic packet", "turn on"],
       permission: "home.wake_device.wake",
       run: ({ navigate }) => navigate("/home"),
@@ -160,14 +151,10 @@ export default defineModule({
     },
   ],
   assistantHints: [
-    hint("module"),
-    hint("ups", "home.ups"),
-    hint("vpn", "home.vpn"),
-    hint("mesh", "home.mesh"),
-    hint("wake", "home.wake_device"),
-    hint("dns", "home.dynamic_dns"),
-    hint("sensors", "home.sensors"),
-    hint("app", "home.sso_app"),
-    hint("client", "home.oidc_client"),
+    {
+      id: "module",
+      description: m("home.description"),
+      examples: [m("home.hint.vpn"), m("home.hint.ups"), m("home.hint.wake")],
+    },
   ],
 });

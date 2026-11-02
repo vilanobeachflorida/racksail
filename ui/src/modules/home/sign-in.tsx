@@ -264,7 +264,7 @@ function SignIn() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("home.signIn.title"))}</h1>
+        <h1 className="font-semibold text-2xl">{intl.formatMessage(m("home.nav.apps"))}</h1>
         <p className="text-muted-foreground text-sm">{intl.formatMessage(m("home.signIn.lead"))}</p>
       </header>
       <BehindSignIn items={apps.items} pending={apps.pending} />
