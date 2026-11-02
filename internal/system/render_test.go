@@ -124,6 +124,8 @@ func TestServiceSpecRefusesBadInput(t *testing.T) {
 		func(s *ServiceSpec) { s.RuntimeDirectory = "racksail" },
 		func(s *ServiceSpec) { s.RuntimeDirectory = "racksail-agent" },
 		func(s *ServiceSpec) { s.EnvironmentFiles = []string{"/srv/racksail/accounts/blog/.env"} },
+		func(s *ServiceSpec) { s.UMask = "007" },
+		func(s *ServiceSpec) { s.UMask = "0008" },
 	} {
 		s := base
 		mutate(&s)
@@ -513,5 +515,21 @@ func TestTuningGolden(t *testing.T) {
 	}
 	if _, err := (TimeSync{Servers: []string{"pool ntp"}}).Render(); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a bad server: %v", err)
+	}
+}
+
+// A service whose files its group must change, as the shares' WebDAV
+// server's, sets its file mode creation mask; the unit check takes it.
+func TestServiceUMask(t *testing.T) {
+	unit, err := ServiceSpec{Description: "x", ExecStart: []string{"/bin/true"}, UMask: "0007",
+		Sandbox: &Sandbox{User: "racksail-webdav", Group: "racksail-shares"}}.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(unit), "\nUMask=0007\n") {
+		t.Errorf("the unit sets no mask:\n%s", unit)
+	}
+	if _, err := CheckUnitFile("racksail-x.service", unit, UnitRules{}); err != nil {
+		t.Errorf("the unit check refuses the mask: %v", err)
 	}
 }

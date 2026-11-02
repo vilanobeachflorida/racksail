@@ -100,6 +100,14 @@ func (m *Manager) keepsSoftware(ctx context.Context, rd store.Reader, id string)
 	return usage.Resources > 0, err
 }
 
+// Shared returns what modules other than id still use, in the planned
+// state rd shows, for a module whose reconcilers stop software of its own
+// outside a transition, such as a service it runs only while a resource
+// needs it, which must keep running while another module uses it.
+func (m *Manager) Shared(ctx context.Context, rd store.Reader, id string) (Shared, error) {
+	return m.shared(ctx, rd, id)
+}
+
 // shared returns what modules other than id still use, in the planned
 // state rd shows, by the name of the module that uses it.
 func (m *Manager) shared(ctx context.Context, rd store.Reader, id string) (Shared, error) {

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -241,6 +242,47 @@ func (a *allocation) Volumes(ctx context.Context, rd store.Reader, owner store.I
 		out = append(out, volumeView(v, pool))
 	}
 	return out, nil
+}
+
+var _ capabilities.VolumeSnapshotter = (*allocation)(nil)
+
+// SnapshotSteps implements capabilities.VolumeSnapshotter: a ZFS volume's
+// snapshots are its dataset's, and a Btrfs volume's are read-only
+// subvolumes in its pool's snapshot directory, as its own snapshot action
+// takes them. A volume made from data in place, or kept after its owner
+// went, takes none.
+func (a *allocation) SnapshotSteps(ctx context.Context, rd store.Reader, req capabilities.VolumeSnapshotRequest) ([]agent.Step, error) {
+	if err := req.Validate(); err != nil {
+		return nil, i18n.Invalid(i18n.Field("snapshot", i18n.ErrBadValue, "reason", err.Error()))
+	}
+	volumes, err := ownedVolumes(ctx, rd, req.Owner)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(volumes, func(v *store.Object[VolumeSpec, VolumeStatus]) bool { return v.Spec.Name == req.Name })
+	if i < 0 {
+		return nil, store.ErrNotFound.New("what", "the volume "+req.Name+" of "+string(req.Owner))
+	}
+	v := volumes[i]
+	pool, err := Pool.Get(ctx, rd, v.Spec.Pool)
+	if err != nil || pool.Deleted() {
+		return nil, ErrPoolMissing.New("pool", string(v.Spec.Pool))
+	}
+	if !supportsSnapshots(pool.Spec) || v.Spec.Existing != "" || v.Spec.Kept {
+		return nil, ErrNoSnapshots.New("type", pool.Spec.Type, "pool", pool.Spec.Name)
+	}
+	if pool.Spec.ReadOnly {
+		return nil, ErrPoolReadOnly.New("pool", pool.Spec.Name)
+	}
+	p := placeOf(v, pool)
+	var steps []agent.Step
+	if req.Take != "" {
+		steps = append(steps, volumeSnapshotStep(p, v, "take", req.Take))
+	}
+	for _, name := range req.Delete {
+		steps = append(steps, volumeSnapshotStep(p, v, "delete", name))
+	}
+	return steps, nil
 }
 
 var poolNameChars = regexp.MustCompile(`[^a-z0-9_]`)

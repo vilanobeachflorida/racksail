@@ -656,3 +656,42 @@ func selfSigned(t *testing.T, name string) ([]byte, []byte) {
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }
+
+// A package's state directories outlive removing it, as Debian keeps a
+// package's data until it is purged, and purging takes them with what
+// they hold.
+func TestPackageStateGoesWithAPurge(t *testing.T) {
+	ctx := context.Background()
+	RegisterPackage("racksail-test-state", PackageInfo{
+		Version: "1.0-1", Users: []PackageUser{{Name: "teststate"}}, Dirs: []string{"/etc/teststate"}, State: []string{"/var/lib/teststate"},
+	})
+	_, b := newMachine(t)
+	install := func() {
+		t.Helper()
+		if err := b.Packages.Install(ctx, system.PackageRequest{Name: "racksail-test-state"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install()
+	if info, err := b.Files.Stat(ctx, "/var/lib/teststate"); err != nil || !info.IsDir() {
+		t.Fatalf("the package's state directory: %+v %v", info, err)
+	}
+	if err := b.Files.WriteFile(ctx, "/var/lib/teststate/db", []byte("kept"), 0o600, system.Owner{User: "teststate", Group: "teststate"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Packages.Remove(ctx, false, "racksail-test-state"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Files.Stat(ctx, "/var/lib/teststate/db"); err != nil {
+		t.Errorf("removing the package took its data: %v", err)
+	}
+	install()
+	if err := b.Packages.Remove(ctx, true, "racksail-test-state"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/var/lib/teststate/db", "/var/lib/teststate", "/etc/teststate"} {
+		if _, err := b.Files.Stat(ctx, p); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("%s stays after the purge: %v", p, err)
+		}
+	}
+}

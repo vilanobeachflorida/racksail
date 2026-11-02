@@ -7,20 +7,35 @@ license: AGPL-3.0-or-later
 category: storage
 dependencies:
   requires: [storage]
+  note: >-
+    Shares keep their data in volumes of the storage module's pools, which also take a ZFS share's
+    snapshots. WebDAV is published through the edge, which the panel provides itself, and the
+    firewall's openings come from the network module.
 profiles: [all-in-one, home-server]
 hardware:
   arch: [amd64, arm64]
 cost:
   idleMemoryMB: 5
-  activeMemoryMB: 60
-  diskMB: 80
-  notes: Samba uses most of it; WebDAV is served by the edge.
-ports:
-  - {port: 445, protocol: tcp, description: SMB file sharing}
-  - {port: 2049, protocol: tcp, description: NFS file sharing}
+  activeMemoryMB: 80
+  diskMB: 120
+  notes: >-
+    Samba takes about 20 MB of memory, and about 15 MB more for each computer connected; the NFS
+    server runs in the kernel. Avahi takes about 3 MB and wsdd about 15 MB while they announce the
+    server. The WebDAV server sleeps until a client connects and takes about 15 MB while it is
+    awake. Snapshots take space only for what changed since they were taken.
+# No ports are listed: those the manifest lists are opened to everyone while the module is active,
+# and shares are never offered to the internet that way. The module opens SMB's 445/tcp, NFS's
+# 2049/tcp, mDNS's 5353/udp and WS-Discovery's 3702/udp and 5357/tcp through the network module's
+# firewall, only while a share needs them and only from the networks in its settings, and each
+# change set that opens one says so in its preview. WebDAV comes through the edge's HTTPS port.
 services:
-  - {unit: smbd.service, description: Serves the SMB shares.}
-  - {unit: nfs-server.service, description: Serves the NFS shares.}
+  - {unit: smbd.service, description: Serves the shares reached over SMB.}
+  - {unit: nfs-server.service, description: Serves the shares reached over NFS.}
+  - {unit: racksail-webdav.socket, description: "Holds the socket the edge reaches the WebDAV server at, which wakes it."}
+  - {unit: racksail-webdav-proxy.service, description: "Wakes the WebDAV server for the edge's connections and forwards them; it exits a while after they stop, and Apache with it."}
+  - {unit: racksail-webdav.service, description: Runs Apache serving the shares reached over WebDAV while clients use it.}
+  - {unit: avahi-daemon.service, description: "Announces the server, its SMB service and its Time Machine shares to Macs over Bonjour."}
+  - {unit: racksail-wsdd.service, description: Announces the server to Windows computers with WS-Discovery.}
 upstream:
   - id: samba
     name: Samba
@@ -29,7 +44,12 @@ upstream:
     source:
       type: debian
       packages: [samba]
-    install: When the first SMB share is created.
+      verification: Debian's archive signatures, checked by apt.
+    install: >-
+      When the first share reached over SMB is created. Its NetBIOS service stays off; smbd stops
+      while no share is reached over SMB, and removing the module uninstalls it.
+    downloadMB: 4
+    diskMB: 20
   - id: nfs-kernel-server
     name: NFS server
     license: GPL-2.0-only
@@ -37,12 +57,120 @@ upstream:
     source:
       type: debian
       packages: [nfs-kernel-server]
-    install: When the first NFS share is created.
+      verification: Debian's archive signatures, checked by apt.
+    install: >-
+      When the first share reached over NFS is created. It serves NFS version 4 alone, on port 2049,
+      and stops while no share is reached over NFS.
+    downloadMB: 1
+    diskMB: 1
+  - id: apache2
+    name: Apache HTTP Server
+    license: Apache-2.0
+    homepage: https://httpd.apache.org/
+    source:
+      type: debian
+      packages: [apache2]
+      verification: Debian's archive signatures, checked by apt.
+    install: >-
+      When the first share reached over WebDAV is created. It serves WebDAV with its own dav module
+      behind the edge, sleeping until a client connects; the server Debian's package starts stays
+      stopped.
+    downloadMB: 2
+    diskMB: 8
+  - id: avahi-daemon
+    name: Avahi
+    license: LGPL-2.1-or-later
+    homepage: https://avahi.org/
+    source:
+      type: debian
+      packages: [avahi-daemon]
+      verification: Debian's archive signatures, checked by apt.
+    install: >-
+      When the first share reached over SMB is created, unless announcing to Macs is turned off in
+      the settings. It announces the server and its Time Machine shares over Bonjour, so Macs list
+      them in Finder and Time Machine without connecting first, and stops while it announces
+      nothing. An Avahi that was installed before, that announces services of its own, or that
+      another module uses keeps running.
+    downloadMB: 1
+    diskMB: 2
+  - id: wsdd
+    name: wsdd
+    license: MIT
+    homepage: https://github.com/christgau/wsdd
+    source:
+      type: debian
+      packages: [wsdd]
+      verification: Debian's archive signatures, checked by apt.
+    install: >-
+      When the first share reached over SMB is created, unless announcing to Windows is turned off
+      in the settings. It announces the server with WS-Discovery, so Windows lists it under Network
+      in File Explorer. It needs Python, which comes with it when the server has none. The wsdd
+      Debian's package starts stays stopped for one the module runs sandboxed.
+    downloadMB: 6
+    diskMB: 26
 capabilities:
   provides: [shares.smb, shares.nfs, shares.webdav, monitoring.targets, accounts.archive]
-  needs: [storage.pools]
+  needs: [storage.pools, network.firewall]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    workgroup:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      default: WORKGROUP
+      description: The workgroup Windows computers see the server in.
+    serverString:
+      type: string
+      maxLength: 64
+      pattern: "^[^\\r\\n\\\\]*$"
+      default: Racksail
+      description: How computers on the network describe the server.
+    allowFrom:
+      type: array
+      maxItems: 64
+      items:
+        type: string
+        pattern: "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$"
+      description: >-
+        The addresses and networks the firewall lets reach SMB and NFS shares and ask for the
+        server's announcements; the private and link-local networks when left out.
+    webdavHost:
+      type: string
+      maxLength: 253
+      pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+      description: >-
+        The host name WebDAV shares are served at through the edge; a name under the server's own
+        when left out.
+    mdns:
+      type: boolean
+      default: true
+      description: >-
+        Announce the server and its Time Machine shares to Macs over Bonjour, so they show up in
+        Finder and Time Machine without anyone typing the server's address.
+    wsDiscovery:
+      type: boolean
+      default: true
+      description: >-
+        Announce the server to Windows computers with WS-Discovery, so it shows up under Network in
+        File Explorer.
+    lockoutAttempts:
+      type: integer
+      minimum: 3
+      maximum: 100
+      default: 10
+      description: >-
+        How many wrong passwords a share user may give within the lockout's minutes before they are
+        locked out of SMB and WebDAV.
+    lockoutMinutes:
+      type: integer
+      minimum: 1
+      maximum: 1440
+      default: 15
+      description: >-
+        How long a lockout lasts, and how long a wrong password counts towards one, in minutes.
 hooks:
   - point: system.samba.global
-    description: "Patches to Samba's global settings."
+    description: "Patches to Samba's global settings, from the settings hooks may set: the protocol floor, encryption, signing, logging and the networks let in."
   - point: system.samba.share
-    description: "Patches to one share's Samba settings."
+    description: "Patches to one share's Samba settings, from the settings hooks may set, such as the networks let in and the files hidden or refused."

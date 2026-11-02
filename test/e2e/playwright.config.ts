@@ -14,6 +14,10 @@ const devData = process.env.RACKSAIL_E2E_DATA ?? ".dev-e2e";
 // starts afresh, with no admin yet.
 const signInAddr = process.env.RACKSAIL_E2E_SIGNIN_ADDR ?? "127.0.0.1:7171";
 const signInData = process.env.RACKSAIL_E2E_SIGNIN_DATA ?? ".dev-e2e-sign-in";
+// The modules' own panel, where suites turn modules on without changing the
+// screens the other suites' visual baselines hold; it starts afresh too.
+const modulesAddr = process.env.RACKSAIL_E2E_MODULES_ADDR ?? "127.0.0.1:7172";
+const modulesData = process.env.RACKSAIL_E2E_MODULES_DATA ?? ".dev-e2e-modules";
 
 // RACKSAIL_E2E_DEV tells the tests the panel is racksail dev, which signs
 // everyone in. A panel at RACKSAIL_E2E_URL is an installed server unless
@@ -22,6 +26,7 @@ if (!external) {
   process.env.RACKSAIL_E2E_DEV = "1";
   process.env.RACKSAIL_E2E_SIGNIN_URL = `http://${signInAddr}`;
   process.env.RACKSAIL_E2E_SIGNIN_DATA = resolve("../..", signInData);
+  process.env.RACKSAIL_E2E_MODULES_URL = `http://${modulesAddr}`;
 }
 
 const specs = fileURLToPath(new URL("./specs", import.meta.url));
@@ -69,6 +74,16 @@ export default defineConfig({
           timeout: 180_000,
           stdout: "ignore",
           // It logs every request, which the traces of failures hold anyway.
+          stderr: "ignore",
+        },
+        {
+          command: `go run ./cmd/racksail dev --fresh --addr ${modulesAddr} --edge-http 127.0.0.1:0 --edge-https 127.0.0.1:0 --data ${modulesData}`,
+          cwd: "../..",
+          url: `http://${modulesAddr}/api/v1/health`,
+          // Modules an earlier run turned on stay on in its data.
+          reuseExistingServer: false,
+          timeout: 180_000,
+          stdout: "ignore",
           stderr: "ignore",
         },
       ],

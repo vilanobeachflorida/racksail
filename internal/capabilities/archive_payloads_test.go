@@ -54,8 +54,10 @@ func fullItems() []ArchiveItem {
 			Username: "designer@example.com", Home: "public_html/assets", SSHKeys: []string{testSSHKey},
 		}},
 		{Type: ItemShareUser, Key: "share_user:jo", Title: "jo", ShareUser: &ShareUserItem{Username: "jo"}},
+		{Type: ItemShareGroup, Key: "share_group:family", Title: "family", ShareGroup: &ShareGroupItem{Name: "family", Members: []string{"share_user:jo"}}},
 		{Type: ItemShare, Key: "share:media", Title: "My Media", Share: &ShareItem{
-			Name: "My Media", Protocols: []string{"smb", "nfs"}, ReadOnly: true, Guest: true, Users: map[string]string{"share_user:jo": "write"}, TimeMachine: true,
+			Name: "My Media", Protocols: []string{"smb", "nfs"}, ReadOnly: true, Guest: true, Users: map[string]string{"share_user:jo": "write"},
+			Groups: map[string]string{"share_group:family": "read"}, TimeMachine: true,
 		}, Data: files},
 		{Type: ItemApp, Key: "app:jellyfin", Title: "jellyfin", App: &AppItem{
 			Name: "jellyfin", Image: "docker.io/jellyfin/jellyfin:10.10", Network: "bridge", WebPort: 8096,
@@ -252,6 +254,8 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		"a share over FTP":                       at(ItemShare, func(it *ArchiveItem) { it.Share.Protocols = []string{"ftp"} }),
 		"a share over SMB twice":                 at(ItemShare, func(it *ArchiveItem) { it.Share.Protocols = []string{"smb", "smb"} }),
 		"a share user who may execute":           at(ItemShare, func(it *ArchiveItem) { it.Share.Users = map[string]string{"share_user:jo": "execute"} }),
+		"a share group who may execute":          at(ItemShare, func(it *ArchiveItem) { it.Share.Groups = map[string]string{"share_group:family": "execute"} }),
+		"a share group with a slash":             at(ItemShareGroup, func(it *ArchiveItem) { it.ShareGroup.Name = "family/kids" }),
 		"an app named as an option":              at(ItemApp, func(it *ArchiveItem) { it.App.Name = "--privileged" }),
 		"an app of no image":                     at(ItemApp, func(it *ArchiveItem) { it.App.Image = "Jellyfin Server" }),
 		"an app's image with a shell":            at(ItemApp, func(it *ArchiveItem) { it.App.Image = "alpine;id" }),
