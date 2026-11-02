@@ -956,6 +956,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backups/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the providers of destinations
+         * @description The destinations modules and add-ons provide at provide.backup-target, beside the types built in, each with the JSON Schema of its settings. A destination of type provider names one; its secret is kept apart and reaches the provider as its secret setting.
+         */
+        get: operations["listBackupsProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backups/replications": {
         parameters: {
             query?: never;
@@ -11627,7 +11647,7 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, rest.password, s3.secretAccessKey, sftp.privateKey */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, provider.secret, rest.password, s3.secretAccessKey, sftp.privateKey */
             secrets?: {
                 [key: string]: string;
             };
@@ -11786,7 +11806,7 @@ export interface components {
              * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
              */
             revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, rest.password, s3.secretAccessKey, sftp.privateKey */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, provider.secret, rest.password, s3.secretAccessKey, sftp.privateKey */
             secrets?: {
                 [key: string]: string;
             };
@@ -12270,13 +12290,30 @@ export interface components {
             /** @description The backup policy's new settings, which replace the old ones whole */
             spec: components["schemas"]["BackupsPolicySpec"];
         };
+        BackupsProvider: {
+            /** @description Where it keeps backups, in a sentence */
+            description?: string;
+            /**
+             * @description The provider's name, which a destination gives as provider.name
+             * @example dropbox
+             */
+            name: string;
+            /** @description The module or add-on that provides it, such as addon:dropbox */
+            owner: string;
+            /** @description The JSON Schema of its settings; an add-on's takes any object */
+            schema?: unknown;
+            /** @description What the panel calls it */
+            title: string;
+        };
         BackupsProviderSpec: {
             /**
              * @description The provider, as the add-on calls it at provide.backup-target
              * @example dropbox
              */
             name: string;
-            /** @description The provider's settings, as its form asks for them; fields that hold secrets hold references */
+            /** @description A secret the provider needs, such as an API token; it reaches the provider as its secret setting */
+            secret?: string;
+            /** @description The provider's settings, as its add-on asks for them, without secrets */
             settings?: {
                 [key: string]: unknown;
             };
@@ -24588,6 +24625,10 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        ProvidersOutputBody: {
+            /** @description The providers of destinations, in the order the panel offers them */
+            providers: components["schemas"]["BackupsProvider"][] | null;
+        };
         /** @description The settings: what should exist, which Racksail puts in place */
         PublicationSpec: {
             /**
@@ -32735,6 +32776,35 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvidersOutputBody"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

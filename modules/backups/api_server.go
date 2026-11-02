@@ -25,6 +25,13 @@ type hostKeyInput struct {
 	Port int    `query:"port" minimum:"0" maximum:"65535" doc:"Its SSH port; 22 when left out"`
 }
 
+// ProvidersOutput lists the providers of destinations.
+type ProvidersOutput struct {
+	Body struct {
+		Providers []Provider `json:"providers" doc:"The providers of destinations, in the order the panel offers them"`
+	}
+}
+
 // HostKeysOutput is the keys an SSH server answered with.
 type HostKeysOutput struct {
 	Body HostKeysResult
@@ -120,6 +127,27 @@ func (m *Module) registerServer(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		return &HostKeysOutput{Body: res}, nil
+	})
+
+	destRead := auth.KindPermission(Destination.Name(), "read")
+	op = huma.Operation{
+		OperationID: "listBackupsProviders", Method: http.MethodGet, Path: api.Prefix + "/backups/providers", Tags: []string{apiTag}, Security: api.Protected,
+		Summary: "List the providers of destinations",
+		Description: "The destinations modules and add-ons provide at provide.backup-target, beside the types built in, each with the JSON Schema of " +
+			"its settings. A destination of type provider names one; its secret is kept apart and reaches the provider as its secret setting.",
+	}
+	api.Describe(&op, api.Info{Kind: Destination.Name(), Operation: "providers", Permission: string(destRead), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*ProvidersOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, destRead, auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		list, err := providersOf(hooksRegistry(svc))
+		if err != nil {
+			return nil, err
+		}
+		out := &ProvidersOutput{}
+		out.Body.Providers = list
+		return out, nil
 	})
 
 	replRead := auth.KindPermission(Replication.Name(), "read")

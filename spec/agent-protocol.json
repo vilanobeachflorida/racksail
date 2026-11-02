@@ -1131,6 +1131,121 @@
         ],
         "type": "object"
       },
+      "BackupsPointResource": {
+        "additionalProperties": false,
+        "properties": {
+          "dumps": {
+            "description": "Where its dumps were, for data that isn't files, such as a database's",
+            "type": "string"
+          },
+          "id": {
+            "description": "The resource",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Its kind",
+            "type": "string"
+          },
+          "paths": {
+            "description": "The directories and files that held its data",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "What it was called",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "BackupsReadArchiveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "description": "The archive's format",
+            "enum": [
+              "tar",
+              "tar.gz",
+              "tar.zst"
+            ],
+            "type": "string"
+          },
+          "maxBytes": {
+            "description": "The most the archive may unpack to before reading stops, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxEntries": {
+            "description": "The most entries read before reading stops",
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxRead": {
+            "description": "The most read of each file, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "names": {
+            "description": "Files at the archive's top to read; reading stops once each of them is found",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The archive's file, under /srv/racksail or /mnt/racksail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "format",
+          "names",
+          "maxRead",
+          "maxBytes",
+          "maxEntries"
+        ],
+        "type": "object"
+      },
+      "BackupsReadArchiveResult": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "contentEncoding": "base64",
+              "type": "string"
+            },
+            "description": "The files found, by name",
+            "type": "object"
+          },
+          "size": {
+            "description": "The archive's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tooBig": {
+            "description": "Whether reading stopped because the archive unpacks to more than maxBytes, or has more than maxEntries entries",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "files",
+          "size"
+        ],
+        "type": "object"
+      },
       "BackupsRepo": {
         "additionalProperties": false,
         "properties": {
@@ -1544,6 +1659,34 @@
         ],
         "type": "object"
       },
+      "BackupsServerData": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "The further directories the backup holds",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "resources": {
+            "description": "The server's resources whose data the backup holds",
+            "items": {
+              "$ref": "#/components/schemas/BackupsPointResource"
+            },
+            "maxItems": 100000,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "BackupsServerRestoreMarker": {
         "additionalProperties": false,
         "properties": {
@@ -1554,6 +1697,10 @@
           "location": {
             "description": "Where its repository is, without credentials",
             "type": "string"
+          },
+          "server": {
+            "$ref": "#/components/schemas/BackupsServerData",
+            "description": "What the backup holds of the data that belongs to the server rather than an account"
           },
           "snapshot": {
             "description": "The backup of the server the panel's state came from",
@@ -1574,7 +1721,8 @@
           "snapshot",
           "location",
           "time",
-          "started"
+          "started",
+          "server"
         ],
         "type": "object"
       },
@@ -2931,6 +3079,16 @@
           },
           "exclude": {
             "description": "Glob patterns of paths to leave out, such as .git",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "first": {
+            "description": "Names at the top of the source packed before everything else, in this order, such as a manifest",
             "items": {
               "type": "string"
             },
@@ -32721,6 +32879,119 @@
           }
         },
         "summary": "Give back the space of forgotten backups",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/v1/ops/backups.ReadArchive": {
+      "post": {
+        "description": "Reads files at the top of a tar, tar.gz or tar.zst archive under /srv/racksail or /mnt/racksail without unpacking anything, stopping once it has them or the archive unpacks to more than it may.",
+        "operationId": "backups.ReadArchive",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupsReadArchiveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupsReadArchiveResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read files out of an archive",
         "tags": [
           "backups"
         ]

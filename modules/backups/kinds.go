@@ -86,7 +86,10 @@ type B2Target struct {
 // ProviderSpec names an add-on's backup destination and its settings.
 type ProviderSpec struct {
 	Name     string         `json:"name" doc:"The provider, as the add-on calls it at provide.backup-target" example:"dropbox"`
-	Settings map[string]any `json:"settings,omitempty" doc:"The provider's settings, as its form asks for them; fields that hold secrets hold references"`
+	Settings map[string]any `json:"settings,omitempty" doc:"The provider's settings, as its add-on asks for them, without secrets"`
+	// Secret is a secret the provider needs, such as an API token, which
+	// it gets as its secret setting.
+	Secret string `json:"secret,omitempty" doc:"A secret the provider needs, such as an API token; it reaches the provider as its secret setting"`
 }
 
 // DestinationStatus is what the repository was last seen as.

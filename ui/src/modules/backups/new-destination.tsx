@@ -24,6 +24,7 @@ import { base, kindNames, useKeyState, useKind } from "./api";
 import {
   type DestinationDraft,
   DestinationFields,
+  draftProblem,
   draftSecrets,
   draftSpec,
   emptyDraft,
@@ -50,9 +51,10 @@ function NewDestinationScreen() {
   const [upload, setUpload] = useState("");
   const [download, setDownload] = useState("");
   const [compression, setCompression] = useState("auto");
+  const problem = draftProblem(draft);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!kind) {
+    if (!kind || problem) {
       return;
     }
     const up = positive(upload);
@@ -186,7 +188,7 @@ function NewDestinationScreen() {
           </Button>
           <Button
             type="submit"
-            disabled={!kind || name.trim() === "" || key.data?.exists === false}
+            disabled={!kind || name.trim() === "" || key.data?.exists === false || problem !== null}
           >
             {intl.formatMessage(m("backups.form.preview"))}
           </Button>

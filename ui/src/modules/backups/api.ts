@@ -37,6 +37,7 @@ export type TestSummary = Schemas["BackupsTestSummary"];
 export type KeyState = Schemas["BackupsKeyState"];
 export type Ceremony = Schemas["BackupsCeremony"];
 export type HostKey = Schemas["BackupsHostKey"];
+export type Provider = Schemas["BackupsProvider"];
 export type ServerSource = Schemas["BackupsServerSource"];
 export type ServerBackup = Schemas["BackupsServerBackup"];
 export type ImportRequest = Schemas["BackupsImportRequest"];
@@ -253,6 +254,16 @@ export function useTests(destination?: string, limit = 50) {
           params: { query: { ...(destination ? { destination } : {}), limit } },
         }),
       ),
+  });
+}
+
+/** The destinations modules and add-ons provide, for people to choose from. */
+export function useProviders(enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["backups", "providers"],
+    queryFn: () => unwrap(api.GET("/api/v1/backups/providers")),
+    enabled,
   });
 }
 

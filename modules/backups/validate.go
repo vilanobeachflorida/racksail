@@ -2,6 +2,7 @@ package backups
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"regexp"
 	"slices"
@@ -137,8 +138,17 @@ func validateDestination(ctx context.Context, obj, old *store.Object[Destination
 			fields = append(fields, bad("spec.b2.accountId", "give the application key's ID"))
 		}
 	case TypeProvider:
-		if p := s.Provider; p == nil || !namePattern.MatchString(p.Name) {
+		p := s.Provider
+		if p == nil || !namePattern.MatchString(p.Name) {
 			fields = append(fields, bad("spec.provider.name", "choose a provider an add-on offers"))
+		}
+		if p != nil {
+			if _, ok := p.Settings["secret"]; ok {
+				fields = append(fields, bad("spec.provider.settings", "give the secret as the provider's secret, which is kept apart"))
+			}
+			if raw, err := json.Marshal(p.Settings); err != nil || len(raw) > 64<<10 {
+				fields = append(fields, bad("spec.provider.settings", "keep the settings under 64 KiB"))
+			}
 		}
 	}
 	if old != nil {

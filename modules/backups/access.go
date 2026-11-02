@@ -301,7 +301,18 @@ func (a access) provided(ctx context.Context, d *store.Object[DestinationSpec, D
 	if a.hooks == nil {
 		return "", nil, ErrProvider.New("provider", p.Name, "reason", "providers can't be reached here")
 	}
-	settings, err := json.Marshal(p.Settings)
+	given := map[string]any{}
+	for k, v := range p.Settings {
+		given[k] = v
+	}
+	if p.Secret != "" {
+		v, err := secretOf(ctx, a.sec, p.Secret, "secret")
+		if err != nil {
+			return "", nil, err
+		}
+		given["secret"] = v
+	}
+	settings, err := json.Marshal(given)
 	if err != nil {
 		return "", nil, err
 	}

@@ -24,6 +24,7 @@ import {
   list,
   scanHostKeys,
   useKind,
+  useProviders,
 } from "./api";
 import { m } from "./ids";
 import { typeMessages } from "./parts";
@@ -31,7 +32,7 @@ import { typeMessages } from "./parts";
 // The choice of a local repository that isn't on a storage pool.
 const noPool = "none";
 
-/** The destination types people set up here; an add-on's go through the API. */
+/** The destination types built in; an add-on's are offered when one provides destinations. */
 export const destinationTypes = ["local", "s3", "sftp", "rest", "b2"] as const;
 
 /** A destination being described: its settings and the values of its secret fields. */
@@ -51,7 +52,39 @@ const secretFields: Partial<Record<DestinationType, string>> = {
   sftp: "privateKey",
   rest: "password",
   b2: "accountKey",
+  provider: "secret",
 };
+
+/**
+ * An add-on's settings as a person wrote them: nothing written is none,
+ * and anything but a JSON object is null.
+ */
+export function providerSettings(text: string): Record<string, unknown> | null {
+  if (text.trim() === "") {
+    return {};
+  }
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What keeps a draft from being sent, as a message id, or null when nothing does. */
+export function draftProblem(
+  draft: DestinationDraft,
+): "backups.dest.chooseProvider" | "backups.dest.badSettings" | null {
+  if (draft.type !== "provider") {
+    return null;
+  }
+  if ((draft.fields.provider ?? "") === "") {
+    return "backups.dest.chooseProvider";
+  }
+  return providerSettings(draft.fields.settings ?? "") === null ? "backups.dest.badSettings" : null;
+}
 
 /** The secret field of a type, as the change's secrets name it. */
 export function secretPath(type: DestinationType): string | undefined {
@@ -101,6 +134,14 @@ export function draftSpec(name: string, draft: DestinationDraft): DestinationSpe
     case "b2":
       spec.b2 = { bucket: text("bucket"), accountId: text("accountId"), ...opt("prefix") };
       break;
+    case "provider": {
+      const settings = providerSettings(f.settings ?? "") ?? {};
+      spec.provider = {
+        name: text("provider"),
+        ...(Object.keys(settings).length > 0 ? { settings } : {}),
+      };
+      break;
+    }
   }
   return spec;
 }
@@ -211,7 +252,14 @@ export function DestinationFields({
   const intl = useIntl();
   const poolKind = useKind("storage.pool").kind;
   const poolList = useResourceList(pools ? poolKind : undefined);
+  const providers = list(useProviders().data?.providers);
+  const types: DestinationType[] = [
+    ...destinationTypes,
+    ...(providers.length > 0 ? ["provider" as const] : []),
+  ];
   const f = draft.fields;
+  const chosen = providers.find((p) => p.name === f.provider);
+  const badSettings = providerSettings(f.settings ?? "") === null;
   const set = (k: string, v: string) => onChange({ ...draft, fields: { ...f, [k]: v } });
   const secret = secretPath(draft.type);
   const setSecret = (v: string) =>
@@ -279,7 +327,7 @@ export function DestinationFields({
         aria-label={intl.formatMessage(m("backups.dest.type"))}
         className="sm:grid-cols-2"
       >
-        {destinationTypes.map((t) => (
+        {types.map((t) => (
           <div key={t} className="flex items-start gap-3 rounded-md border border-border p-3">
             <RadioGroupItem id={`dest-type-${t}`} value={t} />
             <Label htmlFor={`dest-type-${t}`} className="flex flex-col items-start gap-0.5">
@@ -400,6 +448,42 @@ export function DestinationFields({
             {input("accountId", "backups.dest.accountId", { required: true, mono: true })}
             {secretInput("backups.dest.accountKey")}
           </div>
+        </>
+      ) : null}
+      {draft.type === "provider" ? (
+        <>
+          <Field
+            label={intl.formatMessage(m("backups.dest.provider"))}
+            description={chosen?.description ?? intl.formatMessage(m("backups.dest.providerHelp"))}
+          >
+            <Select value={f.provider ?? ""} onValueChange={(v) => set("provider", v)}>
+              <SelectTrigger>
+                <SelectValue placeholder={intl.formatMessage(m("backups.dest.chooseProvider"))} />
+              </SelectTrigger>
+              <SelectContent>
+                {providers.map((p) => (
+                  <SelectItem key={p.name} value={p.name}>
+                    {p.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field
+            label={intl.formatMessage(m("backups.dest.settings"))}
+            description={intl.formatMessage(m("backups.dest.settingsHelp"))}
+            error={badSettings ? intl.formatMessage(m("backups.dest.badSettings")) : undefined}
+          >
+            <Textarea
+              rows={4}
+              className="font-mono text-xs"
+              value={f.settings ?? ""}
+              placeholder='{"folder": "web1"}'
+              spellCheck={false}
+              onChange={(e) => set("settings", e.target.value)}
+            />
+          </Field>
+          {secretInput("backups.dest.providerSecret", "backups.dest.providerSecretHelp")}
         </>
       ) : null}
     </div>

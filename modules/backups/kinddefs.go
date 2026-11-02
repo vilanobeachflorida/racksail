@@ -54,6 +54,7 @@ var Destination = store.Define[DestinationSpec, DestinationStatus](store.KindInf
 			"rest.password":      {Sensitive: true},
 			"b2.accountKey":      {Sensitive: true},
 			"provider.settings":  {Widget: "code"},
+			"provider.secret":    {Sensitive: true},
 			"uploadKiB":          {Placeholder: "0"},
 			"downloadKiB":        {Placeholder: "0"},
 			"compression":        {Widget: "select"},

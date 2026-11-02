@@ -6,7 +6,7 @@ import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
-import { draftSecrets, draftSpec } from "./destination-fields";
+import { draftProblem, draftSecrets, draftSpec } from "./destination-fields";
 import backups from "./index";
 import catalog from "./messages/en.json";
 import { retentionText } from "./parts";
@@ -258,6 +258,22 @@ describe("the backups module's words", () => {
       type: "s3",
       s3: { endpoint: "s3.amazonaws.com", bucket: "b", accessKeyId: "AK" },
     });
+    const vault = {
+      type: "provider" as const,
+      fields: { provider: "vault", settings: '{"folder": "web1"}' },
+      secrets: { "provider.secret": "open sesame" },
+    };
+    expect(draftSpec("vault", vault)).toEqual({
+      name: "vault",
+      type: "provider",
+      provider: { name: "vault", settings: { folder: "web1" } },
+    });
+    expect(draftSecrets(vault)).toEqual({ "provider.secret": "open sesame" });
+    expect(draftProblem(vault)).toBeNull();
+    expect(draftProblem({ ...vault, fields: { provider: "vault", settings: "[1]" } })).toBe(
+      "backups.dest.badSettings",
+    );
+    expect(draftProblem({ ...vault, fields: {} })).toBe("backups.dest.chooseProvider");
   });
 });
 
@@ -453,6 +469,60 @@ describe("the backups screens", () => {
         },
         scope: { level: "server" },
         secrets: { "sftp.privateKey": "-----BEGIN OPENSSH PRIVATE KEY-----" },
+      }),
+    );
+  });
+
+  it("add an add-on's destination, its settings as JSON and its secret kept apart", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/destinations/new",
+      api: api({
+        "GET /api/v1/backups/key": () => json({ exists: true, fingerprint: "7f3a-91c2" }),
+        "GET /api/v1/backups/providers": () =>
+          json({
+            providers: [
+              {
+                name: "vault",
+                title: "Vault",
+                description: "Keeps backups in the vault.",
+                owner: "addon:vault",
+                schema: { type: "object" },
+              },
+            ],
+          }),
+        "POST /api/v1/backups/destinations": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({ id: "chg_dest", title: "Add the destination vault", risk: "medium" }),
+          );
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "vault");
+    await user.click(await screen.findByRole("radio", { name: /An add-on's/ }));
+    await user.click(screen.getByRole("combobox", { name: "Provider" }));
+    await user.click(await screen.findByRole("option", { name: "Vault" }));
+    expect(screen.getByText("Keeps backups in the vault.")).toBeInTheDocument();
+    const settings = screen.getByRole("textbox", { name: "Settings" });
+    await user.type(settings, "[[1]");
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    await user.clear(settings);
+    await user.type(settings, '{{"folder": "web1"}');
+    await user.type(screen.getByLabelText("Secret"), "open sesame");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: {
+          name: "vault",
+          type: "provider",
+          provider: { name: "vault", settings: { folder: "web1" } },
+        },
+        scope: { level: "server" },
+        secrets: { "provider.secret": "open sesame" },
       }),
     );
   });
