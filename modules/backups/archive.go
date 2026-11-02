@@ -525,10 +525,10 @@ func (r importRoom) most() int64 {
 // check refuses an archive that unpacks to bytes, whose copy is size.
 func (r importRoom) check(bytes, size int64) error {
 	if r.ByPlan && bytes > r.Plan {
-		return ErrImportTooBig.New("size", sizeText(bytes), "room", sizeText(r.Plan), "limit", "plan")
+		return ErrImportTooBig.New("size", sizeText(bytes), "over", "no", "room", sizeText(r.Plan), "limit", "plan")
 	}
 	if bytes > r.Server-size {
-		return ErrImportTooBig.New("size", sizeText(bytes), "room", sizeText(max(r.Server-size, 0)), "limit", "server")
+		return ErrImportTooBig.New("size", sizeText(bytes), "over", "no", "room", sizeText(max(r.Server-size, 0)), "limit", "server")
 	}
 	return nil
 }
@@ -627,7 +627,9 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 			if room.ByPlan && room.Plan < room.Server {
 				limit = "plan"
 			}
-			return nil, 0, ErrImportTooBig.New("size", "more than "+sizeText(room.most()), "room", sizeText(room.most()), "limit", limit)
+			// Reading stopped there, so all that is known is that it unpacks
+			// to more.
+			return nil, 0, ErrImportTooBig.New("size", sizeText(room.most()), "over", "yes", "room", sizeText(room.most()), "limit", limit)
 		}
 		raw, ok := out.Files[name]
 		if !ok {

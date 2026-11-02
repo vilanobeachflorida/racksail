@@ -44,5 +44,5 @@ var (
 	ErrSecrets       = i18n.Define("backups.secrets", http.StatusUnprocessableEntity, "The archive's secrets can't be read with the key given: {reason}.")
 	ErrStorageNeeded = i18n.Define("backups.storage_needed", http.StatusConflict, "A destination on a storage pool needs the Storage module: {reason}.")
 	ErrTooSoon       = i18n.Define("backups.too_soon", http.StatusTooManyRequests, "The account's plan, {plan}, backs it up {frequency, select, hourly {every hour} daily {every day} weekly {every week} other {{frequency}}}, and it was last backed up on request at {last}. It can be backed up on request again from {next}.")
-	ErrImportTooBig  = i18n.Define("backups.import_too_big", http.StatusRequestEntityTooLarge, "The archive unpacks to {size}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.")
+	ErrImportTooBig  = i18n.Define("backups.import_too_big", http.StatusRequestEntityTooLarge, "The archive unpacks to {over, select, yes {more than {size}} other {{size}}}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.")
 )

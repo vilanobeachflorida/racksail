@@ -7,7 +7,7 @@
   "error.backups.destination_taken": "There is already a destination called {value}.",
   "error.backups.destination_unknown": "{destination} isn't a destination of this server.",
   "error.backups.host_key": "{host} answered with no key, or one that isn't valid: {reason}.",
-  "error.backups.import_too_big": "The archive unpacks to {size}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.",
+  "error.backups.import_too_big": "The archive unpacks to {over, select, yes {more than {size}} other {{size}}}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.",
   "error.backups.key_managed": "The backup key is only made and replaced through the key ceremony, which shows it once.",
   "error.backups.local_path": "{path} can't hold a repository: {reason}.",
   "error.backups.no_key": "Backups need the backup key first. Make it under Backups, Key, and keep it somewhere safe.",
