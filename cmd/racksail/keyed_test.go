@@ -56,6 +56,8 @@ var keyless = map[string]string{
 	"testRule":            noChange,
 	"previewHostingEmail": noChange,
 
+	"lintDnsZone":           noChange,
+	"previewDnsImport":      noChange,
 	"receiveWebSiteWebhook": delivery,
 }
 

@@ -1,0 +1,83 @@
+format: 1
+kind: dns-template
+id: microsoft-365
+name: Microsoft 365
+version: "1"
+summary: The records Exchange Online needs for a domain's email with Microsoft 365, with Outlook's autodiscover and DKIM.
+description: >-
+  Adds the TXT record that verifies the domain with Microsoft, the MX record of the domain's Exchange Online
+  mailboxes, the SPF record of Exchange Online Protection, the autodiscover record Outlook finds the mailbox
+  with, and the two CNAME records of the domain's DKIM keys. The Microsoft 365 admin center lists the values
+  that differ per domain under Settings, Domains, and the Defender portal the DKIM ones under Email
+  authentication settings.
+license: MIT
+licenseClass: open-source
+homepage: https://learn.microsoft.com/microsoft-365/admin/get-help-with-domains/create-dns-records-at-any-dns-hosting-provider
+icon: icon.svg
+categories: [mail]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [dns]}
+inputs:
+  - {name: zone, type: resource, label: Zone, kind: dns.zone, required: true}
+  - name: verification
+    type: string
+    label: Verification record
+    description: The TXT record the admin center gives you to verify the domain, such as MS=ms12345678.
+    required: true
+    pattern: "MS=ms[0-9]+"
+  - name: mx
+    type: string
+    label: Mail server
+    description: >-
+      The address the MX record points to, as the admin center shows it, such as
+      example-com.mail.protection.outlook.com.
+    required: true
+    pattern: "[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(mail\\.protection\\.outlook\\.com|mx\\.microsoft)"
+  - name: dkim1
+    type: string
+    label: DKIM selector1 target
+    description: >-
+      What selector1._domainkey points to, as the Defender portal shows it, such as
+      selector1-example-com._domainkey.example.onmicrosoft.com.
+    required: true
+    pattern: "selector1-[a-z0-9-]+\\._domainkey\\.[a-z0-9.-]+"
+  - name: dkim2
+    type: string
+    label: DKIM selector2 target
+    description: What selector2._domainkey points to, as the Defender portal shows it.
+    required: true
+    pattern: "selector2-[a-z0-9-]+\\._domainkey\\.[a-z0-9.-]+"
+resources:
+  - name: verification
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "${inputs.verification}"}
+  - name: mx
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "0 ${inputs.mx}"}
+  - name: spf
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "v=spf1 include:spf.protection.outlook.com -all"}
+  - name: autodiscover
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: autodiscover, type: CNAME, value: autodiscover.outlook.com}
+  - name: dkimOne
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: selector1._domainkey, type: CNAME, value: "${inputs.dkim1}"}
+  - name: dkimTwo
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: selector2._domainkey, type: CNAME, value: "${inputs.dkim2}"}
+health:
+  - {type: resource, target: verification}
+  - {type: resource, target: mx}
+  - {type: resource, target: spf}
+  - {type: resource, target: autodiscover}
+  - {type: resource, target: dkimOne}
+  - {type: resource, target: dkimTwo}
+tests:
+  inputs:
+    zone: zone_01h455vb4pex5vsknk084sn02q
+    verification: MS=ms31415926
+    mx: example-com.mail.protection.outlook.com
+    dkim1: selector1-example-com._domainkey.example.onmicrosoft.com
+    dkim2: selector2-example-com._domainkey.example.onmicrosoft.com
+  timeoutSeconds: 60
