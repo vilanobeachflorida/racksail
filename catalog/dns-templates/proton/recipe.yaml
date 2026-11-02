@@ -1,0 +1,69 @@
+format: 1
+kind: dns-template
+id: proton
+name: Proton Mail
+version: "1"
+summary: The records Proton Mail needs to receive and send a domain's email, with the three DKIM keys Proton rotates.
+description: >-
+  Adds the TXT record that verifies the domain with Proton, Proton's two MX records, its SPF record and the
+  three CNAME records of the domain's DKIM keys. Proton's settings show the values that differ per domain
+  under Domain names, when you add the domain.
+license: MIT
+licenseClass: open-source
+homepage: https://proton.me/support/custom-domain
+icon: icon.svg
+categories: [mail]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [dns]}
+inputs:
+  - {name: zone, type: resource, label: Zone, kind: dns.zone, required: true}
+  - name: verification
+    type: string
+    label: Verification record
+    description: The TXT record Proton gives you to verify the domain, starting with protonmail-verification=.
+    required: true
+    pattern: "protonmail-verification=[A-Za-z0-9]+"
+  - name: dkim
+    type: string
+    label: DKIM domain key
+    description: >-
+      The part of the DKIM records' targets that names the domain at Proton, between protonmail.domainkey. and
+      .domains.proton.ch, such as dmfpm4pgjhtg2kjgf3doapkpqolmzfkr5tl4ydgocp3u7evhgfqra.
+    required: true
+    pattern: "[a-z0-9]+"
+resources:
+  - name: verification
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "${inputs.verification}"}
+  - name: mxOne
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "10 mail.protonmail.ch"}
+  - name: mxTwo
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "20 mailsec.protonmail.ch"}
+  - name: spf
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "v=spf1 include:_spf.protonmail.ch ~all"}
+  - name: dkimOne
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: protonmail._domainkey, type: CNAME, value: "protonmail.domainkey.${inputs.dkim}.domains.proton.ch"}
+  - name: dkimTwo
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: protonmail2._domainkey, type: CNAME, value: "protonmail2.domainkey.${inputs.dkim}.domains.proton.ch"}
+  - name: dkimThree
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: protonmail3._domainkey, type: CNAME, value: "protonmail3.domainkey.${inputs.dkim}.domains.proton.ch"}
+health:
+  - {type: resource, target: verification}
+  - {type: resource, target: mxOne}
+  - {type: resource, target: mxTwo}
+  - {type: resource, target: spf}
+  - {type: resource, target: dkimOne}
+  - {type: resource, target: dkimTwo}
+  - {type: resource, target: dkimThree}
+tests:
+  inputs:
+    zone: zone_01h455vb4pex5vsknk084sn02q
+    verification: protonmail-verification=3f4c5d6e7f8091a2b3c4d5e6f7081920a3b4c5d6
+    dkim: dmfpm4pgjhtg2kjgf3doapkpqolmzfkr5tl4ydgocp3u7evhgfqra
+  timeoutSeconds: 60

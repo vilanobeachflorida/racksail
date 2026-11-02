@@ -1,0 +1,45 @@
+format: 1
+kind: dns-template
+id: google-workspace
+name: Google Workspace
+version: "1"
+summary: The records Gmail needs to receive and send a domain's email with Google Workspace.
+description: >-
+  Adds Google's MX record, the SPF record that lets Google's servers send the domain's mail, and the TXT
+  record that proves to Google that the domain is yours. Gmail makes the domain's DKIM key in the Admin
+  console once mail flows, under Apps, Google Workspace, Gmail, Authenticate email; add it as the TXT record
+  it names, google._domainkey, in the zone's editor.
+license: MIT
+licenseClass: open-source
+homepage: https://support.google.com/a/answer/140034
+icon: icon.svg
+categories: [mail]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [dns]}
+inputs:
+  - {name: zone, type: resource, label: Zone, kind: dns.zone, required: true}
+  - name: verification
+    type: string
+    label: Verification record
+    description: The TXT record the Admin console gives you to verify the domain, starting with google-site-verification=.
+    required: true
+    pattern: "google-site-verification=[A-Za-z0-9_-]{20,}"
+resources:
+  - name: mx
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "1 smtp.google.com"}
+  - name: spf
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "v=spf1 include:_spf.google.com ~all"}
+  - name: verification
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "${inputs.verification}"}
+health:
+  - {type: resource, target: mx}
+  - {type: resource, target: spf}
+  - {type: resource, target: verification}
+tests:
+  inputs:
+    zone: zone_01h455vb4pex5vsknk084sn02q
+    verification: google-site-verification=rXOxyZounnZasA8Z7oaD3c14JdjS9aKSWvsR1EbUSIQ
+  timeoutSeconds: 60

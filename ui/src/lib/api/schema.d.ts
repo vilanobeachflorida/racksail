@@ -4460,6 +4460,758 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dns/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connections
+         * @description A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it. Lists the connections you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsConnections"];
+        put?: never;
+        /**
+         * Create a DNS connection
+         * @description A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a DNS connection
+         * @description Returns one DNS connection: its settings (spec), and what Racksail last saw of it (status). A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it.
+         */
+        get: operations["getDnsConnection"];
+        /**
+         * Change a DNS connection
+         * @description Replaces the DNS connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsConnection"];
+        post?: never;
+        /**
+         * Delete a DNS connection
+         * @description Deletes the DNS connection and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/connections/{id}/actions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the connection
+         * @description Asks the DNS service which zones it holds for the connection's account, which shows that the connection works. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["checkDnsConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/connections/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a DNS connection's history
+         * @description Returns every recorded version of the DNS connection's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsConnectionHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read records to import
+         * @description Reads a zone's records from a zone file, a zone transfer from its current server, a scan of its public records or an outside DNS service, and lints them, without changing anything. Transfers and scans query servers outside this one.
+         */
+        post: operations["previewDnsImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/nameservers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List nameservers
+         * @description The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Lists the nameservers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsNameservers"];
+        put?: never;
+        /**
+         * Create a name servers
+         * @description The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsNameservers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/nameservers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a name servers
+         * @description Returns one name servers: its settings (spec), and what Racksail last saw of it (status). The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar.
+         */
+        get: operations["getDnsNameservers"];
+        /**
+         * Change a name servers
+         * @description Replaces the name servers's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsNameservers"];
+        post?: never;
+        /**
+         * Delete a name servers
+         * @description Deletes the name servers and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsNameservers"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/nameservers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a name servers's history
+         * @description Returns every recorded version of the name servers's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsNameserversHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List records
+         * @description A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner. Lists the records you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsRecords"];
+        put?: never;
+        /**
+         * Create a record
+         * @description A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a record
+         * @description Returns one record: its settings (spec), and what Racksail last saw of it (status). A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner.
+         */
+        get: operations["getDnsRecord"];
+        /**
+         * Change a record
+         * @description Replaces the record's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsRecord"];
+        post?: never;
+        /**
+         * Delete a record
+         * @description Deletes the record and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsRecord"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/records/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a record's history
+         * @description Returns every recorded version of the record's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsRecordHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/secondaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List secondaries
+         * @description A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. Lists the secondaries you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsSecondaries"];
+        put?: never;
+        /**
+         * Create a secondary
+         * @description A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsSecondary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/secondaries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a secondary
+         * @description Returns one secondary: its settings (spec), and what Racksail last saw of it (status). A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key.
+         */
+        get: operations["getDnsSecondary"];
+        /**
+         * Change a secondary
+         * @description Replaces the secondary's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsSecondary"];
+        post?: never;
+        /**
+         * Delete a secondary
+         * @description Deletes the secondary and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsSecondary"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/secondaries/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a secondary's history
+         * @description Returns every recorded version of the secondary's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsSecondaryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List settings
+         * @description How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsSettings"];
+        put?: never;
+        /**
+         * Create a DNS settings
+         * @description How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/settings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a DNS settings
+         * @description Returns one DNS settings: its settings (spec), and what Racksail last saw of it (status). How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound.
+         */
+        get: operations["getDnsSettings"];
+        /**
+         * Change a DNS settings
+         * @description Replaces the DNS settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsSettings"];
+        post?: never;
+        /**
+         * Delete a DNS settings
+         * @description Deletes the DNS settings and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/settings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a DNS settings's history
+         * @description Returns every recorded version of the DNS settings's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsSettingsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List zones
+         * @description A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it. Lists the zones you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsZones"];
+        put?: never;
+        /**
+         * Create a zone
+         * @description A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a zone
+         * @description Creates a zone with the records an import read, as one change you can preview and undo. The zone gets no default records; its name servers and SOA record are this server's.
+         */
+        post: operations["importDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a reverse zone
+         * @description Creates the reverse zone of an address block the server owns, such as 113.0.203.in-addr.arpa for 203.0.113.0/24, optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server. An IPv4 block smaller than a /24 gets a zone of its own, which its provider points the block's reverse names at, as RFC 2317 describes.
+         */
+        post: operations["createDnsReverseZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a zone
+         * @description Returns one zone: its settings (spec), and what Racksail last saw of it (status). A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it.
+         */
+        get: operations["getDnsZone"];
+        /**
+         * Change a zone
+         * @description Replaces the zone's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsZone"];
+        post?: never;
+        /**
+         * Delete a zone
+         * @description Deletes the zone and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsZone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/confirm_ds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say the parent zone has the new DS record
+         * @description Tells Knot DNS that the registrar published the DS record of the key-signing key that waits for it, so the rollover carries on. Knot DNS checks the parent zone itself too; confirm only once the registrar shows the new record. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["confirmDsDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell the zone's secondaries it changed
+         * @description Sends NOTIFY messages to the zone's secondary name servers, so they copy the zone now rather than at their next check. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["notifyDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/roll_ksk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a key-signing key rollover
+         * @description Makes a new key-signing key. Once it is published, it waits until the parent zone has its DS record, which you give the domain's registrar; the old key retires after that. The zone stays signed the whole time. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollKskDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/roll_zsk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a zone-signing key rollover
+         * @description Replaces the key that signs the zone's records with a new one, in the steps DNSSEC needs. Nothing changes at the registrar. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollZskDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign the zone again
+         * @description Has Knot DNS make every signature of the zone again now, rather than when they near their expiry. Signing is automatic; this is for after a problem was fixed. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["signDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an external zone's records to its DNS service again
+         * @description Sends every record Racksail keeps for an external zone to the outside DNS service that serves it, replacing what differs there. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["syncDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a zone's changes
+         * @description Lists the change sets that changed a zone's settings or records, newest first, from those the panel keeps; each can be opened and undone from the change sets' own operations. Each page looks through a share of the panel's change sets, so a page can be short, or empty, and still have one after it: carry on with next until it is empty.
+         */
+        get: operations["listDnsZoneChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/delegation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a zone's delegation
+         * @description Asks the parent zone's name servers which name servers they delegate the zone to, which host records they have for name servers inside it and which DS records, and compares them with the zone's; then asks each name server whether it answers for the zone. It queries servers outside this one, so it only runs when you ask.
+         */
+        get: operations["checkDnsDelegation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a zone's file
+         * @description Writes the zone as a zone file in the format of RFC 1035, with its SOA and NS records and every record, as Knot DNS loads it before signing. Another server can import it.
+         */
+        get: operations["exportDnsZone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a zone's history
+         * @description Returns every recorded version of the zone's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsZoneHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/lint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lint a zone's records
+         * @description Checks a zone's records together, or the records the editor shows before they are saved: CNAMEs at the zone's own name or beside other records, duplicates, records that point at names the zone doesn't have, more than one SPF record and the like. Errors are what validation refuses; warnings are worth a look.
+         */
+        post: operations["lintDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/propagation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a record's propagation
+         * @description Asks the zone's name servers and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for a name and type, and compares that with what the zone has. It queries servers outside this one, so it only runs when you ask.
+         */
+        get: operations["checkDnsPropagation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/records/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import records into a zone
+         * @description Adds the records an import read to a zone, leaving those it has already, as one change you can preview and undo; with replace, the records people added that the import doesn't have go too.
+         */
+        post: operations["importDnsRecords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -13901,6 +14653,12 @@ export interface components {
             /** @description The cursor of the next page; empty on the last one */
             next?: string;
         };
+        ChangesOutputBody: {
+            /** @description The change sets on this page, newest first */
+            changes: components["schemas"]["DnsZoneChange"][] | null;
+            /** @description The cursor of the next page; empty on the last one. A page can be short, or empty, and still have one after it */
+            next?: string;
+        };
         /** @description The settings: what should exist, which Racksail puts in place */
         ChannelSpec: {
             /** @description Stops sending until the channel is enabled again */
@@ -17037,6 +17795,1337 @@ export interface components {
             /** @description The reports, newest first */
             reports: components["schemas"]["MailDMARCReport"][] | null;
         };
+        DnsCheckOutput: {
+            /** @description The zones the DNS service holds for the connection's account */
+            zones: string[] | null;
+        };
+        /** @description DNS connection: A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it. */
+        DnsConnection: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the DNS connection should be: its settings */
+            spec: components["schemas"]["DnsConnectionSpec"];
+            /** @description What Racksail last saw of the DNS connection, as its reconciler reports */
+            status?: components["schemas"]["DnsConnectionStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new dns connection. */
+        DnsConnectionCreateRequest: {
+            /** @description An ID chosen up front, starting with dnsconn_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new DNS connection's settings */
+            spec: components["schemas"]["DnsConnectionSpec"];
+        };
+        /** @description One page of connections. */
+        DnsConnectionList: {
+            /** @description The connections on this page */
+            items: components["schemas"]["DnsConnection"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsConnectionSpec: {
+            /**
+             * @description The provider's name, as the add-on that provides it registers it
+             * @example cloudflare
+             */
+            provider: string;
+            /** @description The secret the provider needs, such as an API token: a reference to one of the connection's secrets, which the provider gets as settings.secret */
+            secret?: string;
+            /** @description The provider's settings, as its form asks for them */
+            settings?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description What the connection is called
+             * @example Cloudflare
+             */
+            title: string;
+        };
+        DnsConnectionStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The zones the DNS service holds for the account it connects to */
+            zones?: string[] | null;
+        };
+        /** @description New settings for a dns connection. */
+        DnsConnectionUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The DNS connection's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsConnectionSpec"];
+        };
+        DnsDSCheck: {
+            /** @description The DS records the zone's keys need */
+            expected?: string[] | null;
+            /** @description The DS records the parent zone has */
+            found?: string[] | null;
+            /** @description Whether the parent has a DS record of one of the zone's active keys and none of keys it doesn't have, or no DS record for an unsigned zone */
+            match: boolean;
+            /** @description Whether the zone is signed here */
+            signed: boolean;
+        };
+        DnsDelegationReport: {
+            /**
+             * Format: date-time
+             * @description When the servers were asked
+             */
+            checkedAt: string;
+            /** @description Whether the parent zone delegates the zone at all */
+            delegated: boolean;
+            /** @description The zone's DS records at the parent */
+            ds: components["schemas"]["DnsDSCheck"];
+            /** @description Why the parent couldn't be asked */
+            error?: string;
+            /** @description The name servers the zone names */
+            expected: string[] | null;
+            /** @description The host records name servers inside the zone need at the parent */
+            glue?: components["schemas"]["DnsGlueCheck"][] | null;
+            /** @description Whether the parent delegates to exactly the zone's name servers */
+            match: boolean;
+            /** @description The name servers the parent zone delegates to */
+            nameservers?: string[] | null;
+            /**
+             * @description The parent zone
+             * @example com
+             */
+            parent: string;
+            /** @description The parent zone's name servers that were asked */
+            parentServers?: string[] | null;
+            /** @description Whether each name server answers for the zone */
+            servers?: components["schemas"]["DnsServerCheck"][] | null;
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            zone: string;
+        };
+        DnsFinding: {
+            /** @description What was found, such as cname_conflict */
+            code: string;
+            /** @description What was found, in English */
+            message: string;
+            /** @description The name it is at, relative to the zone */
+            name: string;
+            /** @description Values for the finding's message */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description The record it is about, by the key it was checked with */
+            record?: string;
+            /**
+             * @description error for what a name server would refuse or serve wrong, warning for what is worth a look
+             * @enum {string}
+             */
+            severity: "error" | "warning";
+            /** @description The type of the record it is about */
+            type?: string;
+        };
+        DnsGlueCheck: {
+            /** @description The addresses it has here */
+            expected: string[] | null;
+            /** @description The addresses the parent zone has for it */
+            found?: string[] | null;
+            /** @description Whether they agree */
+            match: boolean;
+            /**
+             * @description The name server
+             * @example ns1.example.com
+             */
+            name: string;
+        };
+        DnsGlueHost: {
+            /**
+             * @description Its addresses
+             * @example [
+             *       "203.0.113.10"
+             *     ]
+             */
+            addresses: string[] | null;
+            /**
+             * @description The name server's name
+             * @example ns1.example.com
+             */
+            name: string;
+        };
+        DnsImportPreview: {
+            /** @description The zone of that name this server has already, whose records the import would join */
+            existing?: string;
+            /** @description What the linter finds in the records read */
+            findings?: components["schemas"]["DnsFinding"][] | null;
+            /** @description The records read, and what was left out */
+            zone: components["schemas"]["DnsImportedZone"];
+        };
+        DnsImportedRecord: {
+            /**
+             * @description The record's name, relative to the zone
+             * @example www
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Its TTL in seconds; the zone's default when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /** @description The record's data, as a zone file writes it */
+            value: string;
+        };
+        DnsImportedZone: {
+            /** @description The zone's name */
+            name: string;
+            /** @description The name servers the source named for the zone, which the zone's own settings replace */
+            nameservers?: string[] | null;
+            /** @description The records read, ready to import */
+            records: components["schemas"]["DnsImportedRecord"][] | null;
+            /** @description What was left out, with why */
+            skipped?: components["schemas"]["DnsSkippedRecord"][] | null;
+            /**
+             * Format: int32
+             * @description The zone's default TTL in seconds, as the source had it
+             */
+            ttl?: number;
+        };
+        DnsLintRecordInput: {
+            /** @description What identifies the record in the findings, such as its ID or its row; its place in the list when left out */
+            key?: string;
+            /**
+             * @description The record's name relative to the zone
+             * @example www
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Its TTL in seconds; the zone's when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's value
+             * @example 203.0.113.10
+             */
+            value: string;
+        };
+        DnsNameserverHost: {
+            /**
+             * @description The name server's addresses, which the registrar's host records name; this server's name server addresses when left out
+             * @example [
+             *       "203.0.113.10",
+             *       "2001:db8::10"
+             *     ]
+             */
+            addresses?: string[] | null;
+            /**
+             * @description The name server's name
+             * @example ns1.example.net
+             */
+            name: string;
+        };
+        /** @description Name servers: The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. */
+        DnsNameservers: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the name servers should be: its settings */
+            spec: components["schemas"]["DnsNameserversSpec"];
+            /** @description What Racksail last saw of the name servers, as its reconciler reports */
+            status?: components["schemas"]["DnsNameserversStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new name servers. */
+        DnsNameserversCreateRequest: {
+            /** @description An ID chosen up front, starting with nsset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new name servers's settings */
+            spec: components["schemas"]["DnsNameserversSpec"];
+        };
+        /** @description One page of nameservers. */
+        DnsNameserversList: {
+            /** @description The nameservers on this page */
+            items: components["schemas"]["DnsNameservers"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsNameserversSpec: {
+            /**
+             * @description The email address the zones that use these name servers publish in their SOA records, unless a zone sets its own; resellers' customers' zones publish hostmaster at the domain of the reseller's name servers
+             * @example hostmaster@example.net
+             */
+            contact?: string;
+            /** @description The name servers, in order; the first is the primary in the zones' SOA records */
+            hosts: components["schemas"]["DnsNameserverHost"][] | null;
+        };
+        DnsNameserversStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The name servers with the addresses they have, which the registrar's host records for them should name */
+            hosts?: components["schemas"]["DnsGlueHost"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many zones name these name servers
+             */
+            zones: number;
+        };
+        /** @description New settings for a name servers. */
+        DnsNameserversUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The name servers's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsNameserversSpec"];
+        };
+        DnsPropagationAnswer: {
+            /**
+             * @description Its address
+             * @example 1.1.1.1
+             */
+            address: string;
+            /** @description Whether it is one of the zone's own name servers, rather than a resolver */
+            authoritative: boolean;
+            /** @description Why it couldn't be asked */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How long it took to answer
+             */
+            milliseconds: number;
+            /**
+             * @description The server asked: a public resolver's name, or a name server of the zone
+             * @example Cloudflare
+             */
+            server: string;
+            /**
+             * @description match when it answers with what the zone has, differs when it answers with something else, missing when it has no answer, error when it couldn't be asked
+             * @enum {string}
+             */
+            status: "match" | "differs" | "missing" | "error";
+            /**
+             * Format: int32
+             * @description How long it keeps the answer, in seconds
+             */
+            ttl?: number;
+            /** @description What it answers with */
+            values?: string[] | null;
+        };
+        DnsPropagationReport: {
+            /** @description What each server answered */
+            answers: components["schemas"]["DnsPropagationAnswer"][] | null;
+            /**
+             * Format: date-time
+             * @description When the servers were asked
+             */
+            checkedAt: string;
+            /** @description What the zone has for the name and type */
+            expected: string[] | null;
+            /**
+             * @description The fully qualified name checked
+             * @example www.example.com
+             */
+            name: string;
+            /** @description The record type checked */
+            type: string;
+        };
+        /** @description Record: A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner. */
+        DnsRecord: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the record should be: its settings */
+            spec: components["schemas"]["DnsRecordSpec"];
+            /** @description What Racksail last saw of the record, as its reconciler reports */
+            status?: components["schemas"]["DnsRecordStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new record. */
+        DnsRecordCreateRequest: {
+            /** @description An ID chosen up front, starting with rec_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new record's settings */
+            spec: components["schemas"]["DnsRecordSpec"];
+        };
+        /** @description One page of records. */
+        DnsRecordList: {
+            /** @description The records on this page */
+            items: components["schemas"]["DnsRecord"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        DnsRecordSet: {
+            /** @description The records' name, relative to the zone */
+            name: string;
+            /** @description Their type */
+            type: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsRecordSpec: {
+            /** @description A note about what the record is for */
+            comment?: string;
+            /**
+             * @description The record's name relative to its zone: @ for the zone's own name, or www, *.dev or _dmarc
+             * @example www
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description How long resolvers may keep the record, in seconds; the zone's TTL when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type. ALIAS points the zone's own name at another name, whose addresses it serves
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's data as a zone file writes it, with names without the final dot and TXT text without quotes: 203.0.113.10, 10 mail.example.com for MX, 0 issue "letsencrypt.org" for CAA
+             * @example 203.0.113.10
+             */
+            value: string;
+            /** @description The zone the record is in. It can't be changed. */
+            zone: string;
+        };
+        DnsRecordStatus: {
+            /** @description For an ALIAS record, the addresses its target has, which the zone serves in its place */
+            addresses?: string[] | null;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The record's fully qualified name */
+            fqdn?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description For a record of an external zone, the name and type it was last sent to the DNS service with */
+            published?: components["schemas"]["DnsRecordSet"];
+            /**
+             * Format: date-time
+             * @description When an ALIAS record's target was last looked up
+             */
+            resolvedAt?: string;
+        };
+        /** @description New settings for a record. */
+        DnsRecordUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The record's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsRecordSpec"];
+        };
+        DnsResolverSettings: {
+            /** @description Don't run the local resolver */
+            disabled?: boolean;
+            /**
+             * @description Resolvers to send questions to instead of asking the internet's name servers directly. While the local resolver doesn't run, Knot DNS asks them whether a parent zone has the DS record of a new key-signing key, and Quad9's public resolvers, 9.9.9.9 and 149.112.112.112, when there are none
+             * @example [
+             *       "9.9.9.9"
+             *     ]
+             */
+            forwarders?: string[] | null;
+            /** @description Keep the server's own resolver settings rather than pointing the server at the local resolver */
+            keepSystem?: boolean;
+        };
+        /** @description Secondary: A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. */
+        DnsSecondary: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the secondary should be: its settings */
+            spec: components["schemas"]["DnsSecondarySpec"];
+            /** @description What Racksail last saw of the secondary, as its reconciler reports */
+            status?: components["schemas"]["DnsSecondaryStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new secondary. */
+        DnsSecondaryCreateRequest: {
+            /** @description An ID chosen up front, starting with secondary_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new secondary's settings */
+            spec: components["schemas"]["DnsSecondarySpec"];
+        };
+        /** @description One page of secondaries. */
+        DnsSecondaryList: {
+            /** @description The secondaries on this page */
+            items: components["schemas"]["DnsSecondary"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsSecondarySpec: {
+            /**
+             * @description The secondary's addresses, which may copy the zones and are told when they change
+             * @example [
+             *       "216.218.133.2"
+             *     ]
+             */
+            addresses: string[] | null;
+            /**
+             * @description The key's algorithm; hmac-sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-sha224" | "hmac-sha1" | "hmac-md5";
+            /**
+             * @description The names the secondary answers as, which the NS records of the zones it copies add
+             * @example [
+             *       "ns2.he.net"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /** @description For a cluster secondary, this server's addresses it copies the zones from; the server's shared addresses when left out */
+            primaries?: string[] | null;
+            /**
+             * @description What the secondary is called
+             * @example Hurricane Electric
+             */
+            title: string;
+            /** @description The transfer key: a reference to one of the secondary's secrets, set by sending the key, in base64, as the change's secret tsigKey */
+            tsigKey?: string;
+            /**
+             * @description The name of the key transfers are signed with; transfers aren't signed when left out
+             * @example racksail-he
+             */
+            tsigName?: string;
+            /**
+             * @description cluster, another server of the cluster, which copies every zone through a catalog zone and is placed on that server; or external, an outside service that copies zones with signed transfers
+             * @enum {string}
+             */
+            type: "cluster" | "external";
+            /** @description For an outside secondary, the zones it copies, by their IDs; every zone this server serves when left out. A cluster secondary always copies every zone */
+            zones?: string[] | null;
+        };
+        DnsSecondaryStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many zones it copies
+             */
+            zones: number;
+        };
+        /** @description New settings for a secondary. */
+        DnsSecondaryUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The secondary's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsSecondarySpec"];
+        };
+        DnsServerCheck: {
+            /** @description The address asked */
+            address: string;
+            /** @description Whether it answers for the zone with authority */
+            answers: boolean;
+            /** @description Why it couldn't be asked */
+            error?: string;
+            /**
+             * @description The name server
+             * @example ns1.example.net
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description The serial it serves
+             */
+            serial?: number;
+        };
+        /** @description DNS settings: How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound. */
+        DnsSettings: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the DNS settings should be: its settings */
+            spec: components["schemas"]["DnsSettingsSpec"];
+            /** @description What Racksail last saw of the DNS settings, as its reconciler reports */
+            status?: components["schemas"]["DnsSettingsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new dns settings. */
+        DnsSettingsCreateRequest: {
+            /** @description An ID chosen up front, starting with dnsset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new DNS settings's settings */
+            spec: components["schemas"]["DnsSettingsSpec"];
+        };
+        /** @description One page of settings. */
+        DnsSettingsList: {
+            /** @description The settings on this page */
+            items: components["schemas"]["DnsSettings"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsSettingsSpec: {
+            /**
+             * @description The DNSSEC algorithm zones are signed with unless they choose their own; ecdsap256sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "ecdsap256sha256" | "ecdsap384sha384" | "ed25519" | "ed448" | "rsasha256" | "rsasha512";
+            /**
+             * @description The email address zones publish in their SOA records unless they or their name servers set their own; hostmaster at the server's domain when left out
+             * @example hostmaster@example.net
+             */
+            contact?: string;
+            /** @description The records new zones get, unless they're created empty; an A and AAAA record for the zone's name and a www that points at it when left out */
+            defaultRecords?: components["schemas"]["DnsTemplateRecord"][] | null;
+            /**
+             * @description The addresses Knot DNS answers on; every address of the server when left out
+             * @example [
+             *       "203.0.113.10"
+             *     ]
+             */
+            listen?: string[] | null;
+            /** @description Give new zones no default records at all */
+            noDefaultRecords?: boolean;
+            /** @description The server's own resolver, Unbound */
+            resolver?: components["schemas"]["DnsResolverSettings"];
+            /**
+             * Format: int32
+             * @description The TTL zones have unless they set their own, in seconds; 3600 when left out
+             */
+            ttl?: number;
+        };
+        DnsSettingsStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * @description How the local resolver runs: off; running, for the services that ask it; or server, which the whole server uses
+             * @enum {string}
+             */
+            resolver?: "off" | "running" | "server";
+        };
+        /** @description New settings for a dns settings. */
+        DnsSettingsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The DNS settings's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsSettingsSpec"];
+        };
+        DnsSkippedRecord: {
+            /** @description The name it was at */
+            name: string;
+            /** @description Why it was left out */
+            reason: string;
+            /** @description Its type */
+            type: string;
+        };
+        DnsTSIGKey: {
+            /**
+             * @description The key's algorithm; hmac-sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-sha224" | "hmac-sha1" | "hmac-md5";
+            /**
+             * @description The key's name, as the server knows it
+             * @example transfer-key
+             */
+            name: string;
+            /** @description The key, in base64 */
+            secret: string;
+        };
+        DnsTemplateRecord: {
+            /**
+             * @description The record's name relative to the zone: @, www or _dmarc
+             * @example @
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Its TTL in seconds; the zone's when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's value; {ipv4} and {ipv6} stand for the zone's addresses on this server, {zone} for the zone's name and {hostname} for the server's name, and a record whose placeholder has no value is left out
+             * @example {ipv4}
+             */
+            value: string;
+        };
+        /** @description Zone: A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it. */
+        DnsZone: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the zone should be: its settings */
+            spec: components["schemas"]["DnsZoneSpec"];
+            /** @description What Racksail last saw of the zone, as its reconciler reports */
+            status?: components["schemas"]["DnsZoneStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        DnsZoneChange: {
+            /** @description Who made it */
+            actor?: string;
+            /**
+             * Format: int64
+             * @description How many of the zone's records and settings it changed; none when it only ran one of the zone's actions
+             */
+            changes: number;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            createdAt: string;
+            /** @description The change set */
+            id: string;
+            /**
+             * @description Where it is
+             * @enum {string}
+             */
+            state: "planned" | "applying" | "applied" | "failed" | "undone";
+            /** @description What it did */
+            title: string;
+            /** @description The permissions undoing it takes, which put back everything it changed; left out when it changed no settings, as running an action such as a key rollover doesn't, so it can't be undone */
+            undo?: string[] | null;
+            /** @description The change set it undid, when it is an undo */
+            undoOf?: string;
+        };
+        /** @description A new zone. */
+        DnsZoneCreateRequest: {
+            /** @description An ID chosen up front, starting with zone_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new zone's settings */
+            spec: components["schemas"]["DnsZoneSpec"];
+        };
+        DnsZoneDNSSEC: {
+            /**
+             * @description The signing algorithm; the server's default, ecdsap256sha256, when left out. Changing it rolls the keys over to the new algorithm
+             * @enum {string}
+             */
+            algorithm?: "ecdsap256sha256" | "ecdsap384sha384" | "ed25519" | "ed448" | "rsasha256" | "rsasha512";
+            /** @description Serve the zone without DNSSEC signatures */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description Roll the key-signing key over this often, in days, waiting each time until the parent zone has the new DS record; never on its own when left out
+             */
+            kskLifetimeDays?: number;
+            /** @description Deny names with NSEC3, so the zone's names can't be listed by walking it */
+            nsec3?: boolean;
+            /**
+             * Format: int64
+             * @description Roll the zone-signing key over this often, in days; 90 when left out
+             */
+            zskLifetimeDays?: number;
+        };
+        DnsZoneKey: {
+            /**
+             * Format: date-time
+             * @description When the key started signing
+             */
+            activeAt?: string;
+            /**
+             * Format: int32
+             * @description The key's algorithm number
+             */
+            algorithm: number;
+            /**
+             * Format: date-time
+             * @description When the key was made
+             */
+            createdAt?: string;
+            /** @description Whether it is a key-signing key, rather than a zone-signing key */
+            ksk: boolean;
+            /**
+             * Format: date-time
+             * @description When the key stops signing
+             */
+            retireAt?: string;
+            /**
+             * @description Where the key is: published before it is used, ready and waiting for its DS record, active, retiring, or removed
+             * @enum {string}
+             */
+            state: "published" | "ready" | "active" | "retiring" | "removed";
+            /**
+             * Format: int32
+             * @description The key's tag, which DS records name
+             */
+            tag: number;
+        };
+        /** @description One page of zones. */
+        DnsZoneList: {
+            /** @description The zones on this page */
+            items: components["schemas"]["DnsZone"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        DnsZoneSOA: {
+            /**
+             * Format: int32
+             * @description How long secondaries keep serving the zone without reaching this server, in seconds; 1209600 (two weeks) when left out
+             */
+            expire?: number;
+            /**
+             * Format: int32
+             * @description How long resolvers keep the answer that a name doesn't exist, in seconds; 3600 when left out
+             */
+            minimum?: number;
+            /**
+             * Format: int32
+             * @description How often secondaries check whether the zone changed, in seconds; 3600 when left out
+             */
+            refresh?: number;
+            /**
+             * Format: int32
+             * @description How soon secondaries try again after a check failed, in seconds; 600 when left out
+             */
+            retry?: number;
+        };
+        DnsZoneSigned: {
+            /** @description The signing algorithm */
+            algorithm?: string;
+            /**
+             * Format: date-time
+             * @description When the keys were last read
+             */
+            checkedAt?: string;
+            /**
+             * @description The DS records to give the domain's registrar, as a zone file writes them
+             * @example [
+             *       "40001 13 2 2A3F4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6F70819"
+             *     ]
+             */
+            ds?: string[] | null;
+            /** @description The zone's keys, with where each is in its life */
+            keys?: components["schemas"]["DnsZoneKey"][] | null;
+            /** @description Whether the zone is served with signatures */
+            signed: boolean;
+            /** @description Whether a new key-signing key waits until the parent zone has its DS record */
+            waiting?: boolean;
+            /** @description The DS records of the key-signing keys that wait, which the registrar should get */
+            waitingDs?: string[] | null;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsZoneSpec: {
+            /**
+             * @description For the reverse zone of an IPv4 block smaller than a /24, the block, such as 203.0.113.8/29, whose reverse names its provider points at this zone; the zone's name is the provider's choice, one label below the /24's reverse zone. It can't be changed.
+             * @example 203.0.113.8/29
+             */
+            block?: string;
+            /** @description For an external zone, the connection to the DNS service that serves it */
+            connection?: string;
+            /**
+             * @description The email address of whoever looks after the zone, published in its SOA record; the server's default when left out
+             * @example hostmaster@example.com
+             */
+            contact?: string;
+            /** @description How the zone is signed */
+            dnssec?: components["schemas"]["DnsZoneDNSSEC"];
+            /** @description Create the zone without the default records new zones get */
+            empty?: boolean;
+            /**
+             * @description Who serves the zone: primary, this server's name server, which signs it, or external, an outside DNS service whose records Racksail keeps through a connection. It can't be changed.
+             * @enum {string}
+             */
+            mode?: "primary" | "external";
+            /**
+             * @description The zone's domain name, such as example.com, or a reverse zone's, such as 113.0.203.in-addr.arpa. It can't be changed.
+             * @example example.com
+             */
+            name: string;
+            /**
+             * @description The name servers the zone's NS records name; those of the server, or of the reseller the zone's account belongs to, when left out
+             * @example [
+             *       "ns1.example.net",
+             *       "ns2.example.net"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /** @description Notes for the people who look after the zone */
+            note?: string;
+            /** @description How often secondaries check the zone, and how long resolvers keep negative answers */
+            soa?: components["schemas"]["DnsZoneSOA"];
+            /** @description Outside secondary name servers that copy the zone, such as a free secondary service */
+            transfers?: components["schemas"]["DnsZoneTransfers"];
+            /** @description The key the outside secondaries sign their transfers with: a reference to one of the zone's secrets, set by sending the key, in base64, as the change's secret tsigKey */
+            tsigKey?: string;
+            /**
+             * Format: int32
+             * @description How long resolvers may keep the zone's records, in seconds, unless a record says otherwise; the server's default when left out
+             */
+            ttl?: number;
+        };
+        DnsZoneStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The zone's signing keys and the DS records its parent zone needs */
+            dnssec?: components["schemas"]["DnsZoneSigned"];
+            /** @description Where the zone's file is on the server */
+            file?: string;
+            /** @description Host records, also called glue, to register at the domain's registrar for name servers inside the zone */
+            glue?: components["schemas"]["DnsGlueHost"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The name servers the zone's NS records name, which its registrar should list */
+            nameservers?: string[] | null;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description For an external zone, the outside DNS service that serves it */
+            provider?: string;
+            /**
+             * Format: int64
+             * @description How many records the zone has, besides the SOA and NS records Racksail keeps
+             */
+            records: number;
+            /**
+             * Format: int32
+             * @description The serial of the zone Knot DNS serves
+             */
+            serial?: number;
+            /**
+             * Format: int32
+             * @description The TTL records without one of their own have: the zone's, or the server's default
+             */
+            ttl?: number;
+        };
+        DnsZoneTransfers: {
+            /**
+             * @description The addresses or networks of outside secondaries that may copy the zone; the addresses are told when it changes
+             * @example [
+             *       "216.218.133.2",
+             *       "2001:470:600::2"
+             *     ]
+             */
+            addresses?: string[] | null;
+            /**
+             * @description The key's algorithm; hmac-sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-sha224" | "hmac-sha1" | "hmac-md5";
+            /**
+             * @description The names the outside secondaries answer as, which the zone's NS records add
+             * @example [
+             *       "ns2.he.net",
+             *       "ns3.he.net"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /**
+             * @description The name of the key transfers are signed with, as the secondary service knows it; transfers aren't signed when left out
+             * @example example-com-transfer
+             */
+            tsigName?: string;
+        };
+        /** @description New settings for a zone. */
+        DnsZoneUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The zone's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsZoneSpec"];
+        };
         DriversStruct: {
             /** @description The image's name in the library */
             name: string;
@@ -19125,6 +21214,38 @@ export interface components {
              */
             startedAt: string;
         };
+        ImportRecordsInputBody: {
+            /** @description The records to add, at most 5000 at a time; those the zone has already are left as they are */
+            records: components["schemas"]["DnsImportedRecord"][] | null;
+            /** @description Also remove the records people added that the import doesn't have; records other modules keep for their resources stay */
+            replace?: boolean;
+            /**
+             * @description Where the records came from, for the timeline
+             * @enum {string}
+             */
+            source?: "file" | "transfer" | "scan" | "connection";
+        };
+        ImportZoneInputBody: {
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            name: string;
+            /** @description The records to create, as a preview read them; a larger zone's other records are added afterwards */
+            records: components["schemas"]["DnsImportedRecord"][] | null;
+            /** @description Who the zone belongs to: an account, or the server */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description Where the records came from, for the timeline
+             * @enum {string}
+             */
+            source?: "file" | "transfer" | "scan" | "connection";
+            /**
+             * Format: int32
+             * @description The zone's TTL in seconds; the server's default when left out
+             */
+            ttl?: number;
+        };
         InboxAction: {
             /** @description What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation */
             target?: string;
@@ -19636,6 +21757,14 @@ export interface components {
         LinksOutputBody: {
             /** @description The outside identities linked to your user */
             links: components["schemas"]["LinkView"][] | null;
+        };
+        LintInputBody: {
+            /** @description The records to check, as the editor shows them before they are saved; the zone's own records when left out */
+            records?: components["schemas"]["DnsLintRecordInput"][] | null;
+        };
+        LintOutputBody: {
+            /** @description What the linter found, errors first */
+            findings: components["schemas"]["DnsFinding"][] | null;
         };
         ListedItem: {
             /** @description Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to */
@@ -24487,6 +26616,36 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        PreviewInputBody: {
+            /** @description For a connection, the connection to read the zone from */
+            connection?: string;
+            /** @description For a file, the zone file, in the format of RFC 1035 */
+            file?: string;
+            /** @description For a transfer, the key it is signed with, when the server asks for one; it is used for this transfer only and not kept */
+            key?: components["schemas"]["DnsTSIGKey"];
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description For a transfer, the server's port; 53 when left out
+             */
+            port?: number;
+            /** @description Who the zone would belong to: an account, or the server */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description For a transfer, the server to transfer the zone from: an address or a name
+             * @example ns1.old-host.example
+             */
+            server?: string;
+            /**
+             * @description Where the records come from: a zone file, a zone transfer from the domain's current server, a scan of its public records, or an outside DNS service through a connection
+             * @enum {string}
+             */
+            source: "file" | "transfer" | "scan" | "connection";
+        };
         Problem: {
             /**
              * @description Stable error code in the form <module>.<snake_case>
@@ -24965,6 +27124,22 @@ export interface components {
              * @enum {string}
              */
             reason: "lagging";
+        };
+        ReverseInputBody: {
+            /** @description Add PTR records for the server's own addresses in the block, naming the server or the reverse name each address has */
+            addresses?: boolean;
+            /**
+             * @description The address block: an IPv4 /8, /16 or /24, an IPv6 prefix of whole nibbles, or an IPv4 block smaller than a /24, whose provider delegates its reverse names as RFC 2317 describes
+             * @example 203.0.113.0/24
+             */
+            block: string;
+            /**
+             * @description For an IPv4 block smaller than a /24, the zone's name as its provider delegates it, one label below the /24's reverse zone, such as 8-29.113.0.203.in-addr.arpa; the block's first octet and length, joined by a hyphen, when left out
+             * @example 8-29.113.0.203.in-addr.arpa
+             */
+            name?: string;
+            /** @description Who the zone belongs to: the server, or an account the block is routed to */
+            scope: components["schemas"]["Scope"];
         };
         RoleInfo: {
             /** @description What it lets someone do */
@@ -43749,6 +45924,2291 @@ export interface operations {
                 };
             };
             /** @description The change set, applied to the settings; its job sets the password on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsConnections: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsConnectionList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsConnectionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DNS connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsConnection"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsConnectionUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the DNS connection since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the DNS connection from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsConnectionHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewDnsImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsImportPreview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of nameservers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsNameserversList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsNameserversCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The name servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsNameservers"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsNameserversUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the name servers since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the name servers from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsNameserversHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsRecords: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, zone, type, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose zone is this value */
+                zone?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsRecordList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsRecordCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsRecord"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsRecordUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the record since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the record from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsRecordHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsSecondaries: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of secondaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSecondaryList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSecondaryCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secondary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSecondary"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSecondaryUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the secondary since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the secondary from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSecondaryHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSettingsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSettingsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DNS settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSettings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the DNS settings since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the DNS settings from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSettingsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsZones: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, connection, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Only those whose connection is this value */
+                connection?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of zones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsZoneList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsZoneCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportZoneInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job publishes the zone */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsReverseZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job publishes the zone */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsZone"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsZoneUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsZone: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the zone since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the zone from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmDsDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    notifyDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollKskDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollZskDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsZoneChanges: {
+        parameters: {
+            query?: {
+                /** @description Continues the list where the page before it ended, as its next says */
+                cursor?: string;
+                /** @description How many change sets to return at most; 25 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsDelegationReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportDnsZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zone file */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsZoneHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lintDnsZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LintInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LintOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsPropagation: {
+        parameters: {
+            query: {
+                /** @description The name to check, relative to the zone; the zone's own name when left out */
+                name?: string;
+                /** @description The record type to check */
+                type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            };
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsPropagationReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importDnsRecords: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRecordsInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job publishes the zone */
             202: {
                 headers: {
                     [name: string]: unknown;
