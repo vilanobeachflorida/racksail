@@ -525,3 +525,32 @@ func TestGuestShareWithWriters(t *testing.T) {
 		t.Errorf("the share is %s: %s", s.Status.Phase, s.Status.Message)
 	}
 }
+
+// A share group counts its members again when one leaves it or goes,
+// though nothing of the group's own changes.
+func TestGroupsCountTheirMembers(t *testing.T) {
+	te := newEnv(t)
+	te.runQueue(t)
+	server := store.ServerScope()
+	family, alice, bob := store.NewID("shgroup"), store.NewID("shuser"), store.NewID("shuser")
+	te.apply(t, "The family",
+		create(t, Group.Name(), family, server, GroupSpec{Name: "family"}, nil),
+		create(t, User.Name(), alice, server, UserSpec{Name: "alice", Groups: []store.ID{family}}, map[string]string{"password": "correct horse"}),
+		create(t, User.Name(), bob, server, UserSpec{Name: "bob", Groups: []store.ID{family}}, map[string]string{"password": "battery staple"}))
+	members := func() int {
+		g, err := Group.Get(context.Background(), te.Store, family)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g.Status.Members
+	}
+	eventually(t, "the family to count alice and bob", func() bool { return members() == 2 })
+
+	u := te.user(t, alice)
+	u.Spec.Groups = nil
+	te.apply(t, "alice leaves the family", change(t, User.Name(), alice, u.Spec, nil))
+	eventually(t, "the family to count bob alone", func() bool { return members() == 1 })
+
+	te.apply(t, "Remove bob", remove(User.Name(), bob))
+	eventually(t, "the family to count nobody", func() bool { return members() == 0 })
+}

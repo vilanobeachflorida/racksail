@@ -108,6 +108,22 @@ func newEnvWith(t *testing.T, opts modulestest.Options, others []modules.Module,
 	return te
 }
 
+// runQueue runs the reconcile queue until the test ends, as the panel
+// does, so what the module asks to have reconciled again is.
+func (te *testEnv) runQueue(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		te.Runner.Run(ctx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
 // eventually waits for something the module does in the background.
 func eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
