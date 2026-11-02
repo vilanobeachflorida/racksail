@@ -162,7 +162,10 @@ type CheckStatus struct {
 	Since     *time.Time `json:"since,omitempty" doc:"Since when it is in its state"`
 	LastRun   *time.Time `json:"lastRun,omitempty" doc:"When it last ran"`
 	LatencyMS float64    `json:"latencyMs,omitempty" doc:"How long the last answer took, in milliseconds"`
-	LastError string     `json:"lastError,omitempty" doc:"Why the last run failed"`
+	LastError string     `json:"lastError,omitempty" doc:"Why the last run failed, in English"`
+	// LastProblem and LastDetail say the same for screens.
+	LastProblem string `json:"lastProblem,omitempty" enum:",timeout,unresolved,not_public,no_public_address,refused,status,text,certificate_expiring,certificate_untrusted,tls,address,unit_state,redirects,other" doc:"Why the last run failed, for screens to put in their own words"`
+	LastDetail  string `json:"lastDetail,omitempty" doc:"What the last run found, such as the status code, the addresses or the unit's state"`
 	// Certificate is what the last https or tls run found.
 	Certificate *CertificateInfo `json:"certificate,omitempty" doc:"The certificate the last https or tls run was answered with"`
 	Uptime      Uptime           `json:"uptime,omitzero" doc:"How much of the last day, week and month it was up"`
@@ -189,7 +192,8 @@ type CheckResult struct {
 	At          time.Time        `json:"at" doc:"When it ran"`
 	LatencyMS   float64          `json:"latencyMs" doc:"How long the answer took, in milliseconds"`
 	Detail      string           `json:"detail,omitempty" doc:"What was found, such as the status code or the addresses"`
-	Error       string           `json:"error,omitempty" doc:"Why it failed"`
+	Error       string           `json:"error,omitempty" doc:"Why it failed, in English"`
+	Problem     string           `json:"problem,omitempty" enum:",timeout,unresolved,not_public,no_public_address,refused,status,text,certificate_expiring,certificate_untrusted,tls,address,unit_state,redirects,other" doc:"Why it failed: no answer in time, the name doesn't resolve, an account's check led to an address that isn't public or a name resolves to none, the connection was refused, the page answered another status or lacks the text, the certificate expires too soon or isn't valid, the TLS handshake failed, the name resolves to other addresses, the unit is in another state, more than five redirects, or something else, which error says"`
 	Certificate *CertificateInfo `json:"certificate,omitempty" doc:"The certificate an https or tls run was answered with"`
 }
 
@@ -252,15 +256,59 @@ type AlertRuleStatus struct {
 	Firing bool       `json:"firing,omitempty" doc:"Whether the alert fires now"`
 	Since  *time.Time `json:"since,omitempty" doc:"Since when it fires, or since when it doesn't"`
 	// Value is the metric's value when it was last evaluated.
-	Value        *float64   `json:"value,omitempty" doc:"The value the condition was last evaluated with"`
-	Detail       string     `json:"detail,omitempty" doc:"What made it fire, in English"`
+	Value  *float64     `json:"value,omitempty" doc:"The value the condition was last evaluated with"`
+	Detail string       `json:"detail,omitempty" doc:"What the condition came to, in English"`
+	Reason *AlertReason `json:"reason,omitempty" doc:"What the condition came to, for screens to put in their own words"`
+	// LastFired is when it last started firing.
 	LastFired    *time.Time `json:"lastFired,omitempty" doc:"When it last fired"`
 	LastResolved *time.Time `json:"lastResolved,omitempty" doc:"When it last resolved"`
 	Fired        int        `json:"fired,omitempty" doc:"How many times it fired"`
-	Notified     *time.Time `json:"notified,omitempty" doc:"When its channels were last sent it"`
-	// Held says the monitoring.alert.notify hooks held its notifications
-	// back.
-	Held bool `json:"held,omitempty" doc:"Whether a hook held its notifications back"`
+	// Notified is when the alert was last announced: published as
+	// monitoring.alert.fired and sent to its channels, or sent again.
+	Notified *time.Time `json:"notified,omitempty" doc:"When people and channels were last told it fires"`
+	// Held says the alert's notifications wait, for Muted until or a
+	// monitoring.alert.notify hook.
+	Held bool `json:"held,omitempty" doc:"Whether its notifications are held back, until it is no longer muted or no hook holds them back"`
+}
+
+// What an alert rule's condition came to, as AlertReason.Code says it.
+const (
+	ReasonOff               = "off"
+	ReasonNoValue           = "no_value"
+	ReasonAbove             = "above"
+	ReasonBelow             = "below"
+	ReasonValue             = "value"
+	ReasonChecksDown        = "checks_down"
+	ReasonChecksUp          = "checks_up"
+	ReasonCheckGone         = "check_gone"
+	ReasonServicesDown      = "services_down"
+	ReasonServicesUp        = "services_up"
+	ReasonWarnings          = "warnings"
+	ReasonNoWarnings        = "no_warnings"
+	ReasonEvents            = "events"
+	ReasonFewEvents         = "few_events"
+	ReasonUpdates           = "updates"
+	ReasonNoUpdates         = "no_updates"
+	ReasonVulnerabilities   = "vulnerabilities"
+	ReasonNoVulnerabilities = "no_vulnerabilities"
+)
+
+// AlertReason is what an alert rule's condition came to: a code, and the
+// figures and names it came to, which screens put in their own words. The
+// detail beside it says the same in English, for events and notifications.
+type AlertReason struct {
+	Code string `json:"code" enum:"off,no_value,above,below,value,checks_down,checks_up,check_gone,services_down,services_up,warnings,no_warnings,events,few_events,updates,no_updates,vulnerabilities,no_vulnerabilities" doc:"What the condition came to: off for a rule turned off; for a metric, no_value, above or below the threshold, or its value; checks_down, checks_up or check_gone; services_down or services_up; warnings or no_warnings; events or few_events; updates or no_updates; vulnerabilities or no_vulnerabilities"`
+	// Metric, Target and Unit say which metric a metric condition read.
+	Metric string `json:"metric,omitempty" doc:"For a metric: its name" example:"system.fs.percent"`
+	Target string `json:"target,omitempty" doc:"For a metric: what it is about, as people know it; the server when left out" example:"/"`
+	Unit   string `json:"unit,omitempty" enum:",percent,bytes,bytes_per_second,per_second,count,milliseconds,seconds,load" doc:"For a metric: what its value and threshold count"`
+	// Threshold is the rule's, when the value was above or below it.
+	Threshold *float64 `json:"threshold,omitempty" doc:"For a metric above or below it: the threshold"`
+	// Names are what is down, what holds or what waits.
+	Names []string `json:"names,omitempty" doc:"The checks or services down, the kinds of early warnings that hold, or the packages with security updates waiting"`
+	Count int      `json:"count,omitempty" doc:"How many checks, services, early warnings, events, updates or vulnerabilities it came to"`
+	// WindowMinutes is how far back an event condition looked.
+	WindowMinutes int `json:"windowMinutes,omitempty" doc:"For events: how many minutes were looked at"`
 }
 
 // SiteAnalyticsSpec turns visitor analytics on for a site. The edge's

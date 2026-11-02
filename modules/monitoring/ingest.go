@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -240,10 +241,62 @@ func newIngester(m *Module) *ingester {
 }
 
 // accessCursor is where reading a site's access log left off: the newest
-// entry read and the fingerprints of those read in the seconds before it.
+// entry read, and the entries read within the overlap before it, which the
+// next read sees again and leaves out by their fingerprints.
 type accessCursor struct {
-	T  time.Time `json:"t"`
-	FP []uint64  `json:"fp,omitempty"`
+	T time.Time `json:"t"`
+	// Seen are the entries read within the overlap before T.
+	Seen []seenEntry `json:"seen,omitempty"`
+	// Floor, when set, is the earliest time whose entries the cursor tells
+	// apart: for a site so busy that its overlap held more entries than the
+	// cursor keeps, those before it count as read.
+	Floor time.Time `json:"floor,omitzero"`
+}
+
+// seenEntry is an entry read already: its fingerprint, and when it came, in
+// nanoseconds since 1970.
+type seenEntry struct {
+	FP uint64 `json:"f"`
+	T  int64  `json:"t"`
+}
+
+// maxCursorEntries bounds the entries a cursor keeps.
+const maxCursorEntries = 20000
+
+// advance moves the cursor past fresh entries read after it: it keeps the
+// entries within the overlap before the newest of them, those read before
+// as well as the fresh ones, and no more than limit of them, the newest.
+func (cur accessCursor) advance(fresh []edge.AccessEntry, prints []uint64, limit int) accessCursor {
+	next := accessCursor{T: cur.T}
+	for _, e := range fresh {
+		if e.Time.After(next.T) {
+			next.T = e.Time
+		}
+	}
+	edge := next.T.Add(-ingestOverlap)
+	for _, s := range cur.Seen {
+		if !time.Unix(0, s.T).Before(edge) {
+			next.Seen = append(next.Seen, s)
+		}
+	}
+	for i, e := range fresh {
+		if !e.Time.Before(edge) {
+			next.Seen = append(next.Seen, seenEntry{FP: prints[i], T: e.Time.UnixNano()})
+		}
+	}
+	if cur.Floor.After(edge) {
+		next.Floor = cur.Floor
+	}
+	if len(next.Seen) > limit {
+		// The newest are kept, and every entry as old as the newest left
+		// out, or older, counts as read from now on.
+		slices.SortFunc(next.Seen, func(a, b seenEntry) int { return cmp.Compare(b.T, a.T) })
+		cut := next.Seen[limit].T
+		next.Seen = slices.DeleteFunc(next.Seen, func(s seenEntry) bool { return s.T <= cut })
+		next.Floor = time.Unix(0, cut+1).UTC()
+	}
+	slices.SortFunc(next.Seen, func(a, b seenEntry) int { return cmp.Or(cmp.Compare(a.T, b.T), cmp.Compare(a.FP, b.FP)) })
+	return next
 }
 
 // fingerprint tells entries apart, to leave out those read already.
@@ -338,14 +391,18 @@ func (in *ingester) site(ctx context.Context, reader edge.AccessLogReader, ds *d
 	if err != nil {
 		return err
 	}
+	floor := since
+	if cur.Floor.After(floor) {
+		floor = cur.Floor
+	}
 	seen := map[uint64]bool{}
-	for _, fp := range cur.FP {
-		seen[fp] = true
+	for _, s := range cur.Seen {
+		seen[s.FP] = true
 	}
 	var fresh []edge.AccessEntry
 	var prints []uint64
 	for _, e := range entries {
-		if e.Time.Before(since) {
+		if e.Time.Before(floor) {
 			continue
 		}
 		fp := fingerprint(e)
@@ -363,32 +420,7 @@ func (in *ingester) site(ctx context.Context, reader edge.AccessLogReader, ds *d
 		return err
 	}
 	in.count(st, fresh, now)
-	next := accessCursor{T: cur.T}
-	for _, e := range fresh {
-		if e.Time.After(next.T) {
-			next.T = e.Time
-		}
-	}
-	// What is within the overlap of the newest entry may be read again.
-	keep := map[uint64]bool{}
-	for i, e := range fresh {
-		if !e.Time.Before(next.T.Add(-ingestOverlap)) {
-			keep[prints[i]] = true
-		}
-	}
-	for _, fp := range cur.FP {
-		keep[fp] = true
-	}
-	if len(keep) > 20000 {
-		keep = map[uint64]bool{}
-		for i, e := range fresh {
-			if !e.Time.Before(next.T.Add(-ingestOverlap)) {
-				keep[prints[i]] = true
-			}
-		}
-	}
-	next.FP = slices.Sorted(maps.Keys(keep))
-	rawCursor, err := json.Marshal(next)
+	rawCursor, err := json.Marshal(cur.advance(fresh, prints, maxCursorEntries))
 	if err != nil {
 		return err
 	}

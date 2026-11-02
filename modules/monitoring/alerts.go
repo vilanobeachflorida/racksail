@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -18,11 +19,14 @@ import (
 )
 
 // Alert rules are evaluated every minute, once the minute's metrics are
-// in. An alert fires once its condition held for the rule's minutes, which
-// publishes monitoring.alert.fired: people and notification channels get
-// it by their own settings, quiet hours included, and the channels the
-// rule names get it directly, unless a monitoring.alert.notify hook holds
-// it back.
+// in. An alert fires once its condition held for the rule's minutes and is
+// announced: monitoring.alert.fired is published, which people and
+// notification channels get by their own settings, quiet hours included,
+// and the channels the rule names get it directly. While the rule is muted
+// or a monitoring.alert.notify hook holds its notifications back, the
+// alert fires in the panel alone, and it is announced once nothing holds
+// it back any more, if it still fires. An alert people were told about
+// tells them when it resolves; one nobody was told about resolves quietly.
 
 // pointAlertNotify is the module's hook point before an alert notifies.
 const pointAlertNotify = hooks.Point("monitoring.alert.notify")
@@ -64,6 +68,7 @@ type evaluation struct {
 	Holds  bool
 	Value  *float64
 	Detail string
+	Reason AlertReason
 }
 
 // round evaluates every rule.
@@ -104,11 +109,12 @@ func (a *alerter) round(ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-// evaluateRule evaluates one rule and fires or resolves its alert.
+// evaluateRule evaluates one rule and fires, announces, reminds of or
+// resolves its alert.
 func (a *alerter) evaluateRule(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], now time.Time) error {
 	if rule.Spec.Disabled {
 		if rule.Status.Firing {
-			return a.resolve(ctx, rule, now, evaluation{Detail: "The rule was turned off."})
+			return a.resolve(ctx, rule, now, evaluation{Detail: "The rule was turned off.", Reason: AlertReason{Code: ReasonOff}})
 		}
 		return nil
 	}
@@ -137,24 +143,43 @@ func (a *alerter) evaluateRule(ctx context.Context, rule *store.Object[AlertRule
 	if !rule.Status.Firing {
 		return a.fire(ctx, rule, now, ev)
 	}
-	// A rule that keeps firing reminds its channels on its schedule.
-	if r := rule.Spec.RepeatMinutes; r > 0 && rule.Status.Notified != nil && now.Sub(*rule.Status.Notified) >= time.Duration(r)*time.Minute {
-		msg := a.message(rule, ev, true, now)
-		st := rule.Status
-		st.Value, st.Detail = ev.Value, ev.Detail
-		st.Held = !a.deliver(ctx, rule, msg, now)
-		if !st.Held {
+	st := rule.Status
+	st.Value, st.Detail, st.Reason = ev.Value, ev.Detail, &ev.Reason
+	switch {
+	case !announced(st):
+		a.announce(ctx, rule, &st, ev, now)
+	case rule.Spec.RepeatMinutes > 0 && now.Sub(*st.Notified) >= time.Duration(rule.Spec.RepeatMinutes)*time.Minute:
+		// A rule that keeps firing reminds its channels on its schedule,
+		// and as soon as nothing holds the reminder back.
+		msg := a.message(rule, ev, true)
+		if st.Held = a.held(ctx, rule, msg); !st.Held {
+			a.tell(ctx, rule, msg)
 			st.Notified = &now
 		}
-		return a.writeStatus(ctx, rule.ID, st)
 	}
-	// The value moves on while it fires.
-	if !sameValue(rule.Status.Value, ev.Value) || rule.Status.Detail != ev.Detail {
-		st := rule.Status
-		st.Value, st.Detail = ev.Value, ev.Detail
-		return a.writeStatus(ctx, rule.ID, st)
+	if sameStatus(rule.Status, st) {
+		return nil
 	}
-	return nil
+	return a.writeStatus(ctx, rule.ID, st)
+}
+
+// announced reports whether people and channels were told of the alert
+// that fires.
+func announced(st AlertRuleStatus) bool {
+	return st.Notified != nil && st.Since != nil && !st.Notified.Before(*st.Since)
+}
+
+// sameStatus reports whether an evaluation changed nothing worth writing.
+func sameStatus(a, b AlertRuleStatus) bool {
+	return sameValue(a.Value, b.Value) && a.Detail == b.Detail && a.Held == b.Held && sameTime(a.Notified, b.Notified) &&
+		reflect.DeepEqual(a.Reason, b.Reason)
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 func sameValue(a, b *float64) bool {
@@ -172,33 +197,49 @@ func severity(rule *store.Object[AlertRuleSpec, AlertRuleStatus]) events.Severit
 	return rule.Spec.Severity
 }
 
-// fire records the alert, publishes it and sends it.
+// fire records that the alert fires and announces it, unless its
+// notifications are held back.
 func (a *alerter) fire(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], now time.Time, ev evaluation) error {
 	ds, err := a.m.store(ctx)
 	if err != nil {
 		return err
 	}
-	sev := severity(rule)
-	if err := recordFiring(ctx, ds.db, rule.ID, rule.Scope, sev, now, ev.Value, ev.Detail); err != nil {
+	if err := recordFiring(ctx, ds.db, rule.ID, rule.Scope, severity(rule), now, ev.Value, ev.Detail, ev.Reason); err != nil {
 		return err
 	}
 	st := rule.Status
-	st.Firing, st.Since, st.LastFired, st.Value, st.Detail = true, &now, &now, ev.Value, ev.Detail
+	st.Firing, st.Since, st.LastFired, st.Value, st.Detail, st.Reason = true, &now, &now, ev.Value, ev.Detail, &ev.Reason
 	st.Fired++
-	a.m.publish(ctx, events.Event{
-		Type: EventAlertFired, Severity: sev, Subject: rule.ID, Kind: AlertRule.Name(), Scope: rule.Scope,
-		Message: fmt.Sprintf("Alert %s: %s", rule.Spec.Name, ev.Detail),
-		Data:    eventData(AlertData{Rule: rule.ID, Name: rule.Spec.Name, Condition: rule.Spec.Condition.Type, Severity: sev, Value: ev.Value, Detail: ev.Detail, Since: now, Note: rule.Spec.Note}),
-	})
-	st.Held = !a.deliver(ctx, rule, a.message(rule, ev, false, now), now)
-	if !st.Held {
-		st.Notified = &now
-	}
+	a.announce(ctx, rule, &st, ev, now)
 	return a.writeStatus(ctx, rule.ID, st)
 }
 
-// resolve records that the alert stopped, publishes it and tells the
-// channels unless the rule keeps quiet about it.
+// announce publishes monitoring.alert.fired and sends the alert to the
+// rule's channels, unless the rule is muted or a hook holds its
+// notifications back, which leaves the alert to be announced later.
+func (a *alerter) announce(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], st *AlertRuleStatus, ev evaluation, now time.Time) {
+	msg := a.message(rule, ev, false)
+	if st.Held = a.held(ctx, rule, msg); st.Held {
+		return
+	}
+	since := now
+	if st.Since != nil {
+		since = *st.Since
+	}
+	sev := severity(rule)
+	a.m.publish(ctx, events.Event{
+		Type: EventAlertFired, Severity: sev, Subject: rule.ID, Kind: AlertRule.Name(), Scope: rule.Scope,
+		Message: fmt.Sprintf("Alert %s: %s", rule.Spec.Name, ev.Detail),
+		Data: eventData(AlertData{Rule: rule.ID, Name: rule.Spec.Name, Condition: rule.Spec.Condition.Type, Severity: sev, Value: ev.Value,
+			Detail: ev.Detail, Reason: &ev.Reason, Since: since, Note: rule.Spec.Note}),
+	})
+	a.tell(ctx, rule, msg)
+	st.Notified = &now
+}
+
+// resolve records that the alert stopped and, when people and channels
+// were told it fired, tells them it resolved, the channels unless the rule
+// keeps quiet about it.
 func (a *alerter) resolve(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], now time.Time, ev evaluation) error {
 	ds, err := a.m.store(ctx)
 	if err != nil {
@@ -212,25 +253,28 @@ func (a *alerter) resolve(ctx context.Context, rule *store.Object[AlertRuleSpec,
 	if st.Since != nil {
 		since = *st.Since
 	}
-	st.Firing, st.Since, st.LastResolved, st.Value, st.Detail = false, &now, &now, ev.Value, ev.Detail
-	a.m.publish(ctx, events.Event{
-		Type: EventAlertResolved, Severity: events.SeverityInfo, Subject: rule.ID, Kind: AlertRule.Name(), Scope: rule.Scope,
-		Message: fmt.Sprintf("Alert %s resolved after %s.", rule.Spec.Name, roughDuration(now.Sub(since))),
-		Data:    eventData(AlertData{Rule: rule.ID, Name: rule.Spec.Name, Condition: rule.Spec.Condition.Type, Severity: severity(rule), Value: ev.Value, Detail: ev.Detail, Since: since}),
-	})
-	if !rule.Spec.QuietResolve {
-		msg := notify.Message{
-			Title:    "Resolved: " + rule.Spec.Name,
-			Body:     fmt.Sprintf("The alert %s stopped firing after %s.", rule.Spec.Name, roughDuration(now.Sub(since))),
-			Severity: events.SeverityInfo,
+	told := announced(st)
+	st.Firing, st.Since, st.LastResolved, st.Value, st.Detail, st.Reason, st.Held = false, &now, &now, ev.Value, ev.Detail, &ev.Reason, false
+	if told {
+		a.m.publish(ctx, events.Event{
+			Type: EventAlertResolved, Severity: events.SeverityInfo, Subject: rule.ID, Kind: AlertRule.Name(), Scope: rule.Scope,
+			Message: fmt.Sprintf("Alert %s resolved after %s.", rule.Spec.Name, roughDuration(now.Sub(since))),
+			Data: eventData(AlertData{Rule: rule.ID, Name: rule.Spec.Name, Condition: rule.Spec.Condition.Type, Severity: severity(rule), Value: ev.Value,
+				Detail: ev.Detail, Reason: &ev.Reason, Since: since}),
+		})
+		if !rule.Spec.QuietResolve {
+			a.tell(ctx, rule, notify.Message{
+				Title:    "Resolved: " + rule.Spec.Name,
+				Body:     fmt.Sprintf("The alert %s stopped firing after %s.", rule.Spec.Name, roughDuration(now.Sub(since))),
+				Severity: events.SeverityInfo,
+			})
 		}
-		a.deliver(ctx, rule, msg, now)
 	}
 	return a.writeStatus(ctx, rule.ID, st)
 }
 
 // message is what an alert's channels are sent.
-func (a *alerter) message(rule *store.Object[AlertRuleSpec, AlertRuleStatus], ev evaluation, again bool, now time.Time) notify.Message {
+func (a *alerter) message(rule *store.Object[AlertRuleSpec, AlertRuleStatus], ev evaluation, again bool) notify.Message {
 	title := "Alert: " + rule.Spec.Name
 	if again {
 		title = "Still firing: " + rule.Spec.Name
@@ -243,32 +287,39 @@ func (a *alerter) message(rule *store.Object[AlertRuleSpec, AlertRuleStatus], ev
 	return notify.Message{Title: title, Body: strings.TrimSpace(body.String()), Severity: severity(rule)}
 }
 
-// deliver sends a message to the rule's channels, unless the rule is muted
-// or a hook holds it back. It reports whether nothing held it back.
-func (a *alerter) deliver(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], msg notify.Message, now time.Time) bool {
-	if rule.Spec.MutedUntil != nil && now.Before(*rule.Spec.MutedUntil) {
-		return false
-	}
-	svc := a.m.services()
-	if svc != nil && svc.Hooks != nil {
-		data := map[string]any{"rule": rule.ID, "name": rule.Spec.Name, "severity": msg.Severity, "title": msg.Title, "scope": rule.Scope.String()}
-		if err := svc.Hooks.Check(ctx, pointAlertNotify, systemActor, data); err != nil {
-			if svc.Log != nil {
-				svc.Log.Info("a hook held an alert's notifications back", "rule", rule.ID, "reason", err)
-			}
-			return false
-		}
-	}
-	s := a.sender()
-	if s == nil {
+// held reports whether an alert's notifications wait: while the rule is
+// muted, or a monitoring.alert.notify hook holds them back, as during a
+// maintenance window.
+func (a *alerter) held(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], msg notify.Message) bool {
+	if rule.Spec.MutedUntil != nil && a.m.now().Before(*rule.Spec.MutedUntil) {
 		return true
 	}
+	svc := a.m.services()
+	if svc == nil || svc.Hooks == nil {
+		return false
+	}
+	data := map[string]any{"rule": rule.ID, "name": rule.Spec.Name, "severity": msg.Severity, "title": msg.Title, "scope": rule.Scope.String()}
+	if err := svc.Hooks.Check(ctx, pointAlertNotify, systemActor, data); err != nil {
+		if svc.Log != nil {
+			svc.Log.Info("a hook held an alert's notifications back", "rule", rule.ID, "reason", err)
+		}
+		return true
+	}
+	return false
+}
+
+// tell sends a message to the rule's channels.
+func (a *alerter) tell(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], msg notify.Message) {
+	s := a.sender()
+	if s == nil {
+		return
+	}
+	svc := a.m.services()
 	for _, ch := range rule.Spec.Channels {
 		if _, err := s.Send(ctx, notify.Recipient{Channel: ch}, msg); err != nil && svc != nil && svc.Log != nil {
 			svc.Log.Warn("sending an alert", "rule", rule.ID, "channel", ch, "error", err)
 		}
 	}
-	return true
 }
 
 // writeStatus writes a rule's status as the store has it now, with what
@@ -358,24 +409,39 @@ func (a *alerter) evaluateMetric(ctx context.Context, rule *store.Object[AlertRu
 			worst = &v
 		}
 	}
+	info, _ := metricInfo(c.Metric)
+	reason := AlertReason{Metric: c.Metric, Target: a.m.targetName(ctx, info, c.Target), Unit: info.Unit}
+	what := c.Metric
+	if reason.Target != "" {
+		what += " of " + reason.Target
+	}
 	if worst == nil {
-		return evaluation{Detail: "There is no recent value of " + c.Metric + "."}, nil
+		reason.Code = ReasonNoValue
+		return evaluation{Detail: "There is no recent value of " + what + ".", Reason: reason}, nil
 	}
 	holds := *worst > c.Threshold
 	op := "above"
+	reason.Code = ReasonAbove
 	if below {
-		holds, op = *worst < c.Threshold, "below"
+		holds, op, reason.Code = *worst < c.Threshold, "below", ReasonBelow
 	}
-	info, _ := metricInfo(c.Metric)
-	what := c.Metric
-	if c.Target != "" {
-		what += " of " + c.Target
-	}
-	detail := fmt.Sprintf("%s is %s, %s the threshold of %s.", what, formatValue(*worst, info.Unit), op, formatValue(c.Threshold, info.Unit))
 	if !holds {
-		detail = fmt.Sprintf("%s is %s.", what, formatValue(*worst, info.Unit))
+		reason.Code = ReasonValue
+		return evaluation{Value: worst, Detail: fmt.Sprintf("%s is %s.", what, formatValue(*worst, info.Unit)), Reason: reason}, nil
 	}
-	return evaluation{Holds: holds, Value: worst, Detail: detail}, nil
+	threshold := c.Threshold
+	reason.Threshold = &threshold
+	detail := fmt.Sprintf("%s is %s, %s the threshold of %s.", what, formatValue(*worst, info.Unit), op, formatValue(c.Threshold, info.Unit))
+	return evaluation{Holds: true, Value: worst, Detail: detail, Reason: reason}, nil
+}
+
+// targetName is what a metric's series is about as people know it: a
+// resource's name, or the mount point, disk or interface itself.
+func (m *Module) targetName(ctx context.Context, info MetricInfo, target string) string {
+	if target != "" && (info.Of == OfResource || info.Of == OfCheck) && store.ID(target).Valid() {
+		return m.resourceName(ctx, store.ID(target))
+	}
+	return target
 }
 
 // formatValue writes a value in its unit, for messages.
@@ -451,7 +517,7 @@ func (a *alerter) evaluateChecks(ctx context.Context, rule *store.Object[AlertRu
 		chk, err := Check.Get(ctx, svc.Store, c.Check)
 		if err != nil {
 			if store.ErrNotFound.Is(err) {
-				return evaluation{Detail: "The check is gone."}, nil
+				return evaluation{Detail: "The check is gone.", Reason: AlertReason{Code: ReasonCheckGone}}, nil
 			}
 			return evaluation{}, err
 		}
@@ -474,10 +540,11 @@ func (a *alerter) evaluateChecks(ctx context.Context, rule *store.Object[AlertRu
 	}
 	n := float64(len(names))
 	if len(names) == 0 {
-		return evaluation{Value: &n, Detail: "Every check passes."}, nil
+		return evaluation{Value: &n, Detail: "Every check passes.", Reason: AlertReason{Code: ReasonChecksUp}}, nil
 	}
 	slices.Sort(names)
-	return evaluation{Holds: true, Value: &n, Detail: "Down: " + strings.Join(names, ", ") + "."}, nil
+	return evaluation{Holds: true, Value: &n, Detail: "Down: " + strings.Join(names, ", ") + ".",
+		Reason: AlertReason{Code: ReasonChecksDown, Names: names, Count: len(names)}}, nil
 }
 
 func (a *alerter) evaluateServices(rule *store.Object[AlertRuleSpec, AlertRuleStatus]) evaluation {
@@ -498,10 +565,11 @@ func (a *alerter) evaluateServices(rule *store.Object[AlertRuleSpec, AlertRuleSt
 	}
 	n := float64(len(names))
 	if len(names) == 0 {
-		return evaluation{Value: &n, Detail: "Every service works."}
+		return evaluation{Value: &n, Detail: "Every service works.", Reason: AlertReason{Code: ReasonServicesUp}}
 	}
 	slices.Sort(names)
-	return evaluation{Holds: true, Value: &n, Detail: "Down: " + strings.Join(names, ", ") + "."}
+	return evaluation{Holds: true, Value: &n, Detail: "Down: " + strings.Join(names, ", ") + ".",
+		Reason: AlertReason{Code: ReasonServicesDown, Names: names, Count: len(names)}}
 }
 
 func (a *alerter) evaluateWarnings(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus]) (evaluation, error) {
@@ -513,7 +581,7 @@ func (a *alerter) evaluateWarnings(ctx context.Context, rule *store.Object[Alert
 	if err != nil {
 		return evaluation{}, err
 	}
-	var titles []string
+	var titles, kinds []string
 	for _, w := range list {
 		if rule.Spec.Condition.Warning != "" && w.Kind != rule.Spec.Condition.Warning {
 			continue
@@ -522,19 +590,24 @@ func (a *alerter) evaluateWarnings(ctx context.Context, rule *store.Object[Alert
 			continue
 		}
 		titles = append(titles, w.Title)
+		if !slices.Contains(kinds, w.Kind) {
+			kinds = append(kinds, w.Kind)
+		}
 	}
 	n := float64(len(titles))
 	if len(titles) == 0 {
-		return evaluation{Value: &n, Detail: "No early warning holds."}, nil
+		return evaluation{Value: &n, Detail: "No early warning holds.", Reason: AlertReason{Code: ReasonNoWarnings}}, nil
 	}
-	return evaluation{Holds: true, Value: &n, Detail: strings.Join(titles, "; ") + "."}, nil
+	slices.SortFunc(kinds, func(a, b string) int { return slices.Index(WarningKinds, a) - slices.Index(WarningKinds, b) })
+	return evaluation{Holds: true, Value: &n, Detail: strings.Join(titles, "; ") + ".",
+		Reason: AlertReason{Code: ReasonWarnings, Names: kinds, Count: len(titles)}}, nil
 }
 
 func (a *alerter) evaluateEvents(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], now time.Time) (evaluation, error) {
 	svc := a.m.services()
 	log, ok := svc.Events.(events.Timeline)
 	if !ok {
-		return evaluation{}, nil
+		return evaluation{Reason: AlertReason{Code: ReasonFewEvents, WindowMinutes: int(windowOf(rule.Spec.Condition) / time.Minute)}}, nil
 	}
 	c := rule.Spec.Condition
 	q := events.Query{Since: now.Add(-windowOf(c)), Types: c.Events, MinSeverity: c.MinSeverity, Limit: store.MaxLimit}
@@ -560,14 +633,16 @@ func (a *alerter) evaluateEvents(ctx context.Context, rule *store.Object[AlertRu
 	}
 	v := float64(n)
 	need := orDefault(c.Count, 1)
+	reason := AlertReason{Code: ReasonEvents, Count: n, WindowMinutes: int(windowOf(c) / time.Minute)}
 	if n < need {
-		return evaluation{Value: &v, Detail: fmt.Sprintf("%s in the last %s.", plural(n, "matching event"), roughDuration(windowOf(c)))}, nil
+		reason.Code = ReasonFewEvents
+		return evaluation{Value: &v, Detail: fmt.Sprintf("%s in the last %s.", plural(n, "matching event"), roughDuration(windowOf(c))), Reason: reason}, nil
 	}
 	detail := fmt.Sprintf("%s in the last %s", plural(n, "matching event"), roughDuration(windowOf(c)))
 	if last != "" {
 		detail += "; the latest: " + strings.TrimSuffix(last, ".")
 	}
-	return evaluation{Holds: true, Value: &v, Detail: detail + "."}, nil
+	return evaluation{Holds: true, Value: &v, Detail: detail + ".", Reason: reason}, nil
 }
 
 func (a *alerter) evaluateSecurity(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus]) (evaluation, error) {
@@ -583,9 +658,10 @@ func (a *alerter) evaluateSecurity(ctx context.Context, rule *store.Object[Alert
 		}
 		n := float64(len(vulns))
 		if len(vulns) == 0 {
-			return evaluation{Value: &n, Detail: "No known vulnerability in the runtimes sites use."}, nil
+			return evaluation{Value: &n, Detail: "No known vulnerability in the runtimes sites use.", Reason: AlertReason{Code: ReasonNoVulnerabilities}}, nil
 		}
-		return evaluation{Holds: true, Value: &n, Detail: fmt.Sprintf("osv.dev knows %s in the runtimes sites use.", plural(len(vulns), "vulnerability"))}, nil
+		return evaluation{Holds: true, Value: &n, Detail: fmt.Sprintf("osv.dev knows %s in the runtimes sites use.", plural(len(vulns), "vulnerability")),
+			Reason: AlertReason{Code: ReasonVulnerabilities, Count: len(vulns)}}, nil
 	}
 	updates, err := listUpdates(ctx, ds.db)
 	if err != nil {
@@ -599,9 +675,10 @@ func (a *alerter) evaluateSecurity(ctx context.Context, rule *store.Object[Alert
 	}
 	n := float64(len(names))
 	if len(names) == 0 {
-		return evaluation{Value: &n, Detail: "No security update is waiting."}, nil
+		return evaluation{Value: &n, Detail: "No security update is waiting.", Reason: AlertReason{Code: ReasonNoUpdates}}, nil
 	}
-	return evaluation{Holds: true, Value: &n, Detail: fmt.Sprintf("%s waiting: %s.", plural(len(names), "security update"), strings.Join(names, ", "))}, nil
+	return evaluation{Holds: true, Value: &n, Detail: fmt.Sprintf("%s waiting: %s.", plural(len(names), "security update"), strings.Join(names, ", ")),
+		Reason: AlertReason{Code: ReasonUpdates, Names: names, Count: len(names)}}, nil
 }
 
 // alertRuleReconciler keeps an alert rule's status; rules are evaluated in

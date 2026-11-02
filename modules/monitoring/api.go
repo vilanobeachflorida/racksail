@@ -223,14 +223,15 @@ type botsChangeInput struct {
 
 // FiringAlert is an alert that fires now.
 type FiringAlert struct {
-	Rule     store.ID    `json:"rule" doc:"The alert rule"`
-	Name     string      `json:"name" doc:"The rule's name"`
-	Scope    store.Scope `json:"scope" doc:"Who the rule belongs to"`
-	Severity string      `json:"severity" doc:"How urgent it is"`
-	Since    *time.Time  `json:"since,omitempty" doc:"When it started firing"`
-	Detail   string      `json:"detail,omitempty" doc:"What made it fire, in English"`
-	Value    *float64    `json:"value,omitempty" doc:"The value it fires with"`
-	Held     bool        `json:"held,omitempty" doc:"Whether a hook held its notifications back"`
+	Rule     store.ID     `json:"rule" doc:"The alert rule"`
+	Name     string       `json:"name" doc:"The rule's name"`
+	Scope    store.Scope  `json:"scope" doc:"Who the rule belongs to"`
+	Severity string       `json:"severity" doc:"How urgent it is"`
+	Since    *time.Time   `json:"since,omitempty" doc:"When it started firing"`
+	Detail   string       `json:"detail,omitempty" doc:"What made it fire, in English"`
+	Reason   *AlertReason `json:"reason,omitempty" doc:"What made it fire, for screens to put in their own words"`
+	Value    *float64     `json:"value,omitempty" doc:"The value it fires with"`
+	Held     bool         `json:"held,omitempty" doc:"Whether its notifications are held back, until it is no longer muted or no hook holds them back"`
 }
 
 type alertsInput struct {
@@ -893,7 +894,7 @@ func (m *Module) alertsView(ctx context.Context, days int) (AlertsView, error) {
 		if rule.Status.Firing {
 			out.Firing = append(out.Firing, FiringAlert{
 				Rule: rule.ID, Name: rule.Spec.Name, Scope: rule.Scope, Severity: string(severity(rule)),
-				Since: rule.Status.Since, Detail: rule.Status.Detail, Value: rule.Status.Value, Held: rule.Status.Held,
+				Since: rule.Status.Since, Detail: rule.Status.Detail, Reason: rule.Status.Reason, Value: rule.Status.Value, Held: rule.Status.Held,
 			})
 		}
 	}

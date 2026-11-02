@@ -251,7 +251,10 @@ func (c *collector) machineSamples(mm agent.MachineMetrics, targets []watched, n
 			total.IOReadBytes += um.IOReadBytes
 			total.IOWriteBytes += um.IOWriteBytes
 			total.Tasks += um.Tasks
+			// A resource's units wait as much as the one that waits most.
+			total.Pressure.CPU.Some60 = max(total.Pressure.CPU.Some60, um.Pressure.CPU.Some60)
 			total.Pressure.Memory.Some60 = max(total.Pressure.Memory.Some60, um.Pressure.Memory.Some60)
+			total.Pressure.IO.Some60 = max(total.Pressure.IO.Some60, um.Pressure.IO.Some60)
 			if p, ok := old[u]; ok {
 				before.CPUUsage += p.CPUUsage
 				before.IOReadBytes += p.IOReadBytes
@@ -268,7 +271,9 @@ func (c *collector) machineSamples(mm agent.MachineMetrics, targets []watched, n
 		}
 		res(MetricResMemory, float64(total.MemoryBytes))
 		res(MetricResTasks, float64(total.Tasks))
-		res(MetricResPressure, total.Pressure.Memory.Some60)
+		res(MetricResPressureCPU, total.Pressure.CPU.Some60)
+		res(MetricResPressureMemory, total.Pressure.Memory.Some60)
+		res(MetricResPressureIO, total.Pressure.IO.Some60)
 		if prev != nil && hadBefore {
 			dt := now.Sub(prevAt)
 			if r, ok := rate(float64(total.CPUUsage), float64(before.CPUUsage), dt); ok {

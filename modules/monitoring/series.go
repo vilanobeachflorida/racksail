@@ -420,6 +420,28 @@ type TimedValue struct {
 	V float64
 }
 
+// RecentTimes returns the per-minute values of a series since a time with
+// the minute of each, oldest first, for warnings that compare the last
+// minutes with those before.
+func (d *metricsDB) RecentTimes(ctx context.Context, key seriesKey, since time.Time) ([]TimedValue, error) {
+	rows, err := d.db.Reader().QueryContext(ctx, `SELECT m.t, m.v FROM monitoring_minutes m JOIN monitoring_series s ON s.id = m.series
+		WHERE s.name = ? AND s.target = ? AND s.labels = ? AND m.t >= ? ORDER BY m.t`, key.Name, key.Target, key.Labels, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TimedValue
+	for rows.Next() {
+		var t int64
+		var v float64
+		if err := rows.Scan(&t, &v); err != nil {
+			return nil, err
+		}
+		out = append(out, TimedValue{T: time.Unix(t, 0).UTC(), V: v})
+	}
+	return out, rows.Err()
+}
+
 // History returns a series' hourly averages since a time, oldest first,
 // with the minutes of the hour under way, for forecasts.
 func (d *metricsDB) History(ctx context.Context, key seriesKey, since time.Time) ([]TimedValue, error) {

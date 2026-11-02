@@ -128,6 +128,13 @@ func TestWhatModulesRunIsMeasuredAndChecked(t *testing.T) {
 	if resp.Code != http.StatusOK || len(decode[Chart](t, resp.Body.Bytes()).Series) != 2 {
 		t.Errorf("the owner's chart of the site = %d %s", resp.Code, resp.Body)
 	}
+	// How long its tasks wait for a CPU, memory and the disks is the site's
+	// too.
+	for _, name := range []string{MetricResPressureCPU, MetricResPressureMemory, MetricResPressureIO} {
+		if got, err := ds.metrics.Recent(ctx, seriesKey{Name: name, Target: string(shop.ID)}, start); err != nil || len(got) == 0 {
+			t.Errorf("%s of the site = %v, %v", name, got, err)
+		}
+	}
 
 	// Stopping the site's unit shows, and the services' health check finds
 	// it down twice in a row.
@@ -168,7 +175,7 @@ func entry(at time.Time, ip, path string, status int, ua string) edge.AccessEntr
 const (
 	firefox = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0"
 	iphone  = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-	gptbot  = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)"
+	gptbot  = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)"
 	google  = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
 )
 
@@ -342,10 +349,11 @@ func TestAnalyticsFollowThePlan(t *testing.T) {
 		t.Errorf("undoing the delete on the smaller plan = %v", err)
 	}
 
-	// Without hosting no plan holds analytics back.
-	e.plans.Remove(e.scope.ID)
-	e.MustApply(t, e.analyticsRequest(t, shop.ID))
+	// Without hosting no plan holds analytics back, not even the smaller
+	// one the account is on.
+	e.plans.Put(e.scope.ID, small)
 	e.SetAvailable(t, "hosting", false)
+	e.MustApply(t, e.analyticsRequest(t, shop.ID))
 	if _, err := e.Submit(t, e.analyticsRequest(t, shop.ID)); !ErrAnalyticsTaken.Is(err) {
 		t.Errorf("turning analytics on twice = %v", err)
 	}

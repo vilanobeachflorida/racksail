@@ -31,6 +31,7 @@ type AlertData struct {
 	Severity  events.Severity `json:"severity" doc:"How urgent the rule says the alert is"`
 	Value     *float64        `json:"value,omitempty" doc:"The value the condition was evaluated with"`
 	Detail    string          `json:"detail,omitempty" doc:"What made it fire, in English"`
+	Reason    *AlertReason    `json:"reason,omitempty" doc:"What made it fire, for screens to put in their own words"`
 	Since     time.Time       `json:"since" doc:"When it started firing"`
 	Note      string          `json:"note,omitempty" doc:"What the rule says to do"`
 }

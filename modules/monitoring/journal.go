@@ -170,6 +170,30 @@ func declareConfigs(svc *modules.Services) error {
 type ConfigureJournalsInput struct {
 	System     map[string]string            `json:"system,omitempty" doc:"The system journal's [Journal] settings; left out, Racksail's drop-in is removed"`
 	Namespaces map[string]map[string]string `json:"namespaces,omitempty" doc:"Each account's journal namespace's [Journal] settings, by namespace"`
+	// Paths name the files the settings go to, which the agent's audit
+	// trail records as what the operation touched.
+	Paths []string `json:"paths,omitempty" doc:"The files the settings are written to, sorted: the system journal's drop-in when its settings are given, and each namespace's configuration"`
+}
+
+// journalsInput is the input that writes the system journal's settings,
+// when given, and those of the namespaces.
+func journalsInput(sys map[string]string, namespaces map[string]map[string]string) ConfigureJournalsInput {
+	in := ConfigureJournalsInput{System: sys, Namespaces: namespaces}
+	in.Paths = in.files()
+	return in
+}
+
+// files are the files the settings go to, sorted.
+func (in ConfigureJournalsInput) files() []string {
+	var out []string
+	if in.System != nil {
+		out = append(out, journaldDropIn)
+	}
+	for ns := range in.Namespaces {
+		out = append(out, namespaceConfig(ns))
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Validate implements agent.Input.
@@ -187,6 +211,9 @@ func (in ConfigureJournalsInput) Validate() error {
 		if err := checkJournalSettings("namespace "+ns, settings); err != nil {
 			return err
 		}
+	}
+	if !slices.Equal(in.Paths, in.files()) {
+		return errors.New("the paths must be the files the settings go to, sorted")
 	}
 	return nil
 }
@@ -346,7 +373,7 @@ type settingsReconciler struct{ m *Module }
 // Plan implements reconcile.TypedReconciler.
 func (r *settingsReconciler) Plan(ctx context.Context, obj *store.Object[SettingsSpec, SettingsStatus], req reconcile.Request) (reconcile.Plan, error) {
 	if obj.Deleted() {
-		return reconcile.Plan{Steps: []agent.Step{ConfigureJournals.Titled("Give the journals back their own settings", ConfigureJournalsInput{})}}, nil
+		return reconcile.Plan{Steps: []agent.Step{ConfigureJournals.Titled("Give the journals back their own settings", journalsInput(nil, nil))}}, nil
 	}
 	sys, acct := journalSettings(settingsOf{SettingsSpec: obj.Spec, ID: obj.ID})
 	var effects []system.Effect
@@ -363,14 +390,15 @@ func (r *settingsReconciler) Plan(ctx context.Context, obj *store.Object[Setting
 		}
 		effects = append(effects, res.Effects(journaldDropIn)...)
 	}
-	in := ConfigureJournalsInput{System: sys, Namespaces: map[string]map[string]string{}}
+	namespaces := map[string]map[string]string{}
 	slugs, err := accountSlugs(ctx, req.Read)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
 	for _, slug := range slugs {
-		in.Namespaces[slug] = acct
+		namespaces[slug] = acct
 	}
+	in := journalsInput(sys, namespaces)
 	return reconcile.Plan{
 		Steps:   []agent.Step{ConfigureJournals.Titled("Set how much and how long the journals keep", in)},
 		Effects: effects,

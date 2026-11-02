@@ -49,7 +49,7 @@ var siteKind = store.Define[testSiteSpec, testSiteStatus](store.KindInfo{
 	Name: webSiteKind, Prefix: "tsite", Scope: store.ScopeAccount, Title: "Site", Plural: "sites", Description: "A site the tests make.",
 })
 
-// testEnv is a panel with the monitoring module on, web hosting and
+// testEnv is a panel with the monitoring module on, web hosting, mail and
 // hosting standing in with fakes, an edge whose access log the tests
 // write, and a clock the tests move.
 type testEnv struct {
@@ -58,8 +58,10 @@ type testEnv struct {
 	edge    *fakeEdge
 	plans   *capabilitiestest.Plans
 	targets *fakeTargets
-	sent    *fakeSender
-	scope   store.Scope
+	// mail is what the mail module says it runs and counts.
+	mail  *fakeTargets
+	sent  *fakeSender
+	scope store.Scope
 
 	mu  sync.Mutex
 	now time.Time
@@ -77,7 +79,7 @@ func newTestEnv(t *testing.T) *testEnv {
 // notification channels.
 func newTestEnvWith(t *testing.T, kinds ...store.Kind) *testEnv {
 	t.Helper()
-	te := &testEnv{edge: newFakeEdge(), plans: capabilitiestest.NewPlans(), targets: &fakeTargets{}, sent: &fakeSender{}, now: start}
+	te := &testEnv{edge: newFakeEdge(), plans: capabilitiestest.NewPlans(), targets: &fakeTargets{}, mail: &fakeTargets{}, sent: &fakeSender{}, now: start}
 	m := New()
 	m.background = false
 	m.dir = t.TempDir()
@@ -87,6 +89,7 @@ func newTestEnvWith(t *testing.T, kinds ...store.Kind) *testEnv {
 	machine := sim.New(sim.Options{Clock: te.clock})
 	e := modulestest.New(t, modulestest.Options{Machine: machine, Kinds: append([]store.Kind{siteKind}, kinds...)},
 		modulestest.StandIn("web", capabilities.Monitoring.Provide(te.targets)),
+		modulestest.StandIn("mail", capabilities.Monitoring.Provide(te.mail)),
 		modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
 		m,
 	)
@@ -95,6 +98,7 @@ func newTestEnvWith(t *testing.T, kinds ...store.Kind) *testEnv {
 	te.scope = e.Account(t)
 	e.TurnOn(t, "monitoring")
 	e.TurnOn(t, "web")
+	e.TurnOn(t, "mail")
 	e.TurnOn(t, "hosting")
 	return te
 }

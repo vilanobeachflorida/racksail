@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -115,36 +116,129 @@ func TestMetricAlertsFireAndResolve(t *testing.T) {
 	}
 }
 
+// While a rule is muted, or a hook holds its notifications back, its alert
+// fires in the panel alone: nobody hears of it, through its channels or
+// through the people and channels that follow monitoring.alert.*, until
+// nothing holds it back any more, when it is announced if it still fires.
 func TestAlertsCanBeHeldBack(t *testing.T) {
 	e := newTestEnvWith(t, notify.ChannelKind)
 	ops := e.channel(t)
-	muted := e.clock().Add(time.Hour)
+	muted := e.clock().Add(2*time.Minute + 30*time.Second)
 	quiet := e.rule(t, AlertRuleSpec{
-		Name: "Muted", Channels: []store.ID{ops}, MutedUntil: &muted,
+		Name: "Muted", Channels: []store.ID{ops}, MutedUntil: &muted, RepeatMinutes: 5,
 		Condition: AlertCondition{Type: CondMetric, Metric: MetricLoad, Operator: "above", Threshold: -1},
 	})
+	e.minutes(t, 2)
+	if st := e.ruleStatus(t, quiet); !st.Firing || !st.Held || st.Notified != nil || st.Fired != 1 {
+		t.Errorf("a muted rule = %+v", st)
+	}
+	if sent, fired := e.sent.messages(), e.eventsOf(t, EventAlertFired); len(sent) != 0 || len(fired) != 0 {
+		t.Errorf("a muted rule told someone: sent %+v, events %+v", sent, fired)
+	}
+	resp := e.api(t, e.Admin).Get("/api/v1/monitoring/alerts")
+	if view := decode[AlertsView](t, resp.Body.Bytes()); len(view.Firing) != 1 || !view.Firing[0].Held || view.Firing[0].Reason == nil ||
+		view.Firing[0].Reason.Code != ReasonAbove || view.Firing[0].Reason.Metric != MetricLoad {
+		t.Errorf("a muted alert in the panel = %s", resp.Body)
+	}
+
+	// Once the mute is over, the alert that still fires is announced, as
+	// fired when it did.
 	e.minutes(t, 1)
-	if st := e.ruleStatus(t, quiet); !st.Firing || !st.Held || len(e.sent.messages()) != 0 {
-		t.Errorf("a muted rule = %+v, sent %+v", st, e.sent.messages())
+	st := e.ruleStatus(t, quiet)
+	if !st.Firing || st.Held || st.Notified == nil || !st.Notified.Equal(e.clock()) {
+		t.Fatalf("after the mute = %+v", st)
+	}
+	fired := e.eventsOf(t, EventAlertFired)
+	if len(fired) != 1 {
+		t.Fatalf("fired events = %+v", fired)
+	}
+	var data AlertData
+	if err := json.Unmarshal(fired[0].Data, &data); err != nil || !data.Since.Equal(*st.Since) || data.Reason == nil {
+		t.Errorf("the event's data = %+v, %v", data, err)
+	}
+	if sent := e.sent.messages(); len(sent) != 1 || !strings.HasPrefix(sent[0].Msg.Title, "Alert: Muted") {
+		t.Errorf("sent after the mute = %+v", sent)
+	}
+	// Its reminders count from when it was announced.
+	e.minutes(t, 4)
+	if sent := e.sent.messages(); len(sent) != 1 {
+		t.Errorf("a reminder before its minutes = %+v", sent)
+	}
+	e.minutes(t, 1)
+	if sent := e.sent.messages(); len(sent) != 2 || !strings.HasPrefix(sent[1].Msg.Title, "Still firing") {
+		t.Errorf("the reminder = %+v", sent)
 	}
 
 	// A hook at monitoring.alert.notify holds notifications back, as for a
-	// maintenance window; the alert still fires.
+	// maintenance window; the alert still fires, and what fired and
+	// resolved within the window is in the panel's history alone.
+	var mu sync.Mutex
+	maintenance := true
 	if err := e.Hooks.Registry.Register(hooks.Registration{
 		Point: pointAlertNotify, Kind: hooks.Validate, Owner: "addon:maintenance",
 		OnValidate: func(ctx context.Context, c *hooks.Context) error {
-			return i18n.ErrForbidden.New()
+			mu.Lock()
+			defer mu.Unlock()
+			if maintenance {
+				return i18n.ErrForbidden.New()
+			}
+			return nil
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
+	before := len(e.sent.messages())
+	brief := e.rule(t, AlertRuleSpec{
+		Name: "Brief", Channels: []store.ID{ops},
+		Condition: AlertCondition{Type: CondMetric, Metric: MetricLoad, Operator: "above", Threshold: -1},
+	})
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, brief); !st.Firing || !st.Held {
+		t.Errorf("a held rule = %+v", st)
+	}
+	obj, err := AlertRule.Get(context.Background(), e.Store, brief)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := obj.Spec
+	spec.Condition.Threshold = 1e9
+	e.MustApply(t, changeset.Request{Title: "Raise", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: AlertRule.Name(), ID: brief, Spec: modulestest.JSON(t, spec)}}})
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, brief); st.Firing || st.Held || st.LastResolved == nil {
+		t.Errorf("a held alert that resolved = %+v", st)
+	}
+	for _, ev := range append(e.eventsOf(t, EventAlertFired), e.eventsOf(t, EventAlertResolved)...) {
+		if ev.Subject == brief {
+			t.Errorf("an alert held back the whole time was published: %+v", ev)
+		}
+	}
+	if sent := e.sent.messages(); len(sent) != before {
+		t.Errorf("an alert held back the whole time was sent: %+v", sent[before:])
+	}
+	resp = e.api(t, e.Admin).Get("/api/v1/monitoring/alerts")
+	view := decode[AlertsView](t, resp.Body.Bytes())
+	if !slices.ContainsFunc(view.History, func(r AlertRecord) bool { return r.Rule == brief && r.Resolved != nil && r.Reason != nil }) {
+		t.Errorf("the history = %s", resp.Body)
+	}
+
+	// Once the window ends, an alert that still fires is announced.
 	held := e.rule(t, AlertRuleSpec{
 		Name: "In maintenance", Channels: []store.ID{ops},
 		Condition: AlertCondition{Type: CondMetric, Metric: MetricLoad, Operator: "above", Threshold: -1},
 	})
 	e.minutes(t, 1)
-	if st := e.ruleStatus(t, held); !st.Firing || !st.Held || len(e.sent.messages()) != 0 {
-		t.Errorf("a held rule = %+v, sent %+v", st, e.sent.messages())
+	if st := e.ruleStatus(t, held); !st.Firing || !st.Held {
+		t.Errorf("a held rule = %+v", st)
+	}
+	mu.Lock()
+	maintenance = false
+	mu.Unlock()
+	e.minutes(t, 1)
+	if st := e.ruleStatus(t, held); st.Held || st.Notified == nil {
+		t.Errorf("after the window = %+v", st)
+	}
+	if !slices.ContainsFunc(e.eventsOf(t, EventAlertFired), func(ev events.Event) bool { return ev.Subject == held }) {
+		t.Error("the alert wasn't announced after the window")
 	}
 }
 

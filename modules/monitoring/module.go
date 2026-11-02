@@ -51,6 +51,9 @@ type Module struct {
 
 	dataMu sync.Mutex
 	data   *dataStore
+	// archiveLocks keep appends to the access log archive's files from
+	// interleaving.
+	archiveLocks fileLocks
 
 	col      *collector
 	checks   *checker

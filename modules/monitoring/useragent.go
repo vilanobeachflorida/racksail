@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"net/netip"
 	"regexp"
 	"strings"
 )
@@ -94,11 +95,20 @@ var knownBots = []struct{ token, name string }{
 // botToken finds a product token of a user agent that names itself a bot.
 var botToken = regexp.MustCompile(`(?i)([a-z0-9][a-z0-9._-]*(?:bot|crawler|spider|scraper))\b`)
 
+// Bot names that aren't a product's, which screens put in their own words.
+const (
+	// BotOther is a client whose user agent names no bot the view knows.
+	BotOther = "Other"
+	// BotNoAgent is a client that sent no user agent, as access logs write
+	// a field that is missing.
+	BotNoAgent = "-"
+)
+
 // botName is the name the bots view shows for a client's user agent.
 func botName(ua string) string {
 	l := strings.ToLower(ua)
 	if strings.TrimSpace(l) == "" {
-		return "No user agent"
+		return BotNoAgent
 	}
 	for _, b := range knownBots {
 		if strings.Contains(l, b.token) {
@@ -108,7 +118,7 @@ func botName(ua string) string {
 	if m := botToken.FindStringSubmatch(ua); m != nil && len(m[1]) <= 40 {
 		return m[1]
 	}
-	return "Other"
+	return BotOther
 }
 
 // staticExtensions are files that aren't pages, which don't count as page
@@ -137,8 +147,14 @@ func pageView(method, path string, status int) bool {
 	return true
 }
 
+// referrerName matches the names a referrer is kept by: a host name as
+// browsers send it, in ASCII, or an app's package name.
+var referrerName = regexp.MustCompile(`^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*$`)
+
 // referrerHost is the host a page was linked from, when it is another
-// site's: lowercase, without www.
+// site's: lowercase, without www, or the package of the app it was opened
+// from. Anything else a client sends as its referrer is left out, so what
+// the analytics keep and show is a name.
 func referrerHost(referer string, own func(host string) bool) string {
 	if referer == "" {
 		return ""
@@ -148,8 +164,11 @@ func referrerHost(referer string, own func(host string) bool) string {
 		rest, ok = strings.CutPrefix(referer, "http://")
 	}
 	if !ok {
-		if strings.HasPrefix(referer, "android-app://") {
-			return strings.TrimSuffix(strings.TrimPrefix(referer, "android-app://"), "/")
+		if app, ok := strings.CutPrefix(referer, "android-app://"); ok {
+			app = strings.ToLower(strings.TrimSuffix(app, "/"))
+			if len(app) <= 253 && referrerName.MatchString(app) {
+				return app
+			}
 		}
 		return ""
 	}
@@ -165,6 +184,12 @@ func referrerHost(referer string, own func(host string) bool) string {
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "" || len(host) > 253 || own(host) {
+		return ""
+	}
+	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return a.String()
+	}
+	if !referrerName.MatchString(host) {
 		return ""
 	}
 	return strings.TrimPrefix(host, "www.")

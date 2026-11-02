@@ -27,15 +27,59 @@ import (
 // gzip reads as one stream, so nothing is rewritten and a file being
 // written can be searched.
 
-// archiveLocks keeps appends to one file from interleaving.
-var archiveLocks sync.Map
+// fileLocks keeps appends to one file from interleaving. A file's lock is
+// kept only while someone holds it or waits for it, so the locks of past
+// days don't pile up.
+type fileLocks struct {
+	mu    sync.Mutex
+	files map[string]*fileLock
+}
+
+type fileLock struct {
+	sync.Mutex
+	users int
+}
+
+// lock locks a file and returns what unlocks it.
+func (l *fileLocks) lock(name string) (unlock func()) {
+	l.mu.Lock()
+	if l.files == nil {
+		l.files = map[string]*fileLock{}
+	}
+	fl := l.files[name]
+	if fl == nil {
+		fl = &fileLock{}
+		l.files[name] = fl
+	}
+	fl.users++
+	l.mu.Unlock()
+	fl.Lock()
+	return func() {
+		fl.Unlock()
+		l.mu.Lock()
+		if fl.users--; fl.users == 0 {
+			delete(l.files, name)
+		}
+		l.mu.Unlock()
+	}
+}
+
+// held is how many files are locked or waited for.
+func (l *fileLocks) held() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.files)
+}
 
 // accessArchive is the archive under one directory.
-type accessArchive struct{ dir string }
+type accessArchive struct {
+	dir   string
+	locks *fileLocks
+}
 
 // archive returns the module's access log archive.
 func (m *Module) archive(ds *dataStore) accessArchive {
-	return accessArchive{dir: filepath.Join(ds.dir, "access")}
+	return accessArchive{dir: filepath.Join(ds.dir, "access"), locks: &m.archiveLocks}
 }
 
 func (a accessArchive) siteDir(site store.ID) (string, error) {
@@ -82,10 +126,7 @@ func (a accessArchive) appendDay(name string, entries []edge.AccessEntry) error 
 	if err := zw.Close(); err != nil {
 		return err
 	}
-	lock, _ := archiveLocks.LoadOrStore(name, &sync.Mutex{})
-	mu := lock.(*sync.Mutex)
-	mu.Lock()
-	defer mu.Unlock()
+	defer a.locks.lock(name)()
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
 	if err != nil {
 		return err

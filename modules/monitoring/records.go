@@ -15,21 +15,26 @@ import (
 
 // Warning is an early warning.
 type Warning struct {
-	ID       string          `json:"id" doc:"The warning's ID, the same while it holds"`
-	Kind     string          `json:"kind" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"What it warns about"`
-	Target   string          `json:"target,omitempty" doc:"What it is about: a mount point, a resource's ID or a unit"`
-	Scope    store.Scope     `json:"scope" doc:"Who may see it"`
-	Resource store.ID        `json:"resource,omitempty" doc:"The resource it is about"`
+	ID       string      `json:"id" doc:"The warning's ID, the same while it holds"`
+	Kind     string      `json:"kind" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"What it warns about"`
+	Target   string      `json:"target,omitempty" doc:"What it is about: a mount point, a resource's ID or a unit"`
+	Scope    store.Scope `json:"scope" doc:"Who may see it"`
+	Resource store.ID    `json:"resource,omitempty" doc:"The resource it is about"`
+	// Name is what the warning is about as people know it, for screens
+	// that put the warning in their own words.
+	Name     string          `json:"name,omitempty" doc:"What it is about, as people know it: a mount point, a site's domain, a service's or a unit's name; left out for the server"`
 	Severity events.Severity `json:"severity" enum:"info,notice,warning,error,critical" doc:"How urgent it is"`
 	Title    string          `json:"title" doc:"What it warns about, in English"`
 	Message  string          `json:"message" doc:"What was found and what to do, in English"`
 	// Forecast is a disk's forecast of when it fills up.
 	Forecast *Forecast `json:"forecast,omitempty" doc:"For a disk filling up, when it is forecast to be full"`
 	// Values are the figures it was raised on, by name.
-	Values  map[string]float64 `json:"values,omitempty" doc:"The figures it was raised on, by name"`
-	Since   time.Time          `json:"since" doc:"When it was first raised"`
-	Updated time.Time          `json:"updated" doc:"When it was last found to hold"`
-	Cleared *time.Time         `json:"cleared,omitempty" doc:"When it stopped holding"`
+	Values map[string]float64 `json:"values,omitempty" doc:"The figures it was raised on, by name: a disk's percent in use, and used and capacity in bytes; memory creep's from and to, in bytes; a restart loop's restarts and total; an error spike's errors and usual; a sign-in attack's failures, panel and ssh; sudden mail's messages and usual, in an hour"`
+	// Sources are where a sign-in attack came from.
+	Sources []string   `json:"sources,omitempty" doc:"For a sign-in attack, the addresses most failed sign-ins came from"`
+	Since   time.Time  `json:"since" doc:"When it was first raised"`
+	Updated time.Time  `json:"updated" doc:"When it was last found to hold"`
+	Cleared *time.Time `json:"cleared,omitempty" doc:"When it stopped holding"`
 }
 
 // Forecast is when a disk is forecast to be full.
@@ -42,8 +47,10 @@ type Forecast struct {
 
 // warningData is what a warning row keeps besides its columns.
 type warningData struct {
+	Name     string             `json:"name,omitempty"`
 	Forecast *Forecast          `json:"forecast,omitempty"`
 	Values   map[string]float64 `json:"values,omitempty"`
+	Sources  []string           `json:"sources,omitempty"`
 }
 
 func scanWarning(rows interface{ Scan(...any) error }) (Warning, error) {
@@ -58,7 +65,7 @@ func scanWarning(rows interface{ Scan(...any) error }) (Warning, error) {
 	}
 	var d warningData
 	_ = json.Unmarshal([]byte(data), &d)
-	w.Forecast, w.Values = d.Forecast, d.Values
+	w.Name, w.Forecast, w.Values, w.Sources = d.Name, d.Forecast, d.Values, d.Sources
 	w.Since, _ = store.ParseTime(since)
 	w.Updated, _ = store.ParseTime(updated)
 	if cleared != "" {
@@ -102,7 +109,7 @@ func queryWarnings(ctx context.Context, db *store.DB, q string, args ...any) ([]
 // saveWarning keeps a warning that holds, keeping when it was first
 // raised.
 func saveWarning(ctx context.Context, db *store.DB, w Warning) error {
-	data, err := json.Marshal(warningData{Forecast: w.Forecast, Values: w.Values})
+	data, err := json.Marshal(warningData{Name: w.Name, Forecast: w.Forecast, Values: w.Values, Sources: w.Sources})
 	if err != nil {
 		return err
 	}
@@ -130,12 +137,17 @@ type AlertRecord struct {
 	Resolved *time.Time      `json:"resolved,omitempty" doc:"When it resolved; left out while it fires"`
 	Value    *float64        `json:"value,omitempty" doc:"The value it fired with"`
 	Detail   string          `json:"detail" doc:"What made it fire, in English"`
+	Reason   *AlertReason    `json:"reason,omitempty" doc:"What made it fire, for screens to put in their own words"`
 }
 
 // recordFiring keeps that an alert fired.
-func recordFiring(ctx context.Context, db *store.DB, rule store.ID, scope store.Scope, sev events.Severity, at time.Time, value *float64, detail string) error {
-	_, err := db.Exec(ctx, `INSERT INTO monitoring_alerts (rule, scope, severity, fired, value, detail) VALUES (?, ?, ?, ?, ?, ?)`,
-		string(rule), scope.String(), string(sev), store.FormatTime(at), value, detail)
+func recordFiring(ctx context.Context, db *store.DB, rule store.ID, scope store.Scope, sev events.Severity, at time.Time, value *float64, detail string, reason AlertReason) error {
+	raw, err := json.Marshal(reason)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO monitoring_alerts (rule, scope, severity, fired, value, detail, reason) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		string(rule), scope.String(), string(sev), store.FormatTime(at), value, detail, string(raw))
 	return err
 }
 
@@ -148,7 +160,7 @@ func recordResolved(ctx context.Context, db *store.DB, rule store.ID, at time.Ti
 // alertHistory lists when alerts fired since a time, newest first, for the
 // rules given or every rule.
 func alertHistory(ctx context.Context, db *store.DB, since time.Time, limit int) ([]AlertRecord, error) {
-	rows, err := db.Reader().QueryContext(ctx, `SELECT id, rule, scope, severity, fired, resolved, value, detail FROM monitoring_alerts
+	rows, err := db.Reader().QueryContext(ctx, `SELECT id, rule, scope, severity, fired, resolved, value, detail, reason FROM monitoring_alerts
 		WHERE fired >= ? OR resolved = '' ORDER BY fired DESC LIMIT ?`, store.FormatTime(since), limit)
 	if err != nil {
 		return nil, err
@@ -157,10 +169,16 @@ func alertHistory(ctx context.Context, db *store.DB, since time.Time, limit int)
 	out := []AlertRecord{}
 	for rows.Next() {
 		var r AlertRecord
-		var rule, scope, sev, fired, resolved string
+		var rule, scope, sev, fired, resolved, reason string
 		var value sql.NullFloat64
-		if err := rows.Scan(&r.ID, &rule, &scope, &sev, &fired, &resolved, &value, &r.Detail); err != nil {
+		if err := rows.Scan(&r.ID, &rule, &scope, &sev, &fired, &resolved, &value, &r.Detail, &reason); err != nil {
 			return nil, err
+		}
+		if reason != "" {
+			var why AlertReason
+			if json.Unmarshal([]byte(reason), &why) == nil && why.Code != "" {
+				r.Reason = &why
+			}
 		}
 		r.Rule, r.Severity = store.ID(rule), events.Severity(sev)
 		if sc, err := store.ParseScope(scope); err == nil {

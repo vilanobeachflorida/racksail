@@ -69,7 +69,7 @@ func TestChecksGoDownAndComeBack(t *testing.T) {
 	}
 	e.runChecks(t)
 	st := e.checkStatus(t, id)
-	if st.State != StateDown || !strings.Contains(st.LastError, "503") {
+	if st.State != StateDown || !strings.Contains(st.LastError, "503") || st.LastProblem != ProblemStatus || st.LastDetail != "503" {
 		t.Fatalf("after two failures = %+v", st)
 	}
 	if got := e.eventsOf(t, EventCheckDown); len(got) != 1 || got[0].Subject != id {
@@ -114,24 +114,38 @@ func TestProbes(t *testing.T) {
 	addr := ln.Addr().String()
 	ln.Close()
 
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+
 	cases := []struct {
-		name string
-		p    probe
-		up   bool
-		want string
+		name    string
+		p       probe
+		up      bool
+		problem string
+		want    string
+		// hidden is what an account's check mustn't learn.
+		hidden string
 	}{
-		{"a redirect expected", probe{Type: CheckHTTP, Target: tls.URL + "/old", Expect: "301"}, false, "certificate"},
-		{"a closed port", probe{Type: CheckTCP, Target: addr}, false, "refused"},
-		{"a unit that runs", probe{Type: CheckUnit, Target: "systemd-journald.service"}, true, "active"},
-		{"a unit that doesn't", probe{Type: CheckUnit, Target: "nothing.service", Expect: "active"}, false, ""},
-		{"an address that isn't public", probe{Type: CheckTCP, Target: "127.0.0.1:22", Public: true}, false, ""},
+		{"a redirect expected", probe{Type: CheckHTTP, Target: tls.URL + "/old", Expect: "301"}, false, ProblemUntrusted, "certificate", ""},
+		{"a closed port", probe{Type: CheckTCP, Target: addr}, false, ProblemRefused, "refused", ""},
+		{"a unit that runs", probe{Type: CheckUnit, Target: "systemd-journald.service"}, true, "", "active", ""},
+		{"a unit that doesn't", probe{Type: CheckUnit, Target: "nothing.service", Expect: "active"}, false, ProblemUnitState, "not active", ""},
+		{"an address that isn't public", probe{Type: CheckTCP, Target: "127.0.0.1:22", Public: true}, false, ProblemNotPublic, "isn't public", "127.0.0.1"},
+		{"a name that leads to an address that isn't public", probe{Type: CheckHTTP, Target: "http://localhost:" + port + "/", Public: true}, false,
+			ProblemNotPublic, "isn't public", "127.0.0.1"},
+		{"the server's own name", probe{Type: CheckDNS, Target: "localhost"}, true, "", "127.0.0.1", ""},
+		{"a name an account may not learn", probe{Type: CheckDNS, Target: "localhost", Public: true}, false, ProblemNoPublic, "no public address", "127.0.0.1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			c.p.Timeout = 2 * time.Second
 			res := e.m.runProbe(ctx, c.p)
-			if res.Up != c.up || !strings.Contains(res.Error+res.Detail, c.want) {
+			if res.Up != c.up || res.Problem != c.problem || !strings.Contains(res.Error+res.Detail, c.want) {
 				t.Errorf("%+v", res)
+			}
+			if c.hidden != "" && strings.Contains(res.Error+res.Detail, c.hidden) {
+				t.Errorf("an account's check learned %s: %+v", c.hidden, res)
 			}
 		})
 	}
@@ -163,6 +177,7 @@ func TestChecksAreValidated(t *testing.T) {
 		{"text a port can't have", store.ServerScope(), CheckSpec{Name: "x", Type: CheckTCP, Target: "example.com:25", Contains: "220"}, "spec.contains"},
 		{"too often", store.ServerScope(), CheckSpec{Name: "x", Type: CheckDNS, Target: "example.com", IntervalSeconds: 5}, "spec.intervalSeconds"},
 		{"a unit that isn't one", store.ServerScope(), CheckSpec{Name: "x", Type: CheckUnit, Target: "../../etc/passwd"}, "spec.target"},
+		{"an account's check expecting a private address", e.scope, CheckSpec{Name: "x", Type: CheckDNS, Target: "db.example.com", Expect: "10.0.0.5"}, "spec.expect"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -60,12 +60,14 @@ const (
 	MetricFSPercent      = "system.fs.percent"
 	MetricFSInodes       = "system.fs.inodes"
 
-	MetricResCPU      = "resource.cpu"
-	MetricResMemory   = "resource.memory"
-	MetricResRead     = "resource.io.read"
-	MetricResWrite    = "resource.io.write"
-	MetricResTasks    = "resource.tasks"
-	MetricResPressure = "resource.pressure.memory"
+	MetricResCPU            = "resource.cpu"
+	MetricResMemory         = "resource.memory"
+	MetricResRead           = "resource.io.read"
+	MetricResWrite          = "resource.io.write"
+	MetricResTasks          = "resource.tasks"
+	MetricResPressureCPU    = "resource.pressure.cpu"
+	MetricResPressureMemory = "resource.pressure.memory"
+	MetricResPressureIO     = "resource.pressure.io"
 
 	MetricRequests  = "edge.requests"
 	MetricBandwidth = "edge.bandwidth"
@@ -98,7 +100,9 @@ var Metrics = []MetricInfo{
 	{MetricResRead, UnitBytesSec, OfResource, "What a resource's processes read from disk"},
 	{MetricResWrite, UnitBytesSec, OfResource, "What a resource's processes write to disk"},
 	{MetricResTasks, UnitCount, OfResource, "Processes and threads a resource runs"},
-	{MetricResPressure, UnitPercent, OfResource, "The share of time a resource's tasks waited for memory, over the last minute"},
+	{MetricResPressureCPU, UnitPercent, OfResource, "The share of time some of a resource's tasks waited for a CPU, over the last minute"},
+	{MetricResPressureMemory, UnitPercent, OfResource, "The share of time some of a resource's tasks waited for memory, over the last minute"},
+	{MetricResPressureIO, UnitPercent, OfResource, "The share of time some of a resource's tasks waited for disks, over the last minute"},
 	{MetricRequests, UnitPerSec, OfResource, "Requests the edge answered for a site or app"},
 	{MetricBandwidth, UnitBytesSec, OfResource, "What the edge sent for a site or app"},
 	{MetricErrors, UnitCount, OfResource, "Answers with a server error, 500 or more, in a minute"},

@@ -23,7 +23,24 @@ import (
 // assistant: a disk forecast to fill up, memory that keeps growing, a
 // service restarting over and over, a spike of server errors, someone
 // trying passwords, and a sudden rise of outgoing mail. Each is raised
-// once while it holds and cleared when it stops.
+// once while it holds and cleared when it stops. A warning carries what
+// it is about and the figures it was raised on, so screens put it in
+// their own words; its title and message are the English of events and
+// notifications.
+
+// mailSentHour is what the mail module counts of what goes out: the
+// messages mailboxes sent in the hour before each minute.
+const mailSentHour = "racksail_mail_sent_last_hour"
+
+// Limits of the sudden mail warning.
+const (
+	// mailMinimum messages in an hour are needed for a warning, so a
+	// quiet server sending a few more raises none.
+	mailMinimum = 100
+	// mailHistory of counts before the last hour are needed to know how
+	// much mail usually goes out.
+	mailHistory = time.Hour
+)
 
 // warner looks for early warnings.
 type warner struct {
@@ -183,7 +200,7 @@ func (w *warner) diskFull(ctx context.Context, ds *dataStore, s settingsOf, now 
 			return out, kindError{WarnDiskFull, err}
 		}
 		x := Warning{
-			ID: warningID(WarnDiskFull, fs.Mount), Kind: WarnDiskFull, Target: fs.Mount, Scope: store.ServerScope(),
+			ID: warningID(WarnDiskFull, fs.Mount), Kind: WarnDiskFull, Target: fs.Mount, Scope: store.ServerScope(), Name: fs.Mount,
 			Severity: events.SeverityWarning, Values: map[string]float64{"percent": percent, "used": used, "capacity": capacity},
 		}
 		forecast, ok := forecastFull(history, capacity, now)
@@ -242,8 +259,8 @@ func (w *warner) memoryCreep(ctx context.Context, ds *dataStore, now time.Time) 
 		}
 		out = append(out, Warning{
 			ID: warningID(WarnMemoryCreep, s.Target), Kind: WarnMemoryCreep, Target: s.Target, Scope: s.Scope, Resource: s.Resource,
-			Severity: events.SeverityWarning,
-			Title:    fmt.Sprintf("%s keeps taking more memory", name),
+			Name: name, Severity: events.SeverityWarning,
+			Title: fmt.Sprintf("%s keeps taking more memory", name),
 			Message: fmt.Sprintf("It went from %s to %s over the last day and kept growing, as a memory leak does. Restarting it frees the memory; "+
 				"if it keeps happening, look at what it runs.", formatBytes(from), formatBytes(to)),
 			Values: map[string]float64{"from": from, "to": to},
@@ -293,14 +310,14 @@ func (w *warner) restartLoops(ctx context.Context, now time.Time) ([]Warning, er
 		t, known := scopes[u.Name]
 		x := Warning{
 			ID: warningID(WarnRestartLoop, u.Name), Kind: WarnRestartLoop, Target: u.Name, Scope: store.ServerScope(),
-			Severity: events.SeverityError,
-			Title:    fmt.Sprintf("%s keeps restarting", u.Name),
+			Name: u.Name, Severity: events.SeverityError,
+			Title: fmt.Sprintf("%s keeps restarting", u.Name),
 			Message: fmt.Sprintf("systemd restarted it %s in the last 15 minutes, %d times since it started. It fails as soon as it runs: "+
 				"its log says why.", plural(recent, "time"), u.Restarts),
 			Values: map[string]float64{"restarts": float64(recent), "total": float64(u.Restarts)},
 		}
 		if known {
-			x.Scope, x.Resource = t.Scope, t.Resource
+			x.Scope, x.Resource, x.Name = t.Scope, t.Resource, t.Name
 			x.Title = fmt.Sprintf("%s keeps restarting", t.Name)
 		}
 		out = append(out, x)
@@ -351,8 +368,8 @@ func (w *warner) errorSpikes(ctx context.Context, ds *dataStore, s settingsOf, n
 		name := w.m.resourceName(ctx, store.ID(sr.Target))
 		out = append(out, Warning{
 			ID: warningID(WarnErrorSpike, sr.Target), Kind: WarnErrorSpike, Target: sr.Target, Scope: sr.Scope, Resource: sr.Resource,
-			Severity: events.SeverityWarning,
-			Title:    fmt.Sprintf("%s answers with many more server errors than usual", name),
+			Name: name, Severity: events.SeverityWarning,
+			Title: fmt.Sprintf("%s answers with many more server errors than usual", name),
 			Message: fmt.Sprintf("It answered %.0f requests with an error of 500 or more in the last ten minutes, against about %.1f usually. "+
 				"Its logs say what fails.", last, usual),
 			Values: map[string]float64{"errors": last, "usual": usual},
@@ -417,75 +434,73 @@ func (w *warner) loginAttack(ctx context.Context, s settingsOf, now time.Time) (
 	return []Warning{{
 		ID: WarnLoginAttack, Kind: WarnLoginAttack, Scope: store.ServerScope(), Severity: events.SeverityWarning,
 		Title: "Someone keeps trying to sign in", Message: msg,
-		Values: map[string]float64{"failures": float64(total), "panel": float64(panel), "ssh": float64(ssh)},
+		Values:  map[string]float64{"failures": float64(total), "panel": float64(panel), "ssh": float64(ssh)},
+		Sources: addrs,
 	}}, nil
 }
 
-// mailVolume compares outgoing mail of the last quarter of an hour with
-// the usual rate over the day before, as the mail module counts it.
+// mailVolume compares the mail that went out in the last hour with how
+// much usually does, from the mail module's count of the messages
+// mailboxes sent in the hour before each minute. What is usual is the
+// average count over the day before the last hour, so a rise within the
+// hour doesn't count towards it.
 func (w *warner) mailVolume(ctx context.Context, ds *dataStore, s settingsOf, now time.Time) ([]Warning, error) {
-	series, err := ds.metrics.Series(ctx, seriesFilter{Prefix: "racksail_mail_"})
+	series, err := ds.metrics.Series(ctx, seriesFilter{Names: []string{mailSentHour}})
 	if err != nil {
 		return nil, kindError{WarnMailVolume, err}
 	}
 	factor := float64(s.mailFactor())
-	byTarget := map[string][2]float64{}
-	scopes := map[string]SeriesInfo{}
+	cut := now.Add(-time.Hour)
+	var out []Warning
 	for _, sr := range series {
-		if !outgoingMail(sr.Name) || now.Sub(sr.Last) > 20*time.Minute {
+		if now.Sub(sr.Last) > 15*time.Minute {
 			continue
 		}
 		key := seriesKey{Name: sr.Name, Target: sr.Target, Labels: labelString(sr.Labels)}
-		day, err := ds.metrics.Recent(ctx, key, now.Add(-24*time.Hour))
+		values, err := ds.metrics.RecentTimes(ctx, key, now.Add(-24*time.Hour))
 		if err != nil {
-			return nil, kindError{WarnMailVolume, err}
+			return out, kindError{WarnMailVolume, err}
 		}
-		recent, err := ds.metrics.Recent(ctx, key, now.Add(-15*time.Minute))
-		if err != nil {
-			return nil, kindError{WarnMailVolume, err}
-		}
-		var all, last float64
-		for _, v := range day {
-			all += v
-		}
-		for _, v := range recent {
-			last += v
-		}
-		// The values are messages a second, one a minute.
-		cur := byTarget[sr.Target]
-		cur[0] += (all - last) * 60
-		cur[1] += last * 60
-		byTarget[sr.Target] = cur
-		scopes[sr.Target] = sr
-	}
-	var out []Warning
-	for target, v := range byTarget {
-		usual := v[0] / (24*60 - 15) * 15
-		last := v[1]
-		if last < 50 || last < factor*usual {
+		if len(values) == 0 {
 			continue
 		}
-		sr := scopes[target]
-		what := "The server"
-		if target != "" {
-			what = w.m.resourceName(ctx, store.ID(target))
+		latest := values[len(values)-1]
+		if now.Sub(latest.T) > 15*time.Minute {
+			continue
+		}
+		var sum float64
+		var n int
+		for _, v := range values {
+			if !v.T.Before(cut) {
+				break
+			}
+			sum += v.V
+			n++
+		}
+		// Without an hour of counts before the last one, as when mail was
+		// just set up, nothing is usual yet.
+		if n == 0 || cut.Sub(values[0].T) < mailHistory {
+			continue
+		}
+		usual := sum / float64(n)
+		if latest.V < mailMinimum || latest.V < factor*usual {
+			continue
+		}
+		what, name := "The server", ""
+		if sr.Target != "" {
+			name = w.m.resourceName(ctx, store.ID(sr.Target))
+			what = name
 		}
 		out = append(out, Warning{
-			ID: warningID(WarnMailVolume, target), Kind: WarnMailVolume, Target: target, Scope: sr.Scope, Resource: sr.Resource,
-			Severity: events.SeverityWarning,
-			Title:    fmt.Sprintf("%s suddenly sends much more mail", what),
-			Message: fmt.Sprintf("%.0f messages went out in the last quarter of an hour, against about %.0f usually. A hacked site or mailbox "+
-				"sending spam looks like this; the mail queue and the message trace show who sends them.", last, usual),
-			Values: map[string]float64{"messages": last, "usual": usual},
+			ID: warningID(WarnMailVolume, sr.Target), Kind: WarnMailVolume, Target: sr.Target, Scope: sr.Scope, Resource: sr.Resource,
+			Name: name, Severity: events.SeverityWarning,
+			Title: fmt.Sprintf("%s suddenly sends much more mail", what),
+			Message: fmt.Sprintf("%.0f messages went out in the last hour, against about %.0f an hour usually. A hacked site or mailbox "+
+				"sending spam looks like this; the mail queue and the message trace show who sends them.", latest.V, usual),
+			Values: map[string]float64{"messages": latest.V, "usual": usual},
 		})
 	}
 	return out, nil
-}
-
-// outgoingMail reports whether a mail module's metric counts messages
-// that went out.
-func outgoingMail(name string) bool {
-	return strings.HasSuffix(name, "_total") && (strings.Contains(name, "_sent") || strings.Contains(name, "_outgoing") || strings.Contains(name, "_delivered"))
 }
 
 // resourceName is what a resource is called, for messages: the name what

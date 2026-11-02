@@ -162,8 +162,13 @@ func validateCheck(ctx context.Context, obj, old *store.Object[CheckSpec, CheckS
 		}
 	case CheckDNS:
 		if s.Expect != "" {
-			if _, err := netip.ParseAddr(s.Expect); err != nil {
+			a, err := netip.ParseAddr(s.Expect)
+			switch {
+			case err != nil:
 				fields = append(fields, badField("spec.expect", "use the address the name must resolve to"))
+			case account && !(notify.Guard{}).Allowed(a):
+				// An account's check only sees a name's public addresses.
+				fields = append(fields, badField("spec.expect", "an account's checks may only expect public addresses"))
 			}
 		}
 	case CheckUnit:

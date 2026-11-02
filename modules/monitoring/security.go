@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -440,10 +441,15 @@ func sshEvent(e system.JournalEntry) (SecurityEvent, bool) {
 	default:
 		return ev, false
 	}
+	var from string
 	if m := sshFailure.FindStringSubmatch(e.Message); m != nil {
-		ev.Source = m[1]
+		from = m[1]
 	} else if i := strings.Index(e.Message, " from "); i >= 0 {
-		ev.Source, _, _ = strings.Cut(e.Message[i+6:], " ")
+		from, _, _ = strings.Cut(e.Message[i+6:], " ")
+	}
+	// A user name can say " from " too, so only an address is a source.
+	if a, err := netip.ParseAddr(from); err == nil {
+		ev.Source = a.String()
 	}
 	return ev, true
 }

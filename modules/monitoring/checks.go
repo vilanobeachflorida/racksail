@@ -314,6 +314,7 @@ func (c *checker) writeStatus(ctx context.Context, id store.ID, st checkState) {
 	}
 	last := st.Last.At
 	s.LastRun, s.LatencyMS, s.LastError, s.Certificate = &last, st.Last.LatencyMS, st.Last.Error, st.Last.Certificate
+	s.LastProblem, s.LastDetail = st.Last.Problem, st.Last.Detail
 	s.Uptime = c.m.uptime(ctx, string(id))
 	_ = store.SetStatus(ctx, svc.Store, id, s)
 }

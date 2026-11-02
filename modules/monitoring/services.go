@@ -43,7 +43,11 @@ type ServiceCheck struct {
 	State     string     `json:"state" enum:"up,down,unknown" doc:"up, down, or unknown until it first runs"`
 	LatencyMS float64    `json:"latencyMs,omitempty" doc:"How long the last answer took, in milliseconds"`
 	LastRun   *time.Time `json:"lastRun,omitempty" doc:"When it last ran"`
-	Error     string     `json:"error,omitempty" doc:"Why the last run failed"`
+	Error     string     `json:"error,omitempty" doc:"Why the last run failed, in English"`
+	// Problem, Expect and Detail say why for screens.
+	Problem string `json:"problem,omitempty" enum:",timeout,unresolved,not_public,no_public_address,refused,status,text,certificate_expiring,certificate_untrusted,tls,address,unit_state,redirects,other" doc:"Why the last run failed, for screens to put in their own words"`
+	Expect  string `json:"expect,omitempty" doc:"What passes, such as a status code or a unit's state"`
+	Detail  string `json:"detail,omitempty" doc:"What the last run found, such as the status code or the unit's state"`
 }
 
 // Service is something that runs.
@@ -119,9 +123,10 @@ func (m *Module) servicesOf(ctx context.Context) ([]Service, error) {
 			s.Units = append(s.Units, st)
 		}
 		for _, hc := range t.Checks {
-			c := ServiceCheck{Name: hc.Name, Type: hc.Type, Target: hc.Target, State: StateUnknown}
+			c := ServiceCheck{Name: hc.Name, Type: hc.Type, Target: hc.Target, Expect: hc.Expect, State: StateUnknown}
 			if st, ok := m.checks.stateOf(serviceCheckID(t.Key, hc.Name)); ok {
 				c.State, c.LatencyMS, c.Error = st.State, st.Last.LatencyMS, st.Last.Error
+				c.Problem, c.Detail = st.Last.Problem, st.Last.Detail
 				last := st.Last.At
 				c.LastRun = &last
 			}

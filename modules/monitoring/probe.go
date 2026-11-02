@@ -9,9 +9,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -52,13 +54,60 @@ func probeOf(s CheckSpec, account bool) probe {
 	return p
 }
 
+// Why a check's run failed, as CheckResult.Problem says it for screens to
+// put in their own words.
+const (
+	ProblemTimeout    = "timeout"
+	ProblemUnresolved = "unresolved"
+	ProblemNotPublic  = "not_public"
+	ProblemNoPublic   = "no_public_address"
+	ProblemRefused    = "refused"
+	ProblemStatus     = "status"
+	ProblemText       = "text"
+	ProblemExpiring   = "certificate_expiring"
+	ProblemUntrusted  = "certificate_untrusted"
+	ProblemTLS        = "tls"
+	ProblemAddress    = "address"
+	ProblemUnitState  = "unit_state"
+	ProblemRedirects  = "redirects"
+	ProblemOther      = "other"
+)
+
+// problem is why a run failed: a code and the English of it.
+type problem struct {
+	code string
+	err  error
+}
+
+func (p problem) Error() string { return p.err.Error() }
+func (p problem) Unwrap() error { return p.err }
+
+// failed is a run that failed for a reason the checks tell apart.
+func failed(code, format string, args ...any) error {
+	return problem{code: code, err: fmt.Errorf(format, args...)}
+}
+
+// errNotPublic is why an account's check didn't connect. It doesn't say
+// where the name led, since that may be an address only the server's own
+// network knows.
+var errNotPublic = problem{code: ProblemNotPublic, err: errors.New("it leads to an address that isn't public, and an account's checks may only reach public addresses")}
+
+// publicOnly refuses connections to addresses that aren't public, checked
+// once a name is resolved, so a name that resolves to a private address
+// is refused however it was written.
+func publicOnly(network, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil || !(notify.Guard{}).Allowed(ap.Addr()) {
+		return errNotPublic
+	}
+	return nil
+}
+
 // dialer is how the run connects: anywhere for the server's own checks,
 // public addresses only for accounts'.
 func (p probe) dialer() *net.Dialer {
 	if p.Public {
-		d := notify.Guard{}.Dialer()
-		d.Timeout = p.Timeout
-		return d
+		return &net.Dialer{Timeout: p.Timeout, Control: publicOnly}
 	}
 	return &net.Dialer{Timeout: p.Timeout}
 }
@@ -76,23 +125,42 @@ func (m *Module) runProbe(ctx context.Context, p probe) CheckResult {
 	res.LatencyMS = float64(time.Since(start).Microseconds()) / 1000
 	res.Detail, res.Certificate = detail, cert
 	if err != nil {
-		res.Error = probeError(err)
+		res.Problem, res.Error = probeError(err)
 		return res
 	}
 	res.Up = true
 	return res
 }
 
-// probeError says why a run failed in plain words.
-func probeError(err error) string {
+// probeError says why a run failed, by its code and in plain words. What
+// it says of an account's check reveals nothing of the server's own
+// network: where a name led that isn't public, or which resolver the
+// server asks.
+func probeError(err error) (string, string) {
+	var p problem
 	var dnsErr *net.DNSError
+	var netErr net.Error
+	var unknown x509.UnknownAuthorityError
+	var invalid x509.CertificateInvalidError
+	var host x509.HostnameError
+	var tlsErr *tls.CertificateVerificationError
 	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return "no answer in time"
+	case errors.As(err, &p):
+		return p.code, p.err.Error()
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return ProblemTimeout, "no answer in time"
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		return "the name doesn't resolve"
+		return ProblemUnresolved, "the name doesn't resolve"
+	case errors.As(err, &dnsErr):
+		return ProblemUnresolved, "the name couldn't be resolved: " + dnsErr.Err
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return ProblemRefused, "the connection was refused"
+	case errors.As(err, &unknown), errors.As(err, &invalid), errors.As(err, &host), errors.As(err, &tlsErr):
+		return ProblemUntrusted, err.Error()
+	case strings.Contains(err.Error(), "tls: "):
+		return ProblemTLS, err.Error()
 	}
-	return err.Error()
+	return ProblemOther, err.Error()
 }
 
 func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo, error) {
@@ -111,7 +179,7 @@ func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo
 			want = "active"
 		}
 		if st.ActiveState != want {
-			return st.ActiveState, nil, fmt.Errorf("%s is %s, not %s", p.Target, st.ActiveState, want)
+			return st.ActiveState, nil, failed(ProblemUnitState, "%s is %s, not %s", p.Target, st.ActiveState, want)
 		}
 		return st.ActiveState, nil, nil
 	case CheckTCP:
@@ -147,10 +215,21 @@ func (m *Module) attempt(ctx context.Context, p probe) (string, *CertificateInfo
 		if err != nil {
 			return "", nil, err
 		}
+		if p.Public {
+			// An account learns the public addresses of a name, never those
+			// only the server's own network knows.
+			addrs = slices.DeleteFunc(addrs, func(a string) bool {
+				ip, err := netip.ParseAddr(a)
+				return err != nil || !(notify.Guard{}).Allowed(ip)
+			})
+			if len(addrs) == 0 {
+				return "", nil, failed(ProblemNoPublic, "%s resolves to no public address", p.Target)
+			}
+		}
 		slices.Sort(addrs)
 		detail := strings.Join(addrs, ", ")
 		if p.Expect != "" && !slices.Contains(addrs, p.Expect) {
-			return detail, nil, fmt.Errorf("%s resolves to %s, not %s", p.Target, detail, p.Expect)
+			return detail, nil, failed(ProblemAddress, "%s resolves to %s, not %s", p.Target, detail, p.Expect)
 		}
 		return detail, nil, nil
 	case CheckHTTP:
@@ -177,7 +256,7 @@ func (m *Module) attemptHTTP(ctx context.Context, p probe) (string, *Certificate
 			return http.ErrUseLastResponse
 		}
 		if len(via) >= 5 {
-			return errors.New("more than five redirects")
+			return failed(ProblemRedirects, "more than five redirects")
 		}
 		return nil
 	}}
@@ -193,10 +272,10 @@ func (m *Module) attemptHTTP(ctx context.Context, p probe) (string, *Certificate
 	detail := strconv.Itoa(resp.StatusCode)
 	if p.Expect != "" {
 		if detail != p.Expect {
-			return detail, cert, fmt.Errorf("the page answered %d, not %s", resp.StatusCode, p.Expect)
+			return detail, cert, failed(ProblemStatus, "the page answered %d, not %s", resp.StatusCode, p.Expect)
 		}
 	} else if resp.StatusCode >= 400 {
-		return detail, cert, fmt.Errorf("the page answered %d", resp.StatusCode)
+		return detail, cert, failed(ProblemStatus, "the page answered %d", resp.StatusCode)
 	}
 	if p.Contains != "" {
 		body, err := io.ReadAll(io.LimitReader(resp.Body, maxCheckBody))
@@ -204,7 +283,7 @@ func (m *Module) attemptHTTP(ctx context.Context, p probe) (string, *Certificate
 			return detail, cert, err
 		}
 		if !strings.Contains(string(body), p.Contains) {
-			return detail, cert, fmt.Errorf("the page doesn't contain %q", p.Contains)
+			return detail, cert, failed(ProblemText, "the page doesn't contain %q", p.Contains)
 		}
 	}
 	if err := p.checkCertificate(cert); err != nil {
@@ -219,7 +298,7 @@ func (p probe) checkCertificate(cert *CertificateInfo) error {
 		return nil
 	}
 	if cert.Days < p.CertDays {
-		return fmt.Errorf("the certificate expires in %d days, on %s", cert.Days, cert.NotAfter.Format(time.DateOnly))
+		return failed(ProblemExpiring, "the certificate expires in %d days, on %s", cert.Days, cert.NotAfter.Format(time.DateOnly))
 	}
 	return nil
 }

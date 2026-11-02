@@ -22,6 +22,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -72,6 +73,19 @@ func TestJournaldRender(t *testing.T) {
 	}
 	if err := (ConfigureJournalsInput{Namespaces: map[string]map[string]string{"../etc": {}}}).Validate(); err == nil {
 		t.Error("a namespace that isn't a name was taken")
+	}
+	// The input names the files it writes, as the agent's audit trail
+	// records them, and only those.
+	in := journalsInput(sys, map[string]map[string]string{"shop": acct, "blog": acct})
+	if err := in.Validate(); err != nil || !slices.Equal(in.Paths, []string{journaldDropIn, "/etc/systemd/journald@blog.conf", "/etc/systemd/journald@shop.conf"}) {
+		t.Errorf("the input's paths = %v, %v", in.Paths, err)
+	}
+	in.Paths = in.Paths[1:]
+	if err := in.Validate(); err == nil {
+		t.Error("paths that leave a file out were taken")
+	}
+	if err := journalsInput(nil, nil).Validate(); err != nil {
+		t.Errorf("giving the journals their own settings back = %v", err)
 	}
 }
 
@@ -241,11 +255,12 @@ func TestVisitorsFromTheirRequests(t *testing.T) {
 		}
 	}
 	for ua, want := range map[string]string{
-		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)": "GPTBot",
-		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":                               "Googlebot",
-		"Mozilla/5.0 (compatible; Google-Extended)":                                                              "Google-Extended",
-		"SomeNewCrawler/0.1 (+https://crawler.example)":                                                          "SomeNewCrawler",
-		"":                     "No user agent",
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)": "GPTBot",
+		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)":   "Googlebot",
+		"Mozilla/5.0 (compatible; Google-Extended)":                                  "Google-Extended",
+		"SomeNewCrawler/0.1 (+https://crawler.example)":                              "SomeNewCrawler",
+		"":                     BotNoAgent,
+		"Mozilla/5.0 (X11)":    BotOther,
 		"python-requests/2.32": "python-requests",
 	} {
 		if got := botName(ua); got != want {
@@ -271,6 +286,9 @@ func TestVisitorsFromTheirRequests(t *testing.T) {
 		"https://shop.example.com/cart":       "",
 		"http://user:pw@forum.example:8080/":  "forum.example",
 		"android-app://com.example.app/":      "com.example.app",
+		"https://[2001:db8::1]:8443/":         "2001:db8::1",
+		"https://bad host.example/":           "",
+		"android-app://<script>/":             "",
 		"":                                    "",
 		"not a url":                           "",
 	} {
@@ -321,7 +339,7 @@ func TestForecasts(t *testing.T) {
 // The access log archive keeps a site's entries in a compressed file a
 // day, searches them newest first, and drops what is older than kept.
 func TestAccessLogArchive(t *testing.T) {
-	a := accessArchive{dir: t.TempDir()}
+	a := accessArchive{dir: t.TempDir(), locks: &fileLocks{}}
 	site := store.NewID("site")
 	day1, day2 := start.Add(-24*time.Hour), start
 	entry := func(at time.Time, path string, status int) edge.AccessEntry {
@@ -368,6 +386,35 @@ func TestAccessLogArchive(t *testing.T) {
 	}
 	if got, _ := a.Search(site, AccessQuery{}); len(got) != 0 {
 		t.Errorf("a forgotten site's log = %+v", got)
+	}
+}
+
+// Appends to one day's file at once don't interleave, every entry is
+// read back, and no lock is left once they're done.
+func TestAccessLogAppendsAtOnce(t *testing.T) {
+	a := accessArchive{dir: t.TempDir(), locks: &fileLocks{}}
+	site := store.NewID("site")
+	var wg sync.WaitGroup
+	for w := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 20 {
+				e := edge.AccessEntry{Time: start.Add(time.Duration(w*20+i) * time.Second), Host: "shop.example.com", Method: "GET",
+					Path: fmt.Sprintf("/%d/%d", w, i), Status: 200, IP: "198.51.100.7"}
+				if err := a.Append(site, []edge.AccessEntry{e}); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	got, err := a.Search(site, AccessQuery{Limit: 1000})
+	if err != nil || len(got) != 160 {
+		t.Errorf("read back %d entries, %v", len(got), err)
+	}
+	if n := a.locks.held(); n != 0 {
+		t.Errorf("%d locks are left", n)
 	}
 }
 
@@ -616,16 +663,9 @@ func TestEarlyWarnings(t *testing.T) {
 		e.Machine.Log("ssh.service", system.PriorityInfo, "Failed password for root from 203.0.113.9 port 40022 ssh2")
 	}
 
-	// The mail module suddenly sends much more mail.
-	mail := seriesKey{Name: "racksail_mail_sent_total"}
-	if err := ds.metrics.Write(ctx, now.Add(-6*time.Hour), []sample{{Key: mail, Scope: store.ServerScope(), Value: 0.01}}); err != nil {
-		t.Fatal(err)
-	}
-	for i := range 10 {
-		if err := ds.metrics.Write(ctx, now.Add(-time.Duration(i)*time.Minute), []sample{{Key: mail, Scope: store.ServerScope(), Value: 2}}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// Mailboxes suddenly send much more mail than they usually do, as the
+	// mail module counts it.
+	writeMailCounts(t, ds, now, 10, 40, 260, 640)
 
 	if err := e.m.warnings.round(ctx, now); err != nil {
 		t.Fatal(err)
@@ -650,8 +690,8 @@ func TestEarlyWarnings(t *testing.T) {
 	if w, ok := got[WarnLoginAttack]; !ok || w.Values["ssh"] < 31 || !strings.Contains(w.Message, "203.0.113.9") {
 		t.Errorf("the sign-in attack = %+v", w)
 	}
-	if _, ok := got["mail_volume"]; !ok {
-		t.Errorf("the mail volume warning is missing: %v", list)
+	if w, ok := got["mail_volume"]; !ok || w.Values["messages"] != 640 || w.Values["usual"] != 10 || w.Name != "" {
+		t.Errorf("the mail volume warning = %+v (of %v)", w, list)
 	}
 	if raised := e.eventsOf(t, EventWarningRaised); len(raised) != len(list) {
 		t.Errorf("%d warnings, %d raised", len(list), len(raised))
@@ -683,6 +723,138 @@ func TestEarlyWarnings(t *testing.T) {
 	}
 }
 
+// writeMailCounts writes the mail module's counts of the messages sent in
+// the hour before each minute: usual every five minutes from six hours to
+// an hour and five minutes ago, then the latest counts, one a minute up to
+// now.
+func writeMailCounts(t *testing.T, ds *dataStore, now time.Time, usual float64, latest ...float64) {
+	t.Helper()
+	ctx := context.Background()
+	key := seriesKey{Name: mailSentHour}
+	for at := now.Add(-6 * time.Hour); at.Before(now.Add(-64 * time.Minute)); at = at.Add(5 * time.Minute) {
+		if err := ds.metrics.Write(ctx, at, []sample{{Key: key, Scope: store.ServerScope(), Value: usual}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, v := range latest {
+		at := now.Add(-time.Duration(len(latest)-1-i) * time.Minute)
+		if err := ds.metrics.Write(ctx, at, []sample{{Key: key, Scope: store.ServerScope(), Value: v}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Sudden mail is the mail module's count of the last hour against what an
+// hour usually brings, once it knows what is usual, and only when enough
+// went out to matter.
+func TestSuddenMail(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		write  func(t *testing.T, ds *dataStore, now time.Time)
+		raised bool
+	}{
+		{"four times the usual", func(t *testing.T, ds *dataStore, now time.Time) { writeMailCounts(t, ds, now, 50, 120, 210) }, true},
+		{"what the server usually sends", func(t *testing.T, ds *dataStore, now time.Time) { writeMailCounts(t, ds, now, 400, 450, 500) }, false},
+		{"too little to matter", func(t *testing.T, ds *dataStore, now time.Time) { writeMailCounts(t, ds, now, 1, 20, 60) }, false},
+		{"nothing usual yet", func(t *testing.T, ds *dataStore, now time.Time) {
+			for i := range 30 {
+				at := now.Add(-time.Duration(30-i) * time.Minute)
+				if err := ds.metrics.Write(ctx, at, []sample{{Key: seriesKey{Name: mailSentHour}, Scope: store.ServerScope(), Value: float64(20 * i)}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, false},
+		{"a count that stopped", func(t *testing.T, ds *dataStore, now time.Time) {
+			writeMailCounts(t, ds, now.Add(-30*time.Minute), 5, 900)
+		}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			ds, err := e.m.store(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := e.clock()
+			c.write(t, ds, now)
+			found, err := e.m.warnings.mailVolume(ctx, ds, e.m.settings(ctx), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raised := len(found) == 1; raised != c.raised {
+				t.Errorf("warnings = %+v", found)
+			}
+		})
+	}
+
+	// What the mail module reports is what the warning reads.
+	e := newTestEnv(t)
+	e.mail.Set(capabilities.MetricSample{Name: mailSentHour, Help: "Messages mailboxes sent in the last hour", Value: 7})
+	e.minutes(t, 1)
+	ds, _ := e.m.store(ctx)
+	if got, err := ds.metrics.RecentTimes(ctx, seriesKey{Name: mailSentHour}, start); err != nil || len(got) != 1 || got[0].V != 7 {
+		t.Errorf("the mail module's count = %+v, %v", got, err)
+	}
+}
+
+// A service systemd restarts three times within a quarter of an hour is
+// in a restart loop, until it stops restarting.
+func TestRestartLoops(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	e.startUnit(t, "racksail-site-shop.service")
+	e.targets.SetTargets(capabilities.MonitoringTarget{Name: "shop.example.com", Resource: store.NewID("tsite"), Kind: webSiteKind, Scope: e.scope,
+		Units: []string{"racksail-site-shop.service"}})
+	e.minutes(t, 1)
+	ds, _ := e.m.store(ctx)
+	looping := func() *Warning {
+		t.Helper()
+		if err := e.m.warnings.round(ctx, e.clock()); err != nil {
+			t.Fatal(err)
+		}
+		list, err := activeWarnings(ctx, ds.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range list {
+			if w.Kind == WarnRestartLoop {
+				return &w
+			}
+		}
+		return nil
+	}
+	if w := looping(); w != nil {
+		t.Fatalf("a service that runs = %+v", w)
+	}
+
+	// Twice in five minutes isn't a loop yet.
+	e.advance(5 * time.Minute)
+	e.Machine.RestartAfterFailure("racksail-site-shop.service", 2)
+	if w := looping(); w != nil {
+		t.Errorf("two restarts = %+v", w)
+	}
+	// A third within the quarter of an hour is.
+	e.advance(5 * time.Minute)
+	e.Machine.RestartAfterFailure("racksail-site-shop.service", 1)
+	w := looping()
+	if w == nil || w.Values["restarts"] != 3 || w.Values["total"] != 3 || w.Name != "shop.example.com" || w.Scope != e.scope {
+		t.Fatalf("three restarts = %+v", w)
+	}
+	if raised := e.eventsOf(t, EventWarningRaised); len(raised) != 1 || raised[0].Scope != e.scope {
+		t.Errorf("raised = %+v", raised)
+	}
+
+	// Restarts more than a quarter of an hour ago are over.
+	e.advance(20 * time.Minute)
+	if w := looping(); w != nil {
+		t.Errorf("a service that stopped restarting = %+v", w)
+	}
+	if cleared := e.eventsOf(t, EventWarningCleared); len(cleared) != 1 {
+		t.Errorf("cleared = %+v", cleared)
+	}
+}
+
 // Response times are kept as a histogram, from which half and 95 in 100
 // answers are estimated within their bucket.
 func TestResponseTimePercentiles(t *testing.T) {
@@ -703,5 +875,88 @@ func TestResponseTimePercentiles(t *testing.T) {
 	}
 	if p := percentile(make([]int64, len(durationBuckets)+1), 0.5); p != 0 {
 		t.Errorf("no answers = %v", p)
+	}
+}
+
+// The cursor keeps the entries within the overlap before the newest it
+// read, those of earlier reads among them, and drops what is older, so it
+// stays small however long a site is read; one too busy for its limit
+// keeps the newest and counts what is older as read.
+func TestAccessCursor(t *testing.T) {
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	step := func(cur accessCursor, limit int, seconds ...int) accessCursor {
+		var entries []edge.AccessEntry
+		var prints []uint64
+		for _, s := range seconds {
+			e := edge.AccessEntry{Time: at(s), Path: fmt.Sprintf("/%d", s), Status: 200}
+			entries = append(entries, e)
+			prints = append(prints, fingerprint(e))
+		}
+		return cur.advance(entries, prints, limit)
+	}
+	seen := func(c accessCursor) []int {
+		var out []int
+		for _, s := range c.Seen {
+			out = append(out, int(time.Unix(0, s.T).Sub(start)/time.Second))
+		}
+		return out
+	}
+	cur := step(accessCursor{}, maxCursorEntries, 0, 5, 12, 20)
+	if !cur.T.Equal(at(20)) || !slices.Equal(seen(cur), []int{12, 20}) || !cur.Floor.IsZero() {
+		t.Errorf("after the first read = %v %v", cur.T, seen(cur))
+	}
+	// The newest moves the overlap on.
+	cur = step(cur, maxCursorEntries, 15, 28)
+	if !cur.T.Equal(at(28)) || !slices.Equal(seen(cur), []int{20, 28}) {
+		t.Errorf("after the second read = %v %v", cur.T, seen(cur))
+	}
+	// An entry that came late, within the overlap, joins what was read.
+	cur = step(cur, maxCursorEntries, 25)
+	if !cur.T.Equal(at(28)) || !slices.Equal(seen(cur), []int{20, 25, 28}) {
+		t.Errorf("after a late entry = %v %v", cur.T, seen(cur))
+	}
+	// Past the limit, the newest stay and what is older counts as read.
+	busy := step(accessCursor{}, 3, 30, 31, 32, 33, 34, 35)
+	if !slices.Equal(seen(busy), []int{33, 34, 35}) || !busy.Floor.Equal(at(32).Add(time.Nanosecond)) {
+		t.Errorf("a busy site's cursor = %v, from %v", seen(busy), busy.Floor)
+	}
+	// The floor stays while it is within the overlap, and goes after.
+	if next := step(busy, 10, 36); !next.Floor.Equal(busy.Floor) || !slices.Equal(seen(next), []int{33, 34, 35, 36}) {
+		t.Errorf("the floor within the overlap = %v %v", next.Floor, seen(next))
+	}
+	if next := step(busy, 10, 50); !next.Floor.IsZero() || !slices.Equal(seen(next), []int{50}) {
+		t.Errorf("the floor past the overlap = %v %v", next.Floor, seen(next))
+	}
+}
+
+// Reading a site's access log again over the overlap counts what came in
+// late once and what was read already not again, however many rounds it
+// takes.
+func TestAccessLogsAreCountedOnce(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	shop := e.site(t, "shop", "shop.example.com")
+	at := e.clock().Add(10 * time.Second)
+	for i := range 5 {
+		e.edge.served(shop.ID, entry(at.Add(time.Duration(i)*time.Second), "203.0.113.5", fmt.Sprintf("/%d", i), 200, firefox))
+	}
+	e.minutes(t, 1)
+	// One that came in late, a few seconds before the newest read.
+	e.edge.served(shop.ID, entry(at.Add(2500*time.Millisecond), "203.0.113.6", "/late", 200, firefox))
+	for range 3 {
+		e.minutes(t, 1)
+	}
+	ds, _ := e.m.store(ctx)
+	report, err := e.m.siteAnalytics(ctx, ds, shop.ID, start, e.clock().Add(time.Hour))
+	if err != nil || report.Totals.Requests != 6 {
+		t.Errorf("requests = %+v, %v", report.Totals, err)
+	}
+	raw, ok, err := readCursor(ctx, ds.db, "access:"+string(shop.ID))
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	var cur accessCursor
+	if err := json.Unmarshal([]byte(raw), &cur); err != nil || len(cur.Seen) != 6 {
+		t.Errorf("the cursor = %s", raw)
 	}
 }
