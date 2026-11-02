@@ -36,12 +36,15 @@ A destination is a restic repository. **Backups → Destinations → Add a desti
 | SFTP server | A folder on any server you reach over SSH, such as another Racksail server or a NAS, signing in with a private key. |
 | rest-server | A [rest-server](https://github.com/restic/rest-server) over HTTPS. |
 | Backblaze B2 | A B2 bucket, with an application key. |
+| An add-on's | A storage service an add-on connects, offered once an add-on that keeps backups is installed. Its settings are what the add-on asks for, written as JSON, and a token or password it needs goes in **Secret**, which is kept apart and handed to the add-on as its `secret` setting. |
 
 For an SFTP server, **Read the server's keys** asks it for its host keys with their fingerprints. Compare the fingerprint with what the server's owner says before you choose one: every connection must find that key, so nobody can pretend to be the server. Credentials such as an S3 secret, a private key or a password are kept with the panel's secrets, never in the destination's settings.
 
 Under **Bandwidth and compression** you can limit what backups send and what restores and checks read, in KiB a second, so backups never fill your connection, and choose how hard restic compresses.
 
-A destination's page shows where the repository is, how much it takes, its last backup and its checks. **Check now** runs an integrity check and a restore test at once, **Give back space** forgets the backups no policy keeps and removes the data only they used, which runs on its own every few days anyway, and **Unlock** removes the locks a stopped backup left behind. Deleting a destination stops backups going there and leaves its repository and the backups in it where they are.
+A destination on a storage pool gets a volume of its own on the pool, with the quota you give it, which the [storage module](../storage/) makes when the destination is added. A destination on this server is never backed up itself, even when a policy takes the folder it is in.
+
+A destination's page shows where the repository is, how much it takes, its last backup and its checks. **Check now** runs an integrity check and a restore test at once, **Give back space** forgets the backups no policy keeps and removes the data only they used, which runs on its own every few days anyway, and **Unlock** removes the locks a stopped backup left behind. Deleting a destination stops backups going there and leaves its repository and the backups in it where they are; a pool's volume stays among the storage module's kept volumes until you delete it there.
 
 Keep backups in more than one place, such as a disk of this server and storage elsewhere, so losing the server or a provider never takes every copy.
 
@@ -83,7 +86,7 @@ Racksail also snapshots on its own before risky work: before a change that delet
 
 By default only what is missing comes back and everything else stays as it is; **Replace what is there** puts it all back as it was. **Restore to another folder** brings files back below another folder, keeping the paths they had, so you can compare before replacing anything.
 
-Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it.
+Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it, and it never waits for a backup to finish first.
 
 A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, and every resource's data is put back, in one change you preview first.
 
@@ -91,7 +94,7 @@ Every site, database, mailbox, app and VM has a **Backups** tab listing the mome
 
 ### Restores for your customers
 
-An account's own people see their account's backups, nothing else: its overview, the moments it can be restored from and its restores. They restore files and their resources' data themselves, into their own folders, and **Back up now** backs their account up beside its schedule, unless their plan takes no backups.
+An account's own people see their account's backups, nothing else: its overview, the moments it can be restored from and its restores. They restore files and their resources' data themselves, into their own folders, and **Back up now** backs their account up beside its schedule, as often as their plan backs it up: once a day on a daily plan, once an hour on an hourly one, and never on a plan that takes no backups. The panel says when the next one can be asked for. Admins aren't held to it.
 
 ## Account archives
 
@@ -101,7 +104,7 @@ An archive holds every site, database, mailbox, DNS zone and setting of an accou
 - **Left out**: importing makes new ones, which you then set.
 - **In plain text**, for an archive that stays on the server.
 
-Archives are deleted after a week, or as the settings say. **Import an archive** takes in one that is on the server, such as one uploaded with the file manager, checks its manifest and every file, previews what each module makes again, and puts the data in place once you apply it. Domains can be renamed on the way, such as to import a copy of a site under a new name.
+Archives are deleted after a week, or as the settings say. **Import an archive** takes in one that is on the server, such as one uploaded into the account's files with the file manager, and previews what each module makes again from its manifest, which is read out of the archive without unpacking anything. Once you apply it, a job copies the archive where only Racksail reaches it, unpacks it no further than its manifest says, checks every file, and puts the data in place. An archive that unpacks to more than the server has to spare, or than the account's plan leaves of its disk space, is refused before anything is made, and one that turns out not to be what its manifest says, or changed after the preview, is stopped and what its import made is undone. Domains can be renamed on the way, such as to import a copy of a site under a new name.
 
 ## Restore tests
 
@@ -109,13 +112,13 @@ A backup is only as good as its restore. Once a month, at a quiet time of its ow
 
 ## Replication to a standby
 
-With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Find replications under **Backups → More → Replication to a standby**.
+With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Deleting a replication, or removing the backups module without keeping its data, deletes the snapshots it sent from and the copies the standby keeps. Find replications under **Backups → More → Replication to a standby**.
 
 ## Restore the whole server
 
 To bring a server back after reinstalling it, or onto new hardware, install Racksail, then open **Backups → More → Restore this server**. Say where the backups are, as the old server's destination had it, with its credentials and the backup key as you saved it. Nothing you give is kept. Choose a backup taken by a policy that backs up the server itself, and type the confirmation word.
 
-The panel's settings, people and secrets come back from the backup and take the place of the new panel's, which restarts as the old one. That panel then makes every account's resources again and puts their data back from the backups of the same run. What the new panel had is kept aside. Sign in again with the old server's people once it has.
+The panel's settings, people and secrets come back from the backup and take the place of the new panel's, which restarts as the old one, with its secrets' key sealed for the new machine. That panel then makes every account's resources again and puts their data back from the backups of the same run, then puts back the data that belongs to the server, and the further folders the policy took, from the backup of the server itself. What the new panel had is kept aside under `/var/lib/racksail/backups`. Sign in again with the old server's people once it has.
 
 ## Settings
 
