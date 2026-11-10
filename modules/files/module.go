@@ -36,11 +36,14 @@ type Module struct {
 	sessionsOnce sync.Once
 	// counts are the module's own metrics.
 	counts counters
+	// started is when this run of the panel began: a terminal the log
+	// has open from before then was cut off.
+	started time.Time
 }
 
 // New returns the module.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), terminals: newTerminals()}
+	return &Module{Base: modules.NewBase(manifest), terminals: newTerminals(), started: time.Now()}
 }
 
 func init() {
@@ -104,7 +107,8 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	}
 }
 
-// Start implements modules.Starter: it empties old trash and forgets old
+// Start implements modules.Starter: it closes in the terminal log what the
+// panel's last run left open, and empties old trash and forgets old
 // uploads and terminal log entries while the module is on.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.use(svc)
@@ -117,6 +121,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.stop, m.done = cancel, make(chan struct{})
 	go func(done chan struct{}) {
 		defer close(done)
+		m.closeInterrupted(bg)
 		m.housekeep(bg)
 	}(m.done)
 	return nil
@@ -177,7 +182,7 @@ func (m *Module) settingsOf(ctx context.Context) settings {
 	return s
 }
 
-// idleTimeout is how long a terminal nobody types in or reads stays open.
+// idleTimeout is how long a terminal nobody types in stays open.
 func (s settings) idleTimeout() time.Duration {
 	return time.Duration(s.TerminalIdleMinutes) * time.Minute
 }

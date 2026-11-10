@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -41,9 +42,9 @@ type TerminalSession struct {
 	From      string    `json:"from,omitempty" doc:"The address they opened it from"`
 	Started   time.Time `json:"started" doc:"When it opened"`
 	Ended     time.Time `json:"ended,omitzero" doc:"When it closed; empty while it is open"`
-	// Reason says why it closed: closed, idle, exited, suspended, stopped
-	// or error.
-	Reason string `json:"reason,omitempty" enum:"closed,idle,exited,suspended,stopped,error," doc:"Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, or an error"`
+	// Reason says why it closed: closed, idle, exited, suspended, stopped,
+	// interrupted or error.
+	Reason string `json:"reason,omitempty" enum:"closed,idle,exited,suspended,stopped,interrupted,error," doc:"Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error"`
 	In     int64  `json:"in" doc:"How many bytes were typed"`
 	Out    int64  `json:"out" doc:"How many bytes it showed"`
 	// Logged says what it showed was kept, as it is for root terminals.
@@ -81,6 +82,40 @@ type sessionStore interface {
 	// Prune forgets sessions that started before a time, and the oldest
 	// past maxSessions.
 	Prune(ctx context.Context, before time.Time) (int, error)
+	// Interrupt closes the sessions still open that started before a
+	// time, as ending at it, and returns them closed.
+	Interrupt(ctx context.Context, before time.Time) ([]TerminalSession, error)
+}
+
+// reasonInterrupted is why a session the panel's last run left open
+// closed.
+const reasonInterrupted = "interrupted"
+
+// closeInterrupted closes in the log the terminals the panel's last run
+// left open, as a restart for an update or a crash cuts them off: no
+// process has them now, and the log forgets a session after the days its
+// settings keep only once it is closed. They end when this run started,
+// which is as near as anything knows, and what follows terminals hears
+// they closed.
+func (m *Module) closeInterrupted(ctx context.Context) {
+	closed, err := m.sessionLog().Interrupt(ctx, m.started)
+	if err != nil {
+		m.log().Warn("closing the terminals the panel's last run left open", "error", err)
+		return
+	}
+	if len(closed) > 0 {
+		m.log().Info("closed the terminals the panel's last run left open", "terminals", len(closed))
+	}
+	for _, t := range closed {
+		scope := store.ServerScope()
+		if t.Kind == terminalAccount {
+			scope = store.AccountScope(t.Account)
+		}
+		m.publish(ctx, events.Event{
+			Type: EventTerminalClosed, Severity: events.SeverityInfo, Scope: scope,
+			Message: "A terminal " + t.ActorName + " opened closed when the panel restarted.",
+		}, TerminalEvent{Session: t.ID, Kind: t.Kind, Account: t.Account, Reason: t.Reason, Seconds: int64(t.Ended.Sub(t.Started).Seconds())})
+	}
 }
 
 // sessionLog returns where the module keeps its terminal log: the panel's
@@ -253,6 +288,40 @@ func (s *sqlSessions) Prune(ctx context.Context, before time.Time) (int, error) 
 	return n, err
 }
 
+func (s *sqlSessions) Interrupt(ctx context.Context, before time.Time) ([]TerminalSession, error) {
+	at := store.FormatTime(before)
+	ended, err := store.ParseTime(at)
+	if err != nil {
+		return nil, err
+	}
+	var closed []TerminalSession
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		closed = nil
+		rows, err := tx.QueryContext(ctx, `SELECT `+sessionColumns+` FROM files_terminal_sessions WHERE ended = '' AND started < ?`, at)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			t, err := scanSession(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			t.Ended, t.Reason = ended, reasonInterrupted
+			closed = append(closed, t)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE files_terminal_sessions SET ended = ?, reason = ? WHERE ended = '' AND started < ?`, at, reasonInterrupted, at)
+		return err
+	})
+	return closed, err
+}
+
 func joinOr(cond []string) string {
 	out := ""
 	for i, c := range cond {
@@ -360,6 +429,21 @@ func (s *memorySessions) Transcript(ctx context.Context, id string) ([]byte, err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.transcript[id]), nil
+}
+
+func (s *memorySessions) Interrupt(ctx context.Context, before time.Time) ([]TerminalSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var closed []TerminalSession
+	at := before.UTC().Truncate(time.Microsecond)
+	for id, t := range s.sessions {
+		if t.Ended.IsZero() && t.Started.Before(before) {
+			t.Ended, t.Reason = at, reasonInterrupted
+			s.sessions[id] = t
+			closed = append(closed, t)
+		}
+	}
+	return closed, nil
 }
 
 func (s *memorySessions) Prune(ctx context.Context, before time.Time) (int, error) {

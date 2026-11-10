@@ -1,8 +1,10 @@
 package shellhost
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -60,15 +62,7 @@ func Commands() []*cobra.Command {
 		Short: "Join an SSH sign-in to an account's shell host",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			io := JoinIO{
-				Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
-				Command: os.Getenv("SSH_ORIGINAL_COMMAND"), Term: os.Getenv("TERM"), Lang: os.Getenv("LANG"),
-			}
-			if term.IsTerminal(int(os.Stdin.Fd())) {
-				io.TTY = os.Stdin
-			}
-			code := Join(c.Context(), args[0], io)
-			if code != 0 {
+			if code := signIn(c.Context(), args[0], os.Getenv, os.Stdin, os.Stdout, os.Stderr); code != 0 {
 				os.Exit(code)
 			}
 			return nil
@@ -76,4 +70,22 @@ func Commands() []*cobra.Command {
 	}
 	cmd.AddCommand(host, join)
 	return []*cobra.Command{cmd}
+}
+
+// signIn is what the SSH server runs for a sign-in of an account's shell
+// login. The process is guarded before anything else, since it runs as the
+// account's user outside the sandbox from the moment it starts.
+func signIn(ctx context.Context, slug string, getenv func(string) string, stdin *os.File, stdout, stderr io.Writer) int {
+	if err := guardProcess(); err != nil {
+		fmt.Fprintln(stderr, "racksail: the sign-in can't be kept from the account's programs:", err)
+		return 1
+	}
+	s := JoinIO{
+		Stdin: stdin, Stdout: stdout, Stderr: stderr,
+		Command: getenv("SSH_ORIGINAL_COMMAND"), Term: getenv("TERM"), Lang: getenv("LANG"),
+	}
+	if term.IsTerminal(int(stdin.Fd())) {
+		s.TTY = stdin
+	}
+	return Join(ctx, slug, s)
 }

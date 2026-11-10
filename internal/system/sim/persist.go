@@ -412,6 +412,10 @@ func load(data []byte, opts Options) (*Machine, error) {
 			*mp = map[string]string{}
 		}
 	}
+	// Machines saved before they had Yama's ptrace scope get Debian's.
+	if _, ok := m.sysctl["kernel.yama.ptrace_scope"]; !ok {
+		m.sysctl["kernel.yama.ptrace_scope"] = "0"
+	}
 	if m.users == nil || m.groups == nil || m.packages == nil || m.procs == nil || m.subvols == nil {
 		return nil, errors.New("the saved machine is incomplete")
 	}

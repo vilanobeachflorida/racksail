@@ -231,8 +231,11 @@ func TestShellFlow(t *testing.T) {
 	if !strings.Contains(keys, "restrict,pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7") || strings.Contains(keys, "AIOkYMg5") {
 		t.Errorf("keys = %s", keys)
 	}
-	if conf := e.file(t, system.SSHConfigFile(login)); !strings.Contains(conf, "ForceCommand /usr/bin/racksail shell join "+e.slug) {
+	if conf := e.file(t, system.SSHConfigFile(login)); !strings.Contains(conf, "ForceCommand exec /usr/bin/racksail shell join "+e.slug) {
 		t.Errorf("settings = %s", conf)
+	}
+	if scope, err := e.Machine.Backend().Sysctl.Get(ctx, ptraceScope); err != nil || scope != "1" || e.file(t, ptraceFile) != string(ptraceContent) {
+		t.Errorf("with SSH sign-ins, the ptrace scope is %q (%v)", scope, err)
 	}
 	l, err := e.Machine.Backend().Logins.Lookup(ctx, login)
 	if err != nil || l.Shell != system.LoginShellSh || l.PasswordHash != "" {
@@ -315,7 +318,9 @@ func TestSuspendedAccountsAreLockedOut(t *testing.T) {
 
 // What an SFTP user is goes into the portable archive, and an FTP user of
 // another panel comes back as an SFTP user, with its password hash and,
-// while the plan allows, its keys.
+// while the plan allows, its keys. One kept to a folder the server can't
+// name, or to the trash, is left out rather than given all of the
+// account's files.
 func TestArchive(t *testing.T) {
 	e := newEnv(t)
 	u := e.sftpUser(t, SFTPUserSpec{Name: "designer", Directory: "uploads", SSHKeys: []SSHKey{{Name: "laptop", PublicKey: testKey}}}, "pw")
@@ -337,10 +342,16 @@ func TestArchive(t *testing.T) {
 		Items: []capabilities.ArchiveItem{{
 			Type: capabilities.ItemSFTPUser, Key: "sftp_user:ftp1", Title: "designer@example.com",
 			SFTPUser: &capabilities.SFTPUserItem{Username: "designer@example.com", Home: "public_html", SSHKeys: []string{otherKey}},
+		}, {
+			Type: capabilities.ItemSFTPUser, Key: "sftp_user:ftp2", Title: "odd@example.com",
+			SFTPUser: &capabilities.SFTPUserItem{Username: "odd@example.com", Home: `public_html\old`},
+		}, {
+			Type: capabilities.ItemSFTPUser, Key: "sftp_user:ftp3", Title: "binned@example.com",
+			SFTPUser: &capabilities.SFTPUserItem{Username: "binned@example.com", Home: ".trash/old"},
 		}},
 		Secrets: []capabilities.ArchiveSecret{{Item: "sftp_user:ftp1", Name: "passwordHash", Value: "{MD5-CRYPT}$1$abcdefgh$k8rJRbQUq5I1zKtxSa9ID."}},
 	})
-	if err != nil || len(plan.Changes) != 1 {
+	if err != nil || len(plan.Changes) != 1 || len(plan.Skipped) != 2 || plan.Skipped[0].Key != "sftp_user:ftp2" || plan.Skipped[1].Key != "sftp_user:ftp3" {
 		t.Fatalf("import = %+v, %v", plan, err)
 	}
 	var spec SFTPUserSpec

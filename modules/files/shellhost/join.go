@@ -43,14 +43,17 @@ type JoinIO struct {
 	TTY *os.File
 }
 
+// shellSocket is where an account's shell host listens.
+var shellSocket = system.ShellSocket
+
 // Join joins a sign-in to an account's shell host and returns how the
-// shell exited.
+// shell exited. The SSH server's command guards the process first.
 func Join(ctx context.Context, slug string, s JoinIO) int {
 	if !system.ValidAccountSlug(slug) {
 		fmt.Fprintf(s.Stderr, "racksail: %q isn't an account\n", slug)
 		return 1
 	}
-	return join(ctx, system.ShellSocket(slug), s)
+	return join(ctx, shellSocket(slug), s)
 }
 
 // join joins a sign-in to the shell host listening on the socket sock.

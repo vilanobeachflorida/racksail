@@ -262,7 +262,8 @@ var Write = agent.Register(agent.Def[WriteInput, Entry]{
 		if err != nil {
 			return Entry{}, err
 		}
-		if err := a.writableDir(ctx, parentOf(in.Path)); err != nil {
+		dir, err := a.folder(ctx, parentOf(in.Path))
+		if err != nil {
 			return Entry{}, err
 		}
 		mode := fs.FileMode(in.Mode)
@@ -276,7 +277,8 @@ var Write = agent.Register(agent.Def[WriteInput, Entry]{
 		case err == nil && !info.Mode.IsRegular():
 			return Entry{}, ErrNotFile.New("path", in.Path)
 		case err == nil:
-			if !a.may(info, accessWrite) {
+			// The new contents replace the file in one step.
+			if !a.may(info, accessWrite) || !a.mayUnlink(dir, info) {
 				return Entry{}, ErrFileDenied.New("action", "write", "path", in.Path)
 			}
 			if in.Expect != "" {
@@ -427,6 +429,11 @@ func (in MoveInput) Validate() error {
 		if p == "" {
 			return fmt.Errorf("the account's folder itself can't be moved or replaced")
 		}
+		// What is in the trash comes out with Restore, which knows where
+		// it was, and goes in with Trash, which remembers it.
+		if inTrash(p) {
+			return fmt.Errorf("nothing is moved into or out of the trash; trash it or restore it instead")
+		}
 	}
 	return nil
 }
@@ -455,15 +462,25 @@ var Move = agent.Register(agent.Def[MoveInput, Entry]{
 		if err != nil {
 			return Entry{}, err
 		}
-		if err := a.writableDir(ctx, parentOf(in.From)); err != nil {
+		from, err := a.folder(ctx, parentOf(in.From))
+		if err != nil {
 			return Entry{}, err
 		}
-		if err := a.writableDir(ctx, parentOf(in.To)); err != nil {
+		to, err := a.folder(ctx, parentOf(in.To))
+		if err != nil {
 			return Entry{}, err
+		}
+		// As the kernel has it, a folder that moves to another folder
+		// needs writing too, since its entry for its parent changes.
+		if !a.mayUnlink(from, info) || info.IsDir() && parentOf(in.From) != parentOf(in.To) && !a.may(info, accessWrite) {
+			return Entry{}, ErrFileDenied.New("action", "move", "path", in.From)
 		}
 		if there, err := a.files.Stat(ctx, a.abs(in.To)); err == nil {
 			if !in.Replace || there.IsDir() || info.IsDir() {
 				return Entry{}, ErrFileExists.New("path", in.To)
+			}
+			if !a.mayUnlink(to, there) {
+				return Entry{}, ErrFileDenied.New("action", "write", "path", in.To)
 			}
 		} else if !errors.Is(err, system.ErrNotFound) {
 			return Entry{}, fileErr(in.To, err)
@@ -496,6 +513,9 @@ func (in CopyInput) Validate() error {
 		}
 		if p == "" {
 			return fmt.Errorf("the account's folder itself can't be copied or replaced")
+		}
+		if inTrash(p) {
+			return fmt.Errorf("nothing is copied into or out of the trash; restore it first")
 		}
 	}
 	return nil
@@ -622,9 +642,10 @@ func (c *countingReader) Read(p []byte) (int, error) {
 
 // Remove deletes a file or folder of an account for good.
 var Remove = agent.Register(agent.Def[PathInput, agent.Result]{
-	Name:        "files.Remove",
-	Summary:     "Delete an account's file for good",
-	Description: "Deletes a file, or a folder with everything in it, without keeping it in the trash.",
+	Name:    "files.Remove",
+	Summary: "Delete an account's file for good",
+	Description: "Deletes a file, or a folder with everything in it, without keeping it in the trash, when the account's user could delete " +
+		"all of it itself.",
 	Effects: func(in PathInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "remove", Target: path.Join(system.AccountDir(in.Account), in.Path), Destructive: true}}
 	},
@@ -636,12 +657,17 @@ var Remove = agent.Register(agent.Def[PathInput, agent.Result]{
 		if err != nil {
 			return agent.Result{}, err
 		}
-		if _, err := a.files.Stat(ctx, a.abs(in.Path)); errors.Is(err, system.ErrNotFound) {
+		info, err := a.files.Stat(ctx, a.abs(in.Path))
+		if errors.Is(err, system.ErrNotFound) {
 			return agent.Unchanged(), nil
 		} else if err != nil {
 			return agent.Result{}, fileErr(in.Path, err)
 		}
-		if err := a.writableDir(ctx, parentOf(in.Path)); err != nil {
+		dir, err := a.folder(ctx, parentOf(in.Path))
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if err := a.removable(ctx, dir, in.Path, info); err != nil {
 			return agent.Result{}, err
 		}
 		effect := system.Effect{Type: system.EffectFile, Action: "remove", Target: a.abs(in.Path), Destructive: true}
@@ -703,7 +729,8 @@ var Trash = agent.Register(agent.Def[TrashInput, TrashItem]{
 	Name:    "files.Trash",
 	Summary: "Put an account's file in the trash",
 	Description: "Moves a file or folder into the trash at the top of the account's files, where it stays until it is restored or the trash is " +
-		"emptied, which happens on its own after the days the module's settings keep it.",
+		"emptied, which happens on its own after the days the module's settings keep it. Only what the account's user could delete itself " +
+		"goes in.",
 	Effects: func(in TrashInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "move", Target: path.Join(system.AccountDir(in.Account), trashDir), Detail: path.Join(system.AccountDir(in.Account), in.Path)}}
 	},
@@ -716,7 +743,12 @@ var Trash = agent.Register(agent.Def[TrashInput, TrashItem]{
 		if err != nil {
 			return TrashItem{}, err
 		}
-		if err := a.writableDir(ctx, parentOf(in.Path)); err != nil {
+		parent, err := a.folder(ctx, parentOf(in.Path))
+		if err != nil {
+			return TrashItem{}, err
+		}
+		// What goes in the trash is deleted for good once it is emptied.
+		if err := a.removable(ctx, parent, in.Path, info); err != nil {
 			return TrashItem{}, err
 		}
 		now := time.Now().UTC()
@@ -898,10 +930,15 @@ var Restore = agent.Register(agent.Def[RestoreInput, Entry]{
 		if err := a.writableDir(ctx, parentOf(to)); err != nil {
 			return Entry{}, err
 		}
+		dir := trashItemDir(in.Item)
+		if info, err := a.files.Stat(ctx, a.abs(path.Join(dir, "item"))); err != nil {
+			return Entry{}, ErrTrashItem.New()
+		} else if info.IsDir() && !a.may(info, accessWrite) {
+			return Entry{}, ErrFileDenied.New("action", "move", "path", it.Path)
+		}
 		if env.Check {
 			return Entry{Name: path.Base(to), Path: to, Type: it.Type}, nil
 		}
-		dir := trashItemDir(in.Item)
 		if err := a.files.Rename(ctx, a.abs(path.Join(dir, "item")), a.abs(to)); err != nil {
 			return Entry{}, fileErr(to, err)
 		}
@@ -939,6 +976,9 @@ type TrashEmptied struct {
 	agent.Result
 	Items int   `json:"items" doc:"How many items were deleted for good"`
 	Bytes int64 `json:"bytes" doc:"How many bytes they took, counting files directly in them"`
+	// Kept are items left in the trash, since they hold what the
+	// account's user may not delete.
+	Kept int `json:"kept,omitempty" doc:"How many items were left in the trash, since they hold what the account's user may not delete"`
 }
 
 // EmptyTrash deletes items of an account's trash for good.
@@ -959,12 +999,31 @@ var EmptyTrash = agent.Register(agent.Def[EmptyTrashInput, TrashEmptied]{
 			return TrashEmptied{}, err
 		}
 		var out TrashEmptied
+		var trash system.FileInfo
+		if len(items) > 0 {
+			if trash, err = a.folder(ctx, trashDir); err != nil {
+				return out, err
+			}
+		}
 		for _, it := range items {
 			if len(in.Items) > 0 && !slices.Contains(in.Items, it.ID) {
 				continue
 			}
 			if !in.Before.IsZero() && !it.DeletedAt.Before(in.Before) {
 				continue
+			}
+			// The trash can be reached over SFTP and the account's
+			// shell, so what is in it may not be what Trash put there.
+			dir := trashItemDir(it.ID)
+			info, err := a.files.Stat(ctx, a.abs(dir))
+			if err != nil {
+				return out, fileErr(dir, err)
+			}
+			if err := a.removable(ctx, trash, dir, info); ErrFileDenied.Is(err) {
+				out.Kept++
+				continue
+			} else if err != nil {
+				return out, err
 			}
 			out.Items++
 			out.Bytes += it.Size

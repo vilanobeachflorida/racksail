@@ -272,9 +272,16 @@ func (m *Module) registerUploads(a huma.API) {
 				return nil, err
 			}
 			return api.Keyed(ctx, "finishFilesUpload", in.KeyedParams, func() (*finishOutput, error) {
-				e, err := FinishUpload.Call(ctx, f.svc.Agent, FinishUploadInput{
-					accountInput: f.input(), Upload: u.ID, Pieces: u.pieces(), Size: u.Size, Path: u.Path, Replace: u.Replace,
-				}, agent.CallOptions{Check: in.DryRun})
+				var e Entry
+				st, err := uploadStatus(ctx, f, u)
+				if err == nil && !st.Complete {
+					err = ErrUpload.New("reason", fmt.Sprintf("the server has %d of its %d pieces", len(st.Received), st.Pieces))
+				}
+				if err == nil {
+					e, err = FinishUpload.Call(ctx, f.svc.Agent, FinishUploadInput{
+						accountInput: f.input(), Upload: u.ID, Pieces: u.pieces(), Size: u.Size, Path: u.Path, Replace: u.Replace,
+					}, agent.CallOptions{Check: in.DryRun})
+				}
 				if !in.DryRun {
 					m.audit(ctx, f, "files.file.write", "Uploaded "+u.Path, err)
 				}

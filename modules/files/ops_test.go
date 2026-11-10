@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -223,9 +225,31 @@ func TestTrash(t *testing.T) {
 	if _, err := Restore.Call(ctx, e.Agent, RestoreInput{accountInput: in, Item: b.ID, To: "docs/b (old).txt"}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Trash.Call(ctx, e.Agent, TrashInput{PathInput: e.at("docs")}, agent.CallOptions{}); err != nil {
+	docs, err := Trash.Call(ctx, e.Agent, TrashInput{PathInput: e.at("docs")}, agent.CallOptions{})
+	if err != nil {
 		t.Fatal(err)
 	}
+
+	// What is in the trash comes out with Restore alone, which knows where
+	// it was, and goes in with Trash alone, which remembers it.
+	e.put(t, "notes.txt", "notes")
+	inside := path.Join(trashDir, docs.ID, "item")
+	for _, c := range [][2]string{{inside, "docs"}, {inside + "/a.txt", "a.txt"}, {"notes.txt", trashDir + "/notes.txt"}, {"notes.txt", inside + "/notes.txt"}} {
+		if _, err := Move.Call(ctx, e.Agent, MoveInput{accountInput: in, From: c[0], To: c[1]}, agent.CallOptions{}); err == nil {
+			t.Errorf("moved %s to %s", c[0], c[1])
+		}
+		if _, err := Copy.Call(ctx, e.Agent, CopyInput{accountInput: in, From: c[0], To: c[1]}, agent.CallOptions{}); err == nil {
+			t.Errorf("copied %s to %s", c[0], c[1])
+		}
+		if err := (&accountFiles{m: e.mod}).Move(ctx, e.scope.ID, c[0], c[1]); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("another module moved %s to %s: %v", c[0], c[1], err)
+		}
+	}
+	root := system.AccountDir(e.slug)
+	if list, _ := ListTrash.Call(ctx, e.Agent, e.at(""), agent.CallOptions{}); len(list.Items) != 1 || !e.exists(root+"/"+inside+"/a.txt") || !e.exists(root+"/notes.txt") {
+		t.Errorf("after moves to and from it, the trash has %+v", list.Items)
+	}
+
 	emptied, err := EmptyTrash.Call(ctx, e.Agent, EmptyTrashInput{accountInput: in}, agent.CallOptions{})
 	if err != nil || emptied.Items != 1 {
 		t.Fatalf("empty = %+v, %v", emptied, err)

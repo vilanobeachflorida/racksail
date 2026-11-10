@@ -272,6 +272,19 @@ const sessions: TerminalSession[] = [
     in: 1,
     out: 2,
   },
+  {
+    id: "term_3",
+    kind: "account",
+    account: accountID,
+    slug: "blog",
+    actor: "user_ada",
+    actorName: "Ada",
+    started: "2026-10-25T08:00:00Z",
+    ended: "2026-10-25T08:30:00Z",
+    reason: "interrupted",
+    in: 4,
+    out: 80,
+  },
 ];
 
 type Route = (request: Request) => Response | Promise<Response>;
@@ -449,6 +462,22 @@ describe("the file manager", () => {
     expect(screen.getByText(/1 item in the trash, 2 KiB in all/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Put back" }));
     await waitFor(() => expect(sent.some((s) => s.path === restoreAt)).toBe(true));
+  });
+
+  it("empties the trash after asking, and says what stays in it", async () => {
+    const user = userEvent.setup();
+    const { sent } = show("/files?view=trash", {
+      [`DELETE ${base}/trash`]: () => json({ items: 0, bytes: 0, kept: 1 }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Empty the trash" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Empty the trash" }));
+    expect(
+      await screen.findByText(
+        "One item stays in the trash: it holds what the account's user may not delete.",
+      ),
+    ).toBeInTheDocument();
+    expect(sent.some((s) => s.method === "DELETE" && s.path === `${base}/trash`)).toBe(true);
   });
 
   it("searches what files hold", async () => {
@@ -889,6 +918,7 @@ describe("the terminal log", () => {
     expect(screen.getByText("2 minutes 5 seconds")).toBeInTheDocument();
     expect(screen.getByText("Idle for too long")).toBeInTheDocument();
     expect(screen.getByText("Still open")).toBeInTheDocument();
+    expect(screen.getByText("Cut off when the panel restarted")).toBeInTheDocument();
   });
 
   it("plays back what a root terminal showed", async () => {

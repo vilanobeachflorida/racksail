@@ -632,13 +632,16 @@ func (m *Module) registerChanges(a huma.API) {
 				return nil, i18n.Invalid(i18n.Field("body.path", ErrBadPath, "path", in.Body.Path))
 			}
 			return api.Keyed(ctx, "createFilesFolder", in.KeyedParams, func() (*entryOutput, error) {
-				if _, err := MakeDir.Call(ctx, f.svc.Agent, MakeDirInput{PathInput: f.path(p), Parents: true}, agent.CallOptions{Check: in.DryRun}); err != nil {
+				_, err := MakeDir.Call(ctx, f.svc.Agent, MakeDirInput{PathInput: f.path(p), Parents: true}, agent.CallOptions{Check: in.DryRun})
+				if !in.DryRun {
+					m.audit(ctx, f, "files.file.write", "Made the folder "+p, err)
+				}
+				if err != nil {
 					return nil, err
 				}
 				if in.DryRun {
 					return &entryOutput{Body: Entry{Name: path.Base(p), Path: p, Type: "folder"}}, nil
 				}
-				m.audit(ctx, f, "files.file.write", "Made the folder "+p, nil)
 				out, err := Stat.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
 				if err != nil {
 					return nil, err
@@ -1051,6 +1054,8 @@ func restoredSummary(e Entry, item, to string, err error) string {
 // good: by how many items went, or, when that failed, by what was asked.
 func emptiedSummary(res TrashEmptied, items []string, err error) string {
 	switch {
+	case err == nil && res.Kept > 0:
+		return fmt.Sprintf("Deleted %d items of the trash for good, leaving %d that hold what the account's user may not delete", res.Items, res.Kept)
 	case err == nil:
 		return fmt.Sprintf("Deleted %d items of the trash for good", res.Items)
 	case len(items) == 1:
@@ -1064,6 +1069,9 @@ func emptiedSummary(res TrashEmptied, items []string, err error) string {
 // empty deletes items of an account's trash for good.
 func (m *Module) empty(ctx context.Context, f fileOp, items []string, dryRun bool) (*emptiedOutput, error) {
 	res, err := EmptyTrash.Call(ctx, f.svc.Agent, EmptyTrashInput{accountInput: f.input(), Items: items}, agent.CallOptions{Check: dryRun})
+	if err == nil && len(items) == 1 && res.Kept > 0 {
+		err = ErrTrashKept.New()
+	}
 	if !dryRun {
 		m.audit(ctx, f, "files.file.write", emptiedSummary(res, items, err), err)
 	}

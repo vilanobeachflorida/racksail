@@ -541,6 +541,48 @@ func (a accountFS) versionIn(ctx context.Context, env *agent.Env, roots []string
 	return Version{ID: snap, Taken: taken.UTC(), Size: info.Size, ModTime: info.ModTime.UTC()}, true
 }
 
+// sizedReader passes on exactly the bytes it is told and fails when what
+// it reads holds fewer or more, so that a file written from it is dropped
+// rather than put in place.
+type sizedReader struct {
+	r    io.Reader
+	left int64
+}
+
+func (s *sizedReader) Read(p []byte) (int, error) {
+	if s.left == 0 {
+		// The end, as long as nothing follows.
+		var b [1]byte
+		for {
+			n, err := s.r.Read(b[:])
+			switch {
+			case n > 0:
+				return 0, errPiecesChanged()
+			case errors.Is(err, io.EOF):
+				return 0, io.EOF
+			case err != nil:
+				return 0, err
+			}
+		}
+	}
+	if int64(len(p)) > s.left {
+		p = p[:s.left]
+	}
+	n, err := s.r.Read(p)
+	s.left -= int64(n)
+	if errors.Is(err, io.EOF) {
+		if s.left > 0 {
+			return n, errPiecesChanged()
+		}
+		err = nil
+	}
+	return n, err
+}
+
+func errPiecesChanged() error {
+	return ErrUpload.New("reason", "its pieces changed while they were put together")
+}
+
 // UploadsDir holds uploads' pieces until they are put together.
 const UploadsDir = "/srv/racksail/files/uploads"
 
@@ -592,8 +634,8 @@ func (in FinishUploadInput) Validate() error {
 var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
 	Name:    "files.FinishUpload",
 	Summary: "Put an uploaded file in an account's files",
-	Description: "Puts the pieces of an upload together, in order, into a file of an account as its user, checks its size, and removes " +
-		"the pieces.",
+	Description: "Puts the pieces of an upload together, in order, into a file of an account as its user, and removes the pieces. " +
+		"Nothing is written unless the pieces hold the whole file, so a file it replaces stays as it was when they don't.",
 	Effects: func(in FinishUploadInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: path.Join(system.AccountDir(in.Account), in.Path), DiskBytes: in.Size}}
 	},
@@ -602,7 +644,8 @@ var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
 		if err != nil {
 			return Entry{}, err
 		}
-		if err := a.writableDir(ctx, parentOf(in.Path)); err != nil {
+		dir, err := a.folder(ctx, parentOf(in.Path))
+		if err != nil {
 			return Entry{}, err
 		}
 		mode := fs.FileMode(0o644)
@@ -613,7 +656,7 @@ var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
 			if !in.Replace || !there.Mode.IsRegular() {
 				return Entry{}, ErrFileExists.New("path", in.Path)
 			}
-			if !a.may(there, accessWrite) {
+			if !a.may(there, accessWrite) || !a.mayUnlink(dir, there) {
 				return Entry{}, ErrFileDenied.New("action", "write", "path", in.Path)
 			}
 			mode = there.Mode.Perm()
@@ -621,10 +664,16 @@ var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
 			return Entry{}, fileErr(in.Path, err)
 		}
 		pieces := env.System.Files.Beneath(UploadsDir)
+		var held int64
 		for i := range in.Pieces {
-			if _, err := pieces.Stat(ctx, UploadPiece(in.Upload, i)); err != nil {
+			info, err := pieces.Stat(ctx, UploadPiece(in.Upload, i))
+			if err != nil || !info.Mode.IsRegular() {
 				return Entry{}, ErrUpload.New("reason", fmt.Sprintf("piece %d of %d isn't there", i+1, in.Pieces))
 			}
+			held += info.Size
+		}
+		if held != in.Size {
+			return Entry{}, ErrUpload.New("reason", fmt.Sprintf("its pieces hold %d bytes, not %d", held, in.Size))
 		}
 		if env.Check {
 			return Entry{Name: path.Base(in.Path), Path: in.Path, Type: "file", Size: in.Size}, nil
@@ -634,7 +683,7 @@ var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
 			for i := range in.Pieces {
 				f, err := pieces.Open(ctx, UploadPiece(in.Upload, i))
 				if err != nil {
-					pw.CloseWithError(err)
+					pw.CloseWithError(ErrUpload.New("reason", fmt.Sprintf("piece %d of %d can't be read", i+1, in.Pieces)))
 					return
 				}
 				_, err = io.Copy(pw, f)
@@ -646,13 +695,11 @@ var FinishUpload = agent.Register(agent.Def[FinishUploadInput, Entry]{
 			}
 			pw.Close()
 		}()
-		counted := &countingReader{r: io.LimitReader(pr, in.Size+1)}
-		err = a.files.WriteFrom(ctx, a.abs(in.Path), counted, mode, a.owner())
+		// The file is written beside where it goes and put in place once
+		// whole, so should a piece change in the meantime, the reader's
+		// error drops it and a file it would replace stays.
+		err = a.files.WriteFrom(ctx, a.abs(in.Path), &sizedReader{r: pr, left: in.Size}, mode, a.owner())
 		pr.CloseWithError(io.ErrClosedPipe)
-		if err == nil && counted.n != in.Size {
-			_ = a.files.Remove(ctx, a.abs(in.Path))
-			err = ErrUpload.New("reason", fmt.Sprintf("its pieces hold %d bytes, not %d", counted.n, in.Size))
-		}
 		if err != nil {
 			return Entry{}, fileErr(in.Path, err)
 		}

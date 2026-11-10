@@ -188,10 +188,10 @@ export function FileBrowser({
     setSelected(new Set());
     await refresh(account.id);
   };
-  const run = async (work: () => Promise<unknown>, message: string) => {
+  const run = async <T,>(work: () => Promise<T>, message: string | ((result: T) => string)) => {
     try {
-      await work();
-      await done(message);
+      const result = await work();
+      await done(typeof message === "function" ? message(result) : message);
     } catch (error) {
       failed(error);
     }
@@ -473,7 +473,10 @@ export function FileBrowser({
           onEmpty={() =>
             void run(
               () => emptyTrash(api, account.id),
-              intl.formatMessage(m("files.trash.emptied")),
+              (emptied) =>
+                emptied.kept
+                  ? intl.formatMessage(m("files.trash.kept"), { count: emptied.kept })
+                  : intl.formatMessage(m("files.trash.emptied")),
             )
           }
         />

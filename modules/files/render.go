@@ -105,7 +105,10 @@ func renderLoginSettings(s loginSettings) ([]byte, error) {
 		line("ForceCommand", cmd)
 		line("PermitTTY", "no")
 	} else {
-		line("ForceCommand", racksailBinary+" shell join "+s.Account)
+		// The SSH server runs this with the login's shell, which exec
+		// replaces, so nothing of the account's user but the guarded
+		// join process waits outside the sandbox.
+		line("ForceCommand", "exec "+racksailBinary+" shell join "+s.Account)
 		line("PermitTTY", "yes")
 	}
 	line("DisableForwarding", "yes")

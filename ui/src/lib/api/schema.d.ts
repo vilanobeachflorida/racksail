@@ -16065,10 +16065,10 @@ export interface components {
              */
             out: number;
             /**
-             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, or an error
+             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error
              * @enum {string}
              */
-            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "error" | "";
+            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "";
             /** @description The account's short name */
             slug?: string;
             /**
@@ -16116,6 +16116,11 @@ export interface components {
              * @description How many items were deleted for good
              */
             items: number;
+            /**
+             * Format: int64
+             * @description How many items were left in the trash, since they hold what the account's user may not delete
+             */
+            kept?: number;
         };
         FilesTrashInputBody: {
             /** @description What to delete, within the account's files */

@@ -368,6 +368,50 @@ func TestTrashAuditSummaries(t *testing.T) {
 	if r := audited(t); r.Summary != "Deleted 1 items of the trash for good" {
 		t.Errorf("emptying the trash is audited as %q", r.Summary)
 	}
+
+	// An item holding what the account's user may not delete stays, and
+	// deleting it alone for good is refused.
+	e.mkdir(t, "box")
+	if code := call(t, http.MethodPost, base+"/trash", map[string]any{"paths": []string{"box"}}, &trashed); code != http.StatusOK {
+		t.Fatalf("trash = %d", code)
+	}
+	item = trashed.Items[0].ID
+	sealed := path.Join(system.AccountDir(e.slug), ".trash", item, "item", "sealed")
+	if err := e.Machine.Backend().Files.Mkdir(ctx, sealed, 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Machine.Backend().Files.WriteFile(ctx, sealed+"/root.txt", []byte("root's"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if code := call(t, http.MethodDelete, base+"/trash/"+item, nil, nil); code != http.StatusForbidden {
+		t.Errorf("deleting an item the user can't delete = %d", code)
+	}
+	if r := audited(t); r.Outcome != events.OutcomeFailed || r.Summary != "Deleted the trash's item "+item+" for good" {
+		t.Errorf("a refused deletion is audited as %q, %s", r.Summary, r.Outcome)
+	}
+	if code := call(t, http.MethodDelete, base+"/trash", nil, &emptied); code != http.StatusOK || emptied.Items != 0 || emptied.Kept != 1 {
+		t.Fatalf("empty = %d %+v", code, emptied)
+	}
+	if r := audited(t); r.Summary != "Deleted 0 items of the trash for good, leaving 1 that hold what the account's user may not delete" {
+		t.Errorf("emptying the trash, leaving an item, is audited as %q", r.Summary)
+	}
+	if !e.exists(sealed + "/root.txt") {
+		t.Error("what the user can't delete was deleted")
+	}
+}
+
+// A folder that can't be made is audited as tried.
+func TestFailedFolderIsAudited(t *testing.T) {
+	e := newEnv(t)
+	e.put(t, "taken", "a file")
+	base := e.apiServer(t, e.owner()).URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+	if code := call(t, http.MethodPost, base+"/folders", map[string]any{"path": "taken/inner"}, nil); code < 400 {
+		t.Fatalf("making a folder in a file = %d", code)
+	}
+	recs, _, err := e.Events.QueryAudit(ctx, events.Query{Subject: e.scope.ID, Types: []string{"files.file.write"}, Limit: 1})
+	if err != nil || len(recs) != 1 || recs[0].Outcome != events.OutcomeFailed || recs[0].Summary != "Made the folder taken/inner" {
+		t.Errorf("audit = %+v, %v", recs, err)
+	}
 }
 
 // What the audit log says of a deletion for good that failed.

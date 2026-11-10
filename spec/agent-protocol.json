@@ -4899,6 +4899,11 @@
             "description": "How many items were deleted for good",
             "format": "int64",
             "type": "integer"
+          },
+          "kept": {
+            "description": "How many items were left in the trash, since they hold what the account's user may not delete",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -35815,7 +35820,7 @@
     },
     "/v1/ops/files.EnsureLogin": {
       "post": {
-        "description": "Makes a login share the user and group IDs of its account's user, with its password and keys, and the SSH server's settings for it: an SFTP login kept to its folder, mounted in a jail of its own, or the account's shell login, whose sign-ins join the account's sandbox. The SSH server checks its settings before it reloads them.",
+        "description": "Makes a login share the user and group IDs of its account's user, with its password and keys, and the SSH server's settings for it: an SFTP login kept to its folder, mounted in a jail of its own, or the account's shell login, whose sign-ins join the account's sandbox. The SSH server checks its settings before it reloads them. Before a shell login, Yama's ptrace scope goes up to 1, now and at boot, so the account's programs can't reach into its sign-ins; a kernel without Yama gets no shell login.",
         "operationId": "files.EnsureLogin",
         "parameters": [
           {
@@ -35928,7 +35933,7 @@
     },
     "/v1/ops/files.FinishUpload": {
       "post": {
-        "description": "Puts the pieces of an upload together, in order, into a file of an account as its user, checks its size, and removes the pieces.",
+        "description": "Puts the pieces of an upload together, in order, into a file of an account as its user, and removes the pieces. Nothing is written unless the pieces hold the whole file, so a file it replaces stays as it was when they don't.",
         "operationId": "files.FinishUpload",
         "parameters": [
           {
@@ -36718,7 +36723,7 @@
     },
     "/v1/ops/files.Remove": {
       "post": {
-        "description": "Deletes a file, or a folder with everything in it, without keeping it in the trash.",
+        "description": "Deletes a file, or a folder with everything in it, without keeping it in the trash, when the account's user could delete all of it itself.",
         "operationId": "files.Remove",
         "parameters": [
           {
@@ -37282,7 +37287,7 @@
     },
     "/v1/ops/files.Trash": {
       "post": {
-        "description": "Moves a file or folder into the trash at the top of the account's files, where it stays until it is restored or the trash is emptied, which happens on its own after the days the module's settings keep it.",
+        "description": "Moves a file or folder into the trash at the top of the account's files, where it stays until it is restored or the trash is emptied, which happens on its own after the days the module's settings keep it. Only what the account's user could delete itself goes in.",
         "operationId": "files.Trash",
         "parameters": [
           {

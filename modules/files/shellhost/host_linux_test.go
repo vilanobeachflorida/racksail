@@ -3,11 +3,21 @@
 package shellhost
 
 import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -87,4 +97,107 @@ func TestTerminalSessions(t *testing.T) {
 	if code, exited := client.ExitCode(); !exited || code != 4 {
 		t.Errorf("exit = %d, %v", code, exited)
 	}
+}
+
+// The command the SSH server runs for a sign-in makes itself non-dumpable
+// before it joins the host: it runs as the account's user outside the
+// sandbox, and the account's programs, as the same user, mustn't be able
+// to write its memory and run code there. The sign-in runs in a process of
+// its own, as the SSH server starts it, and the host checks it from outside
+// while it waits.
+func TestSignInIsNotDumpable(t *testing.T) {
+	sock := filepath.Join(shortDir(t), "acme.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	checked := make(chan error, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			checked <- err
+			return
+		}
+		defer conn.Close()
+		checked <- checkPeerGuarded(conn.(*net.UnixConn))
+		if _, err := system.ReadShellHello(bufio.NewReader(conn)); err == nil {
+			_ = system.WriteShellFrame(conn, system.ShellFrameExit, system.ShellExitCode(0))
+		}
+	}()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSignInProcess$", "-test.v")
+	cmd.Env = append(os.Environ(), signInSocketEnv+"="+sock)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the sign-in: %v\n%s", err, out)
+	}
+	select {
+	case err := <-checked:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the sign-in never reached the host")
+	}
+	if !strings.Contains(string(out), "guarded=true code=0") {
+		t.Errorf("the sign-in reported %s", out)
+	}
+}
+
+// signInSocketEnv tells TestSignInProcess where the test's host listens.
+const signInSocketEnv = "RACKSAIL_TEST_SHELL_SOCKET"
+
+// TestSignInProcess is the sign-in TestSignInIsNotDumpable starts.
+func TestSignInProcess(t *testing.T) {
+	sock := os.Getenv(signInSocketEnv)
+	if sock == "" {
+		t.Skip("started by TestSignInIsNotDumpable")
+	}
+	shellSocket = func(string) string { return sock }
+	env := map[string]string{"SSH_ORIGINAL_COMMAND": "true"}
+	devNull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+	code := signIn(context.Background(), "acme", func(k string) string { return env[k] }, devNull, io.Discard, os.Stderr)
+	ok, err := guarded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("guarded=%v code=%d\n", ok, code)
+}
+
+// checkPeerGuarded checks, from outside, that the process at the other
+// end of a connection can't be got at by another process of its user:
+// /proc/<pid>/mem doesn't open for writing. Root may open it anyway, so
+// the check only means something for a user who isn't.
+func checkPeerGuarded(conn *net.UnixConn) error {
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var cred *unix.Ucred
+	var credErr error
+	if err := raw.Control(func(fd uintptr) {
+		cred, credErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil {
+		return err
+	}
+	if credErr != nil {
+		return credErr
+	}
+	if os.Geteuid() == 0 {
+		return nil
+	}
+	mem := fmt.Sprintf("/proc/%d/mem", cred.Pid)
+	f, err := os.OpenFile(mem, os.O_RDWR, 0)
+	if err == nil {
+		f.Close()
+		return fmt.Errorf("%s opened for writing: the sign-in is dumpable", mem)
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("opening %s: %v", mem, err)
+	}
+	return nil
 }

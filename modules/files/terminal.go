@@ -78,10 +78,17 @@ type terminals struct {
 	mu      sync.Mutex
 	tickets map[string]ticket
 	open    map[string]*liveTerminal
+	// now is the clock open terminals keep time by, and idleCheck how
+	// often they look whether someone still types in them.
+	now       func() time.Time
+	idleCheck time.Duration
 }
 
+// idleCheckEvery is how often an open terminal looks whether it is idle.
+const idleCheckEvery = 15 * time.Second
+
 func newTerminals() *terminals {
-	return &terminals{tickets: map[string]ticket{}, open: map[string]*liveTerminal{}}
+	return &terminals{tickets: map[string]ticket{}, open: map[string]*liveTerminal{}, now: time.Now, idleCheck: idleCheckEvery}
 }
 
 // issue keeps a ticket and returns its secret.
@@ -474,10 +481,10 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	defer con.Close()
 
 	settings := m.settingsOf(ctx)
-	now := time.Now().UTC()
+	clock := m.terminals.now
 	session := TerminalSession{
 		ID: randomHex(16), Kind: tk.kind, Account: tk.account, Slug: tk.slug, Actor: actor.String(), ActorName: actorName(actor),
-		From: actor.IP, Started: now, Logged: tk.kind == terminalRoot,
+		From: actor.IP, Started: clock().UTC(), Logged: tk.kind == terminalRoot,
 	}
 	log := m.sessionLog()
 	if err := log.Start(ctx, session); err != nil {
@@ -487,7 +494,8 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	m.counts.opened(tk.kind)
 
 	var mu sync.Mutex
-	last := time.Now()
+	// typed is when someone last typed in the terminal.
+	typed := clock()
 	var in, out int64
 	reason, message := "closed", ""
 	end := func(why, msg string) {
@@ -502,10 +510,12 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	m.terminals.add(&liveTerminal{id: session.ID, kind: tk.kind, account: tk.account, stop: end})
 	defer m.terminals.remove(session.ID)
 
-	// Close the terminal once nobody types in it or reads from it for the
-	// idle time.
+	// Close the terminal once nobody has typed in it for the idle time.
+	// What it shows doesn't count, nor does resizing it: a program that
+	// keeps drawing, as top or tail -f do, would keep a terminal someone
+	// walked away from open for ever.
 	go func() {
-		ticker := time.NewTicker(15 * time.Second)
+		ticker := time.NewTicker(m.terminals.idleCheck)
 		defer ticker.Stop()
 		for {
 			select {
@@ -513,7 +523,7 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 				return
 			case <-ticker.C:
 				mu.Lock()
-				idle := time.Since(last) > settings.idleTimeout()
+				idle := clock().Sub(typed) >= settings.idleTimeout()
 				mu.Unlock()
 				if idle {
 					end("idle", fmt.Sprintf("The terminal was idle for %d minutes.", settings.TerminalIdleMinutes))
@@ -543,7 +553,6 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 			n, err := con.Read(buf)
 			if n > 0 {
 				mu.Lock()
-				last = time.Now()
 				out += int64(n)
 				mu.Unlock()
 				if session.Logged {
@@ -556,16 +565,29 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 					return
 				}
 			}
+			// A shell that ends by itself says why; one closed for a reason
+			// of the panel's, such as the idle time, keeps that reason.
 			if err != nil {
-				if errors.Is(err, io.EOF) {
+				switch {
+				case ctx.Err() != nil:
+				case errors.Is(err, io.EOF):
 					end("exited", "The shell ended.")
-				} else if ctx.Err() == nil {
+				default:
 					end("error", i18n.From(err).Message)
 				}
 				return
 			}
 		}
 	}()
+	// typing counts what was typed, which alone keeps the terminal open.
+	typing := func(n int) {
+		mu.Lock()
+		if n > 0 {
+			typed = clock()
+		}
+		in += int64(n)
+		mu.Unlock()
+	}
 	go func() {
 		for {
 			typ, data, err := ws.ReadMessage()
@@ -573,13 +595,8 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 				end("closed", "")
 				return
 			}
-			mu.Lock()
-			last = time.Now()
-			mu.Unlock()
 			if typ == websocket.BinaryMessage {
-				mu.Lock()
-				in += int64(len(data))
-				mu.Unlock()
+				typing(len(data))
 				if _, err := con.Write(data); err != nil {
 					return
 				}
@@ -591,9 +608,7 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 			}
 			switch msg.Type {
 			case "input":
-				mu.Lock()
-				in += int64(len(msg.Data))
-				mu.Unlock()
+				typing(len(msg.Data))
 				if _, err := con.Write([]byte(msg.Data)); err != nil {
 					return
 				}
@@ -613,7 +628,7 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	if msg != "" {
 		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, closeReason(msg)), time.Now().Add(time.Second))
 	}
-	ended := time.Now().UTC()
+	ended := clock().UTC()
 	if err := log.End(context.WithoutCancel(ctx), session.ID, ended, why, bytesIn, bytesOut); err != nil {
 		m.log().Warn("logging a terminal", "error", err)
 	}

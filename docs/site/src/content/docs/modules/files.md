@@ -5,13 +5,13 @@ description: "The file manager and editor, SFTP users, SSH access, SSH keys and 
 
 The Files and terminal module works with an account's files in the browser, gives people SFTP access to one folder of them, and opens a shell in the account's sandbox, in the panel's terminal and over SSH. Find it under **Files** in the panel, on an account's screen, which gets **Files**, **SSH keys** and **Terminal log** tabs, and on a site's, whose **Files** tab opens in the site's folder.
 
-Everything the module does to an account's files, it does as the account's own user. What that user may not read, the file manager doesn't open or download, nor anything in a folder that user may not open, and what it may not change, the file manager doesn't change, even for an admin. Paths stay inside the account's folder: the file manager refuses names with `..` and doesn't follow links, so nothing leads it out of the account's files.
+Everything the module does to an account's files, it does as the account's own user. What that user may not read, the file manager doesn't open or download, nor anything in a folder that user may not open, and what it may not change, the file manager doesn't change, even for an admin. It deletes and moves only what that user could too: not a folder the user can't empty, whoever owns what is in it, nor what another user owns in a folder with the sticky bit, such as a shared `tmp` folder. Paths stay inside the account's folder: the file manager refuses names with `..` and doesn't follow links, so nothing leads it out of the account's files.
 
 ## The file manager
 
 **Files** opens the account's folder: its folders and files, with their size, when they last changed and their permissions. Choose the account at the top when you have more than one. Click a folder to open it, and a part of the path above the list to go back up.
 
-- **Upload** sends files from your computer in pieces of 8 MiB, so large files go through a slow or unsteady connection; a piece that fails is sent again. A file up to 64 GiB can be uploaded, an upload doesn't replace a file of the same name, and pieces of an upload nobody finished are removed after a day.
+- **Upload** sends files from your computer in pieces of 8 MiB, so large files go through a slow or unsteady connection; a piece that fails is sent again. A file up to 64 GiB can be uploaded, an upload doesn't replace a file of the same name, and the file is put in place only once every piece has arrived whole. Pieces of an upload nobody finished are removed after a day.
 - **Download** a file from its menu. **Preview** shows images, video and audio beside the list, and opens a PDF in a new tab.
 - **New folder** and **New file** make them where you are.
 - **Rename**, **Move** and **Copy** a file or a folder from its menu, or several at once: choose them with their boxes, then use the bar above the list. Moving and copying never replace what is already there.
@@ -35,6 +35,8 @@ The editor saves only over the version you opened. When someone or something els
 ### The trash
 
 Deleting in the file manager moves things to the account's trash, a `.trash` folder of the account's own that the file manager doesn't list. **Trash** shows what it holds, when it was deleted and by whom. **Put back** restores an item where it was, and refuses when something else is there now. **Delete for good** and **Empty the trash** can't be taken back. The trash empties itself of what has been in it longer than the module's settings say, 30 days unless you change it.
+
+Since what is in the trash is deleted for good in the end, only what the account's user could delete goes in it. The trash is a folder of the account's, which SFTP and the shell reach too, so emptying it leaves an item that holds what the user may not delete, such as a folder another user owns, and says so.
 
 What is in the trash counts toward the account's disk space.
 
@@ -69,7 +71,7 @@ SFTP clients and `scp` work with the shell's sign-in too, and run in the same sa
 
 **Files → Terminal** opens the account's shell in the browser. It opens in the account's folder, or in the folder the file manager was in for **Terminal here**. Opening a terminal takes the permission to open terminals of the account, and an account without shell access offers to turn it on.
 
-A terminal nobody types in for 15 minutes closes; the settings change how long. Each terminal is recorded in the **terminal log**, with who opened it, from which address, when and for how long, and why it closed.
+A terminal nobody types in for 15 minutes closes, even while a program in it keeps showing something, such as `top` or `tail -f`; the settings change how long. Each terminal is recorded in the **terminal log**, with who opened it, from which address, when and for how long, and why it closed. Terminals that were open when the panel restarted, such as for an update, show as cut off by the restart.
 
 ### The root terminal
 
@@ -115,6 +117,7 @@ SFTP users and shell access are resources of the kinds `files.sftp_user` and `fi
 - Each SFTP user and each shell with SSH is a user of the server that shares the account's user and group IDs, so what it writes is the account's, and that has no shell of its own and no systemd user manager. Its settings are a `Match User` block in `/etc/ssh/sshd_config.d/racksail-<login>.conf`, and its keys are in `/etc/ssh/racksail-keys/<login>`; Racksail checks the SSH server's settings with `sshd -t` before it reloads it, and leaves the old ones in place when they don't pass.
 - An SFTP user is kept to `/run/racksail-sftp/<login>`, where its folder is mounted without devices, set-user-ID programs or executables, and read-only for a read-only user.
 - An account's shell is the `racksail-shell-<account>.socket` unit, in the account's slice. The panel's terminals and SSH sessions both join it, so they run with the same sandbox.
+- An SSH sign-in to an account's shell runs `racksail shell join` as the account's user, outside the sandbox, until it reaches the shell. So that the account's programs can't reach into it, it keeps itself from being traced, and before an account's shell takes SSH sign-ins, Racksail raises the kernel's `kernel.yama.ptrace_scope` to 1 when it is lower, now and at boot with `/etc/sysctl.d/05-racksail-ptrace.conf`: a program may then trace only the programs it started. A stricter scope is left as it is. A file in `/etc/sysctl.d` that sorts later and sets it lower wins at boot, until Racksail sets up a shell login again. A server whose kernel has no Yama can't take SSH sign-ins to accounts' shells.
 - One system hook point lets add-ons change a login's SSH settings: `system.sshd.config`, with `maxSessions`, `maxAuthTries`, `clientAliveInterval`, `clientAliveCountMax`, `unusedConnectionTimeout` and `logLevel`. Patches can't change a login's name, account or kind, or make a read-only user writable.
 - The module publishes `files.terminal.opened`, `files.terminal.closed` and the events of its kinds and their actions, which webhooks and automations can follow.
 - Health checks say when the SSH server isn't running or won't take its settings while accounts have logins, and when an SFTP user or a shell failed to be set up. Each account's shell and the SSH server are monitored too.

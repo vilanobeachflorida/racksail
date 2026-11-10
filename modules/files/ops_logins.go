@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -81,14 +84,19 @@ var EnsureLogin = agent.Register(agent.Def[LoginInput, agent.Result]{
 	Summary: "Set up a login of an account",
 	Description: "Makes a login share the user and group IDs of its account's user, with its password and keys, and the SSH server's " +
 		"settings for it: an SFTP login kept to its folder, mounted in a jail of its own, or the account's shell login, whose sign-ins join " +
-		"the account's sandbox. The SSH server checks its settings before it reloads them.",
+		"the account's sandbox. The SSH server checks its settings before it reloads them. Before a shell login, Yama's ptrace scope goes up " +
+		"to 1, now and at boot, so the account's programs can't reach into its sign-ins; a kernel without Yama gets no shell login.",
 	Sensitive: true,
 	Effects: func(in LoginInput) []system.Effect {
-		return []system.Effect{
-			{Type: system.EffectUser, Action: "ensure", Target: in.Login},
-			{Type: system.EffectFile, Action: "write", Target: system.SSHConfigFile(in.Login)},
-			{Type: system.EffectService, Action: "reload", Target: sshUnit},
+		var out []system.Effect
+		if in.Kind == LoginShell {
+			out = append(out, system.Effect{Type: system.EffectKernel, Action: "set", Target: ptraceScope, Detail: "1"})
 		}
+		return append(out,
+			system.Effect{Type: system.EffectUser, Action: "ensure", Target: in.Login},
+			system.Effect{Type: system.EffectFile, Action: "write", Target: system.SSHConfigFile(in.Login)},
+			system.Effect{Type: system.EffectService, Action: "reload", Target: sshUnit},
+		)
 	},
 	Run: func(ctx context.Context, env *agent.Env, in LoginInput) (agent.Result, error) {
 		a, err := accountOn(ctx, env, in.Account)
@@ -99,6 +107,19 @@ var EnsureLogin = agent.Register(agent.Def[LoginInput, agent.Result]{
 		note := func(e system.Effect) {
 			res.Changed = true
 			res.Effects = append(res.Effects, e)
+		}
+
+		// A shell login's sign-ins run as the account's user outside its
+		// sandbox, so before there is one, the account's programs are kept
+		// from tracing what they didn't start.
+		if in.Kind == LoginShell {
+			effects, err := restrictTracing(ctx, env)
+			if err != nil {
+				return res, err
+			}
+			for _, e := range effects {
+				note(e)
+			}
 		}
 
 		// The login itself, sharing the account's IDs.
@@ -186,6 +207,73 @@ var EnsureLogin = agent.Register(agent.Def[LoginInput, agent.Result]{
 		return res, nil
 	},
 })
+
+// Yama's ptrace scope decides which processes may trace another, or read
+// and write its memory through /proc: at 0, as Debian leaves it, any
+// process of the same user; at 1, only the processes that started it. A
+// shell login's sign-in runs join as the account's user outside the
+// account's sandbox; join makes itself non-dumpable as it starts, and the
+// scope keeps the account's programs off it before then too.
+const (
+	ptraceScope = "kernel.yama.ptrace_scope"
+	// ptraceFile keeps the scope across reboots, so it applies before the
+	// SSH server starts. It sorts before the files admins usually write,
+	// which say the last word at boot; the agent raises the scope again
+	// whenever it sets up a shell login.
+	ptraceFile = "/etc/sysctl.d/05-racksail-ptrace.conf"
+)
+
+// ErrNoYama refuses a shell login on a kernel without Yama.
+var ErrNoYama = i18n.Define("files.no_yama", http.StatusConflict,
+	"The server's kernel has no Yama, which keeps an account's programs out of its SSH sign-ins, so the account's shell can't take SSH sign-ins on it.")
+
+// ptraceContent is what ptraceFile says.
+var ptraceContent = []byte(system.GeneratedHeader + "\n" + ptraceScope + " = 1\n")
+
+// restrictTracing raises Yama's ptrace scope to 1 when it is lower, and
+// keeps 1 as the scope at boot unless a later file says otherwise. A
+// stricter scope is left as it is.
+func restrictTracing(ctx context.Context, env *agent.Env) ([]system.Effect, error) {
+	cur, err := env.System.Sysctl.Get(ctx, ptraceScope)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil, ErrNoYama.Wrap(err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	scope, err := strconv.Atoi(strings.TrimSpace(cur))
+	if err != nil {
+		return nil, fmt.Errorf("%s is %q: %w", ptraceScope, cur, system.ErrInvalid)
+	}
+	current, err := env.System.Files.ReadFile(ctx, ptraceFile, 1<<16)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return nil, err
+	}
+	var effects []system.Effect
+	raise, writeFile := scope < 1, !bytes.Equal(current, ptraceContent)
+	if raise {
+		effects = append(effects, system.Effect{Type: system.EffectKernel, Action: "set", Target: ptraceScope, Detail: "1"})
+	}
+	if writeFile {
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: ptraceFile})
+	}
+	if env.Check || len(effects) == 0 {
+		return effects, nil
+	}
+	// The file first, so the scope holds after a reboot even if setting
+	// it now fails.
+	if writeFile {
+		if err := env.System.Files.WriteFile(ctx, ptraceFile, ptraceContent, 0o644, system.Owner{}); err != nil {
+			return nil, err
+		}
+	}
+	if raise {
+		if err := env.System.Sysctl.Set(ctx, ptraceScope, "1"); err != nil {
+			return nil, err
+		}
+	}
+	return effects, nil
+}
 
 // ensureRootFile writes a file root keeps, readable by everyone, in a
 // directory only root changes, when its contents differ.

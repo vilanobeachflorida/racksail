@@ -114,6 +114,9 @@ func (m *Module) sweep(ctx context.Context) {
 			m.log().Warn("emptying old trash", "account", acct.Spec.Slug, "error", err)
 			return
 		}
+		if res.Kept > 0 {
+			m.log().Info("left old trash that holds what the account's user may not delete", "account", acct.Spec.Slug, "items", res.Kept)
+		}
 		if res.Items > 0 {
 			m.publish(ctx, events.Event{
 				Type: EventTrashEmptied, Severity: events.SeverityInfo, Scope: store.AccountScope(acct.ID), Subject: acct.ID, Kind: account.Kind.Name(),

@@ -29,7 +29,7 @@ var (
 	ErrFileNotFound = i18n.Define("files.not_found", http.StatusNotFound, "{path} isn't there any more.")
 	ErrFileExists   = i18n.Define("files.exists", http.StatusConflict, "{path} is there already. Choose another name, or replace it.")
 	ErrFileChanged  = i18n.Define("files.changed", http.StatusConflict, "{path} changed since you opened it. Open it again to see what changed before you save.")
-	ErrFileDenied   = i18n.Define("files.denied", http.StatusForbidden, "The account's user may not {action, select, read {read} write {change} other {{action}}} {path}, by its permissions.")
+	ErrFileDenied   = i18n.Define("files.denied", http.StatusForbidden, "The account's user may not {action, select, read {read} write {change} delete {delete} move {move} other {{action}}} {path}, by its permissions.")
 	ErrNotDir       = i18n.Define("files.not_folder", http.StatusUnprocessableEntity, "{path} isn't a folder.")
 	ErrNotFile      = i18n.Define("files.not_file", http.StatusUnprocessableEntity, "{path} isn't a file.")
 	ErrTooLarge     = i18n.Define("files.too_large", http.StatusRequestEntityTooLarge, "{path} is larger than {limit, number} bytes, which is as much as this takes.")
@@ -38,6 +38,7 @@ var (
 	ErrLinkOut      = i18n.Define("files.link", http.StatusUnprocessableEntity, "{path} is a symbolic link, which isn't followed here.")
 	ErrNotOwner     = i18n.Define("files.not_owner", http.StatusForbidden, "Only the account's user can change the permissions of what it owns, and {path} is someone else's.")
 	ErrTrashItem    = i18n.Define("files.trash_item", http.StatusNotFound, "That item isn't in the trash any more.")
+	ErrTrashKept    = i18n.Define("files.trash_kept", http.StatusForbidden, "That item holds what the account's user may not delete, so it stays in the trash.")
 	ErrVersion      = i18n.Define("files.version", http.StatusNotFound, "That snapshot doesn't hold {path}.")
 	ErrArchive      = i18n.Define("files.archive", http.StatusUnprocessableEntity, "{path} can't be unpacked: {reason}.")
 	ErrUpload       = i18n.Define("files.upload", http.StatusUnprocessableEntity, "The upload can't be finished: {reason}.")
@@ -168,15 +169,59 @@ func (a accountFS) readable(ctx context.Context, rel string) (system.FileInfo, e
 // writableDir checks that the account's user may make, remove and rename
 // entries in a folder.
 func (a accountFS) writableDir(ctx context.Context, rel string) error {
+	_, err := a.folder(ctx, rel)
+	return err
+}
+
+// folder is writableDir that describes the folder too.
+func (a accountFS) folder(ctx context.Context, rel string) (system.FileInfo, error) {
 	info, err := a.stat(ctx, rel)
 	if err != nil {
-		return err
+		return info, err
 	}
 	if !info.IsDir() {
-		return ErrNotDir.New("path", shown(rel))
+		return info, ErrNotDir.New("path", shown(rel))
 	}
 	if !a.may(info, accessWrite|accessExecute) {
-		return ErrFileDenied.New("action", "write", "path", shown(rel))
+		return info, ErrFileDenied.New("action", "write", "path", shown(rel))
+	}
+	return info, nil
+}
+
+// mayUnlink reports whether the account's user may remove, rename or
+// replace an entry of a folder it may write: in a folder with the sticky
+// bit, as /tmp has, only an entry it owns, unless the folder is its own.
+func (a accountFS) mayUnlink(dir, entry system.FileInfo) bool {
+	return dir.Mode&fs.ModeSticky == 0 || entry.UID == a.uid || dir.UID == a.uid
+}
+
+// removable checks that the account's user could delete an entry of a
+// folder it may write, and all the entry holds, itself, as rm -r would
+// as that user: the agent deletes as root, whom the kernel lets delete
+// anything. A folder is emptied only when the user may read, enter and
+// write it, and the sticky bit keeps what others own in a folder that
+// isn't the user's. It names the first entry or folder in the way.
+func (a accountFS) removable(ctx context.Context, dir system.FileInfo, rel string, entry system.FileInfo) error {
+	if !a.mayUnlink(dir, entry) {
+		return ErrFileDenied.New("action", "delete", "path", shown(rel))
+	}
+	if !entry.IsDir() {
+		return nil
+	}
+	children, err := a.files.ReadDir(ctx, a.abs(rel))
+	if err != nil {
+		return fileErr(rel, err)
+	}
+	if len(children) > 0 && !a.may(entry, accessRead|accessWrite|accessExecute) {
+		return ErrFileDenied.New("action", "delete", "path", shown(rel))
+	}
+	for _, c := range children {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := a.removable(ctx, entry, path.Join(rel, path.Base(c.Path)), c); err != nil {
+			return err
+		}
 	}
 	return nil
 }

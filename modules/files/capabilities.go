@@ -304,6 +304,9 @@ func (a *accountFiles) Move(ctx context.Context, acct store.ID, from, to string)
 	if err != nil {
 		return err
 	}
+	if src == "" || dst == "" || inTrash(src) || inTrash(dst) {
+		return &fs.PathError{Op: "rename", Path: from, Err: fs.ErrInvalid}
+	}
 	c, slug, err := a.client(ctx, acct)
 	if err != nil {
 		return err
@@ -503,6 +506,18 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			continue
 		}
 		u := it.SFTPUser
+		// A user kept to a folder that can't be named within the account,
+		// or to its trash, is left out: an empty folder would let it reach
+		// all of the account's files.
+		dir, err := cleanDir(u.Home)
+		switch {
+		case err != nil:
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: fmt.Sprintf("the folder it is kept to, %q, isn't within the account's files", u.Home)})
+			continue
+		case inTrash(dir):
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "the folder it is kept to is in the trash"})
+			continue
+		}
 		spec := SFTPUserSpec{}
 		if res, ok := req.Resources[it.Resource]; ok && res.Kind == kindSFTPUser {
 			if obj, err := SFTPUser.Decode(&store.Resource{Meta: store.Meta{Kind: kindSFTPUser}, Spec: res.Spec}); err == nil {
@@ -516,10 +531,7 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			name = strings.TrimRight(ownName(slug, u.Username)[:min(len(ownName(slug, u.Username)), 15-len(suffix))], "-_") + suffix
 		}
 		taken[name] = true
-		spec.Name = name
-		if dir, err := cleanDir(u.Home); err == nil {
-			spec.Directory = dir
-		}
+		spec.Name, spec.Directory = name, dir
 		spec.SSHKeys = nil
 		if keysAllowed {
 			for i, k := range u.SSHKeys {

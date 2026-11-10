@@ -10923,13 +10923,14 @@
             "type": "integer"
           },
           "reason": {
-            "description": "Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, or an error",
+            "description": "Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error",
             "enum": [
               "closed",
               "idle",
               "exited",
               "suspended",
               "stopped",
+              "interrupted",
               "error",
               ""
             ],
@@ -11035,6 +11036,11 @@
           },
           "items": {
             "description": "How many items were deleted for good",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kept": {
+            "description": "How many items were left in the trash, since they hold what the account's user may not delete",
             "format": "int64",
             "type": "integer"
           }

@@ -353,6 +353,8 @@ func (m *Machine) seed(opts Options) {
 		"net.ipv6.conf.all.forwarding":    "0",
 		"vm.swappiness":                   "60",
 		"fs.inotify.max_user_watches":     "65536",
+		// Debian's kernel has Yama, and leaves its ptrace scope at 0.
+		"kernel.yama.ptrace_scope": "0",
 	}
 }
 
