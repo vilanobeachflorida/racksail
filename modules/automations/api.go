@@ -124,17 +124,25 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
+		// Every workflow the person may read, page after page, so the runs
+		// of those past the first page of workflows show too.
 		q := store.Query{Kind: Workflow.Name(), Limit: store.MaxLimit}
 		if in.Workflow != "" {
 			q.IDs = []store.ID{in.Workflow}
 		}
-		page, err := api.List(ctx, svc.Authorizer, svc.Store, q)
-		if err != nil {
-			return nil, err
-		}
 		ids := []store.ID{}
-		for _, r := range page.Items {
-			ids = append(ids, r.ID)
+		for {
+			page, err := api.List(ctx, svc.Authorizer, svc.Store, q)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range page.Items {
+				ids = append(ids, r.ID)
+			}
+			if page.Next == "" || page.Next == q.Cursor {
+				break
+			}
+			q.Cursor = page.Next
 		}
 		runs, next, err := m.records().Runs(ctx, runQuery{Workflows: ids, State: in.State, Limit: in.Limit, Cursor: in.Cursor})
 		if err != nil {

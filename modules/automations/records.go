@@ -248,12 +248,18 @@ func (s *sqlRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, erro
 		if len(q.Workflows) == 0 {
 			return nil, "", nil
 		}
-		marks := make([]string, len(q.Workflows))
+		// One JSON array rather than a placeholder each, which the
+		// database caps however many workflows there are.
+		list := make([]string, len(q.Workflows))
 		for i, w := range q.Workflows {
-			marks[i] = "?"
-			args = append(args, string(w))
+			list[i] = string(w)
 		}
-		where = append(where, "workflow IN ("+strings.Join(marks, ", ")+")")
+		raw, err := json.Marshal(list)
+		if err != nil {
+			return nil, "", err
+		}
+		where = append(where, "workflow IN (SELECT value FROM json_each(?))")
+		args = append(args, string(raw))
 	}
 	if q.State != "" {
 		where = append(where, "state = ?")
