@@ -2,6 +2,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Download, Pause, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
+import { useShowOnScreen } from "@/app/contributions";
 import { usePermission } from "@/app/modules";
 import { deleteResource, runAction, updateResource } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
@@ -241,7 +242,8 @@ function WorkflowScreen() {
   const allowed = usePermission();
   const navigate = useNavigate();
   const { workflowId } = useParams({ strict: false }) as { workflowId: string };
-  const { kind, workflow, isPending, error, refetch } = useWorkflow(workflowId);
+  const { kind, workflow, data, isPending, error, refetch } = useWorkflow(workflowId);
+  useShowOnScreen(kind && data ? { kind: kind.name, resource: data } : null);
   const runs = useRuns({ workflow: workflowId, limit: 50 });
   const [running, setRunning] = useState(false);
   const change = useChange();

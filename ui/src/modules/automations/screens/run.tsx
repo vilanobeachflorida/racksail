@@ -2,6 +2,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { Check, CircleStop, X } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
+import { useShowOnScreen } from "@/app/contributions";
 import { usePermission } from "@/app/modules";
 import { runAction } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
@@ -10,7 +11,7 @@ import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
-import { kindNames, paths, type Run, type StepRecord, useRun, useWorkflowKind } from "../api";
+import { kindNames, paths, type Run, type StepRecord, useRun, useWorkflow } from "../api";
 import {
   BackLink,
   Fact,
@@ -135,7 +136,10 @@ function RunScreen() {
     workflowId: string;
     runId: string;
   };
-  const { kind } = useWorkflowKind();
+  // The run belongs to its workflow, which the command bar and the
+  // assistant offer what they have for.
+  const { kind, data: workflowView } = useWorkflow(workflowId);
+  useShowOnScreen(kind && workflowView ? { kind: kind.name, resource: workflowView } : null);
   const query = useRun(runId);
   const [comment, setComment] = useState("");
   const change = useChange({ onApplied: () => setComment("") });
