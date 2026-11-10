@@ -1,0 +1,246 @@
+package security
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"path"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+var rootOwner = system.Owner{User: "root", Group: "root"}
+
+// ClamAV is refused until an admin allows it. Once allowed, the first
+// malware scan installs and configures it, its scanner starts for the
+// scan and finds the EICAR test file, and once no scan looks for malware
+// its services stop.
+func TestMalwareScanInstallsClamAV(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(files), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	scope := e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/eicar.com", eicar)
+
+	scan := changeset.Change{Op: changeset.OpCreate, Kind: Scan.Name(), Scope: scope, Spec: mustJSON(ScanSpec{Name: "malware", WebShells: true, Malware: true, Schedule: ScheduleOff})}
+	if _, err := e.Submit(t, changeset.Request{Title: "Scan", DryRun: true, Changes: []changeset.Change{scan}}); err == nil {
+		t.Fatal("a malware scan was planned before ClamAV was allowed")
+	}
+	id, _ := e.Manager.Resource("security")
+	mod, err := modules.Kind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := mod.Spec
+	spec.OptIn = append(spec.OptIn, "clamav")
+	e.MustApply(t, changeset.Request{Title: "Allow ClamAV", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: mustJSON(spec)}}})
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{scan}})
+
+	backend := e.Machine.Backend()
+	conf, err := backend.Files.ReadFile(ctx, clamdConf, 0)
+	if err != nil || !strings.Contains(string(conf), "FollowDirectorySymlinks false") {
+		t.Fatalf("clamd.conf = %q, %v", conf, err)
+	}
+	if st, err := backend.Units.Status(ctx, freshclamUnit); err != nil || st.ActiveState != "active" {
+		t.Fatalf("the signature updater = %+v, %v", st, err)
+	}
+	if st, err := backend.Units.Status(ctx, clamdUnit); err != nil || st.ActiveState == "active" {
+		t.Fatalf("the scanner runs before a scan needs it: %+v, %v", st, err)
+	}
+
+	scans, _, err := Scan.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(scans) != 1 {
+		t.Fatal(scans, err)
+	}
+	res, err := m.runScan(ctx, &jobs.Job{ID: store.NewID("job")}, mustJSON(scanArgs{Scan: scans[0].ID, Trigger: "manual"}), quietReporter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run := res.(Run); run.Outcome != "found" || run.Found != 1 {
+		t.Fatalf("run = %+v", run)
+	}
+	rows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+	found := decodeRows[Finding](rows)
+	if len(found) != 1 || found[0].Engine != "clamav" || found[0].Rule != "Eicar-Test-Signature" || found[0].Path != "sites/blog/eicar.com" {
+		t.Fatalf("findings = %+v", found)
+	}
+	if st, _ := backend.Units.Status(ctx, clamdUnit); st.ActiveState != "active" {
+		t.Errorf("the scanner wasn't started for the scan: %+v", st)
+	}
+
+	e.MustApply(t, changeset.Request{Title: "No malware scan", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Scan.Name(), ID: scans[0].ID}}})
+	for _, unit := range []string{freshclamUnit, clamdUnit} {
+		if st, err := backend.Units.Status(ctx, unit); err != nil || st.ActiveState == "active" {
+			t.Errorf("%s = %+v, %v once no scan looks for malware", unit, st, err)
+		}
+	}
+}
+
+// The agent moves a file into quarantine only while it holds what it was
+// found with, puts it back owned by the account's user without replacing
+// a file that is there now, and deletes it for good.
+func TestQuarantineReleaseAndPurge(t *testing.T) {
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), New())...)
+	backend := e.Machine.Backend()
+	const slug = "acme"
+	if err := backend.Users.CreateUser(ctx, system.User{Name: slug, Home: system.AccountDir(slug), Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := "/"
+	for _, part := range strings.Split(strings.TrimPrefix(system.AccountDir(slug), "/"), "/") {
+		dir = path.Join(dir, part)
+		_ = backend.Files.Mkdir(ctx, dir, 0o755, rootOwner)
+	}
+	file := system.AccountDir(slug) + "/shell.php"
+	if err := backend.Files.WriteFile(ctx, file, []byte(wso), 0o640, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(wso))
+	const id = "q0123456789abcdef01234567"
+	in := QuarantineInput{ID: id, Account: slug, Path: "shell.php", SHA256: hex.EncodeToString(sum[:])}
+
+	stale := in
+	stale.SHA256 = strings.Repeat("0", 64)
+	if _, err := Quarantine.Call(ctx, e.Agent, stale, agent.CallOptions{}); err == nil {
+		t.Fatal("a file that changed since it was found went into quarantine")
+	}
+	if _, err := backend.Files.Stat(ctx, quarantineFolder(id)+"/file"); err == nil {
+		t.Error("a refused file was left in the quarantine")
+	}
+	if _, err := Quarantine.Call(ctx, e.Agent, in, agent.CallOptions{Check: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.Files.Stat(ctx, file); err != nil {
+		t.Fatalf("a dry run moved the file: %v", err)
+	}
+	out, err := Quarantine.Call(ctx, e.Agent, in, agent.CallOptions{})
+	if err != nil || out.SHA256 != in.SHA256 || out.Mode != 0o640 || !out.Changed {
+		t.Fatalf("quarantine = %+v, %v", out, err)
+	}
+	if _, err := backend.Files.Stat(ctx, file); err == nil {
+		t.Fatal("the file is still in the account's folder")
+	}
+	held, err := backend.Files.Stat(ctx, quarantineFolder(id)+"/file")
+	if err != nil || held.Mode.Perm() != 0o600 || held.UID != 0 {
+		t.Fatalf("the quarantined copy = %+v, %v", held, err)
+	}
+
+	// Putting it back never replaces a file that is there now.
+	if err := backend.Files.WriteFile(ctx, file, []byte("<?php echo 1;"), 0o644, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	back := ReleaseInput{ID: id, Account: slug, Path: "shell.php", Mode: out.Mode}
+	if _, err := Release.Call(ctx, e.Agent, back, agent.CallOptions{}); err == nil {
+		t.Fatal("putting the file back replaced the one there now")
+	}
+	if err := backend.Files.Remove(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Release.Call(ctx, e.Agent, back, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	user, err := backend.Users.LookupUser(ctx, slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := backend.Files.Stat(ctx, file)
+	if err != nil || info.Mode.Perm() != 0o640 || info.UID != user.UID {
+		t.Fatalf("the file put back = %+v, %v", info, err)
+	}
+	if _, err := backend.Files.Stat(ctx, quarantineFolder(id)); err == nil {
+		t.Error("the quarantine still holds the file it put back")
+	}
+
+	// Deleting it for good, and again once it is gone, which changes
+	// nothing.
+	if _, err := Quarantine.Call(ctx, e.Agent, QuarantineInput{ID: id, Account: slug, Path: "shell.php"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := Purge.Call(ctx, e.Agent, PurgeInput{ID: id}, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("purge = %+v, %v", res, err)
+	}
+	if _, err := backend.Files.Stat(ctx, quarantineFolder(id)); err == nil {
+		t.Error("the quarantined file is still there")
+	}
+	if res, err := Purge.Call(ctx, e.Agent, PurgeInput{ID: id}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("purge again = %+v, %v", res, err)
+	}
+}
+
+// Integrity monitoring records a baseline the first time, then reports
+// what changed, appeared and went, leaving out what its patterns exclude,
+// and accepting the changes records a new baseline.
+func TestIntegrityBaselineAndChanges(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	backend := e.Machine.Backend()
+	const watched = "/etc/racksail-test"
+	write := func(name, content string) {
+		t.Helper()
+		if err := backend.Files.WriteFile(ctx, watched+"/"+name, []byte(content), 0o644, rootOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := backend.Files.Mkdir(ctx, watched, 0o755, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	write("a.conf", "one")
+	write("b.conf", "two")
+	write("noise.log", "noise")
+	e.MustApply(t, changeset.Request{Title: "Integrity", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Integrity.Name(), Scope: store.ServerScope(),
+		Spec: mustJSON(IntegritySpec{Paths: []string{watched}, Exclude: []string{"*.log"}, Schedule: ScheduleOff}),
+	}}})
+	objs, _, err := Integrity.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(objs) != 1 {
+		t.Fatal(objs, err)
+	}
+	run := func(baseline bool) any {
+		t.Helper()
+		res, err := m.runIntegrity(ctx, &jobs.Job{ID: store.NewID("job")}, mustJSON(integrityArgs{Integrity: objs[0].ID, Baseline: baseline}), quietReporter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if b, ok := run(false).(BaselineSummary); !ok || b.Files != 2 {
+		t.Fatalf("the first baseline = %+v", b)
+	}
+
+	write("a.conf", "changed")
+	if err := backend.Files.Remove(ctx, watched+"/b.conf"); err != nil {
+		t.Fatal(err)
+	}
+	write("c.conf", "new")
+	write("noise.log", "more noise")
+	c, ok := run(false).(CheckSummary)
+	if !ok || c.Changed != 1 || c.Added != 1 || c.Removed != 1 {
+		t.Fatalf("check = %+v", c)
+	}
+	if obj, err := Integrity.Get(ctx, e.Store, objs[0].ID); err != nil || obj.Status.Last == nil || obj.Status.Last.Changed != 1 || obj.Status.Baseline == nil {
+		t.Errorf("status = %+v, %v", obj.Status, err)
+	}
+
+	if b, ok := run(true).(BaselineSummary); !ok || b.Files != 2 {
+		t.Fatalf("the accepted baseline = %+v", b)
+	}
+	if c, ok := run(false).(CheckSummary); !ok || c.Changed+c.Added+c.Removed != 0 {
+		t.Fatalf("after accepting = %+v", c)
+	}
+}
