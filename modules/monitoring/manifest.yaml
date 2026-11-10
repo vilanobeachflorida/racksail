@@ -38,7 +38,8 @@ upstream:
       packages: [systemd]
     install: >-
       Part of every Debian install. Every account's services log to a journal namespace of their own;
-      once the monitoring settings exist, Racksail writes how long and how much each journal keeps.
+      once the monitoring settings turn the journals' limits on, Racksail writes how long and how much
+      each journal keeps.
 capabilities:
   provides: [monitoring.metrics, monitoring.logs, monitoring.alerts, monitoring.analytics, accounts.archive]
 permissions:

@@ -28968,6 +28968,10 @@
             "description": "Also pass the server's own logs to a syslog daemon, when one is installed",
             "type": "boolean"
           },
+          "journals": {
+            "description": "Set how much and how long the server's journal and every account's keep, as these settings say; when off, journald keeps its own settings",
+            "type": "boolean"
+          },
           "systemDays": {
             "description": "How many days of the server's own logs are kept; 30 when left out",
             "format": "int64",
@@ -29798,7 +29802,7 @@
       },
       "MonitoringSettings": {
         "additionalProperties": false,
-        "description": "Monitoring settings: How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default.",
+        "description": "Monitoring settings: How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -99376,7 +99380,7 @@
     },
     "/api/v1/monitoring/settings": {
       "get": {
-        "description": "How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listMonitoringSettings",
         "parameters": [
           {
@@ -99510,7 +99514,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createMonitoringSettings",
         "parameters": [
           {
@@ -99686,7 +99690,7 @@
         "x-racksail-risk": "medium"
       },
       "get": {
-        "description": "Returns one monitoring settings: its settings (spec), and what Racksail last saw of it (status). How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default.",
+        "description": "Returns one monitoring settings: its settings (spec), and what Racksail last saw of it (status). How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings.",
         "operationId": "getMonitoringSettings",
         "parameters": [
           {

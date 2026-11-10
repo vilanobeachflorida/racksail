@@ -394,22 +394,46 @@ func (m *Module) restoreFigures(ctx context.Context, site store.ID, dir string) 
 	return loadFigures(ctx, ds.db, site, hours, days)
 }
 
-// ensureSettings keeps the server's monitoring settings, with every
-// default, when there are none, since the access log archive is their
-// data: without them, the logs of sites whose visitors aren't counted
-// would be in no backup.
+// settingsMade is the cursor that says monitoring made its settings.
+const settingsMade = "settings.made"
+
+// ensureSettings makes the server's monitoring settings, with every
+// default, the first time the module runs, since the access log archive
+// is their data: without them, the logs of sites whose visitors aren't
+// counted would be in no backup. It makes them once, so settings someone
+// deleted stay deleted, and what they make leaves journald's own settings
+// alone.
 func (m *Module) ensureSettings(ctx context.Context) error {
 	svc := m.services()
 	if svc == nil || svc.Pipeline == nil {
 		return nil
 	}
-	obj, err := settingsResource(ctx, svc.Store)
-	if err != nil || (obj != nil && !obj.Deleted()) {
+	ds, err := m.store(ctx)
+	if err != nil {
 		return err
 	}
-	_, err = svc.Pipeline.Submit(ctx, changeset.Request{
-		Actor: systemActor, Title: "Keep monitoring's settings, so the access logs are backed up",
-		Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: json.RawMessage(`{}`)}},
+	if _, made, err := readCursor(ctx, ds.db, settingsMade); err != nil || made {
+		return err
+	}
+	// Settings deleted but not yet purged count as made too.
+	page, _, err := Settings.List(ctx, svc.Store, store.Query{Limit: 1, IncludeDeleted: true})
+	if err != nil {
+		return err
+	}
+	if len(page) == 0 {
+		_, err := svc.Pipeline.Submit(ctx, changeset.Request{
+			Actor: systemActor, Title: "Make monitoring's settings, so the access logs are backed up",
+			Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: json.RawMessage(`{}`)}},
+		})
+		if err != nil {
+			return err
+		}
+		// A change held back, for an approval say, is asked for again later.
+		if obj, err := settingsResource(ctx, svc.Store); err != nil || obj == nil {
+			return err
+		}
+	}
+	return ds.db.Write(ctx, func(tx *sql.Tx) error {
+		return writeCursor(ctx, tx, settingsMade, m.now().UTC().Format(time.RFC3339))
 	})
-	return err
 }

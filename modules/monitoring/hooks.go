@@ -276,7 +276,7 @@ func (m *Module) clear(ctx context.Context, ds *dataStore) error {
 }
 
 // watchStore has the journals' settings written again when accounts come
-// and go, while the module runs.
+// and go, while the module runs and Racksail sets the journals' limits.
 func (m *Module) watchStore(ctx context.Context) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
@@ -300,7 +300,7 @@ func (m *Module) watchStore(ctx context.Context) {
 			}
 		case <-timer.C:
 			s := m.settings(ctx)
-			if s.ID != "" && svc.Modules != nil {
+			if s.ID != "" && s.Logs.Journals && svc.Modules != nil {
 				svc.Modules.Enqueue(s.ID, "the accounts changed")
 			}
 		}

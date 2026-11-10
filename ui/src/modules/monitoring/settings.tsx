@@ -28,8 +28,9 @@ import { m } from "./ids";
 /**
  * How long metrics, journals and access logs are kept, how visitors are
  * counted, which early warnings and security checks run, and where metrics
- * go besides the panel. Without settings of their own the defaults apply,
- * so the first save creates them.
+ * go besides the panel. Monitoring makes the settings the first time it
+ * runs; once someone deletes them the defaults apply, and the next save
+ * creates them again.
  */
 function Settings() {
   const intl = useIntl();

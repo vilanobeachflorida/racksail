@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -294,15 +295,39 @@ func TestEnsureSettings(t *testing.T) {
 		t.Errorf("the settings' data = %v, %v", paths, err)
 	}
 
-	// Settings deleted are kept again, with their defaults.
+	// What monitoring made leaves journald's own settings alone.
+	files := e.Machine.Backend().Files
+	if _, err := files.Stat(ctx, journaldDropIn); err == nil {
+		t.Errorf("settings nobody saved set the system journal's limits")
+	}
+
+	// Settings someone deleted stay deleted.
 	e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Settings.Name(), ID: obj.ID}}})
 	if err := e.m.ensureSettings(ctx); err != nil {
 		t.Fatal(err)
 	}
 	e.Settle(t)
-	again, err := settingsResource(ctx, e.Store)
-	if err != nil || again == nil || again.Deleted() {
-		t.Errorf("the settings after they were deleted = %+v, %v", again, err)
+	if again, err := settingsResource(ctx, e.Store); err != nil || again != nil {
+		t.Errorf("the settings came back after they were deleted: %+v, %v", again, err)
+	}
+
+	// Settings that were there before are taken as made.
+	other := newTestEnv(t)
+	other.MustApply(t, changeset.Request{Title: "Save", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{AccessDays: 7}}),
+	}}})
+	if err := other.m.ensureSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := other.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, made, err := readCursor(ctx, ds.db, settingsMade); err != nil || !made {
+		t.Errorf("settings someone saved aren't taken as made: %v, %v", made, err)
+	}
+	if page, _, err := Settings.List(ctx, other.Store, store.Query{Limit: 10}); err != nil || len(page) != 1 || page[0].Spec.Logs.AccessDays != 7 {
+		t.Errorf("the settings someone saved = %+v, %v", page, err)
 	}
 }
 

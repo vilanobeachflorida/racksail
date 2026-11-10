@@ -37,7 +37,7 @@ func TestLifecycle(t *testing.T) {
 			server := store.ServerScope()
 			return []changeset.Change{
 				{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: server, Spec: modulestest.JSON(t, SettingsSpec{
-					Logs: LogSettings{SystemDays: 60, AccountMaxMB: 128},
+					Logs: LogSettings{Journals: true, SystemDays: 60, AccountMaxMB: 128},
 				})},
 				{Op: changeset.OpCreate, Kind: Check.Name(), Scope: server, Spec: modulestest.JSON(t, CheckSpec{
 					Name: "Agent", Type: CheckUnit, Target: "racksail-agent.service",

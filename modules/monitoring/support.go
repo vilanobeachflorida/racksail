@@ -14,10 +14,10 @@ import (
 // Backups implements modules.BackupProvider. The checks and alert rules
 // are settings the store keeps, and the metrics and figures the module
 // counts live in the panel's database, which is backed up with the panel's
-// state. Its files are the sites' access log archive: the settings
-// resource, which the module keeps while it runs, holds all of it, and a
-// site's analytics the site's own days, with a dump of the site's figures
-// that a restore loads back.
+// state, all but the salts of the visitor hashes. Its files are the sites'
+// access log archive: the settings resource, which the module makes the
+// first time it runs, holds all of it, and a site's analytics the site's
+// own days, with a dump of the site's figures that a restore loads back.
 func (m *Module) Backups() []modules.Backup {
 	archive := func() string {
 		svc := m.services()

@@ -8905,13 +8905,13 @@ export interface paths {
         };
         /**
          * List settings
-         * @description How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listMonitoringSettings"];
         put?: never;
         /**
          * Create a monitoring settings
-         * @description How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createMonitoringSettings"];
         delete?: never;
@@ -8929,7 +8929,7 @@ export interface paths {
         };
         /**
          * Get a monitoring settings
-         * @description Returns one monitoring settings: its settings (spec), and what Racksail last saw of it (status). How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default.
+         * @description Returns one monitoring settings: its settings (spec), and what Racksail last saw of it (status). How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings.
          */
         get: operations["getMonitoringSettings"];
         /**
@@ -26481,6 +26481,8 @@ export interface components {
             accountMaxMb?: number;
             /** @description Also pass the server's own logs to a syslog daemon, when one is installed */
             forwardSyslog?: boolean;
+            /** @description Set how much and how long the server's journal and every account's keep, as these settings say; when off, journald keeps its own settings */
+            journals?: boolean;
             /**
              * Format: int64
              * @description How many days of the server's own logs are kept; 30 when left out
@@ -26876,7 +26878,7 @@ export interface components {
             /** @description What systemd says it is doing, such as running or listening */
             subState?: string;
         };
-        /** @description Monitoring settings: How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default. */
+        /** @description Monitoring settings: How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until the journals' limits are turned on, journald keeps its own settings. */
         MonitoringSettings: {
             /**
              * Format: date-time

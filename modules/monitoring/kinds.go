@@ -34,6 +34,9 @@ type RetentionSettings struct {
 // LogSettings say how much the journals keep, and for how long the access
 // logs are kept as compressed daily files.
 type LogSettings struct {
+	// Journals has Racksail write journald's limits. They make journald
+	// drop what it kept beyond them, so it is never done unasked.
+	Journals      bool `json:"journals,omitempty" doc:"Set how much and how long the server's journal and every account's keep, as these settings say; when off, journald keeps its own settings"`
 	SystemMaxMB   int  `json:"systemMaxMb,omitempty" minimum:"0" maximum:"1048576" doc:"The most disk the server's own journal takes, in MB; 2048 when left out"`
 	SystemDays    int  `json:"systemDays,omitempty" minimum:"0" maximum:"3650" doc:"How many days of the server's own logs are kept; 30 when left out"`
 	AccountMaxMB  int  `json:"accountMaxMb,omitempty" minimum:"0" maximum:"1048576" doc:"The most disk each account's journal takes, in MB; 256 when left out"`
@@ -343,8 +346,10 @@ const (
 var Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
 	Name: "monitoring.settings", Prefix: "monset", Scope: store.ScopeServer, Singleton: true,
 	Title: "Monitoring settings", Plural: "settings",
-	Description: "How long metrics, journals and access logs are kept, how visitors are counted, which early warnings and security checks run, " +
-		"and where metrics are sent besides the panel. Without it, the defaults apply and the journals keep what journald keeps by default.",
+	Description: "How long metrics and access logs are kept and, when asked, how much and how long the journals keep, how visitors are counted, " +
+		"which early warnings and security checks run, and where metrics are sent besides the panel. Monitoring makes them with every default " +
+		"the first time it runs, since the access logs are backed up with them, and doesn't make them again once they are deleted. Until " +
+		"the journals' limits are turned on, journald keeps its own settings.",
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
 	UI: store.UIHints{
 		Icon: "settings",
@@ -358,8 +363,8 @@ var Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
 		},
 		Fields: map[string]store.FieldHint{
 			"retention.minuteHours": {Order: 1}, "retention.hourDays": {Order: 2}, "retention.dayDays": {Order: 3},
-			"logs.systemMaxMb": {Order: 1}, "logs.systemDays": {Order: 2}, "logs.accountMaxMb": {Order: 3}, "logs.accountDays": {Order: 4},
-			"logs.accessDays": {Order: 5}, "logs.forwardSyslog": {Order: 6},
+			"logs.journals": {Order: 1}, "logs.systemMaxMb": {Order: 2}, "logs.systemDays": {Order: 3}, "logs.accountMaxMb": {Order: 4},
+			"logs.accountDays": {Order: 5}, "logs.forwardSyslog": {Order: 6}, "logs.accessDays": {Order: 7},
 			"analytics.off": {Order: 1}, "analytics.ignore": {Order: 2},
 			"warnings.off": {Order: 1}, "warnings.diskDays": {Order: 2}, "warnings.loginFailures": {Order: 3}, "warnings.errorFactor": {Order: 4},
 			"warnings.mailFactor": {Order: 5},

@@ -354,8 +354,8 @@ func (m *Module) run(ctx context.Context) {
 
 // everyMinute records a minute's metrics, reads the access logs, evaluates
 // alerts and, every few minutes, early warnings, at the start of every
-// minute. Its first minute, and every hour after, it makes sure the
-// settings that hold the access log archive's backups are there.
+// minute. Its first minute, and every hour after until they are made, it
+// makes the settings that hold the access log archive's backups.
 func (m *Module) everyMinute(ctx context.Context) {
 	var kept time.Time
 	for {

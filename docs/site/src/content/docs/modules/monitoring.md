@@ -50,7 +50,7 @@ A check is down after the failures in a row it allows, two unless you say otherw
 
 **Monitoring → Logs** searches the systemd journal: the server's own, or an account's. Every service of an account logs to a journal namespace of the account's own, kept apart from the server's and from every other account's, so an account's owner reads their logs and nobody else's. Narrow a search to some units, a level and worse, some text and a time range. **Follow new lines** adds lines as they are written, and **Show older lines** reads further back.
 
-Until you save the monitoring settings, journald keeps what it keeps by default. Once you do, Racksail writes how much each journal keeps and for how long as journald's own configuration: 2 GB and 30 days for the server's, 256 MB and 14 days for each account's unless you change them, for every account there is and every account opened later.
+Racksail leaves journald's own settings alone until you turn on **Set the journals' limits** in the monitoring settings. From then on it writes how much each journal keeps and for how long as journald's own configuration: 2 GB and 30 days for the server's, 256 MB and 14 days for each account's unless you change them, for every account there is and every account opened later. journald then drops what it kept beyond them, so older lines go the moment you turn the limits on. Turning them off again, or deleting the settings, gives journald back its own settings.
 
 ### Access logs
 
@@ -132,13 +132,13 @@ To push metrics instead, give an OpenTelemetry collector's OTLP/HTTP address und
 
 ## Settings
 
-**Settings → Monitoring** sets how long metrics are kept at each resolution, how much and how long the journals keep, how many days of access logs are kept, whether visitors are counted and whose visits aren't, the early warnings' thresholds, whether security updates and vulnerabilities are looked for, and the OpenTelemetry collector. Every change is previewed first.
+**Settings → Monitoring** sets how long metrics are kept at each resolution, the journals' limits and whether Racksail sets them, how many days of access logs are kept, whether visitors are counted and whose visits aren't, the early warnings' thresholds, whether security updates and vulnerabilities are looked for, and the OpenTelemetry collector. Every change is previewed first.
 
 ## Backups
 
 What monitoring keeps is in the server's backups:
 
-- **Access logs**: every site's are kept with monitoring's settings, which monitoring makes for you with every default if nobody has saved any, so they are in the server's backups whether or not a site's visitors are counted. A site's analytics carry that site's access logs in its own backups too.
+- **Access logs**: every site's are kept with monitoring's settings, which monitoring makes with every default the first time it runs, so they are in the server's backups whether or not a site's visitors are counted. Settings someone deletes stay deleted, and until settings are saved again only the access logs of sites whose visitors are counted are backed up: a site's analytics carry that site's access logs in its own backups too.
 - **A site's figures**: its traffic by hour and its visitors, pages, referrers, countries, devices and bots by day are dumped with the backup of the site's analytics. Restoring it brings back what was lost and keeps what was counted since: for an hour, or a day's page or country, both have, whichever counted more stays.
 - **Checks, alert rules, metrics, warnings and when alerts fired**: they are part of the panel's own state, which the server's backups keep and restoring the whole server brings back.
 

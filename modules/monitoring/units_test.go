@@ -120,9 +120,21 @@ func TestJournalsFollowTheSettings(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cs := e.MustApply(t, changeset.Request{Title: "Keep logs longer", Changes: []changeset.Change{{
+	// Settings that don't ask for the journals' limits leave journald alone.
+	cs := e.MustApply(t, changeset.Request{Title: "Keep access logs a week", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(),
-		Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{SystemDays: 60}}),
+		Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{SystemDays: 60, AccessDays: 7}}),
+	}}})
+	e.Settle(t)
+	for _, p := range []string{journaldDropIn, namespaceConfig(acct.Spec.Slug)} {
+		if _, err := files.Stat(ctx, p); err == nil {
+			t.Errorf("settings without the journals' limits wrote %s", p)
+		}
+	}
+
+	e.MustApply(t, changeset.Request{Title: "Keep logs longer", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: cs.Changes[0].ID,
+		Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{Journals: true, SystemDays: 60}}),
 	}}})
 	e.Settle(t)
 	sys, err := files.ReadFile(ctx, journaldDropIn, maxJournalConfig)
@@ -153,7 +165,7 @@ func TestJournalsFollowTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.Submit(t, changeset.Request{Title: "Keep logs even longer", Changes: []changeset.Change{{
-		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: obj.ID, Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{SystemDays: 90}}),
+		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: obj.ID, Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{Journals: true, SystemDays: 90}}),
 	}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +180,36 @@ func TestJournalsFollowTheSettings(t *testing.T) {
 	if err := files.Remove(ctx, namespaceConfig(otherAcct.Spec.Slug)); err != nil {
 		t.Fatal(err)
 	}
+	e.MustApply(t, changeset.Request{Title: "Keep logs even longer", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: obj.ID, Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{Journals: true, SystemDays: 90}}),
+	}}})
+	e.Settle(t)
+	if _, err := files.ReadFile(ctx, namespaceConfig(otherAcct.Spec.Slug), maxJournalConfig); err != nil {
+		t.Errorf("the other account's namespace has no settings: %v", err)
+	}
 
+	// Turning the limits off takes back what Racksail wrote.
+	e.MustApply(t, changeset.Request{Title: "Leave the journals alone", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: obj.ID, Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{SystemDays: 90}}),
+	}}})
+	e.Settle(t)
+	for _, p := range []string{journaldDropIn, namespaceConfig(acct.Spec.Slug), namespaceConfig(otherAcct.Spec.Slug)} {
+		if _, err := files.Stat(ctx, p); err == nil {
+			t.Errorf("%s is still there once the limits are off", p)
+		}
+	}
+	if obj, err = Settings.Get(ctx, e.Store, obj.ID); err != nil || len(obj.Status.Journals) != 0 {
+		t.Errorf("the settings' status once the limits are off = %+v, %v", obj.Status, err)
+	}
+
+	// So does deleting the settings.
+	e.MustApply(t, changeset.Request{Title: "Set the limits again", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Settings.Name(), ID: obj.ID, Spec: modulestest.JSON(t, SettingsSpec{Logs: LogSettings{Journals: true}}),
+	}}})
+	e.Settle(t)
+	if _, err := files.Stat(ctx, journaldDropIn); err != nil {
+		t.Errorf("the limits turned on again aren't written: %v", err)
+	}
 	e.MustApply(t, changeset.Request{Title: "Forget the settings", Changes: []changeset.Change{{
 		Op: changeset.OpDelete, Kind: Settings.Name(), ID: obj.ID,
 	}}})

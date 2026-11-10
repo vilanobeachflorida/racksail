@@ -24,11 +24,11 @@ import (
 
 // Every account's services log to a journal namespace of the account's own
 // (LogNamespace=<slug>), which journald keeps apart from the system's and
-// from every other account's. The settings say how much and how long each
-// journal keeps; Racksail writes them as a drop-in of the system journal's
-// configuration and one configuration file per namespace, which journald
-// reads for its namespace instances, and restarts the journals that run so
-// they take them.
+// from every other account's. Once the settings turn the journals' limits
+// on, they say how much and how long each journal keeps; Racksail writes
+// them as a drop-in of the system journal's configuration and one
+// configuration file per namespace, which journald reads for its namespace
+// instances, and restarts the journals that run so they take them.
 
 // Where journald's configuration lives.
 const (
@@ -372,8 +372,13 @@ type settingsReconciler struct{ m *Module }
 
 // Plan implements reconcile.TypedReconciler.
 func (r *settingsReconciler) Plan(ctx context.Context, obj *store.Object[SettingsSpec, SettingsStatus], req reconcile.Request) (reconcile.Plan, error) {
-	if obj.Deleted() {
+	switch {
+	case obj.Deleted():
 		return reconcile.Plan{Steps: []agent.Step{ConfigureJournals.Titled("Give the journals back their own settings", journalsInput(nil, nil))}}, nil
+	case !obj.Spec.Logs.Journals:
+		// Limits make journald drop what it kept beyond them, so they are
+		// written only when asked for; any written before are taken back.
+		return reconcile.Plan{Steps: []agent.Step{ConfigureJournals.Titled("Leave the journals their own settings", journalsInput(nil, nil))}}, nil
 	}
 	sys, acct := journalSettings(settingsOf{SettingsSpec: obj.Spec, ID: obj.ID})
 	var effects []system.Effect
