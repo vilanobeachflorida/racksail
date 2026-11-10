@@ -877,6 +877,28 @@ func (m *Machine) CrashUnit(name string) {
 	}
 }
 
+// RestartAfterFailure makes a running service fail and systemd start it
+// again, as Restart=on-failure does, the given number of times, each
+// counting towards its restarts (NRestarts), so tests can watch a service
+// that keeps failing.
+func (m *Machine) RestartAfterFailure(name string, times int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for range times {
+		rt, ok := m.units[name]
+		if !ok || rt.pid == 0 {
+			break
+		}
+		m.signal(rt.pid, system.SIGKILL)
+		rt.restarts++
+		m.logSystemd(name, system.PriorityInfo, "%s: Scheduled restart job, restart counter is at %d.", name, rt.restarts)
+		if err := m.startUnit(name); err != nil {
+			break
+		}
+	}
+	m.changed()
+}
+
 func (m *Machine) seedUnitsAndPackages(now time.Time) {
 	for _, name := range []string{"base-files", "systemd", "systemd-sysv", "systemd-timesyncd", "openssh-server", "openssh-client",
 		"btrfs-progs", "ca-certificates", "sudo", "cron", kernelPackage[m.facts.Arch]} {

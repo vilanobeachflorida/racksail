@@ -132,6 +132,12 @@ func setPayload(it *capabilities.ArchiveItem, id store.ID) error {
 		it.App = &capabilities.AppItem{Name: "app-" + name, Image: "docker.io/library/busybox:latest"}
 	case capabilities.ItemVM:
 		it.VM = &capabilities.VMItem{Name: it.Title, CPUs: 1, MemoryMB: 512, Firmware: "uefi", Disks: []capabilities.VMDisk{}}
+	case capabilities.ItemCheck:
+		it.Check = &capabilities.CheckItem{Name: name, Type: "http", Target: "https://" + domain + "/"}
+	case capabilities.ItemAlertRule:
+		it.AlertRule = &capabilities.AlertRuleItem{Name: name, Condition: "check"}
+	case capabilities.ItemSiteAnalytics:
+		it.SiteAnalytics = &capabilities.SiteAnalyticsItem{Site: "site:" + domain}
 	default:
 		return fmt.Errorf("item type %q", it.Type)
 	}

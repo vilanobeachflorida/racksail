@@ -1,0 +1,10 @@
+# HELP racksail_system_cpu_percent The share of the server's CPU time spent working
+# TYPE racksail_system_cpu_percent gauge
+racksail_system_cpu_percent 23.5
+# HELP racksail_edge_requests_per_second Requests the edge answered\nfor a site
+# TYPE racksail_edge_requests_per_second gauge
+racksail_edge_requests_per_second{owner="account:acct_1",target="site_1"} 1.25
+racksail_edge_requests_per_second{target="a \"quoted\" \\ name"} 0
+# HELP racksail_monitoring_rounds_total Rounds
+# TYPE racksail_monitoring_rounds_total counter
+racksail_monitoring_rounds_total 42
