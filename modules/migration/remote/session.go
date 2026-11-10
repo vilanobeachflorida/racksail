@@ -333,9 +333,10 @@ type Reader struct {
 	Path string
 	// As is the user it is read as; the user signed in as when empty.
 	As string
-	// Shared is a directory of root's on the way, or the path itself,
-	// that others may change, or one whose owner has no name, which
-	// leaves no one user to read the path as.
+	// Shared is a directory of root's on the way, the path itself or one
+	// below it that others may change, one whose owner has no name, or
+	// one below it of a second user, which leaves no one user to read the
+	// path as.
 	Shared string
 }
 
@@ -346,8 +347,9 @@ type statLine struct {
 	user string
 }
 
-// Readers works out who each path is read as, from where it leads now
-// and who owns each directory on the way.
+// Readers works out who each path is read as, from where it leads now,
+// who owns each directory on the way, and, for a path that is root's all
+// the way, who owns or may change the directories below it.
 func (s *Session) Readers(ctx context.Context, paths ...string) ([]Reader, error) {
 	if len(paths) == 0 {
 		return nil, nil
