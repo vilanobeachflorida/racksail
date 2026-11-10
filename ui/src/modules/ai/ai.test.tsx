@@ -740,7 +740,9 @@ describe("the local models", () => {
       live,
       api: api({
         "GET /api/v1/ai/models": () =>
-          json({ items: [model("aimodel_a", "qwen3-4b", true), model("aimodel_b", "qwen3-8b", false)] }),
+          json({
+            items: [model("aimodel_a", "qwen3-4b", true), model("aimodel_b", "qwen3-8b", false)],
+          }),
         "GET /api/v1/ai/local-services": () =>
           json({
             items: [
@@ -763,22 +765,25 @@ describe("the local models", () => {
     });
     const inUse = (await screen.findByText("In use")).closest("li") as HTMLElement;
     expect(within(inUse).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
-    expect(
-      within(inUse).getByText(screenCatalog["ai.models.inUseKeep"]),
-    ).toBeInTheDocument();
+    expect(within(inUse).getByText(screenCatalog["ai.models.inUseKeep"])).toBeInTheDocument();
     const downloading = (await screen.findByText("qwen3-8b")).closest("li") as HTMLElement;
     expect(within(downloading).getByRole("button", { name: "Delete" })).toBeInTheDocument();
     await waitFor(() =>
-      expect(sources.some((s) => s.url.endsWith("/api/v1/ai/models/aimodel_b/progress/stream"))).toBe(
-        true,
-      ),
+      expect(
+        sources.some((s) => s.url.endsWith("/api/v1/ai/models/aimodel_b/progress/stream")),
+      ).toBe(true),
     );
-    const source = sources.find((s) => s.url.endsWith("/progress/stream")) as (typeof sources)[number];
+    const source = sources.find((s) =>
+      s.url.endsWith("/progress/stream"),
+    ) as (typeof sources)[number];
     act(() => {
       source.open();
       source.emit("progress", { bytes: 3000, size: 4000, percent: 75, done: false });
     });
-    expect(await within(downloading).findByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
+    expect(await within(downloading).findByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "75",
+    );
     expect(progressReads).toBe(1);
   });
 
@@ -789,4 +794,3 @@ describe("the local models", () => {
     expect(screen.getByRole("link", { name: "Open the assistant" })).toHaveAttribute("href", "/ai");
   });
 });
-

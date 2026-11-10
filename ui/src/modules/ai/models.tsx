@@ -25,8 +25,8 @@ import {
 import { StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
-import { useLiveQuery } from "@/lib/live";
 import type { ChangeSet } from "@/lib/changes";
+import { useLiveQuery } from "@/lib/live";
 import {
   kindNames,
   type LocalSpec,
@@ -50,7 +50,7 @@ import {
 } from "./parts";
 
 type CatalogItem = Schemas["ListedItem"];
-type Progress = Schemas["AiProgress"];
+type DownloadProgress = Schemas["AiProgress"];
 
 /** The memory each size class of model needs, in MB, as the server recommends by. */
 export const sizeClassMB: Record<SizeClass, number> = { small: 4096, medium: 8192, large: 16384 };
@@ -116,7 +116,7 @@ function ModelRow({
   const api = useApi();
   const allowed = usePermission();
   const verified = model.status?.verified ?? false;
-  const progress = useLiveQuery<Progress, Progress>({
+  const progress = useLiveQuery<DownloadProgress, DownloadProgress>({
     queryKey: ["ai", "progress", model.id],
     queryFn: () =>
       unwrap(api.GET("/api/v1/ai/models/{id}/progress", { params: { path: { id: model.id } } })),
