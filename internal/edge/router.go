@@ -115,7 +115,9 @@ func (h *caddyRouter) sync() {
 	routes, _ := h.edge.table.Routes(h.ctx)
 	want := map[string]Route{}
 	for _, r := range routes {
-		if h.serves(r) {
+		// A preview has no handlers of its own: it is served by the route
+		// it shows.
+		if h.serves(r) && r.Handler.Type != HandlePreview {
 			want[r.key()] = r
 		}
 	}
@@ -229,21 +231,40 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	// Whatever answers from here on is the owner's, its error pages too.
 	w = e.traffic.count(w, route.Owner)
 
-	c, err := h.compiled(route)
+	// A preview is answered by the route of the site it shows, as a
+	// request for the site's own name.
+	served, asked := route, r
+	if route.Handler.Type == HandlePreview {
+		target, name, ok := e.previewTarget(route, r)
+		if !ok {
+			page(w, http.StatusNotFound, "Nothing to preview", "The site this address shows isn't on this server.")
+			return nil
+		}
+		served, r = target, previewRequest(r, name, route.Handler.Preview)
+	}
+	c, err := h.compiled(served)
 	if err != nil {
-		h.logger.Error("serving a route", zap.String("route", route.key()), zap.Error(err))
+		h.logger.Error("serving a route", zap.String("route", served.key()), zap.Error(err))
 		page(w, http.StatusBadGateway, "The site isn't set up right", "Its configuration couldn't be loaded. The administrator can see why in the panel.")
 		return nil
 	}
 	e.activity.seen(route)
 	w, signIns := watchSignIns(w, r)
 	if signIns != nil {
-		defer e.logSignIns(r, signIns)
+		defer e.logSignIns(asked, signIns)
 	}
 	start := time.Now()
 	tw := &trackingWriter{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}
-	defer func() { e.logAccess(route, r, tw, start) }()
-	err = c.handler.ServeHTTP(tw, r)
+	defer func() { e.logAccess(route, asked, tw, start) }()
+	if route.Handler.Type == HandlePreview {
+		pw := newPreviewWriter(tw, route.Handler.Preview, requestPort(asked.Host))
+		err = c.handler.ServeHTTP(pw, r)
+		if ferr := pw.finish(); err == nil {
+			err = ferr
+		}
+	} else {
+		err = c.handler.ServeHTTP(tw, r)
+	}
 	if err == nil || tw.wrote {
 		return err
 	}

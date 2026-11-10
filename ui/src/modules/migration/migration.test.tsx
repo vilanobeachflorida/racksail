@@ -1,0 +1,595 @@
+import { parse } from "@formatjs/icu-messageformat-parser";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { Kind } from "@/app/screens/resources/kinds";
+import { shellMessages } from "@/lib/i18n";
+import { fakeApi, json, renderShell } from "@/test/render";
+import { type Migration, nextStep } from "./api";
+import migration from "./index";
+import english from "./messages/en.json";
+import errors from "./messages/errors/en.json";
+import screens from "./screens/messages/en.json";
+
+const messages = { ...shellMessages, ...english };
+
+const migrationKind = {
+  name: "migration.migration",
+  module: "migration",
+  title: "Migration",
+  plural: "migrations",
+  prefix: "mig",
+  path: "/api/v1/migration/migrations",
+  description: "For tests.",
+  scope: "server",
+  levels: [],
+  risks: { create: "low", update: "low", delete: "medium" },
+  actions: [],
+  indexes: [],
+  events: [],
+  backup: { covered: false },
+  spec: { type: "object", properties: { name: { type: "string" } } },
+  status: { type: "object", properties: { phase: { type: "string" } } },
+  inputs: {},
+  outputs: {},
+} as unknown as Kind;
+
+const scanned: Migration = {
+  id: "mig_01k00000000000000000000001",
+  kind: "migration.migration",
+  scope: { level: "server" },
+  generation: 2,
+  revision: 2,
+  createdAt: "2026-10-26T10:00:00Z",
+  updatedAt: "2026-10-26T10:05:00Z",
+  spec: {
+    name: "Old CWP",
+    source: "cwp",
+    settings: { ssh: { host: "old.example.net", user: "root", hostKey: "SHA256:abc" } },
+  },
+  status: {
+    phase: "ready",
+    stage: "scanned",
+    inventory: { source: { product: "cwp" }, accounts: [] },
+    plan: {
+      accounts: [
+        { source: "acme", slug: "acme", items: 12, sizeBytes: 2_000_000 },
+        { source: "Old_User", slug: "olduser", items: 1, skip: true },
+      ],
+      warnings: [
+        {
+          code: "no_importer",
+          severity: "info",
+          params: { type: "dns_zone" },
+          message: "Nothing on this server imports dns_zone items yet, so they stay behind",
+        },
+        {
+          code: "source",
+          severity: "warning",
+          message: "hello@bluebird.example.org's password hash isn't one Racksail knows",
+        },
+        {
+          code: "htaccess_unread",
+          severity: "warning",
+          item: "site:app.example.com",
+          params: { site: "app.example.com", runtime: "node" },
+          message: "app.example.com's .htaccess files say things only Apache does",
+        },
+      ],
+      modules: [
+        { id: "web", on: true, types: ["site"] },
+        { id: "mail", on: false, types: ["mailbox"] },
+      ],
+      sizeBytes: 2_000_000,
+    },
+    htaccess: {
+      "site:shop.example.com": {
+        apache: true,
+        lines: [
+          {
+            file: ".htaccess",
+            line: 2,
+            text: "AuthType Basic",
+            outcome: "apache",
+            reason: "password",
+          },
+        ],
+      },
+    },
+  },
+} as unknown as Migration;
+
+const mapped: Migration = {
+  ...scanned,
+  id: "mig_01k00000000000000000000002",
+  spec: {
+    name: "Old VPS",
+    source: "ssh",
+    settings: {
+      ssh: { host: "vps.example.net", user: "root", hostKey: "SHA256:abc" },
+      mail: { host: "mail.example.net" },
+    },
+    mapping: { account: "acme", mailboxes: [{ address: "jo@example.com" }] },
+  },
+  status: {
+    phase: "ready",
+    stage: "scanned",
+    inventory: { source: { product: "ssh" }, accounts: [] },
+    discovery: {
+      directories: [
+        {
+          path: "/var/www/blog",
+          domain: "blog.example.org",
+          runtime: "static",
+          sizeBytes: 4096,
+          readAs: "www-data",
+        },
+        { path: "/srv/shared", runtime: "static", shared: "/srv" },
+      ],
+      databases: [{ engine: "mariadb", name: "shop", sizeBytes: 8192 }],
+    },
+    mailPasswords: ["jo@example.com"],
+    transfers: [
+      {
+        item: "site:blog.example.org",
+        data: "files",
+        method: "rsync",
+        sizeBytes: 4096,
+        copied: 10,
+        readAs: "www-data",
+        unreadable: 2,
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
+    ],
+  },
+} as unknown as Migration;
+
+const prepared: Migration = {
+  ...scanned,
+  id: "mig_01k00000000000000000000003",
+  status: {
+    phase: "ready",
+    stage: "imported",
+    inventory: { source: { product: "cwp" }, accounts: [] },
+    plan: { accounts: [{ source: "acme", slug: "acme", items: 12, account: "acct_1" }] },
+    transfers: [
+      {
+        item: "site:example.com",
+        data: "files",
+        method: "rsync",
+        sizeBytes: 4096,
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
+    ],
+    imports: [
+      {
+        changeSet: "chg_1",
+        at: "2026-10-26T11:00:00Z",
+        accounts: { acme: "acct_1" },
+        state: "loaded",
+      },
+    ],
+    cutover: {
+      preparedAt: "2026-10-26T12:00:00Z",
+      ttl: 120,
+      lowerByHand: ["example.com", "shop.example.com"],
+    },
+  },
+} as unknown as Migration;
+
+const switched: Migration = {
+  ...prepared,
+  id: "mig_01k00000000000000000000004",
+  status: {
+    ...prepared.status,
+    stage: "cutover",
+    cutoverAt: "2026-10-27T09:00:00Z",
+    cutover: {
+      preparedAt: "2026-10-26T12:00:00Z",
+      ttl: 120,
+      lowerByHand: ["example.com"],
+      nameservers: ["ns1.example.net"],
+      manual: [{ name: "mail.example.com", type: "A", value: "203.0.113.80", ttl: 120 }],
+      missing: [{ name: "shop.example.org", type: "A", value: "203.0.113.80", ttl: 120 }],
+      remove: [{ name: "example.com", type: "AAAA", value: "2001:db8::24" }],
+    },
+  },
+} as unknown as Migration;
+
+function panel() {
+  const sent: { method: string; path: string; body: unknown }[] = [];
+  const preview = (id: string) =>
+    json({
+      id: "chg_preview",
+      title: "Change the mapping",
+      actor: { type: "user", name: "admin", source: "ui" },
+      changes: [{ op: "update", kind: "migration.migration", id, source: { type: "request" } }],
+      effects: [],
+      risk: "low",
+      estimate: { downloadBytes: 0, diskBytes: 0, memoryBytes: 0 },
+      state: "planned",
+      dryRun: true,
+      createdAt: "2026-10-26T12:00:00Z",
+    });
+  const api = fakeApi({
+    [`GET /api/v1/migration/migrations/${mapped.id}`]: () => json(mapped),
+    [`GET /api/v1/migration/migrations/${prepared.id}`]: () => json(prepared),
+    [`GET /api/v1/migration/migrations/${switched.id}`]: () => json(switched),
+    [`PUT /api/v1/migration/migrations/${mapped.id}`]: async (request) => {
+      sent.push({
+        method: "PUT",
+        path: new URL(request.url).pathname + new URL(request.url).search,
+        body: await request.json(),
+      });
+      return preview(mapped.id);
+    },
+    "GET /api/v1/kinds": () => json({ kinds: [migrationKind] }),
+    "GET /api/v1/kinds/migration.migration": () => json(migrationKind),
+    "GET /api/v1/migration/migrations": () => json({ items: [scanned] }),
+    [`GET /api/v1/migration/migrations/${scanned.id}`]: () => json(scanned),
+    "GET /api/v1/migration/sources": () =>
+      json({
+        sources: [
+          {
+            name: "ssh",
+            title: "Any server over SSH",
+            description: "Mapped by hand.",
+            reach: "ssh",
+            mapping: true,
+          },
+          {
+            name: "cwp",
+            title: "CentOS Web Panel",
+            description: "Read over SSH as root.",
+            reach: "ssh",
+          },
+          {
+            name: "plesk",
+            title: "Plesk",
+            description: "Sites and mail from a Plesk server.",
+            reach: "ssh",
+            owner: "plesk-import",
+          },
+        ],
+      }),
+    "POST /api/v1/migration/host-keys": async (request) => {
+      sent.push({
+        method: "POST",
+        path: "/api/v1/migration/host-keys",
+        body: await request.json(),
+      });
+      return json({
+        address: "192.0.2.10",
+        keys: [{ type: "ssh-ed25519", fingerprint: "SHA256:fingerprint", key: "ssh-ed25519 AAAA" }],
+      });
+    },
+    "GET /api/v1/changesets": () => json({ changeSets: [] }),
+  });
+  return { api, sent };
+}
+
+describe("the module's catalogs", () => {
+  it("are valid messages under the module's id, with no id in two", () => {
+    for (const catalog of [english, screens]) {
+      for (const [id, text] of Object.entries(catalog)) {
+        expect(id.startsWith("migration."), id).toBe(true);
+        expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
+      }
+    }
+    for (const [id, text] of Object.entries(errors)) {
+      expect(id.startsWith("error.migration."), id).toBe(true);
+      expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
+    }
+    const ids = [english, screens, errors].flatMap((c) => Object.keys(c));
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+});
+
+describe("what comes next", () => {
+  it("follows the migration from its scan to its end", () => {
+    const at = (status: Record<string, unknown>) =>
+      nextStep({ ...scanned, status: status as Migration["status"] } as Migration, false);
+    expect(at({ stage: "new" })).toBe("scan");
+    expect(
+      at({
+        stage: "scanned",
+        inventory: { accounts: [] },
+        plan: { accounts: [{ source: "a", items: 1 }] },
+      }),
+    ).toBe("sync");
+    expect(
+      at({ stage: "scanned", inventory: { accounts: [] }, plan: { blocked: true } }),
+    ).toBeNull();
+    expect(
+      at({
+        stage: "synced",
+        inventory: { accounts: [] },
+        plan: { accounts: [{ source: "a", items: 1 }] },
+      }),
+    ).toBe("import");
+    expect(
+      at({
+        stage: "imported",
+        inventory: { accounts: [] },
+        plan: { accounts: [{ source: "a", items: 1 }] },
+        imports: [{ accounts: { a: "acct_1" }, state: "loaded" }],
+      }),
+    ).toBe("prepare");
+    expect(
+      at({
+        stage: "imported",
+        inventory: { accounts: [] },
+        plan: { accounts: [] },
+        cutover: { preparedAt: "2026-10-26T10:00:00Z", ttlLoweredAt: "2026-10-26T10:00:00Z" },
+      }),
+    ).toBe("cutover");
+    // Prepared without changing the old server's zones, the TTLs are
+    // lowered by hand, and the switch comes next all the same.
+    expect(
+      at({
+        stage: "imported",
+        inventory: { accounts: [] },
+        plan: { accounts: [] },
+        cutover: { preparedAt: "2026-10-26T10:00:00Z", lowerByHand: ["example.com"] },
+      }),
+    ).toBe("cutover");
+    expect(at({ stage: "cutover", inventory: { accounts: [] } })).toBe("finish");
+    expect(at({ stage: "finished", inventory: { accounts: [] } })).toBeNull();
+    expect(
+      nextStep(
+        {
+          ...scanned,
+          status: { stage: "scanned", inventory: { accounts: [] } },
+        } as unknown as Migration,
+        true,
+      ),
+    ).toBe("map");
+  });
+});
+
+describe("the migrations", () => {
+  it("are listed with where they are", async () => {
+    const { api } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration",
+      api,
+      states: { migration: "on" },
+    });
+    expect(await screen.findByRole("link", { name: "Old CWP" })).toHaveAttribute(
+      "href",
+      `/migration/${scanned.id}`,
+    );
+    expect(screen.getByText("Scanned")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Start a migration/ })).toHaveAttribute(
+      "href",
+      "/migration/new",
+    );
+  });
+
+  it("show their plan, with its warnings, accounts and .htaccess lines", async () => {
+    const { api } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${scanned.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Old CWP" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy the data" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Nothing on this server imports DNS zones yet, so they stay behind."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/password hash isn't one Racksail knows/)).toBeInTheDocument();
+    // A warning's runtime is in the person's words.
+    expect(
+      screen.getByText(
+        "app.example.com's .htaccess files say things only Apache does, which a Node.js site here doesn't read.",
+      ),
+    ).toBeInTheDocument();
+    const rows = screen.getAllByRole("row");
+    expect(within(rows[1] as HTMLElement).getByText("acme")).toBeInTheDocument();
+    expect(screen.getByText("AuthType Basic")).toBeInTheDocument();
+    expect(screen.getByText("Needs Apache")).toBeInTheDocument();
+  });
+
+  it("start with the source's host key confirmed", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Start a migration" });
+    // The sources Racksail comes with are in the person's words, and an
+    // add-on's as it says them.
+    expect(
+      await screen.findByText(screens["migration.source.cwp.description"]),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Read over SSH as root.")).not.toBeInTheDocument();
+    expect(screen.getByText(screens["migration.source.ssh.title"])).toBeInTheDocument();
+    expect(screen.getByText("Sites and mail from a Plesk server.")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /Server/ }), "old.example.net");
+    await user.type(screen.getByLabelText(/Password/, { selector: "input" }), "secret");
+    const create = screen.getByRole("button", { name: "Create the migration" });
+    expect(create).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /Look up its host key/ }));
+    expect(await screen.findByText("SHA256:fingerprint")).toBeInTheDocument();
+    expect(sent[0]?.body).toEqual({ host: "old.example.net" });
+    await user.click(
+      screen.getByRole("checkbox", { name: "The fingerprint matches what the server shows" }),
+    );
+    expect(create).toBeEnabled();
+  });
+
+  it("map any directory of a server that is no panel, with its names, databases and passwords", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${mapped.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old VPS" });
+    await user.click(screen.getByRole("tab", { name: "Mapping" }));
+    const jo = await screen.findByRole("group", { name: "jo@example.com" });
+    expect(within(jo).getByLabelText("Password")).toHaveAttribute(
+      "placeholder",
+      "Kept; type to replace it",
+    );
+    await user.type(screen.getByRole("textbox", { name: /Add a directory/ }), "/home/acme/shop");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    const shop = screen.getByRole("group", { name: "/home/acme/shop" });
+    await user.type(within(shop).getByRole("textbox", { name: "Domain" }), "shop.example.com");
+    await user.type(
+      within(shop).getByRole("textbox", { name: /Other names/ }),
+      "www.shop.example.com",
+    );
+    await user.type(within(shop).getByRole("textbox", { name: /Leave out/ }), "cache/");
+    // A directory the scan found is read as its owner unless people choose
+    // another user; one added by hand names its own.
+    const blog = screen.getByRole("group", { name: "/var/www/blog" });
+    await user.click(within(blog).getByRole("checkbox", { name: "/var/www/blog" }));
+    expect(within(blog).getByRole("textbox", { name: /Read as/ })).toHaveAttribute(
+      "placeholder",
+      "www-data",
+    );
+    await user.type(within(shop).getByRole("textbox", { name: /Read as/ }), "acme");
+    const shared = screen.getByRole("group", { name: "/srv/shared" });
+    await user.click(within(shared).getByRole("checkbox", { name: "/srv/shared" }));
+    expect(
+      within(shared).getByText(/Users other than root may change \/srv, so it doesn't come over/),
+    ).toBeInTheDocument();
+    await user.click(within(shared).getByRole("checkbox", { name: "/srv/shared" }));
+    await user.click(screen.getByRole("checkbox", { name: /^shop \(mariadb/ }));
+    await user.click(within(shop).getByRole("checkbox", { name: "shop" }));
+    await user.click(screen.getByRole("button", { name: "Add a mailbox" }));
+    const fresh = screen.getByRole("group", { name: "New mailbox" });
+    await user.type(within(fresh).getByRole("textbox", { name: "Address" }), "sales@example.com");
+    await user.type(within(fresh).getByLabelText("Password"), "s3cret");
+    await user.click(screen.getByRole("button", { name: "Save the mapping" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = sent[0]?.body as {
+      spec: { mapping: Record<string, unknown> };
+      secrets?: Record<string, string>;
+    };
+    expect(sent[0]?.path).toContain("dryRun=true");
+    expect(body.spec.mapping).toEqual({
+      account: "acme",
+      sites: [
+        { path: "/var/www/blog", domain: "blog.example.org", runtime: "static" },
+        {
+          path: "/home/acme/shop",
+          domain: "shop.example.com",
+          runtime: "php",
+          aliases: ["www.shop.example.com"],
+          databases: ["shop"],
+          exclude: ["cache/"],
+          user: "acme",
+        },
+      ],
+      databases: [{ engine: "mariadb", name: "shop" }],
+      mailboxes: [{ address: "jo@example.com" }, { address: "sales@example.com" }],
+    });
+    // Only the password typed now goes; the migration keeps jo's.
+    expect(body.secrets).toEqual({
+      "settings.mail.passwords": JSON.stringify({ "sales@example.com": "s3cret" }),
+    });
+  });
+
+  it("cap how fast copies read from the old server", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${mapped.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old VPS" });
+    await user.click(screen.getByRole("tab", { name: "Copies" }));
+    const cap = await screen.findByRole("textbox", { name: /Bandwidth cap/ });
+    // Who a copy read as, and what that user couldn't read, which stayed.
+    expect(screen.getByText("Read as www-data")).toBeInTheDocument();
+    expect(screen.getByText("2 files www-data couldn't read stayed behind")).toBeInTheDocument();
+    expect(cap).toHaveAttribute("placeholder", "No cap");
+    await user.type(cap, "2048");
+    await user.click(screen.getByRole("button", { name: "Save the cap" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = sent[0]?.body as { spec: { bandwidthKiB?: number; name: string } };
+    expect(sent[0]?.path).toContain("dryRun=true");
+    expect(body.spec.bandwidthKiB).toBe(2048);
+    expect(body.spec.name).toBe("Old VPS");
+  });
+
+  it("say where to lower the TTLs when the switch was prepared by hand", async () => {
+    const { api } = panel();
+    const user = userEvent.setup();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${prepared.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old CWP" });
+    expect(screen.getByRole("button", { name: "Switch to this server" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Switch" }));
+    expect(
+      await screen.findByText("Lower these domains' TTLs where their DNS is hosted"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/to 120 seconds where it's hosted/)).toBeInTheDocument();
+    expect(screen.getByText("shop.example.com")).toBeInTheDocument();
+    expect(screen.queryByText(/came down/)).not.toBeInTheDocument();
+  });
+
+  it("list the records to change after the switch, wherever they are", async () => {
+    const { api } = panel();
+    const user = userEvent.setup();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${switched.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old CWP" });
+    await user.click(screen.getByRole("tab", { name: "Switch" }));
+    expect(await screen.findByText("ns1.example.net")).toBeInTheDocument();
+    for (const [title, name] of [
+      ["Change these records where the domains' DNS is hosted", "mail.example.com"],
+      ["Add these records to the zones this server serves", "shop.example.org"],
+      ["Remove these records where the domains' DNS is hosted", "2001:db8::24"],
+    ] as const) {
+      const card = screen.getByText(title).closest("[data-slot=card]") as HTMLElement;
+      expect(within(card).getByText(name)).toBeInTheDocument();
+    }
+    expect(
+      screen.queryByText("Lower these domains' TTLs where their DNS is hosted"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offer each action only to those who may take it", async () => {
+    const { api } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${prepared.id}`,
+      api,
+      states: { migration: "on" },
+      can: (p) => p === "migration.migration.read" || p === "migration.migration.sync",
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old CWP" });
+    expect(screen.queryByRole("button", { name: "Switch to this server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Roll back" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy again" })).toBeInTheDocument();
+  });
+});

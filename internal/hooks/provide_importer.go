@@ -217,6 +217,12 @@ type ImportTransfer struct {
 	// Exclude are patterns of what rsync and copies leave out, such as
 	// caches.
 	Exclude []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
+	// As is the user on the source an rsync copy reads as, such as the
+	// account whose files they are, so the copy brings nothing that user
+	// couldn't read there, whatever links the account made on the way:
+	// the source is signed in to as root, or as that user. It is a plain
+	// user name, like SSH's.
+	As string `json:"as,omitempty" pattern:"^[A-Za-z_][A-Za-z0-9_.-]{0,31}$" doc:"The user on the source an rsync copy reads as, such as the account whose files they are; the user signed in as when left out" example:"acme"`
 	// Command is what a dump runs on the source, as an argument vector.
 	Command []string `json:"command,omitempty" doc:"What a dump runs on the source, as an argument vector"`
 	// SizeBytes estimates what comes over, for the plan.
@@ -430,8 +436,12 @@ func (t ImportTransfer) Validate() error {
 	if (t.SSH != nil) != (t.Method == TransferRsync || t.Method == TransferDump) ||
 		(t.HTTP != nil) != (t.Method == TransferDownload) || (t.IMAP != nil) != (t.Method == TransferIMAP) ||
 		(len(t.Command) > 0) != (t.Method == TransferDump) || t.Archive != "" && t.Method != TransferArchive ||
-		t.Path != "" && (t.Method == TransferDump || t.Method == TransferIMAP || t.Method == TransferDownload) {
+		t.Path != "" && (t.Method == TransferDump || t.Method == TransferIMAP || t.Method == TransferDownload) ||
+		t.As != "" && t.Method != TransferRsync {
 		return fmt.Errorf("the %s transfer of %s has what another method needs, or lacks its own", t.Method, t.what())
+	}
+	if t.As != "" && !sshUserPattern.MatchString(t.As) {
+		return fmt.Errorf("the rsync transfer of %s reads as %q, which isn't a user name: use letters, digits, _, . and -, starting with a letter or _", t.what(), t.As)
 	}
 	for _, s := range t.SecretSettings() {
 		if !s.Valid() {

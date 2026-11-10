@@ -1,0 +1,79 @@
+package migration
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+)
+
+func TestToCopy(t *testing.T) {
+	sizes := map[string]int64{"site:a.test files": 5000, "database:a dump": 300, "mailbox:jo@a.test mail": 100}
+	transfers := []hooks.ImportTransfer{
+		{Item: "site:a.test", Data: "files"}, {Item: "database:a", Data: "dump"}, {Item: "mailbox:jo@a.test", Data: "mail"},
+	}
+	if n := toCopy(sizes, transfers, nil); n != 5400 {
+		t.Errorf("a first copy brings %d", n)
+	}
+	// What earlier copies staged is there already; a failed copy brought
+	// nothing, and data that shrank brings nothing.
+	staged := []TransferState{
+		{Item: "site:a.test", Data: "files", SizeBytes: 4000},
+		{Item: "database:a", Data: "dump", SizeBytes: 300, Error: "the dump failed"},
+		{Item: "mailbox:jo@a.test", Data: "mail", SizeBytes: 900},
+	}
+	if n := toCopy(sizes, transfers, staged); n != 1300 {
+		t.Errorf("a copy again brings %d", n)
+	}
+}
+
+func TestRoomFits(t *testing.T) {
+	r := room{free: 2 << 30, kept: 1 << 30, ok: true}
+	if err := r.fits(2<<30, ErrNoRoomToCopy); err != nil {
+		t.Errorf("what fits is refused: %v", err)
+	}
+	err := r.fits(3<<30+512<<20, ErrNoRoomToCopy)
+	if !ErrNoRoomToCopy.Is(err) || !strings.Contains(err.Error(), "about 3.5 GiB") || !strings.Contains(err.Error(), "room for 2 GiB") ||
+		!strings.Contains(err.Error(), "keeps 1 GiB free") {
+		t.Errorf("err = %v", err)
+	}
+	if err := (room{}).fits(1<<60, ErrNoRoomToCopy); err != nil {
+		t.Errorf("a server that can't tell its room refuses: %v", err)
+	}
+	for n, want := range map[int64]string{0: "0 bytes", 1023: "1023 bytes", 1536: "1.5 KiB", 5 << 20: "5 MiB", 3 << 40: "3 TiB"} {
+		if got := sizeText(n); got != want {
+			t.Errorf("sizeText(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// Copies that don't fit on the disk, with what the server keeps free,
+// stop before anything is copied.
+func TestCopiesNeedRoom(t *testing.T) {
+	f := newFlow(t, "192.0.2.104")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	if err := f.m.setStatus(ctx, id, func(st *MigrationStatus) {
+		for i := range st.Inventory.Accounts {
+			for j, it := range st.Inventory.Accounts[i].Items {
+				if it.Key == "site:example.com" {
+					st.Inventory.Accounts[i].Items[j].Data[0].SizeBytes = 1 << 50
+				}
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
+	f.Settle(t)
+	mig := f.get(t, id)
+	if !strings.Contains(mig.Status.Failed, "The copies need about 1 PiB") || mig.Status.Stage != StageScanned {
+		t.Fatalf("after copies that don't fit: %s, %q", mig.Status.Stage, mig.Status.Failed)
+	}
+	if f.exists(t, stagedPath(t, mig, "database:acme_wp", "dump")) {
+		t.Error("something was copied")
+	}
+}

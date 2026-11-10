@@ -1,0 +1,28 @@
+IMAPAccount source
+Host 203.0.113.7
+Port 143
+User "jo\"@example.com"
+Pass "p\\a\"ss"
+TLSType STARTTLS
+TLSVersions +1.2 +1.3
+CertificateFile "/run/racksail/migration/0123456789abcdef01234567/server.pem"
+SystemCertificates no
+Timeout 120
+
+IMAPStore far
+Account source
+
+MaildirStore near
+Inbox "/srv/racksail/migration/mig_01h455vb4pex5vsknk084sn02q/acme/mailbox/mail"
+SubFolders Maildir++
+
+Channel mail
+Far :far:
+Near :near:
+Patterns *
+Create Near
+Sync Pull
+Expunge None
+Remove None
+CopyArrivalDate yes
+SyncState *
