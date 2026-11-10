@@ -162,6 +162,45 @@ func TestAccountsCanNotRedirectTheirEngines(t *testing.T) {
 	}
 }
 
+// Whoever listens on an engine's socket must run as the engine's user, as
+// the kernel tells it once connected, so a socket swapped in after the way
+// to it was checked, or a link followed there, reaches no other engine.
+func TestEnginesListenedOnByOthersAreRefused(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		engine system.EngineRef
+		// peer is who listens, given the engine's own user.
+		peer func(owner int) int
+	}{
+		{"root listens on the account's socket", acmeEngine, func(int) int { return 0 }},
+		{"another user listens on the account's socket", acmeEngine, func(owner int) int { return owner + 1 }},
+		{"another user listens on the server's socket", dockerRef, func(owner int) int { return owner + 1 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cs, _ := socketBackend(t)
+			_, owner := cs.ids(c.engine)
+			cs.peer = func(net.Conn) (int, error) { return c.peer(owner), nil }
+			_, err := cs.Ping(ctx, c.engine)
+			if !errors.Is(err, system.ErrInvalid) || !strings.Contains(err.Error(), "not as the engine's user") {
+				t.Errorf("Ping = %v", err)
+			}
+			if _, err := cs.ListContainers(ctx, c.engine, nil); !errors.Is(err, system.ErrInvalid) {
+				t.Errorf("listing its containers: %v", err)
+			}
+			if _, err := cs.Exec(ctx, c.engine, "web", system.ExecSpec{Cmd: []string{"sh"}}); !errors.Is(err, system.ErrInvalid) {
+				t.Errorf("a shell in its container: %v", err)
+			}
+		})
+	}
+	// A peer that can't be told is no engine either.
+	cs, _ := socketBackend(t)
+	cs.peer = func(conn net.Conn) (int, error) { return -1, errors.New("no credentials") }
+	if _, err := cs.Ping(ctx, acmeEngine); err == nil {
+		t.Error("an engine whose user can't be told answered")
+	}
+}
+
 func TestEnginesNotListeningAreStopped(t *testing.T) {
 	ctx := context.Background()
 	c, root := socketBackend(t)

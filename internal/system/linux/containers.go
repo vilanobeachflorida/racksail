@@ -54,10 +54,13 @@ type containers struct {
 	// listen on it: root, and the engine's own user. Tests, which can
 	// make files and listen only as themselves, stand in for both.
 	ids func(e system.EngineRef) (root, owner int)
+	// peer is who listens at the other end of a connection, as the kernel
+	// tells it; tests stand in for a process of another user.
+	peer func(conn net.Conn) (int, error)
 }
 
 func newContainers(h *host, u *units) *containers {
-	c := &containers{h: h, units: u, ids: func(e system.EngineRef) (int, int) { return 0, e.Owner() }}
+	c := &containers{h: h, units: u, ids: func(e system.EngineRef) (int, int) { return 0, e.Owner() }, peer: peerUID}
 	c.dial = c.dialEngine
 	return c
 }
@@ -84,7 +87,7 @@ func (c *containers) dialEngine(ctx context.Context, e system.EngineRef) (net.Co
 	if err != nil {
 		return nil, err
 	}
-	uid, err := peerUID(conn)
+	uid, err := c.peer(conn)
 	if err == nil {
 		err = system.CheckEnginePeer(socket, uid, owner)
 	}
