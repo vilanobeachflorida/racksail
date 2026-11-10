@@ -34,6 +34,10 @@ type Runner struct {
 	Store    store.Store
 	Agent    agent.Client
 	Registry *Registry
+	// Agents reaches the agent of the cluster server a resource is placed
+	// on, for resources placed on another server than the panel's own.
+	// When nil, every resource reconciles through Agent.
+	Agents func(ctx context.Context, server store.ID) (agent.Client, error)
 	// Facts returns the facts of the machine a resource is placed on.
 	Facts func(ctx context.Context, server store.ID) (system.MachineFacts, error)
 	// Secrets resolves secret references for reconcilers.
@@ -237,7 +241,11 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 	if err != nil {
 		return r.fail(ctx, res, fmt.Errorf("planning %s: %w", res.ID, err), "ReconcileFailed")
 	}
-	ex := &executor{client: r.Agent, owner: res.ID, progress: progress}
+	client, err := r.AgentFor(ctx, res.Server)
+	if err != nil {
+		return r.fail(ctx, res, fmt.Errorf("reaching the server %s: %w", res.Server, err), "ReconcileFailed")
+	}
+	ex := &executor{client: client, owner: res.ID, progress: progress}
 	status, applyErr := rec.Apply(ctx, req, plan, ex)
 	drifted := inSync && applyErr == nil && len(ex.changed) > 0
 	if status != nil {
@@ -377,7 +385,11 @@ func (r *Runner) writeStatus(ctx context.Context, id store.ID, raw json.RawMessa
 func (r *Runner) Verify(ctx context.Context, server store.ID, checks []HealthCheck) error {
 	checker := r.Checker
 	if checker == nil {
-		checker = AgentChecker{Agent: r.Agent}
+		client, err := r.AgentFor(ctx, server)
+		if err != nil {
+			return err
+		}
+		checker = AgentChecker{Agent: client}
 	}
 	for _, c := range checks {
 		if err := checker.Check(ctx, server, c); err != nil {
@@ -385,6 +397,16 @@ func (r *Runner) Verify(ctx context.Context, server store.ID, checks []HealthChe
 		}
 	}
 	return nil
+}
+
+// AgentFor returns the client of the agent of the server a resource is
+// placed on: Agent for the panel's own server, and what Agents answers for
+// the others.
+func (r *Runner) AgentFor(ctx context.Context, server store.ID) (agent.Client, error) {
+	if server == "" || r.Agents == nil {
+		return r.Agent, nil
+	}
+	return r.Agents(ctx, server)
 }
 
 func (r *Runner) facts(ctx context.Context, server store.ID) (system.MachineFacts, error) {

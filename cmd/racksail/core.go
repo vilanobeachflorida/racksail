@@ -173,6 +173,25 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// What modules provide each other is available while the module that
 	// provides it is on; they provide it once every service is built.
 	svc.Capabilities = modules.NewCapabilities(manager)
+	// Resources placed on other servers of a cluster reconcile through
+	// those servers' agents, which the cluster module reaches.
+	runner.Agents = func(ctx context.Context, server store.ID) (agent.Client, error) {
+		servers, err := capabilities.Servers.Get(svc.Capabilities)
+		if err != nil {
+			return nil, err
+		}
+		return servers.Agent(ctx, server)
+	}
+	runner.Facts = func(ctx context.Context, server store.ID) (system.MachineFacts, error) {
+		if server == "" {
+			return facts(ctx)
+		}
+		client, err := runner.AgentFor(ctx, server)
+		if err != nil {
+			return system.MachineFacts{}, err
+		}
+		return agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+	}
 	if err := recs.Register(manager.Reconciler()); err != nil {
 		return nil, err
 	}
