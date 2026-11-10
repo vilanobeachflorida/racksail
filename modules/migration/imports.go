@@ -325,7 +325,6 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	return p, nil
 }
 
-// providerOf is the module on that imports a type, and its importer.
 // ownerOf is the user who signs in as an account's owner, made with the
 // account when the source has the owner's email: called what the account
 // is, unless a user here is called that already, whom the plan names.
@@ -365,6 +364,8 @@ func stagedSize(items []capabilities.ArchiveItem, copied map[string]TransferStat
 	return n
 }
 
+// providerOf is the importer of a type among the modules that are on, and
+// the module it is: the first by module ID when several import it.
 func providerOf(p providers, t capabilities.ItemType) (capabilities.AccountArchive, string) {
 	for _, id := range slices.Sorted(maps.Keys(p.on)) {
 		if slices.Contains(p.on[id].Types(), t) {

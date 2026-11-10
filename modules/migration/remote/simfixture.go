@@ -153,7 +153,15 @@ func LoadSimSource(fixture fs.FS, queries map[string]string) (*SimSource, SimFix
 			if !ok {
 				return SimOutput{Code: 1, Stderr: []byte("ERROR 1146 (42S02): the simulated server doesn't answer this query\n")}, true
 			}
-			data, err := fs.ReadFile(fixture, "mysql/"+name+".tsv")
+			// What a query answers in one database, as psql -d asks, is in
+			// a file of its own for that database when it differs.
+			file := "mysql/" + name + ".tsv"
+			if d := slices.Index(args, "-d"); d >= 0 && d+1 < len(args) {
+				if _, err := fs.Stat(fixture, "mysql/"+name+"."+args[d+1]+".tsv"); err == nil {
+					file = "mysql/" + name + "." + args[d+1] + ".tsv"
+				}
+			}
+			data, err := fs.ReadFile(fixture, file)
 			if err != nil {
 				return SimOutput{}, true
 			}

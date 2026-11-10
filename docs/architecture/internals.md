@@ -575,7 +575,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `edge.routes` | `EdgePublishing` | the panel (`internal/edge/publishing`) | containers, vms, home |
 | `edge.certificates` | `ServiceCertificates` | the panel (`internal/edge/publishing`) | mail |
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
-| `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
+| `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, the recipe engine |
 | `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, network, containers, vms, shares, home, storage, backups, ai, cluster, security, builder; hosting, for its customers' accounts; and the marketplace, for its catalogs and what is installed from them | monitoring |
 | `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, network, ai, vms | hosting |
 | `hosting.suspensions` | `AccountSuspensions` | hosting | files, mail, databases, shares: whatever lets an account's people in other than through the edge |
@@ -634,7 +634,7 @@ From then on the check lets a request through while its sign-in is the publicati
 
 ### Data of every kind
 
-`capabilities.Data`, `core.data`, which the panel provides from every module's `BackupProvider`, on or off, since a module turned off keeps its data. For a kind, `Backup` says which paths hold a resource's data, what under them isn't worth keeping (`Exclude`), the steps that pause and resume writes around a snapshot, and for data that isn't plain files, such as databases, the steps that dump it and those that load a dump back (`Restore`, which every `Dump` comes with). `Registry.Err` refuses contributions about another module's kinds, two for one kind, and a dump without its restore. Backups, snapshot requests, the account archive, migration and the recipe engine, for what uninstalling keeps, all read it.
+`capabilities.Data`, `core.data`, which the panel provides from every module's `BackupProvider`, on or off, since a module turned off keeps its data. For a kind, `Backup` says which paths hold a resource's data, what under them isn't worth keeping (`Exclude`), the steps that pause and resume writes around a snapshot, and for data that isn't plain files, such as databases, the steps that dump it and those that load a dump back (`Restore`, which every `Dump` comes with). `Registry.Err` refuses contributions about another module's kinds, two for one kind, and a dump without its restore. Backups, snapshot requests, the account archive and the recipe engine, for what uninstalling keeps, all read it.
 
 ### Monitoring targets
 

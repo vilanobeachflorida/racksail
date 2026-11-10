@@ -3,10 +3,12 @@ package remote_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -248,6 +250,34 @@ func TestReaders(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("readers = %+v", got)
+	}
+}
+
+// Files whose lines fill more than a command's output keeps are read again
+// in smaller batches, and one that fills it alone fails rather than come
+// back cut short.
+func TestReadFilesCutShort(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	big := strings.Repeat(strings.Repeat("a", 1023)+"\n", 3<<10)
+	long := "/srv/" + strings.Repeat("d", 200)
+	src := remotetest.Serve(t, "192.0.2.155", fstest.MapFS{
+		"source.json": {Data: []byte(`{"hostname": "big.example.org", "hostKeySeed": "big.example.org", "passwords": {"root": "big-demo-password"}}`)},
+		"files/srv/a": {Data: []byte(big)}, "files/srv/b": {Data: []byte(big)}, "files/srv/c": {Data: []byte(big)},
+		"files" + long + "/lines": {Data: []byte(strings.Repeat("x\n", 170<<10))},
+	}, nil)
+	s := env.Dial(t, src, store.ID("mig_01h455vb4pex5vsknk084sn02r"))
+	got, err := s.ReadFiles(ctx, []string{"/srv/a", "/srv/b", "/srv/c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/srv/a", "/srv/b", "/srv/c"} {
+		if string(got[p]) != big {
+			t.Errorf("%s came back with %d bytes of %d", p, len(got[p]), len(big))
+		}
+	}
+	if _, err := s.ReadFiles(ctx, []string{long + "/lines"}); !errors.Is(err, remote.ErrFileTooLarge) {
+		t.Errorf("a file larger than is kept = %v", err)
 	}
 }
 

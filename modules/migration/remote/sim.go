@@ -573,7 +573,7 @@ func (s *SimSource) cat(args []string) SimOutput {
 	return out
 }
 
-// grep answers grep -aH ” -- files, which is how files are read in
+// grep answers grep -aH "" -- files, which is how files are read in
 // batches.
 func (s *SimSource) grep(args []string) SimOutput {
 	var out SimOutput

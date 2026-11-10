@@ -71,4 +71,4 @@ upstream:
       verification: Debian's archive signatures, checked by apt.
     install: With isync, to read the certificate an IMAP server shows for its name before mail is copied from it.
 capabilities:
-  provides: [migration.importers, monitoring.targets]
+  provides: [monitoring.targets]

@@ -1,11 +1,13 @@
 package source
 
 import (
+	"context"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 )
 
@@ -47,9 +49,24 @@ func TestPasswordHash(t *testing.T) {
 	if h, ok := DatabaseHash("*6c8989366eaf75bb670ad8ea7a7fc1176a95cef4"); !ok || h != "*6C8989366EAF75BB670AD8EA7A7FC1176A95CEF4" {
 		t.Errorf("database hash = %q %v", h, ok)
 	}
-	h, err := SSHA512("secret")
-	if err != nil || !strings.HasPrefix(h, "{SSHA512}") || len(h) < 100 {
-		t.Errorf("SSHA512 = %q %v", h, err)
+	for h, ok := range map[string]bool{
+		"SCRAM-SHA-256$4096:c2FsdHNhbHQ=$c3RvcmVkLWtleQ==:c2VydmVyLWtleQ==": true,
+		"md50123456789abcdef0123456789abcdef":                               true,
+		"SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk":                              false,
+		"md5' OR 1=1":                                                       false,
+		"plain password":                                                    false,
+		"MD50123456789ABCDEF0123456789ABCDEF":                               false,
+	} {
+		if _, got := PostgresHash(h); got != ok {
+			t.Errorf("%q taken = %v", h, got)
+		}
+	}
+	h, err := MailHash(context.Background(), "secret")
+	if err != nil || !strings.HasPrefix(h, "{ARGON2ID}$argon2id$") {
+		t.Fatalf("MailHash = %q %v", h, err)
+	}
+	if ok, _, err := auth.VerifyPassword(context.Background(), strings.TrimPrefix(h, "{ARGON2ID}"), "secret"); !ok || err != nil {
+		t.Errorf("the hash doesn't check out: %v", err)
 	}
 }
 

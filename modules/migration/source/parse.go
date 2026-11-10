@@ -3,9 +3,7 @@ package source
 import (
 	"bufio"
 	"bytes"
-	"crypto/rand"
-	"crypto/sha512"
-	"encoding/base64"
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -13,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
 
 // maxLine bounds a line the parsers read; longer lines are skipped.
@@ -278,14 +278,28 @@ func DatabaseHash(h string) (string, bool) {
 	return "", false
 }
 
-// SSHA512 hashes a password as Dovecot's SSHA512 does, for a mailbox whose
-// password people typed rather than one read as a hash, so the mailbox
-// keeps it.
-func SSHA512(password string) (string, error) {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
+var (
+	postgresSCRAM = regexp.MustCompile(`^SCRAM-SHA-256\$[0-9]{1,7}:[A-Za-z0-9+/]{4,88}={0,2}\$[A-Za-z0-9+/]{4,88}={0,2}:[A-Za-z0-9+/]{4,88}={0,2}$`)
+	postgresMD5   = regexp.MustCompile(`^md5[0-9a-f]{32}$`)
+)
+
+// PostgresHash checks a PostgreSQL role's password as pg_authid keeps it,
+// SCRAM-SHA-256 or MD5, which the databases module takes in that form.
+func PostgresHash(h string) (string, bool) {
+	h = strings.TrimSpace(h)
+	if postgresSCRAM.MatchString(h) || postgresMD5.MatchString(h) {
+		return h, true
+	}
+	return "", false
+}
+
+// MailHash hashes a password people typed for a mailbox, rather than one
+// read as a hash, with Argon2id as the panel hashes its own, in the
+// {ARGON2ID} form archives carry, so the mailbox keeps it.
+func MailHash(ctx context.Context, password string) (string, error) {
+	h, err := auth.HashPassword(ctx, password)
+	if err != nil {
 		return "", err
 	}
-	sum := sha512.Sum512(append([]byte(password), salt...))
-	return "{SSHA512}" + base64.StdEncoding.EncodeToString(append(sum[:], salt...)), nil
+	return "{ARGON2ID}" + h, nil
 }

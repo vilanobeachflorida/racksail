@@ -494,7 +494,7 @@ func (m *Module) keepSecrets(ctx context.Context, o *opened, items []capabilitie
 		if err != nil {
 			continue
 		}
-		h, err := source.SSHA512(pw)
+		h, err := source.MailHash(ctx, pw)
 		if err != nil {
 			return err
 		}

@@ -61,7 +61,8 @@ func TestMigrationFromAnyServer(t *testing.T) {
 	if len(disc.Directories) == 3 && (disc.Directories[1].Owner != "deploy" || disc.Directories[0].Owner != "root") {
 		t.Errorf("owners = %+v", disc.Directories)
 	}
-	if len(disc.Databases) != 2 || disc.Databases[0].Engine != "mariadb" || disc.Databases[1].Name != "shop" {
+	if len(disc.Databases) != 3 || disc.Databases[0].Engine != "mariadb" || disc.Databases[1].Name != "shop" ||
+		disc.Databases[2].Engine != "postgresql" || disc.Databases[2].Name != "analytics" {
 		t.Errorf("databases = %+v", disc.Databases)
 	}
 	if len(mig.Status.Inventory.Accounts) != 0 || mig.Status.Plan == nil || !mig.Status.Plan.Blocked {
@@ -77,7 +78,7 @@ func TestMigrationFromAnyServer(t *testing.T) {
 			{Path: "/var/www/example.org", Domain: "example.org", Aliases: []string{"www.example.org"}, Root: "public", Runtime: "php", Databases: []string{"shop"}, Exclude: []string{"/storage/logs/"}},
 			{Path: "/var/www/blog.example.org", Domain: "blog.example.org", Runtime: "static"},
 		},
-		Databases: []source.DatabaseMapping{{Engine: "mariadb", Name: "shop"}},
+		Databases: []source.DatabaseMapping{{Engine: "mariadb", Name: "shop"}, {Engine: "postgresql", Name: "analytics"}},
 		Mailboxes: []source.MailboxMapping{{Address: "jo@example.org", Name: "Jo"}},
 	}
 	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
@@ -91,9 +92,22 @@ func TestMigrationFromAnyServer(t *testing.T) {
 	for _, it := range items {
 		keys = append(keys, it.Key)
 	}
-	for _, k := range []string{"database:shop", "database_user:shop", "mail_domain:example.org", "mailbox:jo@example.org", "site:example.org", "site:blog.example.org"} {
+	for _, k := range []string{"database:shop", "database_user:shop", "database:analytics", "database_user:metrics", "database_user:report",
+		"mail_domain:example.org", "mailbox:jo@example.org", "site:example.org", "site:blog.example.org"} {
 		if !slices.Contains(keys, k) {
 			t.Errorf("no %s among %v", k, keys)
+		}
+	}
+	if slices.Contains(keys, "database_user:stranger") {
+		t.Error("a role of a database that isn't mapped came over")
+	}
+	// The PostgreSQL dumps leave grants out, so the roles bring them: the
+	// owner may do anything, and a role granted SELECT reads.
+	for user, want := range map[string]string{"database_user:metrics": "database:analytics ALL", "database_user:report": "database:analytics SELECT"} {
+		u := find(items, user)
+		if u == nil || u.DatabaseUser.Engine != "postgresql" || len(u.DatabaseUser.Grants) != 1 ||
+			u.DatabaseUser.Grants[0].Database+" "+strings.Join(u.DatabaseUser.Grants[0].Privileges, ",") != want {
+			t.Errorf("%s = %+v", user, u)
 		}
 	}
 	if s := find(items, "site:example.org"); s == nil || s.Site.Htaccess || s.Site.RuntimeVersion != "8.2" || !slices.Equal(s.Site.Databases, []string{"database:shop"}) {
@@ -127,10 +141,12 @@ func TestMigrationFromAnyServer(t *testing.T) {
 		t.Error("jo's mail wasn't copied over IMAP")
 	}
 	secrets := f.m.sourceSecrets(ctx, id)
-	if !slices.ContainsFunc(secrets, func(s capabilities.ArchiveSecret) bool {
-		return s.Item == "mailbox:jo@example.org" && strings.HasPrefix(s.Value, "{SSHA512}")
-	}) {
-		t.Errorf("the mailbox's password didn't come with it: %+v", secrets)
+	for item, prefix := range map[string]string{
+		"mailbox:jo@example.org": "{ARGON2ID}$argon2id$", "database_user:metrics": "SCRAM-SHA-256$4096:", "database_user:report": "md5",
+	} {
+		if !slices.ContainsFunc(secrets, func(s capabilities.ArchiveSecret) bool { return s.Item == item && strings.HasPrefix(s.Value, prefix) }) {
+			t.Errorf("%s's password didn't come with it: %+v", item, secrets)
+		}
 	}
 
 	f.importAll(t, id)

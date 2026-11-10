@@ -198,6 +198,10 @@ func (s *Session) Output(ctx context.Context, argv ...string) ([]byte, error) {
 // readBatch is how many files ReadFiles reads with one command.
 const readBatch = 100
 
+// ErrFileTooLarge says a file of the source is more than ReadFiles reads
+// of one file.
+var ErrFileTooLarge = errors.New("larger than a text file the migration reads")
+
 // ReadFiles reads text files of the source, a hundred at a time, and
 // returns those that exist and aren't empty, by path. Missing files are
 // left out rather than failing the rest.
@@ -207,22 +211,45 @@ func (s *Session) ReadFiles(ctx context.Context, paths []string) (map[string][]b
 	// grep prints, so it isn't read.
 	paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return strings.ContainsAny(p, ":\n\r") || p == "" })
 	for start := 0; start < len(paths); start += readBatch {
-		batch := paths[start:min(start+readBatch, len(paths))]
-		argv := append([]string{"/usr/bin/grep", "-aH", "", "--"}, batch...)
-		res, err := s.Run(ctx, argv...)
-		if err != nil {
+		if err := s.readFiles(ctx, paths[start:min(start+readBatch, len(paths))], out); err != nil {
 			return nil, err
-		}
-		// grep exits with 1 when nothing matched, as for empty files,
-		// and with 2 when a file is missing; what it did read is there.
-		if res.ExitCode > 2 {
-			return nil, &ExitError{Argv: argv[:1], Code: res.ExitCode, Stderr: res.Stderr}
-		}
-		for p, data := range ParseGrepFiles(res.Stdout, batch) {
-			out[p] = data
 		}
 	}
 	return out, nil
+}
+
+// readFiles reads a batch of files into out. Output that fills what is
+// kept of it may have been cut short, so the batch is read again in
+// halves, and a file read alone gets the most output a command may keep.
+func (s *Session) readFiles(ctx context.Context, batch []string, out map[string][]byte) error {
+	limit := defaultOutput
+	if len(batch) == 1 {
+		limit = maxOutput
+	}
+	argv := append([]string{"/usr/bin/grep", "-aH", "", "--"}, batch...)
+	res, err := Run.Call(ctx, s.client, RunInput{Conn: s.conn, Argv: argv, MaxOutput: limit}, s.opts())
+	if err != nil {
+		return err
+	}
+	// grep exits with 1 when nothing matched, as for empty files, and
+	// with 2 when a file is missing; what it did read is there.
+	if res.ExitCode > 2 {
+		return &ExitError{Argv: argv[:1], Code: res.ExitCode, Stderr: res.Stderr}
+	}
+	if len(res.Stdout) >= limit {
+		if len(batch) == 1 {
+			return fmt.Errorf("%s on the source is %w", batch[0], ErrFileTooLarge)
+		}
+		half := len(batch) / 2
+		if err := s.readFiles(ctx, batch[:half], out); err != nil {
+			return err
+		}
+		return s.readFiles(ctx, batch[half:], out)
+	}
+	for p, data := range ParseGrepFiles(res.Stdout, batch) {
+		out[p] = data
+	}
+	return nil
 }
 
 // ReadFile reads one text file of the source; ok is false when it is
@@ -236,7 +263,7 @@ func (s *Session) ReadFile(ctx context.Context, p string) ([]byte, bool, error) 
 	return data, ok, nil
 }
 
-// ParseGrepFiles reads what grep -aH ” printed for the files of paths:
+// ParseGrepFiles reads what grep -aH "" printed for the files of paths:
 // each line of each file after its path and a colon. A path is matched
 // whole, the longest first, so one that is the start of another can't
 // take its lines.

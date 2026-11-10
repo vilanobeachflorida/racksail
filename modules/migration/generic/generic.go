@@ -9,6 +9,7 @@ package generic
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -42,6 +43,14 @@ var Queries = map[string]string{
 	"databaseUsers":  "SELECT User, Host, authentication_string FROM mysql.user ORDER BY User, Host",
 	"databaseGrants": "SELECT User, Host, Db, Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv FROM mysql.db ORDER BY User, Db",
 	"pgDatabases":    "SELECT datname, pg_database_size(datname) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname",
+	// Roles that sign in and own a database or were granted something on
+	// it, with what: ALL for its owner, CREATE, or CONNECT alone.
+	"pgDatabaseRoles": "SELECT r.rolname, d.datname, CASE WHEN d.datdba = r.oid THEN 'ALL' WHEN has_database_privilege(r.oid, d.oid, 'CREATE') THEN 'CREATE' ELSE 'CONNECT' END FROM pg_database d JOIN pg_roles r ON r.rolcanlogin AND NOT r.rolsuper WHERE NOT d.datistemplate AND (d.datdba = r.oid OR EXISTS (SELECT 1 FROM aclexplode(d.datacl) a WHERE a.grantee = r.oid)) ORDER BY r.rolname, d.datname",
+	// Within one database, what each role that signs in may do with its
+	// tables, views and sequences: what was granted, and ALL for what it
+	// owns.
+	"pgTableRoles": "SELECT r.rolname, string_agg(DISTINCT p.privilege, ',' ORDER BY p.privilege) FROM (SELECT a.grantee AS role, a.privilege_type AS privilege FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) a WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f', 'S') AND n.nspname NOT IN ('pg_catalog', 'information_schema') UNION ALL SELECT c.relowner, 'ALL' FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f', 'S') AND n.nspname NOT IN ('pg_catalog', 'information_schema')) p JOIN pg_roles r ON r.oid = p.role WHERE r.rolcanlogin AND NOT r.rolsuper GROUP BY r.rolname ORDER BY r.rolname",
+	"pgRoleHashes": "SELECT rolname, rolpassword FROM pg_authid WHERE rolcanlogin AND NOT rolsuper AND rolpassword IS NOT NULL ORDER BY rolname",
 }
 
 // webDirs are where sites are usually kept; homeDirs are the directories
@@ -91,7 +100,13 @@ func (im *Importer) query(ctx context.Context, name string, cols int) ([][]strin
 }
 
 func (im *Importer) pgQuery(ctx context.Context, name string, cols int) ([][]string, error) {
-	out, err := im.s.Output(ctx, runuserBin, "-u", "postgres", "--", psqlBin, "-XAt", "-F", "\t", "-c", Queries[name])
+	return im.pgQueryIn(ctx, "postgres", name, cols)
+}
+
+// pgQueryIn runs a query in one database, as what a database keeps of its
+// tables only its own connections see.
+func (im *Importer) pgQueryIn(ctx context.Context, db, name string, cols int) ([][]string, error) {
+	out, err := im.s.Output(ctx, runuserBin, "-u", "postgres", "--", psqlBin, "-XAt", "-F", "\t", "-d", db, "-c", Queries[name])
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +340,7 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 	if engine != "" {
 		im.databaseUsers(ctx, engine, m.Databases, keep)
 	}
+	im.pgRoles(ctx, m.Databases, keep)
 	im.htaccess = map[string]htaccess.Result{}
 	var roots []string
 	for _, s := range m.Sites {
@@ -479,6 +495,63 @@ func (im *Importer) databaseUsers(ctx context.Context, engine string, dbs []sour
 	}
 }
 
+// pgRoles are the PostgreSQL roles that sign in and may use a mapped
+// database, as its users, with what they may do there: the dumps leave
+// out owners and grants, so the grants come with the users instead.
+func (im *Importer) pgRoles(ctx context.Context, dbs []source.DatabaseMapping, keep func(capabilities.ArchiveItem) bool) {
+	var mapped []string
+	for _, d := range dbs {
+		if d.Engine == "postgresql" {
+			mapped = append(mapped, d.Name)
+		}
+	}
+	if len(mapped) == 0 {
+		return
+	}
+	privs := map[string]map[string][]string{}
+	add := func(role, db string, p ...string) {
+		if role == "" || role == "postgres" {
+			return
+		}
+		if privs[role] == nil {
+			privs[role] = map[string][]string{}
+		}
+		for _, x := range p {
+			if x = strings.ToUpper(strings.TrimSpace(x)); x != "" && x != "CONNECT" && !slices.Contains(privs[role][db], x) {
+				privs[role][db] = append(privs[role][db], x)
+			}
+		}
+	}
+	if rows, err := im.pgQuery(ctx, "pgDatabaseRoles", 3); err == nil {
+		for _, r := range rows {
+			if slices.Contains(mapped, r[1]) {
+				add(r[0], r[1], r[2])
+			}
+		}
+	}
+	for _, db := range mapped {
+		rows, err := im.pgQueryIn(ctx, db, "pgTableRoles", 2)
+		if err != nil {
+			continue
+		}
+		for _, r := range rows {
+			add(r[0], db, strings.Split(r[1], ",")...)
+		}
+	}
+	for _, role := range slices.Sorted(maps.Keys(privs)) {
+		u := &capabilities.DatabaseUserItem{Engine: "postgresql", Username: role}
+		for _, db := range mapped {
+			if p := privs[role][db]; len(p) > 0 {
+				slices.Sort(p)
+				u.Grants = append(u.Grants, capabilities.DatabaseGrant{Database: source.Key(capabilities.ItemDatabase, db), Privileges: p})
+			}
+		}
+		if len(u.Grants) > 0 {
+			keep(capabilities.ArchiveItem{Type: capabilities.ItemDatabaseUser, Key: source.Key(capabilities.ItemDatabaseUser, role), Title: role, DatabaseUser: u})
+		}
+	}
+}
+
 var privilegeNames = []string{
 	"SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "GRANT OPTION", "REFERENCES", "INDEX", "ALTER",
 	"CREATE TEMPORARY TABLES", "LOCK TABLES", "CREATE VIEW", "SHOW VIEW", "CREATE ROUTINE", "ALTER ROUTINE",
@@ -573,18 +646,37 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 // mailboxes keep them.
 func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveItem) ([]capabilities.ArchiveSecret, error) {
 	var out []capabilities.ArchiveSecret
-	want := map[string]bool{}
+	// The engine each wanted user is of, since a role of PostgreSQL may
+	// have the name of a user of MySQL.
+	want := map[string]string{}
 	for _, it := range items {
-		want[it.Key] = true
+		if it.Type == capabilities.ItemDatabaseUser && it.DatabaseUser != nil {
+			want[it.Key] = it.DatabaseUser.Engine
+		}
 	}
-	if rows, err := im.query(ctx, "databaseUsers", 3); err == nil {
-		seen := map[string]bool{}
+	seen := map[string]bool{}
+	found := func(rows [][]string, pg bool, hash func(string) (string, bool)) {
 		for _, r := range rows {
 			key := source.Key(capabilities.ItemDatabaseUser, r[0])
-			if h, ok := source.DatabaseHash(r[2]); ok && want[key] && !seen[key] {
+			engine, ok := want[key]
+			if !ok || (engine == "postgresql") != pg || seen[key] {
+				continue
+			}
+			if h, ok := hash(r[1]); ok {
 				seen[key] = true
 				out = append(out, capabilities.ArchiveSecret{Item: key, Name: "passwordHash", Value: h})
 			}
+		}
+	}
+	if rows, err := im.query(ctx, "databaseUsers", 3); err == nil {
+		for i := range rows {
+			rows[i] = []string{rows[i][0], rows[i][2]}
+		}
+		found(rows, false, source.DatabaseHash)
+	}
+	if slices.Contains(slices.Collect(maps.Values(want)), "postgresql") {
+		if rows, err := im.pgQuery(ctx, "pgRoleHashes", 2); err == nil {
+			found(rows, true, source.PostgresHash)
 		}
 	}
 	return out, nil
