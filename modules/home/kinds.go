@@ -527,7 +527,7 @@ type OIDCClientSpec struct {
 	LogoutURIs   []string `json:"logoutUris,omitempty" maxItems:"20" doc:"Where the app may send people once they signed out"`
 	// Public apps can't keep a secret and prove themselves with PKCE.
 	Public bool   `json:"public,omitempty" doc:"Whether the app runs where it can't keep a secret, such as a phone app or one in the browser, and proves itself with PKCE instead"`
-	Secret string `json:"secret,omitempty" doc:"A reference to the client secret the app signs in with, which apps that aren't public need"`
+	Secret string `json:"secret,omitempty" doc:"A reference to the client secret the app signs in with, which apps that aren't public need: at least 32 characters, such as a random one openssl rand -hex 32 makes"`
 }
 
 // OIDCClientStatus says how the app is set up.

@@ -88,7 +88,7 @@ An app on this server or your network, such as Home Assistant at `192.168.1.20:8
 
 ## Apps that sign in with Racksail
 
-Apps that speak OpenID Connect, such as Nextcloud, Grafana or Immich, can sign people in with their Racksail user. Add the app with the address it takes people back to, as its documentation gives it; its **Set up the app** tab has what the app is set up with: the issuer, `https://<the panel's host name>/api/v1/home/oidc`, the client ID and the endpoints for the apps that ask for each. An app that keeps a secret gets the one you give; one that runs where it can't keep a secret, such as a phone app, proves itself with PKCE instead.
+Apps that speak OpenID Connect, such as Nextcloud, Grafana or Immich, can sign people in with their Racksail user. Add the app with the address it takes people back to, as its documentation gives it; its **Set up the app** tab has what the app is set up with: the issuer, `https://<the panel's host name>/api/v1/home/oidc`, the client ID and the endpoints for the apps that ask for each. An app that keeps a secret gets the one you give, of at least 32 characters, such as a random one `openssl rand -hex 32` makes; one that runs where it can't keep a secret, such as a phone app, proves itself with PKCE instead.
 
 Apps get the person's username, name and email address as they ask, and with the `groups` scope their roles on the server and on the app. Only the people the app is given to sign in to it, as for apps behind sign-in, with the permission `home.oidc_client.use`; an add-on's hook can refuse others. Tokens last an hour; apps sign people in again after that, which takes no input while their panel session lasts.
 

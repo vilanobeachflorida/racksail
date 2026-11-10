@@ -32,7 +32,7 @@ func lifecycleUse() modulestest.Use {
 				create(DynamicDNS.Name(), "", DynamicDNSSpec{Name: "home.example.com"}, nil),
 				create(Sensors.Name(), "", SensorsSpec{}, nil),
 				create(SSOApp.Name(), "", SSOAppSpec{Name: "Home Assistant", Host: "ha.example.com", Upstream: "192.168.1.20:8123"}, nil),
-				create(OIDCClient.Name(), "", OIDCClientSpec{Name: "Wiki", RedirectURIs: []string{"https://wiki.example.com/callback"}}, map[string]string{"secret": "wiki-client-secret"}),
+				create(OIDCClient.Name(), "", OIDCClientSpec{Name: "Wiki", RedirectURIs: []string{"https://wiki.example.com/callback"}}, map[string]string{"secret": "wiki-client-secret-0123456789abcdef"}),
 			}
 		},
 		Check: func(t *testing.T, e *modulestest.Env) {

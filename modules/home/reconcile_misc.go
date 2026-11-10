@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -244,7 +247,25 @@ func (r *ssoReconciler) Apply(ctx context.Context, obj *store.Object[SSOAppSpec,
 // app as its OpenID Connect provider.
 type clientReconciler struct{ m *Module }
 
-func (r *clientReconciler) Plan(context.Context, *store.Object[OIDCClientSpec, OIDCClientStatus], reconcile.Request) (reconcile.Plan, error) {
+// minClientSecret is the fewest characters an app's client secret has, so
+// guessing it at the token endpoint is hopeless; the secrets the module
+// makes for other modules' apps have 43.
+const minClientSecret = 32
+
+// Plan checks the app's secret, whose value only the plan sees: the
+// spec holds a reference to it.
+func (r *clientReconciler) Plan(ctx context.Context, obj *store.Object[OIDCClientSpec, OIDCClientStatus], req reconcile.Request) (reconcile.Plan, error) {
+	if obj.Deleted() || obj.Spec.Public || obj.Spec.Secret == "" {
+		return reconcile.Plan{}, nil
+	}
+	secret, err := secretOf(ctx, req.Secrets, obj.Spec.Secret)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(secret)) < minClientSecret {
+		return reconcile.Plan{}, i18n.Invalid(i18n.Field("spec.secret", i18n.ErrBadValue,
+			"reason", fmt.Sprintf("use at least %d characters, such as a random secret openssl rand -hex 32 makes", minClientSecret)))
+	}
 	return reconcile.Plan{}, nil
 }
 

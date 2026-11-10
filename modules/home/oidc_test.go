@@ -21,6 +21,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -193,7 +194,7 @@ func TestOIDCCodeFlow(t *testing.T) {
 	oe.people.set(bob)
 	const redirect = "https://wiki.example.com/callback"
 	oe.apply(t, "Let the wiki sign in with Racksail", create(t, OIDCClient.Name(), wiki,
-		OIDCClientSpec{Name: "Wiki", ClientID: "wiki", RedirectURIs: []string{redirect}}, map[string]string{"secret": "wiki-client-secret"}))
+		OIDCClientSpec{Name: "Wiki", ClientID: "wiki", RedirectURIs: []string{redirect}}, map[string]string{"secret": "wiki-client-secret-0123456789abcdef"}))
 
 	// What apps are set up with.
 	var discovery map[string]any
@@ -265,7 +266,7 @@ func TestOIDCCodeFlow(t *testing.T) {
 		RefreshToken string `json:"refresh_token"`
 		Error        string `json:"error"`
 	}
-	readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", exchange, basic("wiki", "wiki-client-secret")), &tokens)
+	readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", exchange, basic("wiki", "wiki-client-secret-0123456789abcdef")), &tokens)
 	if tokens.AccessToken == "" || tokens.IDToken == "" || !strings.EqualFold(tokens.TokenType, "bearer") || tokens.RefreshToken != "" {
 		t.Fatalf("tokens: %+v", tokens)
 	}
@@ -273,7 +274,7 @@ func TestOIDCCodeFlow(t *testing.T) {
 	var again struct {
 		Error string `json:"error"`
 	}
-	readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", exchange, basic("wiki", "wiki-client-secret")), &again)
+	readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", exchange, basic("wiki", "wiki-client-secret-0123456789abcdef")), &again)
 	if again.Error != "invalid_grant" {
 		t.Errorf("trading the code again: %+v", again)
 	}
@@ -360,8 +361,41 @@ func TestOIDCPublicClient(t *testing.T) {
 	}
 	// It can't use a secret it doesn't have.
 	if _, err := oe.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, OIDCClient.Name(), "",
-		OIDCClientSpec{Name: "Web app", ClientID: "web", RedirectURIs: []string{"http://wiki.example.com/cb"}}, map[string]string{"secret": "s3cret-s3cret-s3cret"})}}); err == nil {
+		OIDCClientSpec{Name: "Web app", ClientID: "web", RedirectURIs: []string{"http://wiki.example.com/cb"}}, map[string]string{"secret": "s3cret-s3cret-s3cret-s3cret-s3cret"})}}); err == nil {
 		t.Error("an app with a secret was let back to plain http")
+	}
+}
+
+// An app's secret is long enough that guessing it is hopeless, and an app
+// that sends none, or an empty one, never signs in with it.
+func TestOIDCClientSecrets(t *testing.T) {
+	oe := newOIDCEnv(t)
+	for _, short := range []string{"wiki", "s3cret-s3cret-s3cret", strings.Repeat(" ", 40) + "padded"} {
+		_, err := oe.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, OIDCClient.Name(), "",
+			OIDCClientSpec{Name: "Wiki", ClientID: "wiki", RedirectURIs: []string{"https://wiki.example.com/callback"}}, map[string]string{"secret": short})}})
+		e := i18n.From(err)
+		if e == nil || !slices.ContainsFunc(e.Fields, func(f i18n.FieldError) bool { return f.Path == "spec.secret" }) {
+			t.Errorf("a secret of %d characters: %v", len(short), err)
+		}
+	}
+	oe.wikiApp(t)
+	p, err := oe.m.provider(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := p.storage
+	for _, secret := range []string{"", "wiki-client-secret"} {
+		if err := storage.AuthorizeClientIDSecret(context.Background(), "wiki", secret); err == nil {
+			t.Errorf("the app signed in with %q", secret)
+		}
+	}
+	if err := storage.AuthorizeClientIDSecret(context.Background(), "wiki", "wiki-client-secret-0123456789abcdef"); err != nil {
+		t.Errorf("the app's own secret: %v", err)
+	}
+	empty := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte("wiki:"))}}
+	form := url.Values{"grant_type": {"authorization_code"}, "code": {"some-code"}, "redirect_uri": {"https://wiki.example.com/callback"}}
+	if resp := oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", form, empty); resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("an empty secret got %d", resp.StatusCode)
 	}
 }
 
@@ -376,7 +410,7 @@ func (oe *oidcEnv) wikiApp(t *testing.T, people ...auth.DirectoryUser) (redirect
 	}
 	redirect = "https://wiki.example.com/callback"
 	oe.apply(t, "Let the wiki sign in with Racksail", create(t, OIDCClient.Name(), wiki,
-		OIDCClientSpec{Name: "Wiki", ClientID: "wiki", RedirectURIs: []string{redirect}}, map[string]string{"secret": "wiki-client-secret"}))
+		OIDCClientSpec{Name: "Wiki", ClientID: "wiki", RedirectURIs: []string{redirect}}, map[string]string{"secret": "wiki-client-secret-0123456789abcdef"}))
 	sum := sha256.Sum256([]byte(strings.Repeat("w", 50)))
 	return redirect, base64.RawURLEncoding.EncodeToString(sum[:])
 }
@@ -546,7 +580,7 @@ func TestOIDCKeepsLittle(t *testing.T) {
 			Error   string `json:"error"`
 		}
 		form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect}, "code_verifier": {strings.Repeat("w", 50)}}
-		basic := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte("wiki:wiki-client-secret"))}}
+		basic := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte("wiki:wiki-client-secret-0123456789abcdef"))}}
 		readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", form, basic), &out)
 		if out.IDToken != "" {
 			return ""

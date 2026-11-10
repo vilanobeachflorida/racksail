@@ -857,7 +857,12 @@ func (s *oidcStorage) GetClientByClientID(ctx context.Context, clientID string) 
 	return &oidcClient{spec: obj.Spec}, nil
 }
 
+// AuthorizeClientIDSecret checks the secret an app signs in with. An empty
+// one never matches, whatever the app's is.
 func (s *oidcStorage) AuthorizeClientIDSecret(ctx context.Context, clientID, secret string) error {
+	if secret == "" {
+		return oidc.ErrInvalidClient()
+	}
 	obj, err := s.clientResource(ctx, clientID)
 	if err != nil {
 		return oidc.ErrInvalidClient()
@@ -870,7 +875,7 @@ func (s *oidcStorage) AuthorizeClientIDSecret(ctx context.Context, clientID, sec
 	if err != nil {
 		return err
 	}
-	if subtle.ConstantTimeCompare([]byte(want), []byte(secret)) != 1 {
+	if want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(secret)) != 1 {
 		return oidc.ErrInvalidClient()
 	}
 	return nil

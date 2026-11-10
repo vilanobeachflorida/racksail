@@ -21606,7 +21606,7 @@ export interface components {
              *     ]
              */
             redirectUris: string[] | null;
-            /** @description A reference to the client secret the app signs in with, which apps that aren't public need */
+            /** @description A reference to the client secret the app signs in with, which apps that aren't public need: at least 32 characters, such as a random one openssl rand -hex 32 makes */
             secret?: string;
         };
         HomeOIDCClientStatus: {
