@@ -628,6 +628,12 @@ func changeResult(cs *changeset.ChangeSet) map[string]any {
 	}
 	if len(cs.Changes) > 0 {
 		out["resource"] = string(cs.Changes[0].ID)
+		// What an action returned, such as the run a backup started, is for
+		// later steps to read.
+		var output any
+		if raw := cs.Changes[0].Output; len(raw) > 0 && json.Unmarshal(raw, &output) == nil {
+			out["output"] = output
+		}
 	}
 	return out
 }

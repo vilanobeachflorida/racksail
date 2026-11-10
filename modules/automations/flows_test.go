@@ -470,3 +470,27 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 }
+
+// A later step reads what an action returned: here the run another
+// workflow's run action started.
+func TestActionOutput(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	target := e.create(t, server, WorkflowSpec{Name: "target", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+	wf := e.create(t, server, WorkflowSpec{
+		Name:     "starter",
+		Identity: Identity{Permissions: []string{"automations.workflow.run"}},
+		Steps: []Step{
+			{ID: "start", Type: StepAction, Action: &ActionStep{Kind: Workflow.Name(), Op: "action", Resource: string(target.ID), Action: "run"}},
+			{ID: "check", Type: StepCondition, Condition: &ConditionStep{Expression: "steps.start.result.output.run.startsWith('aurun_')", Else: ElseFail}},
+		},
+	})
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if run.State != RunSucceeded {
+		t.Fatalf("the run = %s %s: %s", run.State, run.Error, steps(run))
+	}
+	out, _ := run.Steps[0].Result.(map[string]any)["output"].(map[string]any)
+	if id, _ := out["run"].(string); id == "" {
+		t.Errorf("the action step's result = %+v", run.Steps[0].Result)
+	}
+}

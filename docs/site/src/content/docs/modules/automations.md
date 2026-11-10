@@ -54,7 +54,7 @@ curl -X POST -H 'Content-Type: application/json' \
 
 | Step | What it does |
 |---|---|
-| Action | Adds, changes or removes a resource, or takes one of its actions, such as a site's deploy or a database's optimize. A change merges the settings given into the resource's current ones. The step waits until its change set is applied, and its result is the action's output, or the resource |
+| Action | Adds, changes or removes a resource, or takes one of its actions, such as a site's deploy or a database's optimize. A change merges the settings given into the resource's current ones. The step waits until its change set is applied; its result names the change set and the resource, with what the action returned |
 | Read | Reads one resource, or a kind's resources with the labels given, for later steps to look at |
 | Condition | Goes on when an expression holds. Otherwise it ends the run, fails it, or goes on anyway, as you choose; when it holds, it can skip ahead to a later step |
 | Wait | Waits for a while, such as `10m` or `1d`, until a time, or until an expression holds, checked again and again up to a limit |
