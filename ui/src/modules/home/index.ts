@@ -82,6 +82,8 @@ export default defineModule({
     { path: "/", title: m("home.name"), screen: page("overview") },
     { path: "/sensor-readings", title: m("home.sensors.title"), screen: page("sensors") },
     { path: "/sign-in", title: m("home.nav.apps"), screen: page("signIn") },
+    // Where someone confirms it's them before an app that asked signs them in.
+    { path: "/sign-in/confirm", title: m("home.nav.apps"), screen: page("confirm") },
   ],
   settings: [
     {

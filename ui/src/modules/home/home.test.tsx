@@ -20,6 +20,7 @@ import { fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import Access, { grantsWith } from "./access";
 import Address from "./address";
+import { Confirm, signInStep } from "./confirm";
 import HomeCard from "./home-card";
 import home from "./index";
 import MeshDevices from "./mesh-devices";
@@ -932,6 +933,42 @@ describe("app sign-in", () => {
     renderPart(SignIn, {}, api, undefined, shellOnly);
     expect(await screen.findByText("No app is behind sign-in yet")).toBeInTheDocument();
     expect(await screen.findByText("No app signs in with Racksail yet")).toBeInTheDocument();
+  });
+});
+
+describe("confirming it's you for an app", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("goes on to the app's sign-in once the person confirmed, and back to the app without", async () => {
+    window.history.replaceState(null, "", "/home/sign-in/confirm?id=sealed_sign-in");
+    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const go = vi.fn();
+    renderPart(Confirm, { confirm, go });
+    const goOn = await screen.findByRole("button", { name: "Confirm and continue" });
+    await userEvent.click(goOn);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(go).not.toHaveBeenCalled();
+    await userEvent.click(goOn);
+    await waitFor(() =>
+      expect(go).toHaveBeenCalledWith("/api/v1/home/oidc/login?id=sealed_sign-in"),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Back to the app" }));
+    expect(go).toHaveBeenLastCalledWith("/api/v1/home/oidc/login?id=sealed_sign-in&cancel=1");
+  });
+
+  it("only ever goes on to the provider's sign-in step", () => {
+    expect(signInStep("a&b=c/../d")).toBe("/api/v1/home/oidc/login?id=a%26b%3Dc%2F..%2Fd");
+  });
+
+  it("says there is nothing to go on with when no sign-in sent the person", async () => {
+    window.history.replaceState(null, "", "/home/sign-in/confirm");
+    renderPart(Confirm, { confirm: vi.fn(), go: vi.fn() });
+    expect(
+      await screen.findByText("There's no sign-in to go on with here. Start it again from the app."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm and continue" })).not.toBeInTheDocument();
   });
 });
 

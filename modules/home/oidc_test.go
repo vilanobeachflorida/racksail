@@ -64,6 +64,23 @@ type oidcEnv struct {
 	people *directory
 	client *http.Client
 	issuer string
+
+	mu       sync.Mutex
+	sessions map[store.ID]session
+}
+
+// session is what a person's panel session says of when and how they
+// proved who they are, and what they must do first.
+type session struct {
+	signedIn, steppedUp     time.Time
+	method, factor, pending string
+}
+
+// signIn gives a person's requests a session of their own.
+func (oe *oidcEnv) signIn(id store.ID, s session) {
+	oe.mu.Lock()
+	defer oe.mu.Unlock()
+	oe.sessions[id] = s
 }
 
 const testSignedIn = "X-Test-Signed-In"
@@ -73,7 +90,7 @@ func newOIDCEnv(t *testing.T) *oidcEnv {
 	te := newEnv(t)
 	people := &directory{users: map[store.ID]auth.DirectoryUser{}}
 	te.Services.Identity = people
-	oe := &oidcEnv{testEnv: te, people: people}
+	oe := &oidcEnv{testEnv: te, people: people, sessions: map[store.ID]session{}}
 	oe.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if id := r.Header.Get(testSignedIn); id != "" {
@@ -82,7 +99,13 @@ func newOIDCEnv(t *testing.T) *oidcEnv {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			ctx = auth.WithActor(ctx, &auth.Actor{Type: auth.ActorUser, ID: u.ID, Name: u.Username, Grants: u.Grants})
+			oe.mu.Lock()
+			s := oe.sessions[u.ID]
+			oe.mu.Unlock()
+			ctx = auth.WithActor(ctx, &auth.Actor{
+				Type: auth.ActorUser, ID: u.ID, Name: u.Username, Grants: u.Grants, Pending: s.pending,
+				SignedInAt: s.signedIn, SteppedUpAt: s.steppedUp, SignInMethod: s.method, SecondFactor: s.factor,
+			})
 		}
 		te.m.ServeOIDC(w, r.WithContext(ctx))
 	}))
@@ -155,6 +178,13 @@ var sameSite = http.Header{"Sec-Fetch-Site": {"same-origin"}}
 // answers with where the provider sends the browser to sign in.
 func (oe *oidcEnv) authorize(t *testing.T, b *http.Client, clientID, redirect, challenge string) string {
 	t.Helper()
+	return oe.authorizeWith(t, b, clientID, redirect, challenge, nil)
+}
+
+// authorizeWith starts a sign-in that asks more of the person, such as a
+// prompt or a max_age.
+func (oe *oidcEnv) authorizeWith(t *testing.T, b *http.Client, clientID, redirect, challenge string, more url.Values) string {
+	t.Helper()
 	q := url.Values{
 		"client_id": {clientID}, "redirect_uri": {redirect}, "response_type": {"code"},
 		"scope": {"openid profile email groups"}, "state": {"st-1"}, "nonce": {"n-0S6"},
@@ -162,6 +192,9 @@ func (oe *oidcEnv) authorize(t *testing.T, b *http.Client, clientID, redirect, c
 	if challenge != "" {
 		q.Set("code_challenge", challenge)
 		q.Set("code_challenge_method", "S256")
+	}
+	for k, v := range more {
+		q[k] = v
 	}
 	resp := oe.send(t, b, http.MethodGet, oe.issuer+"/authorize?"+q.Encode(), "", nil, nil)
 	login := resp.Header.Get("Location")
@@ -415,6 +448,45 @@ func (oe *oidcEnv) wikiApp(t *testing.T, people ...auth.DirectoryUser) (redirect
 	return redirect, base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+// claimsOf trades a code of the wiki's for its ID token, and answers with
+// what the token says once the provider's key verifies it, and the token.
+func (oe *oidcEnv) claimsOf(t *testing.T, code, redirect string) (map[string]any, string) {
+	t.Helper()
+	var tokens struct {
+		IDToken string `json:"id_token"`
+	}
+	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect}, "code_verifier": {strings.Repeat("w", 50)}}
+	basic := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte("wiki:wiki-client-secret-0123456789abcdef"))}}
+	readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", form, basic), &tokens)
+	var keys jose.JSONWebKeySet
+	readJSON(t, oe.do(t, http.MethodGet, oe.issuer+"/keys", "", nil, nil), &keys)
+	signed, err := jose.ParseSigned(tokens.IDToken, []jose.SignatureAlgorithm{jose.RS256})
+	if err != nil || len(keys.Keys) != 1 {
+		t.Fatalf("the ID token: %v, %d keys", err, len(keys.Keys))
+	}
+	payload, err := signed.Verify(keys.Keys[0].Key)
+	if err != nil {
+		t.Fatalf("the ID token doesn't verify: %v", err)
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		t.Fatal(err)
+	}
+	return claims, tokens.IDToken
+}
+
+// errorOf is the error a browser went back to the app with, or empty, once
+// it is sure the browser went back to the app with its state.
+func errorOf(t *testing.T, resp *http.Response, redirect string) string {
+	t.Helper()
+	back, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil || !strings.HasPrefix(back.String(), redirect) || back.Query().Get("state") != "st-1" {
+		t.Errorf("not back to the app: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+		return ""
+	}
+	return back.Query().Get("error")
+}
+
 // codeOf is the code a browser went back to the app with, or empty.
 func codeOf(resp *http.Response) string {
 	back, err := url.Parse(resp.Header.Get("Location"))
@@ -531,6 +603,144 @@ func TestOIDCSignInStaysWithItsBrowser(t *testing.T) {
 	oe.apply(t, "Move the wiki's callback", changeset.Change{Op: changeset.OpUpdate, Kind: OIDCClient.Name(), ID: apps[0].ID, Spec: mustJSON(moved)})
 	if resp := oe.send(t, annBrowser, http.MethodGet, moving, string(ann.ID), nil, sameSite); resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" {
 		t.Errorf("a sign-in to a moved app: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+// An app may ask that nothing be shown, which answers it at once, or that
+// the person have proved who they are lately, which sends someone who
+// signed in longer ago to confirm it's them first; the ID token says when
+// and how they did, and an app that names who it expects signs in nobody
+// else.
+func TestOIDCPromptAndMaxAge(t *testing.T) {
+	oe := newOIDCEnv(t)
+	ann := auth.DirectoryUser{ID: store.NewID("user"), Username: "ann"}
+	bob := auth.DirectoryUser{ID: store.NewID("user"), Username: "bob"}
+	redirect, challenge := oe.wikiApp(t, ann, bob)
+	halfAnHourAgo := time.Now().Add(-30 * time.Minute).Truncate(time.Second)
+	oe.signIn(ann.ID, session{signedIn: halfAnHourAgo, method: "password", factor: "totp"})
+	none := url.Values{"prompt": {"none"}}
+
+	// Signed out, an app that asks that nothing be shown hears so at once,
+	// once the browser came again from the panel's own page in case its
+	// session cookie wasn't sent.
+	b := oe.browser(t)
+	login := oe.authorizeWith(t, b, "wiki", redirect, challenge, none)
+	resp := oe.send(t, b, http.MethodGet, login, "", nil, nil)
+	if page, _ := io.ReadAll(resp.Body); resp.StatusCode != http.StatusOK || !strings.Contains(string(page), "again=1") {
+		t.Errorf("from the app's site: %d %s", resp.StatusCode, page)
+	}
+	if got := errorOf(t, oe.send(t, b, http.MethodGet, login+"&again=1", "", nil, sameSite), redirect); got != "login_required" {
+		t.Errorf("signed out, prompt=none answered %q", got)
+	}
+
+	// Signed in, it gets a code at once, and the ID token says when Ann
+	// signed in, with her password and a code.
+	login = oe.authorizeWith(t, b, "wiki", redirect, challenge, none)
+	code := codeOf(oe.send(t, b, http.MethodGet, login, string(ann.ID), nil, sameSite))
+	if code == "" {
+		t.Fatal("prompt=none signed in got no code")
+	}
+	claims, annToken := oe.claimsOf(t, code, redirect)
+	if claims["auth_time"] != float64(halfAnHourAgo.Unix()) || !slices.Equal(toStrings(claims["amr"]), []string{"pwd", "otp", "mfa"}) {
+		t.Errorf("the ID token says Ann signed in at %v with %v", claims["auth_time"], claims["amr"])
+	}
+
+	// Someone with something to do in the panel first, such as choosing a
+	// new password, can't be signed in without it showing.
+	oe.signIn(bob.ID, session{signedIn: time.Now(), method: "password", pending: "password"})
+	bobBrowser := oe.browser(t)
+	login = oe.authorizeWith(t, bobBrowser, "wiki", redirect, challenge, none)
+	if got := errorOf(t, oe.send(t, bobBrowser, http.MethodGet, login, string(bob.ID), nil, sameSite), redirect); got != "interaction_required" {
+		t.Errorf("with a new password to choose, prompt=none answered %q", got)
+	}
+	oe.signIn(bob.ID, session{signedIn: time.Now(), method: "passkey"})
+
+	// An app that asks Ann to sign in again sends her to confirm it's her;
+	// not confirming, the app hears she didn't.
+	login = oe.authorizeWith(t, b, "wiki", redirect, challenge, url.Values{"prompt": {"login"}})
+	started, _ := url.Parse(login)
+	confirm := oidcConfirm + "?" + url.Values{"id": {started.Query().Get("id")}}.Encode()
+	resp = oe.send(t, b, http.MethodGet, login, string(ann.ID), nil, sameSite)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != confirm {
+		t.Errorf("prompt=login: %d %s", resp.StatusCode, loc)
+	}
+	if got := errorOf(t, oe.send(t, b, http.MethodGet, login+"&cancel=1", string(ann.ID), nil, sameSite), redirect); got != "login_required" {
+		t.Errorf("not confirming answered %q", got)
+	}
+	// prompt=none can't ask her either.
+	if got := errorOf(t, oe.send(t, b, http.MethodGet, oe.authorizeWith(t, b, "wiki", redirect, challenge, url.Values{"prompt": {"none"}, "max_age": {"60"}}), string(ann.ID), nil, sameSite), redirect); got != "login_required" {
+		t.Errorf("prompt=none with a max_age she's past answered %q", got)
+	}
+
+	// Once she confirms it's her, she goes back with a code, and the ID
+	// token says when she confirmed, but not how, which the panel doesn't
+	// keep.
+	login = oe.authorizeWith(t, b, "wiki", redirect, challenge, url.Values{"prompt": {"login"}})
+	confirmed := time.Now()
+	oe.signIn(ann.ID, session{signedIn: halfAnHourAgo, steppedUp: confirmed, method: "password", factor: "totp"})
+	code = codeOf(oe.send(t, b, http.MethodGet, login, string(ann.ID), nil, sameSite))
+	if code == "" {
+		t.Fatal("prompt=login after confirming got no code")
+	}
+	claims, _ = oe.claimsOf(t, code, redirect)
+	if claims["auth_time"] != float64(confirmed.Unix()) || claims["amr"] != nil {
+		t.Errorf("after confirming, the ID token says Ann signed in at %v with %v", claims["auth_time"], claims["amr"])
+	}
+
+	// A max_age she's within takes her sign-in as it was; one she's past
+	// takes the confirmation, if it was recent enough, or asks for one.
+	oe.signIn(ann.ID, session{signedIn: halfAnHourAgo, method: "passkey"})
+	code = codeOf(oe.send(t, b, http.MethodGet, oe.authorizeWith(t, b, "wiki", redirect, challenge, url.Values{"max_age": {"3600"}}), string(ann.ID), nil, sameSite))
+	if claims, _ = oe.claimsOf(t, code, redirect); claims["auth_time"] != float64(halfAnHourAgo.Unix()) || !slices.Equal(toStrings(claims["amr"]), []string{"hwk"}) {
+		t.Errorf("within max_age, the ID token says Ann signed in at %v with %v", claims["auth_time"], claims["amr"])
+	}
+	resp = oe.send(t, b, http.MethodGet, oe.authorizeWith(t, b, "wiki", redirect, challenge, url.Values{"max_age": {"600"}}), string(ann.ID), nil, sameSite)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, oidcConfirm+"?id=") {
+		t.Errorf("past max_age: %d %s", resp.StatusCode, loc)
+	}
+	oe.signIn(ann.ID, session{signedIn: halfAnHourAgo, steppedUp: time.Now().Add(-5 * time.Minute), method: "passkey"})
+	if code := codeOf(oe.send(t, b, http.MethodGet, oe.authorizeWith(t, b, "wiki", redirect, challenge, url.Values{"max_age": {"600"}}), string(ann.ID), nil, sameSite)); code == "" {
+		t.Error("a confirmation within max_age got no code")
+	}
+
+	// An app that names Ann, from the ID token it had, signs in nobody
+	// else; Ann it signs in.
+	hint := url.Values{"id_token_hint": {annToken}}
+	if got := errorOf(t, oe.send(t, bobBrowser, http.MethodGet, oe.authorizeWith(t, bobBrowser, "wiki", redirect, challenge, hint), string(bob.ID), nil, sameSite), redirect); got != "login_required" {
+		t.Errorf("Bob signed in where the app expected Ann: %q", got)
+	}
+	if code := codeOf(oe.send(t, b, http.MethodGet, oe.authorizeWith(t, b, "wiki", redirect, challenge, hint), string(ann.ID), nil, sameSite)); code == "" {
+		t.Error("Ann didn't sign in where the app expected her")
+	}
+}
+
+// The ways someone signed in to the panel, as apps learn them.
+func TestSignInMethods(t *testing.T) {
+	for _, tc := range []struct {
+		method, factor string
+		impersonated   bool
+		want           []string
+	}{
+		{"password", "", false, []string{"pwd"}},
+		{"password", "device", false, []string{"pwd"}},
+		{"password", "totp", false, []string{"pwd", "otp", "mfa"}},
+		{"password", "recovery", false, []string{"pwd", "otp", "mfa"}},
+		{"password", "passkey", false, []string{"pwd", "hwk", "mfa"}},
+		{"password", "mfa:duo", false, []string{"pwd", "mfa"}},
+		{"passkey", "", false, []string{"hwk"}},
+		{"provider:ldap", "", false, nil},
+		{"provider:ldap", "totp", false, []string{"otp", "mfa"}},
+		{"invite", "", false, nil},
+		{"setup", "", false, nil},
+		{"impersonation", "totp", true, nil},
+	} {
+		actor := &auth.Actor{SignInMethod: tc.method, SecondFactor: tc.factor}
+		if tc.impersonated {
+			actor.Impersonator = store.NewID("user")
+		}
+		if got := signInMethods(actor); !slices.Equal(got, tc.want) {
+			t.Errorf("%s and %q: %v, want %v", tc.method, tc.factor, got, tc.want)
+		}
 	}
 }
 

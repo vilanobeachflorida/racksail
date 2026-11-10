@@ -48,10 +48,21 @@ import (
 // browser that started it, and only that browser finishes it and gets the
 // code, so a link to a sign-in someone else started signs nobody in for
 // them.
+//
+// An app may ask that nothing be shown (prompt=none), which answers it at
+// once, signed in or with login_required; or that the person have proved
+// who they are lately (prompt=login, max_age), which sends someone signed
+// in longer ago to confirm it's them first, at oidcConfirm. The grant that
+// gives someone the app is their consent, and the person signed in to the
+// panel the account, so prompt=consent and prompt=select_account ask for
+// nothing more.
 const (
 	oidcPath      = "/api/v1/home/oidc"
 	oidcAuthorize = oidcPath + "/authorize"
 	oidcLogin     = oidcPath + "/login"
+	// oidcConfirm is the module's screen where someone confirms it's them
+	// before an app that asked for it signs them in.
+	oidcConfirm = "/home/sign-in/confirm"
 )
 
 // How long what the provider hands out lasts, and how much of it it keeps.
@@ -306,6 +317,7 @@ func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This sign-in was started in another browser. Start it again from the app in this one.", http.StatusForbidden)
 		return
 	}
+	silent := slices.Contains(req.prompt, oidc.PromptNone)
 	actor, signedIn := auth.ActorFrom(ctx)
 	if !signedIn || actor.Pending != "" || actor.Type != auth.ActorUser {
 		// The panel's session cookie is strict, so a browser coming from
@@ -316,8 +328,20 @@ func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 			refresh(w, oidcLogin+"?"+q.Encode())
 			return
 		}
-		q.Del("again")
-		http.Redirect(w, r, "/#continue="+url.QueryEscape(oidcLogin+"?"+q.Encode()), http.StatusSeeOther)
+		switch {
+		case silent && signedIn && actor.Type == auth.ActorUser:
+			op.AuthRequestError(w, r, req, oidc.ErrInteractionRequired().WithDescription("the person has something to do in the panel first"), p.provider)
+		case silent:
+			op.AuthRequestError(w, r, req, oidc.ErrLoginRequired().WithDescription("the person isn't signed in"), p.provider)
+		default:
+			http.Redirect(w, r, "/#continue="+url.QueryEscape(oidcLogin+"?"+url.Values{"id": {req.id}}.Encode()), http.StatusSeeOther)
+		}
+		return
+	}
+	// An app that knows who signs in, from an ID token it had, signs in
+	// nobody else.
+	if req.hint != "" && req.hint != string(actor.ID) {
+		op.AuthRequestError(w, r, req, oidc.ErrLoginRequired().WithDescription("someone else is signed in"), p.provider)
 		return
 	}
 	client, err := p.storage.clientResource(ctx, req.clientID)
@@ -336,7 +360,20 @@ func (p *oidcProvider) login(w http.ResponseWriter, r *http.Request) {
 		op.AuthRequestError(w, r, req, denied, p.provider)
 		return
 	}
-	done, err := p.storage.complete(req, actor, time.Now())
+	now := time.Now()
+	authTime, amr, fresh := authentication(actor, req, now)
+	if !fresh {
+		switch {
+		case silent:
+			op.AuthRequestError(w, r, req, oidc.ErrLoginRequired().WithDescription("the person signed in too long ago"), p.provider)
+		case q.Get("cancel") != "":
+			op.AuthRequestError(w, r, req, oidc.ErrLoginRequired().WithDescription("the person didn't confirm it's them"), p.provider)
+		default:
+			http.Redirect(w, r, oidcConfirm+"?"+url.Values{"id": {req.id}}.Encode(), http.StatusSeeOther)
+		}
+		return
+	}
+	done, err := p.storage.complete(req, actor, authTime, amr, now)
 	if err != nil {
 		op.AuthRequestError(w, r, req, err, p.provider)
 		return
@@ -366,6 +403,80 @@ func (p *oidcProvider) allowed(ctx context.Context, actor *auth.Actor, client *s
 		return svc.Hooks.Check(ctx, PointSignIn, actor, SignInData{App: client.Spec.Name, ClientID: client.Spec.ClientID, Username: actor.Name})
 	}
 	return nil
+}
+
+// authentication is when and how the person behind a sign-in last proved
+// who they are, as the app learns it: when they signed in to the panel,
+// with the methods of RFC 8176 that did it; or, when the sign-in asks for
+// a more recent proof than that, when they last confirmed it's them,
+// whose way the panel doesn't keep. fresh says whether either is recent
+// enough for the sign-in's prompt=login or max_age.
+func authentication(actor *auth.Actor, req *authRequest, now time.Time) (at time.Time, amr []string, fresh bool) {
+	at, amr = actor.SignedInAt, signInMethods(actor)
+	if req.maxAge == nil || req.recent(at, now) {
+		return at, amr, true
+	}
+	if req.recent(actor.SteppedUpAt, now) {
+		return actor.SteppedUpAt, nil, true
+	}
+	return at, amr, false
+}
+
+// recent reports whether proving who they are at t is recent enough for a
+// sign-in: after the app asked, or within its max_age. prompt=login is a
+// max_age of 0.
+func (a *authRequest) recent(t, now time.Time) bool {
+	switch {
+	case t.IsZero():
+		return false
+	case !t.Before(a.started):
+		return true
+	}
+	return a.maxAge != nil && now.Sub(t) <= time.Duration(*a.maxAge)*time.Second
+}
+
+// signInMethods names how someone signed in to the panel as RFC 8176 does:
+// pwd for a password, hwk for a passkey, otp for an authenticator app's
+// code or a recovery code, and mfa once two steps did it, an add-on's
+// second step or another provider's sign-in among them. A browser the
+// person trusts proves nothing of itself, and a setup or invitation link,
+// or someone viewing the panel as the person, has no name there, so an app
+// learns nothing of those.
+func signInMethods(actor *auth.Actor) []string {
+	if actor.Impersonator != "" {
+		return nil
+	}
+	var out []string
+	add := func(method string) {
+		if !slices.Contains(out, method) {
+			out = append(out, method)
+		}
+	}
+	steps := 0
+	switch m := actor.SignInMethod; {
+	case m == "password":
+		add("pwd")
+		steps++
+	case m == "passkey":
+		add("hwk")
+		steps++
+	case strings.HasPrefix(m, "provider:"):
+		steps++
+	}
+	switch f := actor.SecondFactor; {
+	case f == "totp" || f == "recovery":
+		add("otp")
+		steps++
+	case f == "passkey":
+		add("hwk")
+		steps++
+	case strings.HasPrefix(f, "mfa:"):
+		steps++
+	}
+	if steps > 1 {
+		add("mfa")
+	}
+	return out
 }
 
 // crossSite reports whether the browser came from another site, which
@@ -437,20 +548,29 @@ type authRequest struct {
 	challenge                               *oidc.CodeChallenge
 	// browser is the hash of the cookie of the browser that started it.
 	browser []byte
+	// prompt and maxAge are what the app asked of the person, and hint who
+	// it expects, from an ID token it had; started is when it asked.
+	prompt  []string
+	maxAge  *uint
+	hint    string
+	started time.Time
 	subject string
 	// person is who stands behind the sign-in, whoever impersonates the
 	// subject or the subject themselves, whose share of what the storage
 	// keeps it counts against.
-	person   store.ID
-	code     string
+	person store.ID
+	code   string
+	// authTime and amr are when and how the person last proved who they
+	// are.
 	authTime time.Time
+	amr      []string
 	done     bool
 	expires  time.Time
 }
 
 func (a *authRequest) GetID() string                         { return a.id }
 func (a *authRequest) GetACR() string                        { return "" }
-func (a *authRequest) GetAMR() []string                      { return []string{"pwd"} }
+func (a *authRequest) GetAMR() []string                      { return slices.Clone(a.amr) }
 func (a *authRequest) GetAudience() []string                 { return []string{a.clientID} }
 func (a *authRequest) GetAuthTime() time.Time                { return a.authTime }
 func (a *authRequest) GetClientID() string                   { return a.clientID }
@@ -484,9 +604,15 @@ type sealedRequest struct {
 	ResponseMode oidc.ResponseMode `json:"m,omitempty"`
 	Scopes       []string          `json:"o,omitempty"`
 	// Challenge is the PKCE challenge, always S256.
-	Challenge string `json:"h,omitempty"`
-	Browser   []byte `json:"b"`
-	Expires   int64  `json:"e"`
+	Challenge string   `json:"h,omitempty"`
+	Browser   []byte   `json:"b"`
+	Prompt    []string `json:"p,omitempty"`
+	MaxAge    *uint    `json:"a,omitempty"`
+	Hint      string   `json:"u,omitempty"`
+	// Started is in milliseconds, so a proof a moment before the app asked
+	// doesn't pass for one after.
+	Started int64 `json:"i"`
+	Expires int64 `json:"e"`
 }
 
 // sealLabel is what every sealed sign-in is bound to besides its contents.
@@ -498,7 +624,8 @@ func (s *oidcStorage) seal(a *authRequest) (string, error) {
 	sr := sealedRequest{
 		ClientID: a.clientID, RedirectURI: a.redirectURI, State: a.state, Nonce: a.nonce,
 		ResponseType: a.responseType, ResponseMode: a.responseMode, Scopes: a.scopes,
-		Browser: a.browser, Expires: a.expires.Unix(),
+		Browser: a.browser, Prompt: a.prompt, MaxAge: a.maxAge, Hint: a.hint,
+		Started: a.started.UnixMilli(), Expires: a.expires.Unix(),
 	}
 	if a.challenge != nil {
 		sr.Challenge = a.challenge.Challenge
@@ -539,7 +666,8 @@ func (s *oidcStorage) open(id string, now time.Time) (*authRequest, bool) {
 	a := &authRequest{
 		id: id, clientID: sr.ClientID, redirectURI: sr.RedirectURI, state: sr.State, nonce: sr.Nonce,
 		responseType: sr.ResponseType, responseMode: sr.ResponseMode, scopes: sr.Scopes,
-		browser: sr.Browser, expires: expires,
+		browser: sr.Browser, prompt: sr.Prompt, maxAge: sr.MaxAge, hint: sr.Hint,
+		started: time.UnixMilli(sr.Started), expires: expires,
 	}
 	if sr.Challenge != "" {
 		a.challenge = &oidc.CodeChallenge{Challenge: sr.Challenge, Method: oidc.CodeChallengeMethodS256}
@@ -620,10 +748,14 @@ func (s *oidcStorage) prune(now time.Time) {
 
 // complete keeps a sign-in someone finished, under an ID of its own, until
 // its app trades the code, making room among the person's own first.
-func (s *oidcStorage) complete(started *authRequest, actor *auth.Actor, now time.Time) (*authRequest, error) {
+// authTime and amr are when and how they last proved who they are.
+func (s *oidcStorage) complete(started *authRequest, actor *auth.Actor, authTime time.Time, amr []string, now time.Time) (*authRequest, error) {
 	done := *started
 	done.id, done.subject, done.person = newSecretID(), string(actor.ID), personOf(actor)
-	done.authTime, done.done, done.expires = now.UTC(), true, now.Add(codeLife)
+	done.authTime, done.amr, done.done, done.expires = authTime.UTC(), slices.Clone(amr), true, now.Add(codeLife)
+	if authTime.IsZero() {
+		done.authTime = time.Time{}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(now)
@@ -686,10 +818,14 @@ func (s *oidcStorage) CreateAuthRequest(ctx context.Context, req *oidc.AuthReque
 	if !ok {
 		return nil, oidc.ErrInvalidRequest().WithDescription("start signing in at " + oidcAuthorize)
 	}
+	// The library turned prompt=login into a max_age of 0 already, and
+	// userID is whom the request's id_token_hint names.
+	now := time.Now()
 	a := &authRequest{
 		clientID: req.ClientID, redirectURI: req.RedirectURI, state: req.State, nonce: req.Nonce,
 		responseType: req.ResponseType, responseMode: req.ResponseMode, scopes: slices.Clone([]string(req.Scopes)),
-		browser: browserHash(browser), expires: time.Now().Add(authRequestLife),
+		browser: browserHash(browser), prompt: slices.Clone([]string(req.Prompt)), maxAge: req.MaxAge, hint: userID,
+		started: now, expires: now.Add(authRequestLife),
 	}
 	if req.CodeChallenge != "" {
 		a.challenge = &oidc.CodeChallenge{Challenge: req.CodeChallenge, Method: req.CodeChallengeMethod}

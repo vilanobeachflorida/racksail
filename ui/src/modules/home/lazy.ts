@@ -10,6 +10,7 @@ export const pages = {
   overview: () => import("./overview"),
   sensors: () => import("./sensors"),
   signIn: () => import("./sign-in"),
+  confirm: () => import("./confirm"),
   sensorSettings: () => import("./sensor-settings"),
   card: () => import("./home-card"),
 } satisfies Record<string, LazyComponent>;
