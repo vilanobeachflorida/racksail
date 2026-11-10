@@ -34,6 +34,8 @@ The plan's screen chooses what comes over: tick the accounts, give them other na
 
 The **Copies** tab has a **bandwidth cap**, in KiB a second, for each copy of files and each database dump, so the old server keeps serving while it is read. Mail copied over IMAP isn't capped, since `mbsync` has no such setting.
 
+Sites' files are read on the old server as the user they belong to rather than as root: a panel account's own user, or on any other server the owner of the site's directory, unless you choose another on the mapping screen. A link someone makes on the old server while the migration runs then leads nowhere that user couldn't read already. The **Copies** tab says who each copy was read as, and how many files that user couldn't read, which stayed behind.
+
 ## What comes over, and where it goes
 
 What a source holds is described in the items of the [portable account archive](../backups/), so the modules that import archives import migrations too: [Web hosting](../web/) takes sites and their cron jobs, [Databases](../databases/) databases and their users with their grants and password hashes, [Mail](../mail/) mail domains, mailboxes, aliases, forwarders and automatic replies with the mailboxes' password hashes, [DNS](../dns/) zones, and [Hosting business](../hosting/) the source's packages as plans. The plan lists the modules each account needs; turn them on before importing. Items that no module here imports yet, such as certificates, which Racksail issues itself, and FTP users, stay behind, and the plan says so.
