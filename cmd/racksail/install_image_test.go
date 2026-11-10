@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 )
 
 func TestInstallOnTheSimulatedImage(t *testing.T) {
@@ -29,6 +32,20 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 	}
 	if _, err := run(t, "install", "--sim"); !errors.Is(err, errNoAnswers) {
 		t.Errorf("no answers on the image: %v", err)
+	}
+	// At a console, the installer looks again when Enter is pressed, and
+	// stops when there is nobody to press it.
+	look := newInstallCommand()
+	var looked strings.Builder
+	look.SetIn(strings.NewReader("\n"))
+	look.SetOut(&looked)
+	look.SetContext(context.Background())
+	m, err := installer.SimulatedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findImageAnswers(look, m.Backend(), true); !errors.Is(err, errNoAnswers) || strings.Count(looked.String(), "Press Enter to look for the answers again.") != 2 {
+		t.Errorf("looking twice = %q, %v", looked.String(), err)
 	}
 	for in, want := range map[string]bool{"\n": true, "": false} {
 		cmd := newInstallCommand()

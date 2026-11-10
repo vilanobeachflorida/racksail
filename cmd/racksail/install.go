@@ -45,7 +45,7 @@ func newInstallCommand() *cobra.Command {
 			case answersPath == "" && convert:
 				data = []byte("format: 1\nmode: convert\n")
 			case answersPath == "" && image != nil:
-				data, err = findImageAnswers(cmd, image)
+				data, err = findImageAnswers(cmd, image, !simulated)
 			case answersPath == "":
 				return errors.New("give an answers file with --answers, or use --convert to set up this server as it is")
 			case answersPath == "-":

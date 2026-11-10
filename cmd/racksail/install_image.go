@@ -22,12 +22,28 @@ import (
 // errNoAnswers explains how to give the installer its answers when it found
 // none.
 var errNoAnswers = errors.New("no answers file was found. Put answers.yaml at the root of a USB stick labelled " +
-	installer.AnswersLabel + ", or add " + installer.AnswersParam + "=https://… to the kernel command line, then start the installer again; " +
+	installer.AnswersLabel + ", or add " + installer.AnswersParam + "=https://… to the kernel command line; " +
 	"https://vilanobeachflorida.github.io/racksail/install/unattended/ shows the file")
 
 // findImageAnswers looks for the answers of an unattended install where the
-// installer image's documentation says to leave them.
-func findImageAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
+// installer image's documentation says to leave them. With wait, it looks
+// again each time the person at the console presses Enter, such as after
+// plugging in the USB stick, rather than exiting for the console to start
+// it again at once.
+func findImageAnswers(cmd *cobra.Command, b *system.Backend, wait bool) ([]byte, error) {
+	for {
+		data, err := lookForAnswers(cmd, b)
+		if !errors.Is(err, errNoAnswers) || !wait {
+			return data, err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "Racksail's installer: %v.\n", err)
+		if !waitForEnter(cmd, "Press Enter to look for the answers again.") {
+			return nil, err
+		}
+	}
+}
+
+func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 	ctx := cmd.Context()
 	cmdline, err := b.Files.ReadFile(ctx, "/proc/cmdline", 64<<10)
 	if err != nil && !errors.Is(err, system.ErrNotFound) {
