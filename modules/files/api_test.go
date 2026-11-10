@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -301,5 +303,88 @@ func TestKeysAPI(t *testing.T) {
 	if len(keys.Keys) != 2 || keys.Keys[0].Source != "person" || keys.Keys[0].OwnerName != "ada" || !keys.Keys[0].Active ||
 		keys.Keys[1].Source != "sftp" || keys.Keys[1].Login != e.slug+"-designer" || !strings.HasPrefix(keys.Keys[1].Fingerprint, "SHA256:") {
 		t.Errorf("keys = %+v", keys.Keys)
+	}
+}
+
+// The audit log names a restore from the trash by where the item went
+// back to, and one that failed, or a deletion for good that failed, by
+// what was asked, since nothing came of it.
+func TestTrashAuditSummaries(t *testing.T) {
+	e := newEnv(t)
+	e.put(t, "notes.txt", "one")
+	owner := e.apiServer(t, e.owner())
+	base := owner.URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+	var trashed Trashed
+	if code := call(t, http.MethodPost, base+"/trash", map[string]any{"paths": []string{"notes.txt"}}, &trashed); code != http.StatusOK || len(trashed.Items) != 1 {
+		t.Fatalf("trash = %d %+v", code, trashed)
+	}
+	item := trashed.Items[0].ID
+	audited := func(t *testing.T) events.AuditRecord {
+		t.Helper()
+		recs, _, err := e.Events.QueryAudit(ctx, events.Query{Subject: e.scope.ID, Types: []string{"files.file.write"}, Limit: 1})
+		if err != nil || len(recs) != 1 {
+			t.Fatalf("audit = %+v, %v", recs, err)
+		}
+		return recs[0]
+	}
+	// Something else is where it was now, so it can't go back there.
+	e.put(t, "notes.txt", "two")
+	if code := call(t, http.MethodPost, base+"/trash/"+item+"/restore", map[string]any{}, nil); code < 400 {
+		t.Fatalf("restoring over another file = %d", code)
+	}
+	if r := audited(t); r.Outcome != events.OutcomeFailed || r.Summary != "Restored the trash's item "+item {
+		t.Errorf("a failed restore is audited as %q, %s", r.Summary, r.Outcome)
+	}
+	if code := call(t, http.MethodPost, base+"/trash/"+item+"/restore", map[string]any{"to": "notes.txt"}, nil); code < 400 {
+		t.Fatalf("restoring over another file = %d", code)
+	}
+	if r := audited(t); r.Summary != "Restored the trash's item "+item+" to notes.txt" {
+		t.Errorf("a failed restore elsewhere is audited as %q", r.Summary)
+	}
+	var back Entry
+	if code := call(t, http.MethodPost, base+"/trash/"+item+"/restore", map[string]any{"to": "notes-old.txt"}, &back); code != http.StatusOK || back.Path != "notes-old.txt" {
+		t.Fatalf("restore = %d %+v", code, back)
+	}
+	if r := audited(t); r.Outcome != events.OutcomeSuccess || r.Summary != "Restored notes-old.txt from the trash" {
+		t.Errorf("a restore is audited as %q, %s", r.Summary, r.Outcome)
+	}
+
+	// Deleting for good that fails names the item asked for.
+	if code := call(t, http.MethodPost, base+"/trash", map[string]any{"paths": []string{"notes.txt"}}, &trashed); code != http.StatusOK {
+		t.Fatalf("trash = %d", code)
+	}
+	item = trashed.Items[0].ID
+	e.Machine.FailNext("files.remove_all", path.Join(system.AccountDir(e.slug), ".trash", item), errors.New("disk on fire"))
+	if code := call(t, http.MethodDelete, base+"/trash/"+item, nil, nil); code < 400 {
+		t.Fatalf("a failed deletion = %d", code)
+	}
+	if r := audited(t); r.Outcome != events.OutcomeFailed || r.Summary != "Deleted the trash's item "+item+" for good" {
+		t.Errorf("a failed deletion is audited as %q, %s", r.Summary, r.Outcome)
+	}
+	var emptied TrashEmptied
+	if code := call(t, http.MethodDelete, base+"/trash", nil, &emptied); code != http.StatusOK || emptied.Items != 1 {
+		t.Fatalf("empty = %d %+v", code, emptied)
+	}
+	if r := audited(t); r.Summary != "Deleted 1 items of the trash for good" {
+		t.Errorf("emptying the trash is audited as %q", r.Summary)
+	}
+}
+
+// What the audit log says of a deletion for good that failed.
+func TestEmptiedSummary(t *testing.T) {
+	failed := errors.New("failed")
+	for _, c := range []struct {
+		items []string
+		err   error
+		want  string
+	}{
+		{nil, nil, "Deleted 3 items of the trash for good"},
+		{nil, failed, "Emptied the trash"},
+		{[]string{"20261109221500-0a1b2c3d"}, failed, "Deleted the trash's item 20261109221500-0a1b2c3d for good"},
+		{[]string{"20261109221500-0a1b2c3d", "20261109221501-0a1b2c3e"}, failed, "Deleted 2 items of the trash for good"},
+	} {
+		if got := emptiedSummary(TrashEmptied{Items: 3}, c.items, c.err); got != c.want {
+			t.Errorf("%v %v = %q, want %q", c.items, c.err, got, c.want)
+		}
 	}
 }

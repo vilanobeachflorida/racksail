@@ -992,7 +992,7 @@ func (m *Module) registerTrash(a huma.API) {
 			return api.Keyed(ctx, "restoreFilesTrash", in.KeyedParams, func() (*entryOutput, error) {
 				e, err := Restore.Call(ctx, f.svc.Agent, RestoreInput{accountInput: f.input(), Item: in.Item, To: to}, agent.CallOptions{Check: in.DryRun})
 				if !in.DryRun {
-					m.audit(ctx, f, "files.file.write", "Restored "+e.Path+" from the trash", err)
+					m.audit(ctx, f, "files.file.write", restoredSummary(e, in.Item, to, err), err)
 				}
 				if err != nil {
 					return nil, err
@@ -1033,11 +1033,39 @@ func (m *Module) registerTrash(a huma.API) {
 		})
 }
 
+// restoredSummary is how the audit log names a restore from the trash:
+// by where the item went back to, or, when it didn't, by the item and
+// where it was to go.
+func restoredSummary(e Entry, item, to string, err error) string {
+	if err == nil {
+		return "Restored " + e.Path + " from the trash"
+	}
+	summary := "Restored the trash's item " + item
+	if to != "" {
+		summary += " to " + to
+	}
+	return summary
+}
+
+// emptiedSummary is how the audit log names deleting from the trash for
+// good: by how many items went, or, when that failed, by what was asked.
+func emptiedSummary(res TrashEmptied, items []string, err error) string {
+	switch {
+	case err == nil:
+		return fmt.Sprintf("Deleted %d items of the trash for good", res.Items)
+	case len(items) == 1:
+		return "Deleted the trash's item " + items[0] + " for good"
+	case len(items) > 1:
+		return fmt.Sprintf("Deleted %d items of the trash for good", len(items))
+	}
+	return "Emptied the trash"
+}
+
 // empty deletes items of an account's trash for good.
 func (m *Module) empty(ctx context.Context, f fileOp, items []string, dryRun bool) (*emptiedOutput, error) {
 	res, err := EmptyTrash.Call(ctx, f.svc.Agent, EmptyTrashInput{accountInput: f.input(), Items: items}, agent.CallOptions{Check: dryRun})
 	if !dryRun {
-		m.audit(ctx, f, "files.file.write", fmt.Sprintf("Deleted %d items of the trash for good", res.Items), err)
+		m.audit(ctx, f, "files.file.write", emptiedSummary(res, items, err), err)
 	}
 	if err != nil {
 		return nil, err
