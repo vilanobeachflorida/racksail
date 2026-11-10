@@ -67,6 +67,7 @@ const (
 	progMkswap      = "/usr/sbin/mkswap"
 	progSystemctl   = "/usr/bin/systemctl"
 	progIP          = "/usr/bin/ip"
+	progLoginctl    = "/usr/bin/loginctl"
 )
 
 // NewWith builds a backend from explicit dependencies.

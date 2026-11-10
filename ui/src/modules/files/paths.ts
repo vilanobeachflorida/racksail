@@ -1,6 +1,6 @@
 /*
- * Names the module's registry entry shares with its screens, kept apart
- * from the API calls so the entry, which loads with the shell, stays small.
+ * Names the module's rest shares with its screens, kept apart from the API
+ * calls so the rest, which loads right after the first screen, stays small.
  */
 
 /** The module's kinds by name. */

@@ -18,14 +18,16 @@ import { accountKind, changeSet } from "@/test/resources";
 import type { Diff, Entry, KeyInfo, TerminalSession, TerminalTicket } from "./api";
 import { loadFilesMessages } from "./i18n";
 import files from "./index";
-import english from "./messages/en.json";
+import entryWords from "./messages/en.json";
 import errors from "./messages/errors/en.json";
+import restWords from "./messages/rest/en.json";
+import filesRest from "./rest";
 import { DiffView } from "./screens/editor";
 import screens from "./screens/messages/en.json";
 import { keysFromText, keysToText } from "./screens/sftp-users";
 import { ticketTransport } from "./transport";
 
-const messages = { ...shellMessages, ...english };
+const messages = { ...shellMessages, ...entryWords, ...restWords };
 
 // xterm.js needs a real canvas and layout, so the terminals here write to
 // a stand-in that keeps what they were given.
@@ -382,7 +384,7 @@ function show(path: string, routes: Record<string, Route> = {}, can?: (p: string
 
 describe("the module's catalogs", () => {
   it("are valid messages under the module's id, with no id in two", () => {
-    for (const catalog of [english, screens]) {
+    for (const catalog of [entryWords, restWords, screens]) {
       for (const [id, text] of Object.entries(catalog)) {
         expect(id.startsWith("files."), id).toBe(true);
         expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
@@ -392,7 +394,7 @@ describe("the module's catalogs", () => {
       expect(id.startsWith("error.files."), id).toBe(true);
       expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
     }
-    const ids = [english, screens, errors].flatMap((c) => Object.keys(c));
+    const ids = [entryWords, restWords, screens, errors].flatMap((c) => Object.keys(c));
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
 });
@@ -950,7 +952,7 @@ describe("what the module adds to other screens", () => {
   });
 
   it("opens a site's folder from the command bar", () => {
-    const browse = files.resourceCommands?.find((c) => c.id === "browse");
+    const browse = filesRest.resourceCommands?.find((c) => c.id === "browse");
     const navigate = vi.fn();
     const site = resource("site_1", "web.site", { name: "example.com" });
     void browse?.run({ navigate, kind: "web.site", resource: site });
@@ -960,12 +962,13 @@ describe("what the module adds to other screens", () => {
   });
 
   it("gives accounts tabs of their files, keys and terminal log, and sites one of their folder", () => {
-    expect(files.tabs?.filter((t) => t.kinds.includes("core.account")).map((t) => t.id)).toEqual([
+    const tabs = filesRest.tabs ?? [];
+    expect(tabs.filter((t) => t.kinds.includes("core.account")).map((t) => t.id)).toEqual([
       "files",
       "keys",
       "terminals",
     ]);
-    expect(files.tabs?.filter((t) => t.kinds.includes("web.site")).map((t) => t.id)).toEqual([
+    expect(tabs.filter((t) => t.kinds.includes("web.site")).map((t) => t.id)).toEqual([
       "site-files",
     ]);
   });

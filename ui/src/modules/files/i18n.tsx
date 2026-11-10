@@ -9,10 +9,11 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 /*
  * The words of the module's screens are a catalog of their own, which
  * loads the first time one of its screens, cards or tabs shows, the way
- * the panel's own screens have theirs: the shell loads every module's
- * messages before it renders, so only what the shell shows itself, the
- * module's name, navigation, commands and kinds, is in messages/en.json;
- * the screens' words are in screens/messages/en.json.
+ * the panel's own screens have theirs: only what the shell shows itself
+ * is in the module's other catalogs, its entry's in messages/en.json,
+ * which load before the first screen, and its rest's, its commands, tabs
+ * and kinds, in messages/rest/en.json; the screens' words are in
+ * screens/messages/en.json.
  */
 
 const catalogs = import.meta.glob<Messages>("./screens/messages/*.json", {

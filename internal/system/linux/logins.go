@@ -18,12 +18,9 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// Programs logins use. chpasswd sets password hashes from its standard
-// input, so a hash never shows on a command line other users can read.
-const (
-	progChpasswd = "/usr/sbin/chpasswd"
-	progLoginctl = "/usr/bin/loginctl"
-)
+// progChpasswd sets password hashes from its standard input, so a hash
+// never shows on a command line other users can read.
+const progChpasswd = "/usr/sbin/chpasswd"
 
 // unitDir is where the masks of user managers go.
 const unitDir = "/etc/systemd/system"

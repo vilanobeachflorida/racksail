@@ -42,7 +42,7 @@ func (t simTerminals) Root(ctx context.Context, opts system.TerminalOptions) (sy
 		return nil, err
 	}
 	cols, rows := opts.Size()
-	sh := newSimShell(m, simShellOptions{host: host, root: "/", cols: cols, rows: rows})
+	sh := newSimTerminal(m, simTerminalOptions{host: host, root: "/", cols: cols, rows: rows})
 	sh.write("\r\nDebian GNU/Linux 13 " + host + " pts/0\r\n\r\n")
 	sh.prompt()
 	return sh, nil
@@ -83,12 +83,12 @@ func (t simTerminals) Account(ctx context.Context, slug string, opts system.Term
 		}
 	}
 	cols, rows := opts.Size()
-	sh := newSimShell(m, simShellOptions{host: host, root: home, user: slug, home: home, cwd: cwd, cols: cols, rows: rows})
+	sh := newSimTerminal(m, simTerminalOptions{host: host, root: home, user: slug, home: home, cwd: cwd, cols: cols, rows: rows})
 	sh.prompt()
 	return sh, nil
 }
 
-type simShellOptions struct {
+type simTerminalOptions struct {
 	host string
 	// root is what the shell may reach: / for root, an account's
 	// directory for its shell.
@@ -100,10 +100,10 @@ type simShellOptions struct {
 	cols, rows int
 }
 
-// simShell is a terminal running the simulated shell.
-type simShell struct {
+// simTerminal is a terminal running the simulated shell.
+type simTerminal struct {
 	m    *Machine
-	opts simShellOptions
+	opts simTerminalOptions
 
 	mu     sync.Mutex
 	cond   *sync.Cond
@@ -122,8 +122,8 @@ const (
 	stageShell
 )
 
-func newSimShell(m *Machine, opts simShellOptions) *simShell {
-	sh := &simShell{m: m, opts: opts, stage: stageShell}
+func newSimTerminal(m *Machine, opts simTerminalOptions) *simTerminal {
+	sh := &simTerminal{m: m, opts: opts, stage: stageShell}
 	if opts.user == "" {
 		sh.stage = stageName
 	}
@@ -132,14 +132,14 @@ func newSimShell(m *Machine, opts simShellOptions) *simShell {
 }
 
 // write queues output. The caller doesn't hold sh.mu.
-func (sh *simShell) write(s string) {
+func (sh *simTerminal) write(s string) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	sh.emit(s)
 }
 
 // emit queues output; the caller holds sh.mu.
-func (sh *simShell) emit(s string) {
+func (sh *simTerminal) emit(s string) {
 	if sh.closed {
 		return
 	}
@@ -147,14 +147,14 @@ func (sh *simShell) emit(s string) {
 	sh.cond.Broadcast()
 }
 
-func (sh *simShell) prompt() {
+func (sh *simTerminal) prompt() {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	sh.showPrompt()
 }
 
 // showPrompt shows what the shell waits for; the caller holds sh.mu.
-func (sh *simShell) showPrompt() {
+func (sh *simTerminal) showPrompt() {
 	switch sh.stage {
 	case stageName:
 		sh.emit(sh.opts.host + " login: ")
@@ -176,7 +176,7 @@ func (sh *simShell) showPrompt() {
 }
 
 // Read implements io.Reader.
-func (sh *simShell) Read(p []byte) (int, error) {
+func (sh *simTerminal) Read(p []byte) (int, error) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	for sh.out.Len() == 0 && !sh.closed {
@@ -189,7 +189,7 @@ func (sh *simShell) Read(p []byte) (int, error) {
 }
 
 // Write takes what is typed, as a terminal's line discipline would.
-func (sh *simShell) Write(p []byte) (int, error) {
+func (sh *simTerminal) Write(p []byte) (int, error) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	if sh.closed {
@@ -246,7 +246,7 @@ func (sh *simShell) Write(p []byte) (int, error) {
 }
 
 // enter acts on a line; the caller holds sh.mu.
-func (sh *simShell) enter(line string) {
+func (sh *simTerminal) enter(line string) {
 	switch sh.stage {
 	case stageName:
 		sh.name = strings.TrimSpace(line)
@@ -271,7 +271,7 @@ func (sh *simShell) enter(line string) {
 
 // files is what the shell reads through: never above its root, and never
 // through a link.
-func (sh *simShell) files() system.Files {
+func (sh *simTerminal) files() system.Files {
 	if sh.opts.root == "/" {
 		return simFiles{sh.m}
 	}
@@ -279,7 +279,7 @@ func (sh *simShell) files() system.Files {
 }
 
 // resolve turns what was typed into a path within the shell's root.
-func (sh *simShell) resolve(arg string) (string, bool) {
+func (sh *simTerminal) resolve(arg string) (string, bool) {
 	switch {
 	case arg == "" || arg == "~":
 		return sh.opts.home, true
@@ -297,7 +297,7 @@ func (sh *simShell) resolve(arg string) (string, bool) {
 
 // run runs a command; the caller holds sh.mu, which the machine's files
 // don't need.
-func (sh *simShell) run(args []string) {
+func (sh *simTerminal) run(args []string) {
 	if len(args) == 0 {
 		return
 	}
@@ -403,13 +403,13 @@ func (sh *simShell) run(args []string) {
 }
 
 // finish ends the shell; the caller holds sh.mu.
-func (sh *simShell) finish() {
+func (sh *simTerminal) finish() {
 	sh.closed = true
 	sh.cond.Broadcast()
 }
 
 // Resize implements system.Console.
-func (sh *simShell) Resize(cols, rows int) error {
+func (sh *simTerminal) Resize(cols, rows int) error {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	sh.opts.cols, sh.opts.rows = cols, rows
@@ -417,7 +417,7 @@ func (sh *simShell) Resize(cols, rows int) error {
 }
 
 // Close implements io.Closer.
-func (sh *simShell) Close() error {
+func (sh *simTerminal) Close() error {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	sh.finish()
