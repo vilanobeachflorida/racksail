@@ -1,0 +1,357 @@
+package security
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Migrations implements modules.MigrationProvider: the table of findings,
+// quarantined files, runs and integrity baselines.
+func (m *Module) Migrations() fs.FS {
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+// The kinds of record the module keeps.
+const (
+	recFinding    = "finding"
+	recQuarantine = "quarantine"
+	recRun        = "run"
+	recBaseline   = "baseline"
+	recCheck      = "check"
+)
+
+// Finding states.
+const (
+	StateOpen        = "open"
+	StateQuarantined = "quarantined"
+	StateIgnored     = "ignored"
+	StateResolved    = "resolved"
+)
+
+// Finding is something a scan found in one file.
+type Finding struct {
+	ID      string      `json:"id" doc:"The finding"`
+	Scan    store.ID    `json:"scan,omitempty" doc:"The scan that found it; empty for what a deploy check found"`
+	Account store.ID    `json:"account" doc:"The account whose file it is"`
+	Scope   store.Scope `json:"scope" doc:"Who the file belongs to"`
+	Path    string      `json:"path" doc:"The file, within the account's files" example:"sites/example.com/wp-content/uploads/x.php"`
+	// Engine is rules for the web-shell rules, clamav for ClamAV.
+	Engine   string   `json:"engine" enum:"rules,clamav" doc:"What found it: rules for Racksail's web-shell rules, clamav for ClamAV"`
+	Rule     string   `json:"rule" doc:"The rule's id or ClamAV's signature" example:"php.shell.wso"`
+	Title    string   `json:"title" doc:"What was found, in plain words"`
+	Severity Severity `json:"severity" enum:"critical,high,medium" doc:"How sure it is: critical for a known shell or malware, high for code that runs what a request sends, medium for code hidden the way shells hide"`
+	Line     int      `json:"line,omitempty" doc:"The line a rule matched first"`
+	SHA256   string   `json:"sha256,omitempty" doc:"The SHA-256 of the file when it was found"`
+	Size     int64    `json:"size,omitempty" doc:"Its size in bytes"`
+	State    string   `json:"state" enum:"open,quarantined,ignored,resolved" doc:"open until someone deals with it; quarantined once the file is out of the account's reach; ignored for a file that is safe; resolved once it is gone or fixed"`
+	// Quarantine is the quarantined file, while it is held.
+	Quarantine string    `json:"quarantine,omitempty" doc:"The quarantined file, while the quarantine holds it"`
+	FirstSeen  time.Time `json:"firstSeen" doc:"When it was first found"`
+	LastSeen   time.Time `json:"lastSeen" doc:"When a scan last found it"`
+	// By is who dealt with it.
+	By string `json:"by,omitempty" doc:"Who last changed its state"`
+}
+
+// QuarantinedFile is a file the quarantine holds.
+type QuarantinedFile struct {
+	ID      string      `json:"id" doc:"The quarantined file" example:"q0123456789abcdef01234567"`
+	Account store.ID    `json:"account" doc:"The account it was taken from"`
+	Scope   store.Scope `json:"scope" doc:"Who it belongs to"`
+	Path    string      `json:"path" doc:"Where it was, within the account's files"`
+	Size    int64       `json:"size" doc:"Its size in bytes"`
+	SHA256  string      `json:"sha256" doc:"The SHA-256 of its contents"`
+	Mode    uint32      `json:"mode" doc:"The permission bits it had"`
+	Reason  string      `json:"reason" doc:"What was found in it"`
+	Finding string      `json:"finding,omitempty" doc:"The finding it was quarantined for"`
+	At      time.Time   `json:"at" doc:"When it went into quarantine"`
+	By      string      `json:"by,omitempty" doc:"Who quarantined it; the scan when it did so itself"`
+	// Expires is when it is deleted for good.
+	Expires time.Time `json:"expires" doc:"When it is deleted for good"`
+}
+
+// Run is one run of a scan.
+type Run struct {
+	RunSummary
+	Scan    store.ID    `json:"scan" doc:"The scan"`
+	Scope   store.Scope `json:"scope" doc:"Who the scan belongs to"`
+	Job     store.ID    `json:"job,omitempty" doc:"The job it ran as"`
+	Trigger string      `json:"trigger" enum:"schedule,manual,upload,deploy" doc:"What started it"`
+}
+
+// Baseline is what integrity monitoring checks the files against.
+type Baseline struct {
+	BaselineSummary
+	Integrity store.ID   `json:"integrity" doc:"The integrity monitoring it belongs to"`
+	Paths     []string   `json:"paths" doc:"The folders it covers"`
+	Exclude   []string   `json:"exclude,omitempty" doc:"What it leaves out"`
+	Files     []FileHash `json:"files" doc:"Every file it holds"`
+	Note      string     `json:"note,omitempty" doc:"Why it was recorded"`
+}
+
+// FileChange is a file that differs from the baseline.
+type FileChange struct {
+	Path string `json:"path" doc:"The file's absolute path"`
+	// Change is changed, added or removed.
+	Change string `json:"change" enum:"changed,added,removed" doc:"How it differs: changed, added or removed"`
+	// What lists what changed of a changed file: contents, mode, owner,
+	// type or target.
+	What   []string  `json:"what,omitempty" doc:"What changed of a changed file: contents, mode, owner, type or target"`
+	Before *FileHash `json:"before,omitempty" doc:"The file as the baseline has it"`
+	After  *FileHash `json:"after,omitempty" doc:"The file as it is now"`
+}
+
+// Check is integrity monitoring's check against the baseline.
+type Check struct {
+	CheckSummary
+	ID        string       `json:"id" doc:"The check"`
+	Integrity store.ID     `json:"integrity" doc:"The integrity monitoring it belongs to"`
+	Changes   []FileChange `json:"changes" doc:"The files that differ from the baseline, by path"`
+}
+
+// recordRow is one row of the table.
+type recordRow struct {
+	Kind, ID, Account, State, Owner string
+	At                              time.Time
+	Doc                             []byte
+}
+
+// recordQuery narrows a list. Empty fields don't narrow it.
+type recordQuery struct {
+	Kind     string
+	Accounts []string
+	// Server includes the server's own rows beside Accounts'.
+	Server bool
+	// All ignores Accounts and Server.
+	All    bool
+	States []string
+	Owner  string
+	Limit  int
+	// Before lists rows older than a row's time, for the next page.
+	Before time.Time
+}
+
+// records keeps the module's rows.
+type records interface {
+	put(ctx context.Context, r recordRow) error
+	get(ctx context.Context, kind, id string) (recordRow, error)
+	list(ctx context.Context, q recordQuery) ([]recordRow, error)
+	remove(ctx context.Context, kind, id string) error
+}
+
+var errNoRecord = errors.New("no such record")
+
+func encodeRow(kind, id, account, state, owner string, at time.Time, v any) (recordRow, error) {
+	doc, err := json.Marshal(v)
+	if err != nil {
+		return recordRow{}, err
+	}
+	return recordRow{Kind: kind, ID: id, Account: account, State: state, Owner: owner, At: at.UTC(), Doc: doc}, nil
+}
+
+func decodeRows[T any](rows []recordRow) []T {
+	out := make([]T, 0, len(rows))
+	for _, r := range rows {
+		var v T
+		if json.Unmarshal(r.Doc, &v) == nil {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (q recordQuery) matches(r recordRow) bool {
+	if r.Kind != q.Kind {
+		return false
+	}
+	if !q.All {
+		ok := q.Server && r.Account == ""
+		for _, a := range q.Accounts {
+			ok = ok || r.Account == a
+		}
+		if !ok {
+			return false
+		}
+	}
+	if len(q.States) > 0 {
+		ok := false
+		for _, s := range q.States {
+			ok = ok || r.State == s
+		}
+		if !ok {
+			return false
+		}
+	}
+	if q.Owner != "" && r.Owner != q.Owner {
+		return false
+	}
+	return q.Before.IsZero() || r.At.Before(q.Before)
+}
+
+// memoryRecords keeps rows in memory, for panels without a database.
+type memoryRecords struct {
+	mu   sync.Mutex
+	rows map[string]recordRow
+}
+
+func newMemoryRecords() *memoryRecords { return &memoryRecords{rows: map[string]recordRow{}} }
+
+func (m *memoryRecords) put(_ context.Context, r recordRow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rows[r.Kind+"/"+r.ID] = r
+	return nil
+}
+
+func (m *memoryRecords) get(_ context.Context, kind, id string) (recordRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.rows[kind+"/"+id]
+	if !ok {
+		return recordRow{}, errNoRecord
+	}
+	return r, nil
+}
+
+func (m *memoryRecords) list(_ context.Context, q recordQuery) ([]recordRow, error) {
+	m.mu.Lock()
+	var out []recordRow
+	for _, r := range m.rows {
+		if q.matches(r) {
+			out = append(out, r)
+		}
+	}
+	m.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].At.Equal(out[j].At) {
+			return out[i].At.After(out[j].At)
+		}
+		return out[i].ID > out[j].ID
+	})
+	if q.Limit > 0 && len(out) > q.Limit {
+		out = out[:q.Limit]
+	}
+	return out, nil
+}
+
+func (m *memoryRecords) remove(_ context.Context, kind, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.rows, kind+"/"+id)
+	return nil
+}
+
+// sqlRecords keeps rows in the panel's database.
+type sqlRecords struct{ db *store.DB }
+
+func (s *sqlRecords) put(ctx context.Context, r recordRow) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO security_records (kind, id, account, state, owner, at, doc) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (kind, id) DO UPDATE SET account = excluded.account, state = excluded.state, owner = excluded.owner, at = excluded.at, doc = excluded.doc`,
+		r.Kind, r.ID, r.Account, r.State, r.Owner, store.FormatTime(r.At), string(r.Doc))
+	return err
+}
+
+func scanRow(sc interface{ Scan(...any) error }) (recordRow, error) {
+	var r recordRow
+	var at, doc string
+	if err := sc.Scan(&r.Kind, &r.ID, &r.Account, &r.State, &r.Owner, &at, &doc); err != nil {
+		return recordRow{}, err
+	}
+	t, err := store.ParseTime(at)
+	if err != nil {
+		return recordRow{}, err
+	}
+	r.At, r.Doc = t, []byte(doc)
+	return r, nil
+}
+
+func (s *sqlRecords) get(ctx context.Context, kind, id string) (recordRow, error) {
+	row := s.db.Reader().QueryRowContext(ctx, `SELECT kind, id, account, state, owner, at, doc FROM security_records WHERE kind = ? AND id = ?`, kind, id)
+	r, err := scanRow(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return recordRow{}, errNoRecord
+	}
+	return r, err
+}
+
+func (s *sqlRecords) list(ctx context.Context, q recordQuery) ([]recordRow, error) {
+	query := `SELECT kind, id, account, state, owner, at, doc FROM security_records WHERE kind = ?`
+	args := []any{q.Kind}
+	if !q.All {
+		accounts := append([]string(nil), q.Accounts...)
+		if q.Server {
+			accounts = append(accounts, "")
+		}
+		if len(accounts) == 0 {
+			return nil, nil
+		}
+		query += ` AND account IN (` + placeholders(len(accounts)) + `)`
+		for _, a := range accounts {
+			args = append(args, a)
+		}
+	}
+	if len(q.States) > 0 {
+		query += ` AND state IN (` + placeholders(len(q.States)) + `)`
+		for _, st := range q.States {
+			args = append(args, st)
+		}
+	}
+	if q.Owner != "" {
+		query += ` AND owner = ?`
+		args = append(args, q.Owner)
+	}
+	if !q.Before.IsZero() {
+		query += ` AND at < ?`
+		args = append(args, store.FormatTime(q.Before))
+	}
+	query += ` ORDER BY at DESC, id DESC`
+	if q.Limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, q.Limit)
+	}
+	rows, err := s.db.Reader().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []recordRow
+	for rows.Next() {
+		r, err := scanRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlRecords) remove(ctx context.Context, kind, id string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM security_records WHERE kind = ? AND id = ?`, kind, id)
+	return err
+}
+
+func placeholders(n int) string {
+	b := make([]byte, 0, 2*n)
+	for i := range n {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(b, '?')
+	}
+	return string(b)
+}

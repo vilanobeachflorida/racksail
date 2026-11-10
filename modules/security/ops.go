@@ -1,0 +1,765 @@
+package security
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// Where the module keeps what it moves out of accounts' reach, and the
+// programs it runs.
+const (
+	// QuarantineDir holds one folder per quarantined file, readable by
+	// root alone, so nothing an account runs and nothing the panel serves
+	// can reach it.
+	QuarantineDir = system.StateDir + "/security/quarantine"
+	clamdscan     = "/usr/bin/clamdscan"
+	clamscan      = "/usr/bin/clamscan"
+	clamdUnit     = "clamav-daemon.service"
+	freshclamUnit = "clamav-freshclam.service"
+	clamavConfDir = "/etc/clamav"
+	clamavDBDir   = "/var/lib/clamav"
+)
+
+func init() {
+	agent.AllowWrite(clamavConfDir)
+	agent.AllowUnit(clamdUnit)
+	agent.AllowUnit(freshclamUnit)
+	agent.AllowUnit("clamav-daemon.socket")
+}
+
+var (
+	slugPattern       = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+	quarantinePattern = regexp.MustCompile(`^q[0-9a-f]{24}$`)
+	shaPattern        = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// checkRelative checks a path within an account's files.
+func checkRelative(field, p string) error {
+	clean, ok := cleanScanPath(p)
+	if !ok || clean != p {
+		return fmt.Errorf("%s %q must be a clean path within the account's files", field, p)
+	}
+	return nil
+}
+
+// accountRoot is an account's folder, and the view of it that follows no
+// symbolic link.
+func accountRoot(env *agent.Env, slug string, read bool) (string, system.Files, error) {
+	root := system.AccountDir(slug)
+	files, err := agent.Beneath(env, root, read)
+	if err != nil {
+		return "", nil, err
+	}
+	return root, files, nil
+}
+
+// ClamScanInput names the folders and files ClamAV scans.
+type ClamScanInput struct {
+	Paths []string `json:"paths" minItems:"1" maxItems:"200" doc:"Absolute paths within accounts' folders to scan" example:"/srv/racksail/accounts/alice/sites"`
+}
+
+// Validate implements agent.Input.
+func (in ClamScanInput) Validate() error {
+	if len(in.Paths) == 0 || len(in.Paths) > 200 {
+		return fmt.Errorf("give 1 to 200 paths to scan")
+	}
+	for _, p := range in.Paths {
+		if err := agent.CheckRead(p); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(p, system.AccountsDir+"/") {
+			return fmt.Errorf("%s isn't within an account's folder", p)
+		}
+	}
+	return nil
+}
+
+// ClamHit is a file ClamAV found malware in.
+type ClamHit struct {
+	Path      string `json:"path" doc:"The file's absolute path"`
+	Signature string `json:"signature" doc:"The signature that matched" example:"Php.Trojan.WebShell-1"`
+}
+
+// ClamScanOutput is what ClamAV found.
+type ClamScanOutput struct {
+	Hits []ClamHit `json:"hits" doc:"The files it found malware in"`
+	// Errors are files it couldn't read, which aren't a failure of the
+	// scan as a whole.
+	Errors []string `json:"errors,omitempty" doc:"Files it couldn't scan, with why"`
+}
+
+// ClamScan has ClamAV scan files, starting its scanner first.
+var ClamScan = agent.Register(agent.Def[ClamScanInput, ClamScanOutput]{
+	Name:    "security.ClamScan",
+	Summary: "Scan accounts' files for malware with ClamAV",
+	Description: "Starts ClamAV's scanner when it isn't running and has it scan the paths, passing it each file open so it reads " +
+		"nothing the agent didn't open, and returns the files it found malware in. Paths that are or pass through symbolic links are refused.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in ClamScanInput) (ClamScanOutput, error) {
+		for _, p := range in.Paths {
+			if err := agent.CheckNoSymlinks(ctx, env, p); err != nil {
+				return ClamScanOutput{}, err
+			}
+		}
+		if env.Check {
+			return ClamScanOutput{Hits: []ClamHit{}}, nil
+		}
+		if st, err := env.System.Units.Status(ctx, clamdUnit); err != nil || st.ActiveState != "active" {
+			if err := env.System.Units.Start(ctx, clamdUnit); err != nil {
+				return ClamScanOutput{}, fmt.Errorf("starting ClamAV's scanner: %w", err)
+			}
+		}
+		args := append([]string{"--fdpass", "--multiscan", "--infected", "--no-summary", "--stdout"}, in.Paths...)
+		out, err := env.System.Exec.Run(ctx, system.Command{Path: clamdscan, Args: args, Timeout: 6 * time.Hour, MaxOutput: 8 << 20})
+		var exit *system.ExitError
+		if err != nil && (!errors.As(err, &exit) || exit.ExitCode > 1) {
+			if exit != nil && len(out.Stdout) > 0 {
+				// clamdscan exits with 2 when some files couldn't be read;
+				// what it did scan still counts.
+				res := parseClamOutput(out.Stdout)
+				if len(res.Hits) > 0 || len(res.Errors) > 0 {
+					return res, nil
+				}
+			}
+			return ClamScanOutput{}, fmt.Errorf("ClamAV: %w", err)
+		}
+		return parseClamOutput(out.Stdout), nil
+	},
+})
+
+// parseClamOutput reads clamdscan's lines: "<path>: <signature> FOUND"
+// for malware and "<path>: <reason> ERROR" for a file it couldn't read.
+func parseClamOutput(stdout []byte) ClamScanOutput {
+	res := ClamScanOutput{Hits: []ClamHit{}}
+	sc := bufio.NewScanner(bytes.NewReader(stdout))
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		i := strings.LastIndex(line, ": ")
+		if i <= 0 {
+			continue
+		}
+		file, rest := line[:i], line[i+2:]
+		switch {
+		case strings.HasSuffix(rest, " FOUND"):
+			res.Hits = append(res.Hits, ClamHit{Path: file, Signature: strings.TrimSuffix(rest, " FOUND")})
+		case strings.HasSuffix(rest, " ERROR") && len(res.Errors) < 100:
+			res.Errors = append(res.Errors, file+": "+strings.TrimSuffix(rest, " ERROR"))
+		}
+	}
+	return res
+}
+
+// ClamInfoInput asks nothing.
+type ClamInfoInput struct{}
+
+// Validate implements agent.Input.
+func (ClamInfoInput) Validate() error { return nil }
+
+// ClamInfo describes the installed ClamAV and its signatures.
+type ClamInfo struct {
+	Installed bool   `json:"installed" doc:"Whether ClamAV is installed"`
+	Version   string `json:"version,omitempty" doc:"ClamAV's version" example:"1.4.3"`
+	// Signatures is the version of the daily signatures, and Updated when
+	// they were built; both empty until freshclam has fetched them.
+	Signatures string     `json:"signatures,omitempty" doc:"The version of the daily signatures" example:"27460"`
+	Updated    *time.Time `json:"updated,omitempty" doc:"When the daily signatures were published"`
+	Scanner    string     `json:"scanner,omitempty" doc:"Whether the scanner runs: active, inactive or failed"`
+	Updater    string     `json:"updater,omitempty" doc:"Whether the signature updater runs: active, inactive or failed"`
+}
+
+// ClamAVInfo reads ClamAV's version and its signatures'.
+var ClamAVInfo = agent.Register(agent.Def[ClamInfoInput, ClamInfo]{
+	Name:        "security.ClamAVInfo",
+	Summary:     "Describe ClamAV and its signatures",
+	Description: "Reports ClamAV's version, the version and age of its daily malware signatures, and whether its scanner and signature updater run.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *agent.Env, in ClamInfoInput) (ClamInfo, error) {
+		if pkgs, err := env.System.Packages.Installed(ctx, "clamav"); err != nil || len(pkgs) == 0 {
+			return ClamInfo{}, nil
+		}
+		info := ClamInfo{Installed: true}
+		out, err := env.System.Exec.Run(ctx, system.Command{Path: clamscan, Args: []string{"--version"}, Timeout: time.Minute})
+		if err != nil {
+			return ClamInfo{}, fmt.Errorf("asking ClamAV its version: %w", err)
+		}
+		info.Version, info.Signatures, info.Updated = parseClamVersion(string(out.Stdout))
+		for unit, field := range map[string]*string{clamdUnit: &info.Scanner, freshclamUnit: &info.Updater} {
+			if st, err := env.System.Units.Status(ctx, unit); err == nil {
+				*field = st.ActiveState
+			}
+		}
+		return info, nil
+	},
+})
+
+// parseClamVersion reads "ClamAV 1.4.3/27460/Tue Nov 10 08:23:01 2026",
+// which leaves out the signatures before they were fetched.
+func parseClamVersion(s string) (version, signatures string, updated *time.Time) {
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "ClamAV "))
+	parts := strings.SplitN(s, "/", 3)
+	version = parts[0]
+	if len(parts) == 3 {
+		signatures = parts[1]
+		if t, err := time.Parse("Mon Jan _2 15:04:05 2006", strings.TrimSpace(parts[2])); err == nil {
+			t = t.UTC()
+			updated = &t
+		}
+	}
+	return version, signatures, updated
+}
+
+// HashInput names the system folders whose files are hashed.
+type HashInput struct {
+	Paths   []string `json:"paths" minItems:"1" maxItems:"30" doc:"The system folders to read"`
+	Exclude []string `json:"exclude,omitempty" maxItems:"100" doc:"Patterns of paths to leave out, matched against each path below a folder"`
+}
+
+// maxHashedFiles bounds what one check reads, so a folder that holds far
+// more than system files can't run the agent out of memory.
+const maxHashedFiles = 200_000
+
+// Validate implements agent.Input.
+func (in HashInput) Validate() error {
+	if len(in.Paths) == 0 || len(in.Paths) > 30 {
+		return fmt.Errorf("give 1 to 30 folders")
+	}
+	for _, p := range in.Paths {
+		if !systemPathAllowed(p) {
+			return fmt.Errorf("%s isn't a system folder integrity monitoring watches", p)
+		}
+	}
+	for _, p := range in.Exclude {
+		if _, err := path.Match(p, "x"); err != nil {
+			return fmt.Errorf("pattern %q: %w", p, err)
+		}
+	}
+	return nil
+}
+
+// FileHash is what a check records of one file.
+type FileHash struct {
+	Path   string `json:"path" doc:"The file's absolute path"`
+	Type   string `json:"type" enum:"file,dir,link,other" doc:"What it is"`
+	Mode   uint32 `json:"mode" doc:"Its permission bits, set-ID bits included"`
+	UID    int    `json:"uid" doc:"The user that owns it"`
+	GID    int    `json:"gid" doc:"The group that owns it"`
+	Size   int64  `json:"size,omitempty" doc:"Its size in bytes"`
+	SHA256 string `json:"sha256,omitempty" doc:"The SHA-256 of a file's contents"`
+	Target string `json:"target,omitempty" doc:"Where a symbolic link leads"`
+}
+
+// HashOutput lists the files, sorted by path.
+type HashOutput struct {
+	Files     []FileHash `json:"files" doc:"Every file below the folders, sorted by path"`
+	Truncated bool       `json:"truncated,omitempty" doc:"Whether there were more files than one check reads"`
+}
+
+// HashFiles hashes the files of system folders.
+var HashFiles = agent.Register(agent.Def[HashInput, HashOutput]{
+	Name:    "security.HashFiles",
+	Summary: "Hash the files of system folders",
+	Description: "Reads every file below system folders, without following symbolic links, and returns each one's SHA-256, " +
+		"permissions and owner, for integrity monitoring. It returns hashes only, never what the files hold.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in HashInput) (HashOutput, error) {
+		out := HashOutput{Files: []FileHash{}}
+		for _, root := range in.Paths {
+			files := env.System.Files.Beneath(root)
+			if err := hashTree(ctx, files, root, root, in.Exclude, &out); err != nil {
+				return HashOutput{}, err
+			}
+		}
+		sort.Slice(out.Files, func(i, j int) bool { return out.Files[i].Path < out.Files[j].Path })
+		return out, nil
+	},
+})
+
+func excluded(root, p string, patterns []string) bool {
+	rel := strings.TrimPrefix(strings.TrimPrefix(p, root), "/")
+	base := path.Base(p)
+	for _, pat := range patterns {
+		if ok, _ := path.Match(pat, rel); ok {
+			return true
+		}
+		if ok, _ := path.Match(pat, base); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func hashTree(ctx context.Context, files system.Files, root, dir string, exclude []string, out *HashOutput) error {
+	entries, err := files.ReadDir(ctx, dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, system.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", dir, err)
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if excluded(root, e.Path, exclude) {
+			continue
+		}
+		if len(out.Files) >= maxHashedFiles {
+			out.Truncated = true
+			return nil
+		}
+		h := FileHash{Path: e.Path, Mode: uint32(e.Mode.Perm() | (e.Mode & (fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky))), UID: e.UID, GID: e.GID}
+		switch {
+		case e.IsSymlink():
+			h.Type, h.Target = "link", e.Target
+		case e.IsDir():
+			h.Type = "dir"
+			out.Files = append(out.Files, h)
+			if err := hashTree(ctx, files, root, e.Path, exclude, out); err != nil {
+				return err
+			}
+			continue
+		case e.Mode.IsRegular():
+			h.Type, h.Size = "file", e.Size
+			sum, err := hashFile(ctx, files, e.Path)
+			if err != nil {
+				return fmt.Errorf("reading %s: %w", e.Path, err)
+			}
+			h.SHA256 = sum
+		default:
+			h.Type = "other"
+		}
+		out.Files = append(out.Files, h)
+	}
+	return nil
+}
+
+func hashFile(ctx context.Context, files system.Files, p string) (string, error) {
+	r, err := files.Open(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// QuarantineInput moves one file of an account into quarantine.
+type QuarantineInput struct {
+	ID      string `json:"id" doc:"The quarantined file's id" example:"q0123456789abcdef01234567"`
+	Account string `json:"account" doc:"The account's slug"`
+	Path    string `json:"path" doc:"The file's path within the account's files"`
+	// SHA256 refuses a file that changed since it was found.
+	SHA256 string `json:"sha256,omitempty" doc:"The SHA-256 the file had when it was found; a file that changed since is left alone"`
+}
+
+// Validate implements agent.Input.
+func (in QuarantineInput) Validate() error {
+	switch {
+	case !quarantinePattern.MatchString(in.ID):
+		return fmt.Errorf("%q isn't a quarantine id", in.ID)
+	case !slugPattern.MatchString(in.Account):
+		return fmt.Errorf("%q isn't an account", in.Account)
+	case in.Path == "":
+		return fmt.Errorf("name the file")
+	case in.SHA256 != "" && !shaPattern.MatchString(in.SHA256):
+		return fmt.Errorf("%q isn't a SHA-256", in.SHA256)
+	}
+	return checkRelative("path", in.Path)
+}
+
+// QuarantineOutput describes the file that went into quarantine.
+type QuarantineOutput struct {
+	agent.Result
+	SHA256 string `json:"sha256,omitempty" doc:"The SHA-256 of what was moved"`
+	Size   int64  `json:"size,omitempty" doc:"Its size in bytes"`
+	Mode   uint32 `json:"mode,omitempty" doc:"Its permission bits"`
+}
+
+// quarantineMeta is what the quarantine keeps beside a file.
+type quarantineMeta struct {
+	Account string    `json:"account"`
+	Path    string    `json:"path"`
+	SHA256  string    `json:"sha256"`
+	Size    int64     `json:"size"`
+	Mode    uint32    `json:"mode"`
+	At      time.Time `json:"at"`
+}
+
+func quarantineFolder(id string) string { return QuarantineDir + "/" + id }
+
+// Quarantine moves a file out of an account's files.
+var Quarantine = agent.Register(agent.Def[QuarantineInput, QuarantineOutput]{
+	Name:    "security.Quarantine",
+	Summary: "Move an account's file into quarantine",
+	Description: "Copies one of an account's files into the quarantine, which only root reads, checks the copy, and removes the " +
+		"file from the account's folder, reaching it without following symbolic links.",
+	Effects: func(in QuarantineInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "move", Target: path.Join(system.AccountDir(in.Account), in.Path), Detail: "into quarantine"}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in QuarantineInput) (QuarantineOutput, error) {
+		root, files, err := accountRoot(env, in.Account, false)
+		if err != nil {
+			return QuarantineOutput{}, err
+		}
+		src := path.Join(root, in.Path)
+		info, err := files.Stat(ctx, src)
+		if err != nil {
+			return QuarantineOutput{}, fmt.Errorf("%s: %w", in.Path, err)
+		}
+		if !info.Mode.IsRegular() {
+			return QuarantineOutput{}, fmt.Errorf("%s isn't a regular file: %w", in.Path, system.ErrInvalid)
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "move", Target: src, Detail: "into quarantine"}
+		if env.Check {
+			return QuarantineOutput{Result: agent.Changed(effect), Size: info.Size, Mode: uint32(info.Mode.Perm())}, nil
+		}
+		dir := quarantineFolder(in.ID)
+		if err := ensureQuarantineDir(ctx, env, dir); err != nil {
+			return QuarantineOutput{}, err
+		}
+		r, err := files.Open(ctx, src)
+		if err != nil {
+			return QuarantineOutput{}, err
+		}
+		h := sha256.New()
+		err = env.System.Files.WriteFrom(ctx, dir+"/file", io.TeeReader(r, h), 0o600, system.Owner{User: "root", Group: "root"})
+		r.Close()
+		if err != nil {
+			return QuarantineOutput{}, fmt.Errorf("copying %s into quarantine: %w", in.Path, err)
+		}
+		sum := hex.EncodeToString(h.Sum(nil))
+		if in.SHA256 != "" && sum != in.SHA256 {
+			_ = env.System.Files.RemoveAll(ctx, dir)
+			return QuarantineOutput{}, fmt.Errorf("%s changed since it was found: %w", in.Path, system.ErrInvalid)
+		}
+		meta, _ := json.Marshal(quarantineMeta{Account: in.Account, Path: in.Path, SHA256: sum, Size: info.Size, Mode: uint32(info.Mode.Perm()), At: time.Now().UTC()})
+		if err := env.System.Files.WriteFile(ctx, dir+"/meta.json", meta, 0o600, system.Owner{User: "root", Group: "root"}); err != nil {
+			return QuarantineOutput{}, err
+		}
+		if err := files.Remove(ctx, src); err != nil {
+			return QuarantineOutput{}, fmt.Errorf("removing %s: %w", in.Path, err)
+		}
+		return QuarantineOutput{Result: agent.Changed(effect), SHA256: sum, Size: info.Size, Mode: uint32(info.Mode.Perm())}, nil
+	},
+})
+
+func ensureQuarantineDir(ctx context.Context, env *agent.Env, dir string) error {
+	root := system.Owner{User: "root", Group: "root"}
+	for _, d := range []string{system.StateDir + "/security", QuarantineDir, dir} {
+		if _, err := env.System.Files.Stat(ctx, d); err == nil {
+			continue
+		}
+		if err := env.System.Files.Mkdir(ctx, d, 0o700, root); err != nil && !errors.Is(err, system.ErrExists) {
+			return fmt.Errorf("making %s: %w", d, err)
+		}
+	}
+	return nil
+}
+
+// ReleaseInput puts a quarantined file back.
+type ReleaseInput struct {
+	ID      string `json:"id" doc:"The quarantined file's id"`
+	Account string `json:"account" doc:"The account's slug"`
+	// Path is where it goes, where it was unless given another.
+	Path string `json:"path" doc:"Where the file goes within the account's files"`
+	Mode uint32 `json:"mode,omitempty" doc:"Its permission bits; 0644 when zero"`
+}
+
+// Validate implements agent.Input.
+func (in ReleaseInput) Validate() error {
+	switch {
+	case !quarantinePattern.MatchString(in.ID):
+		return fmt.Errorf("%q isn't a quarantine id", in.ID)
+	case !slugPattern.MatchString(in.Account):
+		return fmt.Errorf("%q isn't an account", in.Account)
+	case in.Path == "":
+		return fmt.Errorf("name where the file goes")
+	case in.Mode&^0o777 != 0:
+		return fmt.Errorf("mode %o", in.Mode)
+	}
+	return checkRelative("path", in.Path)
+}
+
+// Release puts a quarantined file back into an account's files.
+var Release = agent.Register(agent.Def[ReleaseInput, agent.Result]{
+	Name:    "security.Release",
+	Summary: "Put a quarantined file back",
+	Description: "Writes a quarantined file back into its account's files, owned by the account's user, and removes it from the " +
+		"quarantine. It never replaces a file that is there now.",
+	Effects: func(in ReleaseInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: path.Join(system.AccountDir(in.Account), in.Path), Detail: "out of quarantine"}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in ReleaseInput) (agent.Result, error) {
+		root, files, err := accountRoot(env, in.Account, false)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		dst := path.Join(root, in.Path)
+		if _, err := files.Stat(ctx, dst); err == nil {
+			return agent.Result{}, fmt.Errorf("%s is there now: %w", in.Path, system.ErrExists)
+		}
+		dir := quarantineFolder(in.ID)
+		if _, err := env.System.Files.Stat(ctx, dir+"/file"); err != nil {
+			return agent.Result{}, fmt.Errorf("the quarantined file: %w", err)
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: dst, Detail: "out of quarantine"}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		mode := fs.FileMode(in.Mode)
+		if mode == 0 {
+			mode = 0o644
+		}
+		r, err := env.System.Files.Open(ctx, dir+"/file")
+		if err != nil {
+			return agent.Result{}, err
+		}
+		err = files.WriteFrom(ctx, dst, r, mode, system.Owner{User: in.Account, Group: in.Account})
+		r.Close()
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("writing %s: %w", in.Path, err)
+		}
+		if err := env.System.Files.RemoveAll(ctx, dir); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), nil
+	},
+})
+
+// PurgeInput names a quarantined file to delete.
+type PurgeInput struct {
+	ID string `json:"id" doc:"The quarantined file's id"`
+}
+
+// Validate implements agent.Input.
+func (in PurgeInput) Validate() error {
+	if !quarantinePattern.MatchString(in.ID) {
+		return fmt.Errorf("%q isn't a quarantine id", in.ID)
+	}
+	return nil
+}
+
+// Purge deletes a quarantined file for good.
+var Purge = agent.Register(agent.Def[PurgeInput, agent.Result]{
+	Name:        "security.Purge",
+	Summary:     "Delete a quarantined file",
+	Description: "Deletes a quarantined file for good. Nothing changes when it is gone already.",
+	Effects: func(in PurgeInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: quarantineFolder(in.ID)}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in PurgeInput) (agent.Result, error) {
+		dir := quarantineFolder(in.ID)
+		if _, err := env.System.Files.Stat(ctx, dir); err != nil {
+			return agent.Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "delete", Target: dir}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		if err := env.System.Files.RemoveAll(ctx, dir); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), nil
+	},
+})
+
+// ScanReleaseInput names what a deploy is about to put live: an archive
+// uploaded into an account's files, or a folder of them.
+type ScanReleaseInput struct {
+	Account string `json:"account" doc:"The account's slug"`
+	Path    string `json:"path" doc:"The archive or folder within the account's files"`
+	// Format is zip or tar.gz for an archive, dir for a folder.
+	Format string `json:"format" enum:"zip,tar.gz,dir" doc:"zip or tar.gz for an archive, dir for a folder"`
+}
+
+// Validate implements agent.Input.
+func (in ScanReleaseInput) Validate() error {
+	switch {
+	case !slugPattern.MatchString(in.Account):
+		return fmt.Errorf("%q isn't an account", in.Account)
+	case in.Format != "zip" && in.Format != "tar.gz" && in.Format != "dir":
+		return fmt.Errorf("format %q", in.Format)
+	}
+	return checkRelative("path", in.Path)
+}
+
+// FileMatch is a file a rule matched.
+type FileMatch struct {
+	Path string `json:"path" doc:"The file, within the archive or the folder"`
+	Match
+}
+
+// ScanReleaseOutput is what the rules matched.
+type ScanReleaseOutput struct {
+	Matches []FileMatch `json:"matches" doc:"The files a rule matched, with the surest rule of each"`
+	Files   int         `json:"files" doc:"How many files the rules read"`
+}
+
+// Bounds of what one deploy check reads, so a large release can't hold a
+// deploy up for long.
+const (
+	maxReleaseFiles = 200_000
+	maxReleaseBytes = 1 << 30
+)
+
+// ScanRelease runs the web-shell rules over what a deploy puts live.
+var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
+	Name:    "security.ScanRelease",
+	Summary: "Look for web shells in what a deploy puts live",
+	Description: "Runs Racksail's web-shell rules over the PHP files in an archive uploaded for a deploy, or in a folder of an " +
+		"account's files, reading them in place without following symbolic links.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in ScanReleaseInput) (ScanReleaseOutput, error) {
+		root, files, err := accountRoot(env, in.Account, true)
+		if err != nil {
+			return ScanReleaseOutput{}, err
+		}
+		target := path.Join(root, in.Path)
+		out := ScanReleaseOutput{Matches: []FileMatch{}}
+		var read int64
+		check := func(name string, size int64, open func() (io.ReadCloser, error)) error {
+			if out.Files >= maxReleaseFiles || read > maxReleaseBytes {
+				return io.EOF
+			}
+			if !Scannable(name, size) {
+				return nil
+			}
+			r, err := open()
+			if err != nil {
+				return err
+			}
+			data, err := io.ReadAll(io.LimitReader(r, MaxRuleBytes))
+			r.Close()
+			if err != nil {
+				return err
+			}
+			out.Files++
+			read += int64(len(data))
+			if m := ScanContent(name, data); len(m) > 0 {
+				out.Matches = append(out.Matches, FileMatch{Path: name, Match: worst(m)})
+			}
+			return nil
+		}
+		switch in.Format {
+		case "dir":
+			err = walkFiles(ctx, files, target, "", check)
+		case "zip":
+			err = scanZip(ctx, files, target, check)
+		default:
+			err = scanTarGz(ctx, files, target, check)
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return ScanReleaseOutput{}, fmt.Errorf("reading %s: %w", in.Path, err)
+		}
+		return out, nil
+	},
+})
+
+type entryCheck func(name string, size int64, open func() (io.ReadCloser, error)) error
+
+func walkFiles(ctx context.Context, files system.Files, dir, rel string, check entryCheck) error {
+	entries, err := files.ReadDir(ctx, dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := path.Join(rel, path.Base(e.Path))
+		switch {
+		case e.IsSymlink():
+			continue
+		case e.IsDir():
+			if err := walkFiles(ctx, files, e.Path, name, check); err != nil {
+				return err
+			}
+		case e.Mode.IsRegular():
+			p := e.Path
+			if err := check(name, e.Size, func() (io.ReadCloser, error) { return files.Open(ctx, p) }); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func scanZip(ctx context.Context, files system.Files, p string, check entryCheck) error {
+	r, err := files.OpenRandom(ctx, p)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	zr, err := zip.NewReader(r, r.Size())
+	if err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if f.FileInfo().IsDir() || f.Mode()&fs.ModeSymlink != 0 {
+			continue
+		}
+		f := f
+		if err := check(f.Name, int64(f.UncompressedSize64), func() (io.ReadCloser, error) { return f.Open() }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanTarGz(ctx context.Context, files system.Files, p string, check entryCheck) error {
+	r, err := files.Open(ctx, p)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if err := check(h.Name, h.Size, func() (io.ReadCloser, error) { return io.NopCloser(tr), nil }); err != nil {
+			return err
+		}
+	}
+}

@@ -1,0 +1,501 @@
+package security
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+const apiTag = "Security scanning"
+
+// FindingList is a page of findings.
+type FindingList struct {
+	Items []Finding `json:"items" doc:"The findings, newest first"`
+}
+
+// QuarantineList is the quarantine's files.
+type QuarantineList struct {
+	Items []QuarantinedFile `json:"items" doc:"The quarantined files, newest first"`
+}
+
+// RunList is a page of scans' runs.
+type RunList struct {
+	Items []Run `json:"items" doc:"The runs, newest first"`
+}
+
+// IntegrityReport is integrity monitoring's baseline and last check.
+type IntegrityReport struct {
+	Baseline *BaselineSummary `json:"baseline,omitempty" doc:"The baseline the files are checked against"`
+	Paths    []string         `json:"paths,omitempty" doc:"The folders the baseline covers"`
+	Note     string           `json:"note,omitempty" doc:"Why the baseline was recorded"`
+	Check    *Check           `json:"check,omitempty" doc:"The last check, with the files that differ"`
+}
+
+// Engines describes what scans look with.
+type Engines struct {
+	Rules  []Rule    `json:"rules" doc:"Racksail's rules for PHP web shells"`
+	ClamAV *ClamInfo `json:"clamav,omitempty" doc:"ClamAV's version, signatures and services, once a scan looks for malware"`
+}
+
+type findingsInput struct {
+	State   string   `query:"state" enum:"open,quarantined,ignored,resolved," doc:"Only findings in this state"`
+	Account store.ID `query:"account" doc:"Only findings in this account's files"`
+	Scan    store.ID `query:"scan" doc:"Only what this scan found"`
+	Limit   int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 100 when left out"`
+}
+
+type findingIDInput struct {
+	ID string `path:"id" pattern:"^f[0-9a-f]{24}$" doc:"The finding"`
+}
+
+type findingStateInput struct {
+	api.KeyedParams
+	findingIDInput
+	Body struct {
+		State string `json:"state" enum:"open,ignored,resolved" doc:"ignored for a file that is safe, resolved once it is dealt with, open to look at it again"`
+	}
+}
+
+type findingQuarantineInput struct {
+	api.KeyedParams
+	findingIDInput
+}
+
+type quarantineIDInput struct {
+	ID string `path:"id" pattern:"^q[0-9a-f]{24}$" doc:"The quarantined file"`
+}
+
+type quarantineListInput struct {
+	Account store.ID `query:"account" doc:"Only files taken from this account"`
+}
+
+type restoreInput struct {
+	api.KeyedParams
+	quarantineIDInput
+	Body struct {
+		Path string `json:"path,omitempty" maxLength:"4096" doc:"Where the file goes within the account's files; where it was when left out"`
+	}
+}
+
+type purgeInput struct {
+	api.KeyedParams
+	quarantineIDInput
+}
+
+type runsInput struct {
+	Scan  store.ID `query:"scan" doc:"Only this scan's runs"`
+	Limit int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 50 when left out"`
+}
+
+type signaturesInput struct {
+	api.KeyedParams
+}
+
+type findingOutput struct{ Body Finding }
+type findingListOutput struct{ Body FindingList }
+type quarantinedOutput struct{ Body QuarantinedFile }
+type quarantineListOutput struct{ Body QuarantineList }
+type runListOutput struct{ Body RunList }
+type integrityOutput struct{ Body IntegrityReport }
+type enginesOutput struct{ Body Engines }
+type signaturesOutput struct{ Body agent.Result }
+
+// reader answers whether the signed-in actor holds a permission where
+// records belong, asking the authorizer once per owner.
+type reader struct {
+	ctx   context.Context
+	svc   *modules.Services
+	perm  auth.Permission
+	actor *auth.Actor
+	seen  map[store.Scope]bool
+}
+
+func newReader(ctx context.Context, svc *modules.Services, perm auth.Permission) (*reader, error) {
+	actor, err := api.Actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &reader{ctx: ctx, svc: svc, perm: perm, actor: actor, seen: map[store.Scope]bool{}}, nil
+}
+
+func (r *reader) may(scope store.Scope) bool {
+	if ok, done := r.seen[scope]; done {
+		return ok
+	}
+	ok := r.svc.Authorizer != nil && r.svc.Authorizer.Authorize(r.ctx, r.actor, r.perm, auth.Target{Scope: scope}) == nil
+	r.seen[scope] = ok
+	return ok
+}
+
+// RegisterAPI implements modules.APIProvider: what scans found, the
+// quarantine, the scans' runs, integrity monitoring's report and ClamAV.
+func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
+	m.use(svc)
+	op := func(id, method, p, summary, description, operation string, perm auth.Permission, risk store.Risk) huma.Operation {
+		o := huma.Operation{OperationID: id, Method: method, Path: api.Prefix + p, Tags: []string{apiTag}, Security: api.Protected, Summary: summary, Description: description}
+		info := api.Info{Kind: Scan.Name(), Operation: operation, Permission: string(perm), Risk: risk}
+		if risk != store.RiskRead {
+			info.DryRun = true
+		}
+		if method == http.MethodDelete {
+			info.Destructive = true
+		}
+		api.Describe(&o, info)
+		return o
+	}
+
+	huma.Register(a, op("listSecurityFindings", http.MethodGet, "/security/findings", "List what scans found",
+		"Lists the findings in the files the caller may see, newest first: each file a rule or ClamAV matched, how sure the match is, and whether "+
+			"someone dealt with it.", "list findings", PermFindingRead, store.RiskRead),
+		func(ctx context.Context, in *findingsInput) (*findingListOutput, error) {
+			rd, err := newReader(ctx, svc, PermFindingRead)
+			if err != nil {
+				return nil, err
+			}
+			q := recordQuery{Kind: recFinding, All: true, Owner: string(in.Scan), Limit: 2000}
+			if in.State != "" {
+				q.States = []string{in.State}
+			}
+			if in.Account != "" {
+				q.All, q.Accounts = false, []string{string(in.Account)}
+			}
+			rows, err := m.records().list(ctx, q)
+			if err != nil {
+				return nil, err
+			}
+			limit := in.Limit
+			if limit == 0 {
+				limit = 100
+			}
+			out := FindingList{Items: []Finding{}}
+			for _, f := range decodeRows[Finding](rows) {
+				if len(out.Items) >= limit {
+					break
+				}
+				if rd.may(f.Scope) {
+					out.Items = append(out.Items, f)
+				}
+			}
+			return &findingListOutput{Body: out}, nil
+		})
+
+	huma.Register(a, op("setSecurityFindingState", http.MethodPost, "/security/findings/{id}/state", "Ignore or resolve a finding",
+		"Marks a finding as ignored, for a file that is safe, which later scans and deploy checks leave alone until the file changes; as resolved, "+
+			"once it was dealt with; or as open again.", "set finding state", PermFindingManage, store.RiskLow),
+		func(ctx context.Context, in *findingStateInput) (*findingOutput, error) {
+			f, err := m.authorizedFinding(ctx, svc, in.ID, PermFindingManage)
+			if err != nil {
+				return nil, err
+			}
+			if f.State == StateQuarantined {
+				return nil, ErrFindingState.New("state", f.State)
+			}
+			return api.Keyed(ctx, "setSecurityFindingState", in.KeyedParams, func() (*findingOutput, error) {
+				if in.DryRun {
+					f.State = in.Body.State
+					return &findingOutput{Body: f}, nil
+				}
+				actor, _ := api.Actor(ctx)
+				f.State, f.By = in.Body.State, actor.String()
+				if err := m.putFinding(ctx, f); err != nil {
+					return nil, err
+				}
+				m.audit(ctx, svc, "security.finding."+in.Body.State, f.Scope, f.Path+" marked "+in.Body.State, nil)
+				m.refreshScan(ctx, f.Scan)
+				return &findingOutput{Body: f}, nil
+			})
+		})
+
+	huma.Register(a, op("quarantineSecurityFinding", http.MethodPost, "/security/findings/{id}/quarantine", "Quarantine a finding's file",
+		"Moves the file a finding is about out of the account's files into the quarantine, where nothing the account runs can reach it. A file that "+
+			"changed since it was found is left alone.", "quarantine finding", PermFindingManage, store.RiskMedium),
+		func(ctx context.Context, in *findingQuarantineInput) (*quarantinedOutput, error) {
+			f, err := m.authorizedFinding(ctx, svc, in.ID, PermFindingManage)
+			if err != nil {
+				return nil, err
+			}
+			if f.State == StateQuarantined || f.State == StateResolved {
+				return nil, ErrFindingState.New("state", f.State)
+			}
+			return api.Keyed(ctx, "quarantineSecurityFinding", in.KeyedParams, func() (*quarantinedOutput, error) {
+				if in.DryRun {
+					return &quarantinedOutput{Body: QuarantinedFile{Account: f.Account, Scope: f.Scope, Path: f.Path, Size: f.Size, SHA256: f.SHA256, Reason: f.Title, Finding: f.ID}}, nil
+				}
+				actor, _ := api.Actor(ctx)
+				qf, err := m.quarantine(ctx, &f, actor.String())
+				m.audit(ctx, svc, "security.file.quarantine", f.Scope, "Quarantined "+f.Path, err)
+				if err != nil {
+					return nil, err
+				}
+				m.refreshScan(ctx, f.Scan)
+				return &quarantinedOutput{Body: qf}, nil
+			})
+		})
+
+	huma.Register(a, op("listSecurityQuarantine", http.MethodGet, "/security/quarantine", "List quarantined files",
+		"Lists the files the quarantine holds that the caller may see, newest first, with where each was and when it is deleted for good.",
+		"list quarantine", PermQuarantineRead, store.RiskRead),
+		func(ctx context.Context, in *quarantineListInput) (*quarantineListOutput, error) {
+			rd, err := newReader(ctx, svc, PermQuarantineRead)
+			if err != nil {
+				return nil, err
+			}
+			q := recordQuery{Kind: recQuarantine, All: true, Limit: 2000}
+			if in.Account != "" {
+				q.All, q.Accounts = false, []string{string(in.Account)}
+			}
+			rows, err := m.records().list(ctx, q)
+			if err != nil {
+				return nil, err
+			}
+			out := QuarantineList{Items: []QuarantinedFile{}}
+			for _, f := range decodeRows[QuarantinedFile](rows) {
+				if rd.may(f.Scope) {
+					out.Items = append(out.Items, f)
+				}
+			}
+			return &quarantineListOutput{Body: out}, nil
+		})
+
+	huma.Register(a, op("restoreSecurityQuarantined", http.MethodPost, "/security/quarantine/{id}/restore", "Put a quarantined file back",
+		"Puts a quarantined file back into the account's files, where it was or at another path, owned by the account's user. It never replaces a "+
+			"file that is there now. Its finding is marked as ignored, so scans leave the file alone until it changes.",
+		"restore quarantined", PermQuarantine, store.RiskHigh),
+		func(ctx context.Context, in *restoreInput) (*quarantinedOutput, error) {
+			qf, err := m.authorizedQuarantined(ctx, svc, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			dest := qf.Path
+			if in.Body.Path != "" {
+				clean, ok := cleanScanPath(in.Body.Path)
+				if !ok || clean == "" {
+					return nil, i18n.Invalid(i18n.Field("body.path", ErrBadPath, "path", in.Body.Path))
+				}
+				dest = clean
+			}
+			slug, err := slugOf(ctx, svc.Store, qf.Account)
+			if err != nil {
+				return nil, err
+			}
+			return api.Keyed(ctx, "restoreSecurityQuarantined", in.KeyedParams, func() (*quarantinedOutput, error) {
+				_, err := Release.Call(ctx, svc.Agent, ReleaseInput{ID: qf.ID, Account: slug, Path: dest, Mode: qf.Mode}, agent.CallOptions{Check: in.DryRun})
+				if errors.Is(err, system.ErrExists) {
+					return nil, ErrRestoreTaken.New("path", dest)
+				}
+				if in.DryRun || err != nil {
+					return &quarantinedOutput{Body: qf}, err
+				}
+				m.audit(ctx, svc, "security.file.restore", qf.Scope, "Put "+qf.Path+" back at "+dest, nil)
+				_ = m.records().remove(ctx, recQuarantine, qf.ID)
+				actor, _ := api.Actor(ctx)
+				if row, err := m.records().get(ctx, recFinding, qf.Finding); err == nil {
+					var f Finding
+					if json.Unmarshal(row.Doc, &f) == nil {
+						f.State, f.Quarantine, f.By = StateIgnored, "", actor.String()
+						_ = m.putFinding(ctx, f)
+					}
+				}
+				qf.Path = dest
+				m.publish(ctx, events.Event{Type: EventReleased, Severity: events.SeverityNotice, Scope: qf.Scope, Actor: actor, Message: "Put " + dest + " back from quarantine"}, qf)
+				return &quarantinedOutput{Body: qf}, nil
+			})
+		})
+
+	huma.Register(a, op("deleteSecurityQuarantined", http.MethodDelete, "/security/quarantine/{id}", "Delete a quarantined file for good",
+		"Deletes a quarantined file for good, before its time is up. It can't be undone.", "delete quarantined", PermQuarantine, store.RiskMedium),
+		func(ctx context.Context, in *purgeInput) (*quarantinedOutput, error) {
+			qf, err := m.authorizedQuarantined(ctx, svc, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return api.Keyed(ctx, "deleteSecurityQuarantined", in.KeyedParams, func() (*quarantinedOutput, error) {
+				if in.DryRun {
+					return &quarantinedOutput{Body: qf}, nil
+				}
+				actor, _ := api.Actor(ctx)
+				err := m.purge(ctx, qf, actor.String())
+				m.audit(ctx, svc, "security.file.purge", qf.Scope, "Deleted the quarantined copy of "+qf.Path, err)
+				if err != nil {
+					return nil, err
+				}
+				return &quarantinedOutput{Body: qf}, nil
+			})
+		})
+
+	huma.Register(a, op("listSecurityRuns", http.MethodGet, "/security/runs", "List scans' runs",
+		"Lists the runs of the scans the caller may see, newest first: when each ran, what started it, what it read and what it found.",
+		"list runs", PermFindingRead, store.RiskRead),
+		func(ctx context.Context, in *runsInput) (*runListOutput, error) {
+			rd, err := newReader(ctx, svc, PermFindingRead)
+			if err != nil {
+				return nil, err
+			}
+			rows, err := m.records().list(ctx, recordQuery{Kind: recRun, All: true, Owner: string(in.Scan), Limit: 2000})
+			if err != nil {
+				return nil, err
+			}
+			limit := in.Limit
+			if limit == 0 {
+				limit = 50
+			}
+			out := RunList{Items: []Run{}}
+			for _, r := range decodeRows[Run](rows) {
+				if len(out.Items) >= limit {
+					break
+				}
+				if rd.may(r.Scope) {
+					out.Items = append(out.Items, r)
+				}
+			}
+			return &runListOutput{Body: out}, nil
+		})
+
+	huma.Register(a, op("getSecurityIntegrity", http.MethodGet, "/security/integrity", "Show the system files that changed",
+		"Shows integrity monitoring's baseline and its last check, with each system file that changed, appeared or went since the baseline.",
+		"show integrity", PermIntegrityRead, store.RiskRead),
+		func(ctx context.Context, _ *struct{}) (*integrityOutput, error) {
+			if err := api.Authorize(ctx, svc.Authorizer, PermIntegrityRead, auth.Target{Scope: store.ServerScope()}); err != nil {
+				return nil, err
+			}
+			out := IntegrityReport{}
+			objs, _, err := Integrity.List(ctx, svc.Store, store.Query{Limit: 1})
+			if err != nil {
+				return nil, err
+			}
+			if len(objs) > 0 && !objs[0].Deleted() {
+				if b, ok := m.baselineOf(ctx, objs[0].ID); ok {
+					summary := b.BaselineSummary
+					out.Baseline, out.Paths, out.Note = &summary, b.Paths, b.Note
+				}
+				if c, ok := m.checkOf(ctx, objs[0].ID); ok {
+					out.Check = &c
+				}
+			}
+			return &integrityOutput{Body: out}, nil
+		})
+
+	huma.Register(a, op("getSecurityEngines", http.MethodGet, "/security/engines", "Show what scans look with",
+		"Lists Racksail's rules for PHP web shells and, once a scan looks for malware, ClamAV's version, the age of its signatures and whether "+
+			"its scanner and signature updater run.", "show engines", PermFindingRead, store.RiskRead),
+		func(ctx context.Context, _ *struct{}) (*enginesOutput, error) {
+			if err := api.Authorize(ctx, svc.Authorizer, PermFindingRead, auth.Target{Scope: store.ServerScope()}); err != nil {
+				return nil, err
+			}
+			out := Engines{Rules: Rules()}
+			if malware, _ := malwareElsewhere(ctx, svc.Store, ""); malware && svc.Agent != nil {
+				if info, err := ClamAVInfo.Call(ctx, svc.Agent, ClamInfoInput{}, agent.CallOptions{}); err == nil {
+					out.ClamAV = &info
+					m.mu.Lock()
+					m.clamInfo, m.clamAt = &info, m.clock()
+					m.mu.Unlock()
+				}
+			}
+			return &enginesOutput{Body: out}, nil
+		})
+
+	huma.Register(a, op("updateSecuritySignatures", http.MethodPost, "/security/clamav/signatures", "Check for new malware signatures now",
+		"Has ClamAV's signature updater check for new signatures now, as it does on its own several times a day.",
+		"update signatures", PermSignatureUpdate, store.RiskLow),
+		func(ctx context.Context, in *signaturesInput) (*signaturesOutput, error) {
+			if err := api.Authorize(ctx, svc.Authorizer, PermSignatureUpdate, auth.Target{Scope: store.ServerScope()}); err != nil {
+				return nil, err
+			}
+			if malware, err := malwareElsewhere(ctx, svc.Store, ""); err != nil || !malware {
+				if err != nil {
+					return nil, err
+				}
+				return nil, ErrClamAVOff.New()
+			}
+			return api.Keyed(ctx, "updateSecuritySignatures", in.KeyedParams, func() (*signaturesOutput, error) {
+				res, err := agent.RestartUnit.Call(ctx, svc.Agent, agent.UnitInput{Name: freshclamUnit}, agent.CallOptions{Check: in.DryRun})
+				if !in.DryRun {
+					m.audit(ctx, svc, "security.signatures.update", store.ServerScope(), "Checked for new malware signatures", err)
+					m.mu.Lock()
+					m.clamAt = time.Time{}
+					m.mu.Unlock()
+				}
+				if err != nil {
+					return nil, err
+				}
+				return &signaturesOutput{Body: res}, nil
+			})
+		})
+}
+
+// authorizedFinding reads a finding the signed-in actor may act on with
+// perm; one they may not is reported as not found.
+func (m *Module) authorizedFinding(ctx context.Context, svc *modules.Services, id string, perm auth.Permission) (Finding, error) {
+	actor, err := api.Actor(ctx)
+	if err != nil {
+		return Finding{}, err
+	}
+	row, err := m.records().get(ctx, recFinding, id)
+	var f Finding
+	if err != nil || json.Unmarshal(row.Doc, &f) != nil || svc.Authorizer == nil || svc.Authorizer.Authorize(ctx, actor, PermFindingRead, auth.Target{Scope: f.Scope}) != nil {
+		return Finding{}, i18n.ErrNotFound.New("what", "The finding")
+	}
+	if err := api.Authorize(ctx, svc.Authorizer, perm, auth.Target{Scope: f.Scope}); err != nil {
+		return Finding{}, err
+	}
+	return f, nil
+}
+
+// authorizedQuarantined reads a quarantined file the signed-in actor may
+// put back or delete.
+func (m *Module) authorizedQuarantined(ctx context.Context, svc *modules.Services, id string) (QuarantinedFile, error) {
+	actor, err := api.Actor(ctx)
+	if err != nil {
+		return QuarantinedFile{}, err
+	}
+	row, err := m.records().get(ctx, recQuarantine, id)
+	var q QuarantinedFile
+	if err != nil || json.Unmarshal(row.Doc, &q) != nil || svc.Authorizer == nil || svc.Authorizer.Authorize(ctx, actor, PermQuarantineRead, auth.Target{Scope: q.Scope}) != nil {
+		return QuarantinedFile{}, i18n.ErrNotFound.New("what", "The quarantined file")
+	}
+	if err := api.Authorize(ctx, svc.Authorizer, PermQuarantine, auth.Target{Scope: q.Scope}); err != nil {
+		return QuarantinedFile{}, err
+	}
+	if svc.Agent == nil {
+		return QuarantinedFile{}, i18n.ErrUnavailable.New("what", "The agent")
+	}
+	return q, nil
+}
+
+// refreshScan writes a scan's count of open findings again.
+func (m *Module) refreshScan(ctx context.Context, id store.ID) {
+	if id != "" {
+		m.writeScanStatus(ctx, id, func(*ScanStatus) {})
+	}
+}
+
+// audit records what someone did through the module's API.
+func (m *Module) audit(ctx context.Context, svc *modules.Services, action string, scope store.Scope, summary string, err error) {
+	if svc == nil || svc.Audit == nil {
+		return
+	}
+	actor, aerr := api.Actor(ctx)
+	if aerr != nil {
+		return
+	}
+	r := events.AuditRecord{Actor: *actor, Action: action, Kind: Scan.Name(), Scope: scope, Outcome: events.OutcomeSuccess, Summary: summary}
+	if err != nil {
+		r.Outcome, r.Reason = events.OutcomeFailed, i18n.From(err).Message
+	}
+	if rerr := svc.Audit.Record(ctx, r); rerr != nil {
+		m.log().Warn("recording an action in the audit log", "error", rerr)
+	}
+}

@@ -1,0 +1,252 @@
+package security
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// actorOf names who acts in ctx, for records and jobs.
+func actorOf(ctx context.Context) string {
+	if a, ok := auth.ActorFrom(ctx); ok && a != nil {
+		return a.String()
+	}
+	return ""
+}
+
+// malwareElsewhere reports whether a scan other than id looks for
+// malware, so ClamAV stays while one does.
+func malwareElsewhere(ctx context.Context, rd store.Reader, id store.ID) (bool, error) {
+	objs, _, err := Scan.List(ctx, rd, store.Query{Limit: 1000})
+	if err != nil {
+		return false, err
+	}
+	for _, o := range objs {
+		if o.ID != id && !o.Deleted() && o.Spec.Malware {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// clamSteps sets ClamAV up for malware scans: installed on first use,
+// configured from the module's settings, with the signature updater
+// running and the scanner left to start when a scan needs it rather
+// than at boot.
+func clamSteps(ctx context.Context, rd store.Reader, s settings) ([]agent.Step, error) {
+	man, err := modules.ParseManifest(manifest)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := modules.InstallSteps(ctx, rd, man, "clamav", modules.Install{})
+	if err != nil {
+		return nil, err
+	}
+	return append(steps,
+		agent.WriteFile.Titled("Configure ClamAV's scanner", agent.WriteFileInput{Path: clamdConf, Content: renderClamd(s), Mode: 0o644}),
+		agent.WriteFile.Titled("Configure ClamAV's signature updates", agent.WriteFileInput{Path: freshclamConf, Content: renderFreshclam(s), Mode: 0o644}),
+		agent.DisableUnits.Titled("Start ClamAV's scanner only when a scan needs it", agent.UnitsInput{Names: []string{clamdUnit}, IfPresent: true}),
+		agent.EnableUnits.Titled("Keep ClamAV's signatures current", agent.UnitsInput{Names: []string{freshclamUnit}, Now: true, IfPresent: true}),
+	), nil
+}
+
+// clamOffSteps stops ClamAV once no scan looks for malware; its packages
+// stay until the module is removed.
+func clamOffSteps() []agent.Step {
+	return []agent.Step{
+		agent.DisableUnits.Titled("Stop ClamAV's signature updates", agent.UnitsInput{Names: []string{freshclamUnit}, Now: true, IfPresent: true}),
+		agent.DisableUnits.Titled("Stop ClamAV's scanner", agent.UnitsInput{Names: []string{clamdUnit}, Now: true, IfPresent: true}),
+	}
+}
+
+// scanReconciler sets up what a scan needs and keeps its status.
+type scanReconciler struct{ m *Module }
+
+func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, ScanStatus], req reconcile.Request) (reconcile.Plan, error) {
+	others, err := malwareElsewhere(ctx, req.Read, obj.ID)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if obj.Deleted() || !obj.Spec.Malware {
+		if others {
+			return reconcile.Plan{}, nil
+		}
+		if installed, err := clamInstalled(ctx, req.Read); err != nil || !installed {
+			return reconcile.Plan{}, err
+		}
+		return reconcile.Plan{Steps: clamOffSteps()}, nil
+	}
+	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read))
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	return reconcile.Plan{
+		Steps:   steps,
+		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: clamdUnit, Detail: "about 1 GB of memory while a scan runs"}},
+		Checks:  []reconcile.HealthCheck{{Name: "freshclam", Type: reconcile.CheckUnit, Target: freshclamUnit}},
+	}, nil
+}
+
+// clamInstalled reports whether the module's status says ClamAV was
+// installed, so turning malware scanning off on a server that never had
+// it plans nothing.
+func clamInstalled(ctx context.Context, rd store.Reader) (bool, error) {
+	if rd == nil {
+		return false, nil
+	}
+	objs, _, err := modules.Kind.List(ctx, rd, store.Query{Index: map[string]string{"module": "security"}, Limit: 1})
+	if err != nil || len(objs) == 0 {
+		return false, err
+	}
+	for _, sw := range objs[0].Status.Software {
+		if sw.ID == "clamav" && sw.Installed {
+			return true, nil
+		}
+	}
+	for _, id := range objs[0].Spec.OptIn {
+		if id == "clamav" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *scanReconciler) Apply(ctx context.Context, obj *store.Object[ScanSpec, ScanStatus], plan reconcile.Plan, ex reconcile.Executor) (ScanStatus, error) {
+	st := obj.Status
+	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	if err != nil || obj.Deleted() {
+		return st, err
+	}
+	st.Next = nil
+	var last time.Time
+	if st.Last != nil {
+		last = st.Last.Started
+	}
+	if next := obj.Spec.Schedule.due(last, obj.Spec.Hour, r.m.clock()); !next.IsZero() {
+		st.Next = &next
+	}
+	st.Open = r.m.openFindings(ctx, obj.ID)
+	if !obj.Spec.Malware {
+		st.ClamAV = ""
+	}
+	return st, nil
+}
+
+// PlanAction implements reconcile.ActionPlanner: scanning now changes
+// nothing on the server by itself; the scan runs as a job.
+func (r *scanReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := Scan.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: []system.Effect{{
+		Type: system.EffectService, Action: "scan", Target: obj.Spec.Name, Detail: "reads the files the scan covers",
+	}}}}, nil
+}
+
+// ApplyAction implements reconcile.ActionApplier: it starts the scan.
+func (r *scanReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	obj, err := Scan.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	svc := r.m.services()
+	if svc == nil || svc.Jobs == nil {
+		return nil, i18n.ErrUnavailable.New("what", "Security scanning")
+	}
+	job, err := r.m.enqueueScan(ctx, obj, scanArgs{Trigger: "manual", Actor: actorOf(ctx)})
+	if err != nil {
+		return nil, err
+	}
+	return RunOutput{Job: job}, nil
+}
+
+// integrityReconciler keeps integrity monitoring's status; recording a
+// baseline and checking against it run as jobs.
+type integrityReconciler struct{ m *Module }
+
+func (r *integrityReconciler) Plan(ctx context.Context, obj *store.Object[IntegritySpec, IntegrityStatus], req reconcile.Request) (reconcile.Plan, error) {
+	if obj.Deleted() {
+		return reconcile.Plan{}, nil
+	}
+	return reconcile.Plan{Effects: []system.Effect{{Type: system.EffectService, Action: "watch", Target: "system files", Detail: joinPaths(obj.Spec.Paths)}}}, nil
+}
+
+func joinPaths(ps []string) string {
+	out := ""
+	for i, p := range ps {
+		if i > 0 {
+			out += ", "
+		}
+		out += p
+	}
+	return out
+}
+
+func (r *integrityReconciler) Apply(ctx context.Context, obj *store.Object[IntegritySpec, IntegrityStatus], plan reconcile.Plan, ex reconcile.Executor) (IntegrityStatus, error) {
+	st := obj.Status
+	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	if err != nil {
+		return st, err
+	}
+	if obj.Deleted() {
+		r.m.forgetIntegrity(ctx, obj.ID)
+		return st, nil
+	}
+	st.Next = nil
+	var last time.Time
+	if st.Last != nil {
+		last = st.Last.At
+	}
+	if next := obj.Spec.Schedule.due(last, obj.Spec.Hour, r.m.clock()); !next.IsZero() {
+		st.Next = &next
+	}
+	return st, nil
+}
+
+// PlanAction implements reconcile.ActionPlanner.
+func (r *integrityReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := Integrity.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	action := "check"
+	if req.Action == "accept" {
+		action = "record a new baseline of"
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: []system.Effect{{
+		Type: system.EffectService, Action: action, Target: "system files", Detail: joinPaths(obj.Spec.Paths),
+	}}}}, nil
+}
+
+// ApplyAction implements reconcile.ActionApplier: checking now and
+// accepting the changes each start a job.
+func (r *integrityReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	obj, err := Integrity.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	args := integrityArgs{Integrity: obj.ID, Actor: actorOf(ctx)}
+	if req.Action == "accept" {
+		var in AcceptInput
+		if len(req.Input) > 0 {
+			if err := json.Unmarshal(req.Input, &in); err != nil {
+				return nil, err
+			}
+		}
+		args.Baseline, args.Note = true, in.Note
+	}
+	job, err := r.m.enqueueIntegrity(ctx, obj.Scope, args)
+	if err != nil {
+		return nil, err
+	}
+	return RunOutput{Job: job}, nil
+}
