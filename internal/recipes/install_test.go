@@ -336,6 +336,51 @@ func TestInstallRefusals(t *testing.T) {
 	}
 }
 
+// A recipe that needs a module that turns itself on, as the builder does
+// for a custom build, turns it on first in its own change set; one that
+// needs another module that is off waits for it.
+func TestInstallTurnsOnWhatTurnsItselfOn(t *testing.T) {
+	ctx := context.Background()
+	c := newCatalogServer(t)
+	c.add(strings.NewReplacer("id: wordpress", "id: custom", "requires: {modules: [web, databases]}", "requires: {modules: [web, databases, builder]}").Replace(wordpress), nil)
+	c.add(strings.NewReplacer("id: wordpress", "id: mail", "requires: {modules: [web, databases]}", "requires: {modules: [mail]}").Replace(wordpress), nil)
+	turnOn := changeset.Change{Op: changeset.OpAction, Kind: "core.module", ID: store.NewID("mod"), Action: "turn_on"}
+	var asked []string
+	p := newPanel(t, func(o *EngineOptions) {
+		o.Facts = nil
+		o.OnDemand = func(id string) bool { return id == "builder" }
+		o.TurnOn = func(ctx context.Context, id string) (changeset.Request, error) {
+			asked = append(asked, id)
+			return changeset.Request{Title: "Turn on " + id, Changes: []changeset.Change{turnOn}}, nil
+		}
+	})
+	cat := p.addCatalog(t, c, c.srv.URL)
+	if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	acct := p.newAccount(t)
+	inputs := map[string]any{"domain": "a.example", "dbPassword": "pw"}
+	req, err := p.recipes.InstallRequest(ctx, InstallInput{Source: Source{Catalog: cat, Item: "custom"}, Scope: acct, Inputs: inputs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Changes) < 2 || req.Changes[0].ID != turnOn.ID || req.Changes[1].Kind != InstallationKind.Info().Name {
+		t.Fatalf("the change set doesn't turn the builder on first: %+v", req.Changes)
+	}
+	if len(asked) != 1 || asked[0] != "builder" {
+		t.Errorf("turned on %v", asked)
+	}
+	// Once it is on, nothing turns it on again.
+	p.on["builder"] = true
+	req, err = p.recipes.InstallRequest(ctx, InstallInput{Source: Source{Catalog: cat, Item: "custom"}, Scope: acct, Inputs: inputs})
+	if err != nil || req.Changes[0].Kind != InstallationKind.Info().Name {
+		t.Fatalf("with the builder on: %v %+v", err, req.Changes)
+	}
+	if _, err := p.recipes.InstallRequest(ctx, InstallInput{Source: Source{Catalog: cat, Item: "mail"}, Scope: acct, Inputs: inputs}); !errors.Is(err, ErrModuleOff) {
+		t.Errorf("a module that doesn't turn itself on: %v", err)
+	}
+}
+
 func TestVerifyDownloads(t *testing.T) {
 	ctx := context.Background()
 	payload := []byte("upstream release tarball")

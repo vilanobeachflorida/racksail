@@ -384,7 +384,7 @@ func (r *runtimeReconciler) restartSites(ctx context.Context, rd store.Reader, s
 			if err != nil || s.Deleted() {
 				continue
 			}
-			if runtimeNameOf(s.Spec) == spec.Name && s.Spec.Runtime.Version == spec.Version && s.Spec.Runtime.Build == spec.Build {
+			if runtimeNameOf(s.Spec) == spec.Name && s.Spec.Runtime.Version == spec.Version && s.Spec.Runtime.Build == spec.Build && !buildsRuntime(s.Spec) {
 				r.m.svc().Modules.Enqueue(s.ID, spec.Name+" moved to a new patch release")
 				n++
 			}

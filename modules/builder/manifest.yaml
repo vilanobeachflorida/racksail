@@ -5,6 +5,8 @@ description: "Runtime build recipes, era-matched build roots, the build cache an
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
+# A catalog item that needs a custom build turns the builder on with it.
+onDemand: true
 dependencies:
   requires: [web]
 profiles: []

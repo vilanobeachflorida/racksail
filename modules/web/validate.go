@@ -149,6 +149,15 @@ func checkGitURL(u string) error {
 	return fmt.Errorf("use an https:// or ssh:// address, or user@host:path")
 }
 
+var (
+	// builderVersionPattern is a version the builder may build: a line or
+	// a release.
+	builderVersionPattern = regexp.MustCompile(`^[0-9]{1,2}(\.[0-9]{1,2}(\.[0-9]{1,3})?)?$`)
+	// builderExtensionPattern is the name of an extension the builder
+	// may build in.
+	builderExtensionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+)
+
 func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStatus]) error {
 	s := obj.Spec
 	var fields []i18n.FieldError
@@ -197,6 +206,16 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 	if name := runtimeNameOf(s); name != "" {
 		info, _ := runtimeInfo(name)
 		switch {
+		case s.Runtime.Builder && !info.Build:
+			bad("runtime.builder", "the builder doesn't build %s", info.Title)
+		case s.Runtime.Builder && s.Runtime.Build != "":
+			bad("runtime.build", "a site runs on the build the builder makes for it or on one it names, not both")
+		case s.Runtime.Builder:
+			// The builder says which of its versions and extensions it
+			// builds, as the site's hook asks it for the build.
+			if !builderVersionPattern.MatchString(s.Runtime.Version) {
+				bad("runtime.version", "use a line such as 8.4, or 24 for Node.js, or a release such as 8.4.26")
+			}
 		case s.Runtime.Build != "" && !info.Build:
 			bad("runtime.build", "%s has no custom builds", info.Title)
 		case s.Runtime.Build == "":
@@ -204,7 +223,7 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 				bad("runtime.version", "%s has the lines %s", info.Title, lineList(info))
 			}
 		}
-	} else if s.Runtime.Version != "" || s.Runtime.Build != "" {
+	} else if s.Runtime.Version != "" || s.Runtime.Build != "" || s.Runtime.Builder {
 		bad("runtime", "the %s stack has no runtime", s.Stack)
 	}
 	if _, err := cleanRelative(s.Root); err != nil {
@@ -316,7 +335,7 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 	if len(s.SecretNames) > 0 && s.Secrets == "" {
 		bad("secrets", "the encrypted variables have no values")
 	}
-	checkPHP(s.PHP, bad)
+	checkPHP(s.PHP, s.Runtime.Builder, bad)
 	jobs := map[string]bool{}
 	for i, j := range s.Schedules {
 		if jobs[j.Name] {
@@ -465,12 +484,17 @@ func alternateName(name string) string {
 	return ""
 }
 
-func checkPHP(p PHPSettings, bad func(path, reason string, args ...any)) {
+// checkPHP checks a site's PHP settings. The extensions of a PHP the
+// builder makes are the builder's to check, from what it can build.
+func checkPHP(p PHPSettings, builder bool, bad func(path, reason string, args ...any)) {
 	if p.PostMaxMB != 0 && p.UploadMaxMB > p.PostMaxMB {
 		bad("php.postMaxMB", "a form must be able to carry the largest upload")
 	}
 	for i, ext := range p.Extensions {
-		if !slices.Contains(phpExtensions, ext) {
+		switch {
+		case builder && !builderExtensionPattern.MatchString(ext):
+			bad(fmt.Sprintf("php.extensions[%d]", i), "%q isn't an extension's name, such as intl or redis", ext)
+		case !builder && !slices.Contains(phpExtensions, ext):
 			bad(fmt.Sprintf("php.extensions[%d]", i), "%q isn't an extension Racksail installs", ext)
 		}
 	}

@@ -17277,7 +17277,7 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description The build in use before, kept to switch back to */
             previous?: components["schemas"]["BuilderBuildRef"];
-            /** @description A switch that didn't pass its checks and was rolled back */
+            /** @description A switch to a new build that didn't work, because a service didn't start on it or a check failed, and whether the build before is back */
             switchFailed?: components["schemas"]["BuilderSwitchFailure"];
             /** @description The exact version the recipe builds now; for a line, its newest release */
             version?: string;
@@ -17314,13 +17314,15 @@ export interface components {
              * @description The generation of the settings it was tried for
              */
             generation: number;
-            /** @description The build that was switched back from */
+            /** @description The build that didn't work */
             hash: string;
-            /** @description Why its checks failed, in English */
+            /** @description What went wrong and where the switch ended, in English */
             message: string;
+            /** @description Whether the build in use before is back; otherwise there was none, or going back to it failed too */
+            switchedBack?: boolean;
             /**
              * Format: date-time
-             * @description When it was switched back
+             * @description When the switch failed
              */
             time: string;
         };
@@ -28752,6 +28754,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The server's address the domain's mail leaves from now: the one its settings name, its account's own or the server's for outgoing mail; empty when it leaves from the address of the default route */
+            outbound?: string;
+            /** @description Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another */
+            outboundElsewhere?: boolean;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -30050,6 +30056,8 @@ export interface components {
             license: string;
             /** @description What the panel calls the module */
             name: string;
+            /** @description Whether the module turns itself on when something needs it, such as a catalog item that needs a custom build, in the same change */
+            onDemand?: boolean;
             /** @description The permissions it adds beyond those of its kinds' operations */
             permissions?: components["schemas"]["Permission"][] | null;
             /** @description The ports it opens in the firewall while it is active */
@@ -37303,6 +37311,8 @@ export interface components {
              * @enum {string}
              */
             fileSystem?: "xfs" | "btrfs" | "ext4" | "zfs";
+            /** @description Whether the disk joined a Btrfs or ZFS pool taken in after it was taken in, so the pool formats it: encrypted with the pool's key when its disks are */
+            joined?: boolean;
             /**
              * Format: int64
              * @description The partition that holds an imported disk's data; 0 for the whole disk
@@ -40664,8 +40674,10 @@ export interface components {
         WebRuntimeRef: {
             /** @description The recipe hash of a custom build from the builder, used instead of the stock runtime */
             build?: string;
+            /** @description Have the builder make the site's runtime, at its version and with its PHP extensions: changing either builds it again and switches the site to the new build once it is ready, back to the build before when the site doesn't start on it. Needs the builder module */
+            builder?: boolean;
             /**
-             * @description The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically
+             * @description The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically. With the builder, also an exact release such as 8.4.26, and the lines no package offers any more, such as 5.6
              * @example 8.4
              */
             version?: string;
@@ -40701,6 +40713,10 @@ export interface components {
             version: string;
         };
         WebRuntimeStatus: {
+            /** @description The recipe hash of the build the site runs on now; empty until its first build is in place */
+            active?: string;
+            /** @description The recipe hash of the build the site asks for */
+            build?: string;
             /** @description When its release line stops getting security fixes, as a date */
             eol?: string;
             /** @description The runtime, such as php or node */
@@ -40709,6 +40725,8 @@ export interface components {
             patch?: string;
             /** @description Where it is installed */
             path?: string;
+            /** @description The builder recipe made for the site, which it runs on */
+            recipe?: string;
             /** @description The release line */
             version: string;
         };

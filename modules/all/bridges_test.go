@@ -1,0 +1,283 @@
+package all
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/modules/network"
+	"github.com/vilanobeachflorida/racksail/modules/vms"
+)
+
+// running starts the reconcile queue, as the panel does, so what modules
+// ask to have reconciled again is.
+func running(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Runner.Run(ctx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
+// A machine on the network module's own bridges leaves the bridge of a
+// card it drops at once, which goes with it when nothing else is on it,
+// and stays on the bridges of the cards it keeps. Without cards it leaves
+// them all.
+func TestMachinesLeaveTheBridgesOfTheCardsTheyDrop(t *testing.T) {
+	ctx := context.Background()
+	e := modulestest.New(t, modulestest.Options{},
+		modulestest.StandIn("dns", capabilities.DNS.Provide(capabilitiestest.NewDNS("example.com"))),
+		modulestest.StandIn("storage", capabilities.Storage.Provide(capabilitiestest.NewStorage())),
+		modulestest.StandIn("cluster"),
+		network.New(), vms.New())
+	running(t, e)
+	e.TurnOn(t, "vms")
+	alloc, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := alloc.(capabilities.BridgeLeaver); !ok {
+		t.Fatal("the network module doesn't take a machine off one bridge")
+	}
+	machine := func(name string, cards ...vms.NIC) vms.MachineSpec {
+		return vms.MachineSpec{
+			Name: name, Type: vms.TypeVM, OS: "linux", Source: vms.Source{Type: "image", Image: "debian/13/cloud"},
+			CPUs: 1, MemoryMB: 1024, Disks: []vms.Disk{{Name: "root", SizeGB: 10}}, State: vms.StateStopped,
+			Firmware: vms.Firmware{Type: "uefi"}, Networks: cards,
+		}
+	}
+	apply := func(title string, op changeset.Op, id store.ID, s vms.MachineSpec) {
+		t.Helper()
+		cs, err := e.Submit(t, changeset.Request{Title: title, Changes: []changeset.Change{
+			{Op: op, Kind: vms.Machine.Name(), ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, s)},
+		}})
+		if err != nil {
+			t.Fatalf("%s: %v %+v", title, err, i18n.From(err).Fields)
+		}
+		if cs.State != changeset.StateApplied {
+			t.Fatalf("%s: the change set ended %s: %s", title, cs.State, cs.Error)
+		}
+		e.Settle(t)
+	}
+	// on lists the bridges a machine is on by their mode, and every
+	// bridge with its users.
+	on := func(id store.ID) (map[capabilities.BridgeMode]store.ID, map[store.ID][]store.ID) {
+		t.Helper()
+		list, err := alloc.Bridges(ctx, e.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine, all := map[capabilities.BridgeMode]store.ID{}, map[store.ID][]store.ID{}
+		for _, b := range list {
+			all[b.ID] = b.Users
+			if slices.Contains(b.Users, id) {
+				mine[b.Mode] = b.ID
+			}
+		}
+		return mine, all
+	}
+
+	web, db := store.NewID("vm"), store.NewID("vm")
+	webSpec := machine("web", vms.NIC{Name: "eth0", Mode: "nat"}, vms.NIC{Name: "eth1", Mode: "isolated"})
+	apply("Create web", changeset.OpCreate, web, webSpec)
+	apply("Create db", changeset.OpCreate, db, machine("db", vms.NIC{Name: "eth0", Mode: "nat"}))
+	webOn, _ := on(web)
+	dbOn, _ := on(db)
+	nat, isolated := webOn[capabilities.BridgeNAT], webOn[capabilities.BridgeIsolated]
+	if nat == "" || isolated == "" || dbOn[capabilities.BridgeNAT] != nat {
+		t.Fatalf("bridges: web %v, db %v", webOn, dbOn)
+	}
+
+	// web drops its isolated card: it leaves that bridge, which goes, and
+	// stays on the NAT bridge it shares with db.
+	webSpec.Networks = webSpec.Networks[:1]
+	apply("Drop eth1", changeset.OpUpdate, web, webSpec)
+	webOn, all := on(web)
+	if webOn[capabilities.BridgeNAT] != nat || webOn[capabilities.BridgeIsolated] != "" {
+		t.Errorf("after dropping eth1, web is on %v", webOn)
+	}
+	if _, ok := all[isolated]; ok {
+		t.Errorf("the isolated bridge nothing is on stayed: %v", all)
+	}
+	if !slices.Contains(all[nat], db) || len(all[nat]) != 2 {
+		t.Errorf("the NAT bridge's users = %v", all[nat])
+	}
+
+	// A new card of another mode joins a bridge again; dropping the NAT
+	// card leaves the NAT bridge to db.
+	webSpec.Networks = []vms.NIC{{Name: "eth1", Mode: "isolated"}}
+	apply("Swap cards", changeset.OpUpdate, web, webSpec)
+	webOn, all = on(web)
+	if webOn[capabilities.BridgeNAT] != "" || webOn[capabilities.BridgeIsolated] == "" {
+		t.Errorf("after swapping its cards, web is on %v", webOn)
+	}
+	if !slices.Equal(all[nat], []store.ID{db}) {
+		t.Errorf("the NAT bridge's users once web left = %v", all[nat])
+	}
+
+	// Without cards it leaves every bridge.
+	webSpec.Networks = nil
+	apply("Drop every card", changeset.OpUpdate, web, webSpec)
+	if webOn, _ := on(web); len(webOn) != 0 {
+		t.Errorf("without cards, web is on %v", webOn)
+	}
+	if dbOn, _ := on(db); dbOn[capabilities.BridgeNAT] != nat {
+		t.Errorf("db left its bridge: %v", dbOn)
+	}
+}
+
+// Machines made together get their bridges together: two new bridges in
+// one change set never take one name or network, and machines that share
+// a bridge share the one the change set makes.
+func TestMachinesMadeTogetherGetTheirBridges(t *testing.T) {
+	ctx := context.Background()
+	e := modulestest.New(t, modulestest.Options{},
+		modulestest.StandIn("dns", capabilities.DNS.Provide(capabilitiestest.NewDNS("example.com"))),
+		modulestest.StandIn("storage", capabilities.Storage.Provide(capabilitiestest.NewStorage())),
+		modulestest.StandIn("cluster"),
+		network.New(), vms.New())
+	running(t, e)
+	e.TurnOn(t, "vms")
+	alloc, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine := func(name string, cards ...vms.NIC) vms.MachineSpec {
+		return vms.MachineSpec{
+			Name: name, Type: vms.TypeVM, OS: "linux", Source: vms.Source{Type: "image", Image: "debian/13/cloud"},
+			CPUs: 1, MemoryMB: 1024, Disks: []vms.Disk{{Name: "root", SizeGB: 10}}, State: vms.StateStopped,
+			Firmware: vms.Firmware{Type: "uefi"}, Networks: cards,
+		}
+	}
+	apply := func(title string, specs map[store.ID]vms.MachineSpec) {
+		t.Helper()
+		var changes []changeset.Change
+		for _, id := range slices.Sorted(maps.Keys(specs)) {
+			changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: vms.Machine.Name(), ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, specs[id])})
+		}
+		cs, err := e.Submit(t, changeset.Request{Title: title, Changes: changes})
+		if err != nil {
+			t.Fatalf("%s: %v %+v", title, err, i18n.From(err).Fields)
+		}
+		if cs.State != changeset.StateApplied {
+			t.Fatalf("%s: the change set ended %s: %s", title, cs.State, cs.Error)
+		}
+		e.Settle(t)
+	}
+	bridges := func() []capabilities.NetworkBridge {
+		t.Helper()
+		list, err := alloc.Bridges(ctx, e.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+
+	// One machine on an isolated bridge and one behind NAT: two bridges,
+	// each with a name and a network of its own.
+	isolated, nat := store.NewID("vm"), store.NewID("vm")
+	apply("Create two machines", map[store.ID]vms.MachineSpec{
+		isolated: machine("lab", vms.NIC{Name: "eth0", Mode: "isolated"}),
+		nat:      machine("proxy", vms.NIC{Name: "eth0", Mode: "nat"}),
+	})
+	list := bridges()
+	if len(list) != 2 || list[0].Name == list[1].Name || slices.Equal(list[0].Subnets, list[1].Subnets) {
+		t.Fatalf("the bridges made together: %+v", list)
+	}
+	for _, b := range list {
+		want := map[capabilities.BridgeMode]store.ID{capabilities.BridgeIsolated: isolated, capabilities.BridgeNAT: nat}[b.Mode]
+		if !slices.Equal(b.Users, []store.ID{want}) {
+			t.Errorf("the %s bridge's users = %v", b.Mode, b.Users)
+		}
+	}
+
+	// Two more machines behind NAT share the server's NAT bridge with the
+	// first.
+	web, db := store.NewID("vm"), store.NewID("vm")
+	apply("Create two more", map[store.ID]vms.MachineSpec{
+		web: machine("web", vms.NIC{Name: "eth0", Mode: "nat"}),
+		db:  machine("db", vms.NIC{Name: "eth0", Mode: "nat"}),
+	})
+	list = bridges()
+	if len(list) != 2 {
+		t.Fatalf("after two more machines behind NAT: %+v", list)
+	}
+	for _, b := range list {
+		if b.Mode == capabilities.BridgeNAT {
+			users := slices.Clone(b.Users)
+			slices.Sort(users)
+			want := []store.ID{nat, web, db}
+			slices.Sort(want)
+			if !slices.Equal(users, want) {
+				t.Errorf("the NAT bridge's users = %v, want %v", b.Users, want)
+			}
+		}
+	}
+
+	// Two new machines that need a new NAT bridge between them, in an
+	// account of their own, share it.
+	acme := e.Account(t)
+	one, two := store.NewID("vm"), store.NewID("vm")
+	var changes []changeset.Change
+	for name, id := range map[string]store.ID{"one": one, "two": two} {
+		changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: vms.Machine.Name(), ID: id, Scope: acme,
+			Spec: modulestest.JSON(t, machine(name, vms.NIC{Name: "eth0", Mode: "nat"}))})
+	}
+	cs, err := e.Submit(t, changeset.Request{Title: "Create acme's machines", Changes: changes})
+	if err != nil {
+		t.Fatalf("acme's machines: %v %+v", err, i18n.From(err).Fields)
+	}
+	if cs.State != changeset.StateApplied {
+		t.Fatalf("acme's machines: the change set ended %s: %s", cs.State, cs.Error)
+	}
+	e.Settle(t)
+	var shared []capabilities.NetworkBridge
+	for _, b := range bridges() {
+		if slices.Contains(b.Users, one) || slices.Contains(b.Users, two) {
+			shared = append(shared, b)
+		}
+	}
+	if len(shared) != 1 || len(shared[0].Users) != 2 {
+		t.Fatalf("acme's machines are on %+v", shared)
+	}
+
+	// Machines that go together leave their bridges together: acme's
+	// bridge goes with the last of them, and the server's NAT bridge keeps
+	// the machine that stays.
+	cs, err = e.Submit(t, changeset.Request{Title: "Delete machines", Changes: []changeset.Change{
+		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: one},
+		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: two},
+		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: web},
+		{Op: changeset.OpDelete, Kind: vms.Machine.Name(), ID: db},
+	}})
+	if err != nil {
+		t.Fatalf("deleting machines together: %v %+v", err, i18n.From(err).Fields)
+	}
+	if cs.State != changeset.StateApplied {
+		t.Fatalf("deleting machines together: the change set ended %s: %s", cs.State, cs.Error)
+	}
+	e.Settle(t)
+	list = bridges()
+	if slices.ContainsFunc(list, func(b capabilities.NetworkBridge) bool { return b.ID == shared[0].ID }) {
+		t.Errorf("acme's bridge stayed without users: %+v", list)
+	}
+	for _, b := range list {
+		if b.Mode == capabilities.BridgeNAT && !slices.Equal(b.Users, []store.ID{nat}) {
+			t.Errorf("the server's NAT bridge's users = %v, want %v", b.Users, []store.ID{nat})
+		}
+	}
+}

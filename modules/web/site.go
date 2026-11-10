@@ -112,10 +112,16 @@ type SiteDomain struct {
 // RuntimeRef names the runtime version a site runs on.
 type RuntimeRef struct {
 	// Version is a release line, such as 8.3 for PHP or 22 for Node.
-	Version string `json:"version,omitempty" maxLength:"16" doc:"The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically" example:"8.4"`
+	Version string `json:"version,omitempty" maxLength:"16" doc:"The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically. With the builder, also an exact release such as 8.4.26, and the lines no package offers any more, such as 5.6" example:"8.4"`
 	// Build is the hash of a builder recipe whose bundle runs the site
 	// instead of the stock runtime.
 	Build string `json:"build,omitempty" pattern:"^([0-9a-f]{16,64})?$" doc:"The recipe hash of a custom build from the builder, used instead of the stock runtime"`
+	// Builder has the builder make the site's runtime: a recipe of its
+	// version with its PHP extensions, made for the site through
+	// builder.runtimes, whose link its units run from, so a change of
+	// either rebuilds it and switches the site to the new build, back
+	// again when the site's services don't start on it.
+	Builder bool `json:"builder,omitempty" doc:"Have the builder make the site's runtime, at its version and with its PHP extensions: changing either builds it again and switches the site to the new build once it is ready, back to the build before when the site doesn't start on it. Needs the builder module"`
 }
 
 // SourceType is where a site's files come from.
@@ -459,6 +465,12 @@ type RuntimeStatus struct {
 	Patch   string `json:"patch,omitempty" doc:"The patch release installed"`
 	Path    string `json:"path,omitempty" doc:"Where it is installed"`
 	EOL     string `json:"eol,omitempty" doc:"When its release line stops getting security fixes, as a date"`
+	// Recipe is the builder's recipe the site runs on, Build the hash it
+	// asks for and Active the one its link leads to, which differ while a
+	// new build is made.
+	Recipe store.ID `json:"recipe,omitempty" doc:"The builder recipe made for the site, which it runs on"`
+	Build  string   `json:"build,omitempty" doc:"The recipe hash of the build the site asks for"`
+	Active string   `json:"active,omitempty" doc:"The recipe hash of the build the site runs on now; empty until its first build is in place"`
 }
 
 // Release is a version of a site's files kept on the server.

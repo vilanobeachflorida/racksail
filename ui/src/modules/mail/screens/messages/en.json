@@ -146,6 +146,8 @@
   "mail.domain.noMailboxes": "The domain has no mailboxes yet.",
   "mail.domain.outbound": "Outgoing address",
   "mail.domain.outboundDefault": "The account's own, or the server's",
+  "mail.domain.outboundRoute": "The address of the server's default route",
+  "mail.domain.outboundElsewhere": "The domain names {named}, which carries another account's mail now, so its mail leaves from this address instead.",
   "mail.domain.quota": "Default quota",
   "mail.domain.relay": "Outgoing mail",
   "mail.domain.relayServer": "As the mail server sends it",

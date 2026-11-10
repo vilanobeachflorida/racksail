@@ -337,6 +337,15 @@ func init() {
 	agent.AllowUnit("apache-htcacheclean.service")
 }
 
+// pythonOf is the python3 of a Python runtime: the one uv installs behind
+// its current link, or the one a build from the builder has in bin.
+func pythonOf(rt *resolvedRuntime) string {
+	if rt.Build != "" {
+		return path.Join(rt.Dir, "bin", "python3")
+	}
+	return path.Join(rt.Dir, "current", "bin", "python3")
+}
+
 // binDirs are the directories of a runtime's programs, which go first on
 // the PATH of a site's processes, builds and jobs.
 func binDirs(name, dir string) []string {
