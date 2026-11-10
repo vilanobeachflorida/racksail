@@ -105,7 +105,7 @@ func NewWith(opts Options) *system.Backend {
 		Virt:      newVirt(h),
 		Probe:     newProbe(opts.Resolver),
 		Logins:    &logins{h: h, units: u},
-		Terminals: &terminals{h: h},
+		Terminals: &terminals{h: h, start: startConsole},
 	}
 }
 

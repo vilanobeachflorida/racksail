@@ -49,14 +49,26 @@ func StartPTY(c PTYCommand) (*PTY, error) {
 		ptm.Close()
 		return nil, err
 	}
+	p, err := startOn(ptm, pts, c, ptyProcAttr())
+	if err != nil {
+		ptm.Close()
+		return nil, err
+	}
+	return p, nil
+}
+
+// startOn starts a program with term as its standard input, output and
+// error, and returns it read and written through ptm: the two sides of a
+// pseudo-terminal, or in tests of what doesn't need one, of a socket pair.
+// The caller closes its own copy of term.
+func startOn(ptm, term *os.File, c PTYCommand, attr *syscall.SysProcAttr) (*PTY, error) {
 	cmd := &exec.Cmd{Path: c.Path, Args: append([]string{c.Path}, c.Args...), Env: c.Env, Dir: c.Dir}
 	if c.Arg0 != "" {
 		cmd.Args[0] = c.Arg0
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = pts, pts, pts
-	cmd.SysProcAttr = ptyProcAttr()
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = term, term, term
+	cmd.SysProcAttr = attr
 	if err := cmd.Start(); err != nil {
-		ptm.Close()
 		return nil, err
 	}
 	p := &PTY{ptm: ptm, cmd: cmd, done: make(chan struct{})}

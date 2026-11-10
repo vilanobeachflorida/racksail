@@ -50,7 +50,12 @@ func Join(ctx context.Context, slug string, s JoinIO) int {
 		fmt.Fprintf(s.Stderr, "racksail: %q isn't an account\n", slug)
 		return 1
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", system.ShellSocket(slug))
+	return join(ctx, system.ShellSocket(slug), s)
+}
+
+// join joins a sign-in to the shell host listening on the socket sock.
+func join(ctx context.Context, sock string, s JoinIO) int {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	if err != nil {
 		fmt.Fprintln(s.Stderr, "racksail: the account's shell isn't available now; try again in a moment.")
 		return 1

@@ -11,7 +11,20 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-type terminals struct{ h *host }
+type terminals struct {
+	h *host
+	// start starts a program on a pseudo-terminal of its own.
+	start func(PTYCommand) (system.Console, error)
+}
+
+// startConsole is how terminals start programs, as a Console.
+func startConsole(c PTYCommand) (system.Console, error) {
+	p, err := StartPTY(c)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
 
 // Root starts login(1) on a new pseudo-terminal, which asks for a user of
 // the server and its password before any shell starts. -h records where
@@ -25,7 +38,7 @@ func (t *terminals) Root(ctx context.Context, opts system.TerminalOptions) (syst
 	if opts.From != "" {
 		args = append(args, "-h", opts.From)
 	}
-	p, err := StartPTY(PTYCommand{
+	p, err := t.start(PTYCommand{
 		Path: system.ProgLogin, Args: args, Dir: "/",
 		Env:  []string{"TERM=" + opts.TermType(), "LANG=C.UTF-8", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
 		Cols: cols, Rows: rows,
