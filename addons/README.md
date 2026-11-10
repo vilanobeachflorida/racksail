@@ -1,15 +1,23 @@
 # Official add-ons
 
-This directory holds the source of the add-ons the official catalog offers in [catalog/addons/](../catalog/addons/). It is a Go module of its own, `github.com/vilanobeachflorida/racksail/addons`, which depends on nothing but the standard library, and is licensed under AGPL-3.0-or-later like the rest of Racksail.
+This directory holds the source of the add-ons the official catalog offers in [catalog/addons/](../catalog/addons/). It is a Go module of its own, `github.com/vilanobeachflorida/racksail/addons`, which depends on nothing but the standard library and the [Go SDK](../sdk/go/) in this repository, and is licensed under AGPL-3.0-or-later like the rest of Racksail.
 
 | Directory | Add-on |
 |---|---|
 | [ldap-sign-in/](ldap-sign-in/) | Signs people in with the username and password they have in an LDAP directory or Active Directory |
 | [oidc-sign-in/](oidc-sign-in/) | Signs people in on an OpenID Connect provider's own page |
+| [cloudflare-dns/](cloudflare-dns/) | Keeps the records of zones hosted at Cloudflare, as the `dns` capability |
+| [deploy-guard/](deploy-guard/) | Refuses deploys of sites labelled `deploy-freeze`; a small example of a validate hook |
+| [chat-notifier/](chat-notifier/) | Posts to Slack and Discord rooms when a site is deployed and when a backup doesn't succeed; a small example of observe hooks |
 | [internal/serve/](internal/serve/) | Serves the add-on protocol on the socket systemd hands an add-on |
 | [internal/pack/](internal/pack/) | Writes an add-on's release archive |
+| [internal/catalogtest/](internal/catalogtest/) | Checks that an add-on's `addon.yaml` in the catalog is the manifest it serves with |
 
-Both sign-in add-ons provide the `auth-provider` capability. The panel calls them at `POST /provide/auth-provider/<method>` on their socket, as [spec/addon-protocol.json](../spec/addon-protocol.json) describes, with the settings of the sign-in provider an admin connected and, as `secret` among them, the provider's secret. They keep nothing of their own: what a sign-in in progress needs, the panel keeps and hands back. The methods are those of `internal/auth/remote.go`:
+The Cloudflare, deploy guard and chat notifier add-ons are built with the Go SDK: their manifests are in their code, and `go run ./<id> manifest` prints the `addon.yaml` their catalog items hold, which a test of each keeps the same, comments aside. Their tests run them against the SDK's `addontest` package, which fakes the panel and holds them to their permissions, and the Cloudflare add-on's against a fake of Cloudflare's API.
+
+The Cloudflare add-on is connected in the DNS module as a DNS connection whose provider is `cloudflare-dns`, with a Cloudflare API token that has Zone:Read and DNS:Edit as the connection's secret and, optionally, `accountId` among its settings to keep it to one account's zones. A CNAME at a zone's apex, which Cloudflare flattens, is Racksail's ALIAS, and records Cloudflare proxies stay proxied when their values change. The chat notifier's rooms are resources of `chat.room`, the kind it adds, so adding one takes the `system` hook level, which only a server admin approves.
+
+The two sign-in add-ons provide the `auth-provider` capability. The panel calls them at `POST /provide/auth-provider/<method>` on their socket, as [spec/addon-protocol.json](../spec/addon-protocol.json) describes, with the settings of the sign-in provider an admin connected and, as `secret` among them, the provider's secret. They keep nothing of their own: what a sign-in in progress needs, the panel keeps and hands back. The methods are those of `internal/auth/remote.go`:
 
 | Method | Takes | Answers |
 |---|---|---|

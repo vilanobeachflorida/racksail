@@ -17,4 +17,4 @@ addons/oidc-sign-in/
   icon.svg
 ```
 
-The LDAP and OpenID Connect sign-in add-ons are built from [addons/](../../addons/) in this repository, whose README says how they are built and tested.
+The official add-ons, the LDAP and OpenID Connect sign-ins, Cloudflare DNS, and the deploy guard and chat notifier examples, are built from [addons/](../../addons/) in this repository, whose README says how they are built and tested. Those built with the Go SDK print their `addon.yaml` with `go run ./<id> manifest`, and a test keeps the catalog's copy the same, comments aside.
