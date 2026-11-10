@@ -63,8 +63,10 @@ class FakePanel:
         self._servers = [addon.listen(self._addon_sock), _Server(self._api_sock, self._api_handler())]
         for s in self._servers:
             threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
-        if addon.panel is None:
-            addon.panel = Panel(self._api_sock, TOKEN)
+        # The add-on calls this panel while the test runs, and what it called
+        # before once the test is done.
+        self._previous_panel = addon.panel
+        addon.panel = Panel(self._api_sock, TOKEN)
 
     def close(self):
         """Stop serving and remove the sockets."""
@@ -72,6 +74,7 @@ class FakePanel:
         for s in self._servers:
             s.shutdown()
             s.server_close()
+        self.addon.panel = self._previous_panel
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def __enter__(self):

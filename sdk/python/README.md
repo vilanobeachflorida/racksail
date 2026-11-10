@@ -51,6 +51,8 @@ def test_frozen_sites_wait():
 
 It has a method for each call the panel makes: `health`; `validate`, `check`, `modify`, `observe`, `notify` and `system` for hooks; `provide` for capabilities; `plan`, and `apply`, which carries out the plan's steps in `kind_dir` first; and `request` and `screen` for routes and screens. `put` and `put_secret` give the add-on's client something to read, and `submitted` says what it changed. A modify hook that changes a field it may not write and a plan whose steps leave the add-on's directory fail, as the panel would refuse them.
 
+[examples/](examples/) has two whole add-ons with their tests in `tests/test_examples.py`: the deploy guard, a validate hook, and a chat notifier, observe hooks that post to Slack.
+
 ```sh
 cd sdk/python
 PYTHONPATH=src python3 -m unittest discover -s tests

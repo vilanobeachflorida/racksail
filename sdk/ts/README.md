@@ -47,6 +47,8 @@ await panel.close();
 
 It has a method for each call the panel makes: `health`; `validate`, `check`, `modify`, `observe`, `notify` and `system` for hooks; `provide` for capabilities; `plan`, and `apply`, which carries out the plan's steps in `kindDir` first; and `request` and `screen` for routes and screens. `put` and `putSecret` give the add-on's client something to read, and `submitted` says what it changed. A modify hook that changes a field it may not write and a plan whose steps leave the add-on's directory fail, as the panel would refuse them.
 
+[examples/deploy-guard.ts](examples/deploy-guard.ts) is a whole add-on, the deploy guard, with its test in `src/examples.test.ts`.
+
 ```sh
 cd sdk/ts
 npm ci

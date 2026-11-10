@@ -42,6 +42,7 @@ export class FakePanel {
   #servers: Server[] = [];
   #serial = 0;
   #perms: JSONObject;
+  #previousPanel: Panel | undefined;
 
   private constructor(addon: Addon) {
     this.addon = addon;
@@ -70,7 +71,10 @@ export class FakePanel {
     });
     await new Promise<void>((resolve) => api.listen(join(p.dir, "panel.sock"), resolve));
     p.#servers.push(api);
-    addon.panel ??= new Panel(join(p.dir, "panel.sock"), token);
+    // The add-on calls this panel while the test runs, and what it called
+    // before once the test is done.
+    p.#previousPanel = addon.panel;
+    addon.panel = new Panel(join(p.dir, "panel.sock"), token);
     return p;
   }
 
@@ -78,6 +82,7 @@ export class FakePanel {
   async close(): Promise<void> {
     await this.addon.wait();
     await Promise.all(this.#servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
+    this.addon.panel = this.#previousPanel;
     rmSync(this.dir, { recursive: true, force: true });
   }
 
