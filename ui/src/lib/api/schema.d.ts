@@ -12770,6 +12770,10 @@ export interface components {
             /** @description The run waiting for approval */
             run: string;
         };
+        AutomationsDelivery: {
+            /** @description The run the delivery started */
+            run: string;
+        };
         AutomationsExport: {
             /** @description A name for the file */
             filename: string;
@@ -12978,6 +12982,12 @@ export interface components {
         AutomationsRunOutput: {
             /** @description The run */
             run: string;
+        };
+        AutomationsRunPage: {
+            /** @description The next page's cursor, when there is one */
+            next?: string;
+            /** @description Runs of the workflows you may read, newest first */
+            runs: components["schemas"]["AutomationsRunSummary"][] | null;
         };
         AutomationsRunSummary: {
             /** @description Whether it is a dry run */
@@ -28422,12 +28432,6 @@ export interface components {
             table?: number;
         };
         RunsOutputBody: {
-            /** @description The next page's cursor, when there is one */
-            next?: string;
-            /** @description Runs of the workflows you may read, newest first */
-            runs: components["schemas"]["AutomationsRunSummary"][] | null;
-        };
-        RunsOutputBody1: {
             /** @description The cursor of the next page */
             next?: string;
             /** @description The backups, newest first */
@@ -34258,10 +34262,6 @@ export interface components {
             /** @description The address the Git host sends pushes to */
             url: string;
         };
-        WebhookOutputBody: {
-            /** @description The run the delivery started */
-            run: string;
-        };
         WebhookResult: {
             /** @description The change it made */
             changeSet?: string;
@@ -35156,7 +35156,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunsOutputBody"];
+                    "application/json": components["schemas"]["AutomationsRunPage"];
                 };
             };
             /** @description Error */
@@ -35236,7 +35236,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebhookOutputBody"];
+                    "application/json": components["schemas"]["AutomationsDelivery"];
                 };
             };
             /** @description Error */
@@ -38166,7 +38166,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunsOutputBody1"];
+                    "application/json": components["schemas"]["RunsOutputBody"];
                 };
             };
             /** @description Error */

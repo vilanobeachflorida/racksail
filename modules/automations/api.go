@@ -41,11 +41,14 @@ type RunSummary struct {
 	Ended        string      `json:"ended,omitempty" doc:"When it ended"`
 }
 
+// RunPage is a page of runs.
+type RunPage struct {
+	Runs []RunSummary `json:"runs" doc:"Runs of the workflows you may read, newest first"`
+	Next string       `json:"next,omitempty" doc:"The next page's cursor, when there is one"`
+}
+
 type runsOutput struct {
-	Body struct {
-		Runs []RunSummary `json:"runs" doc:"Runs of the workflows you may read, newest first"`
-		Next string       `json:"next,omitempty" doc:"The next page's cursor, when there is one"`
-	}
+	Body RunPage
 }
 
 type runInput struct {
@@ -93,11 +96,14 @@ type webhookInput struct {
 	RawBody     []byte
 }
 
+// Delivery is what a webhook answers: the run it started.
+type Delivery struct {
+	Run store.ID `json:"run" doc:"The run the delivery started"`
+}
+
 type webhookOutput struct {
 	Status int
-	Body   struct {
-		Run store.ID `json:"run" doc:"The run the delivery started"`
-	}
+	Body   Delivery
 }
 
 // RegisterAPI implements modules.APIProvider.

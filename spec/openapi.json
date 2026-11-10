@@ -881,6 +881,19 @@
         ],
         "type": "object"
       },
+      "AutomationsDelivery": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "description": "The run the delivery started",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
       "AutomationsExport": {
         "additionalProperties": false,
         "properties": {
@@ -1353,6 +1366,29 @@
         },
         "required": [
           "run"
+        ],
+        "type": "object"
+      },
+      "AutomationsRunPage": {
+        "additionalProperties": false,
+        "properties": {
+          "next": {
+            "description": "The next page's cursor, when there is one",
+            "type": "string"
+          },
+          "runs": {
+            "description": "Runs of the workflows you may read, newest first",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsRunSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "runs"
         ],
         "type": "object"
       },
@@ -34427,29 +34463,6 @@
         "additionalProperties": false,
         "properties": {
           "next": {
-            "description": "The next page's cursor, when there is one",
-            "type": "string"
-          },
-          "runs": {
-            "description": "Runs of the workflows you may read, newest first",
-            "items": {
-              "$ref": "#/components/schemas/AutomationsRunSummary"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "runs"
-        ],
-        "type": "object"
-      },
-      "RunsOutputBody1": {
-        "additionalProperties": false,
-        "properties": {
-          "next": {
             "description": "The cursor of the next page",
             "type": "string"
           },
@@ -47220,19 +47233,6 @@
         ],
         "type": "object"
       },
-      "WebhookOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "run": {
-            "description": "The run the delivery started",
-            "type": "string"
-          }
-        },
-        "required": [
-          "run"
-        ],
-        "type": "object"
-      },
       "WebhookResult": {
         "additionalProperties": false,
         "properties": {
@@ -48917,7 +48917,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunsOutputBody"
+                  "$ref": "#/components/schemas/AutomationsRunPage"
                 }
               }
             },
@@ -49090,7 +49090,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebhookOutputBody"
+                  "$ref": "#/components/schemas/AutomationsDelivery"
                 }
               }
             },
@@ -54817,7 +54817,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunsOutputBody1"
+                  "$ref": "#/components/schemas/RunsOutputBody"
                 }
               }
             },
