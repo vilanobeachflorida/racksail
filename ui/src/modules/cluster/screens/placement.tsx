@@ -154,7 +154,9 @@ function PlacementView() {
                   </TableCell>
                   <TableCell>
                     {r.eligible ? (
-                      <Badge variant="success">{format.percent(r.score, 0)}</Badge>
+                      // The score ranks servers; it isn't a status, so it
+                      // takes no status color.
+                      <span className="tabular-nums">{format.percent(r.score, 0)}</span>
                     ) : (
                       <Badge variant="neutral">{t(m("cluster.placement.ineligible"))}</Badge>
                     )}
