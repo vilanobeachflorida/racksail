@@ -106,6 +106,8 @@ func NewWith(opts Options) *system.Backend {
 		Probe:     newProbe(opts.Resolver),
 		// The engines are reached over their own sockets.
 		Containers: newContainers(h, unitsAdapter),
+		Logins:     &logins{h: h, units: unitsAdapter},
+		Terminals:  &terminals{h: h, start: startConsole},
 	}
 }
 

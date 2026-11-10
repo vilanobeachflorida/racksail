@@ -40,6 +40,11 @@ type Backend struct {
 	Probe Probe
 	// Containers reaches the container engines.
 	Containers Containers
+	// Logins and Terminals are how people reach accounts' files and
+	// shells: the SSH logins that share an account's IDs, and the shells of
+	// the panel's web terminal.
+	Logins    Logins
+	Terminals Terminals
 }
 
 // Check reports areas the backend doesn't provide. The agent refuses to start

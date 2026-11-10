@@ -105,6 +105,7 @@ func NewServerWith(opts ServerOptions) *Server {
 	s.registerExecStream()
 	s.registerLogStream()
 	s.registerConsole()
+	s.registerTerminal()
 	s.registerEvents()
 	return s
 }

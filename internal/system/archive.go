@@ -65,8 +65,11 @@ type PackSpec struct {
 	// that starts with a slash, such as "/.cache", only against the path
 	// relative to Source, so it leaves out what is at Source's top alone.
 	Exclude []string
-	Perm    fs.FileMode
-	Owner   Owner
+	// Only names the entries directly in Source the archive holds, such as
+	// the files someone picked; everything in Source when empty.
+	Only  []string
+	Perm  fs.FileMode
+	Owner Owner
 	// MaxBytes bounds the contents packed; zero means DefaultArchiveMaxBytes.
 	MaxBytes int64
 	// First names entries at the top of Source that are packed before the
@@ -96,9 +99,9 @@ type UnpackSpec struct {
 
 // ArchiveStats counts what was packed or unpacked.
 type ArchiveStats struct {
-	Files   int   `json:"files"`
-	Dirs    int   `json:"dirs"`
-	Links   int   `json:"links"`
+	Files   int   `json:"files" doc:"Regular files"`
+	Dirs    int   `json:"dirs" doc:"Directories"`
+	Links   int   `json:"links" doc:"Symbolic links"`
 	Skipped int   `json:"skipped,omitempty" doc:"Entries left out: devices, sockets and pipes"`
 	Bytes   int64 `json:"bytes" doc:"Bytes of file contents"`
 }
@@ -204,7 +207,8 @@ func writeArchive(ctx context.Context, t Tree, spec PackSpec, src, dest string, 
 			base := path.Base(c.Path)
 			name := path.Join(dir, base)
 			childRel := path.Join(rel, base)
-			if name == dest || strings.HasPrefix(base, TreeTempPrefix) || excluded(spec.Exclude, childRel, base) {
+			if name == dest || strings.HasPrefix(base, TreeTempPrefix) || excluded(spec.Exclude, childRel, base) ||
+				(dir == src && len(spec.Only) > 0 && !slices.Contains(spec.Only, base)) {
 				continue
 			}
 			entries = append(entries, packEntry{name: name, rel: childRel, info: c})

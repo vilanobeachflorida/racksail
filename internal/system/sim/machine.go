@@ -94,6 +94,8 @@ type Machine struct {
 	// offerOrigins are the archives offered upgrades come from when it
 	// isn't the main one, such as Debian's security archive.
 	offerOrigins map[string]string
+	// logins is what the server keeps of logins besides their users.
+	logins *loginState
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store
@@ -194,6 +196,8 @@ func (m *Machine) Backend() *system.Backend {
 		Probe:     simProbe{m},
 		// Containers simulates Docker Engine and Podman.
 		Containers: simContainers{m},
+		Logins:     simLogins{m},
+		Terminals:  simTerminals{m},
 	}
 }
 
@@ -371,6 +375,8 @@ func (m *Machine) seed(opts Options) {
 		"net.ipv6.conf.all.forwarding":    "0",
 		"vm.swappiness":                   "60",
 		"fs.inotify.max_user_watches":     "65536",
+		// Debian's kernel has Yama, and leaves its ptrace scope at 0.
+		"kernel.yama.ptrace_scope": "0",
 	}
 }
 

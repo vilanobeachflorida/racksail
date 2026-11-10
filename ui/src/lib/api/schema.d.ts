@@ -6100,6 +6100,766 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/accounts/{account}/compress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compress an account's files
+         * @description Makes a zip or tar archive of entries of a folder, as the account's user, without following symbolic links.
+         */
+        post: operations["compressFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a file of an account for editing
+         * @description Reads a text file of up to 2 MiB for the editor, with the SHA-256 that saving it says it started from, from the account's files or a snapshot of them. A binary or larger file says so instead of what it holds.
+         */
+        get: operations["readFilesContent"];
+        /**
+         * Save a file of an account
+         * @description Saves a text file whole, as the account's user, as the editor does. With expect, a file that changed since it was opened is left as it is, so nobody's changes are lost unseen.
+         */
+        put: operations["saveFilesContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy an account's files into a folder
+         * @description Copies files and folders into a folder of the account's files, as the account's user; a name taken there gets a number, such as index (2).php.
+         */
+        post: operations["copyFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare a file with a snapshot
+         * @description Compares a text file of an account, line by line, with how a snapshot has it: the latest snapshot that holds it, or the one asked for.
+         */
+        get: operations["diffFilesVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a file of an account
+         * @description Answers with what a file of an account holds, or a snapshot of it, to save or, with inline, for the browser to show as a preview: images, PDF documents, audio, video and plain text. Other kinds are always saved.
+         */
+        get: operations["downloadFilesFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a folder of an account's files
+         * @description Lists what a folder of an account's files holds, folders first, as the account's own user sees it. Symbolic links are shown, never followed.
+         */
+        get: operations["listFilesEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe a file of an account
+         * @description Describes one file or folder of an account's files: its size, permissions, owner and when it changed.
+         */
+        get: operations["getFilesEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract an archive of an account
+         * @description Unpacks a zip or tar archive into a folder, as the account's user. Nothing in it can land outside the folder.
+         */
+        post: operations["extractFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a folder in an account's files
+         * @description Makes a folder, and the folders above it that aren't there, as the account's user.
+         */
+        post: operations["createFilesFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move an account's files into a folder
+         * @description Moves files and folders into another folder of the account's files, keeping their names.
+         */
+        post: operations["moveFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the permissions of an account's files
+         * @description Sets the permission bits of files and folders the account's user owns, and with recursive of what is inside folders. Set-ID bits are never set.
+         */
+        post: operations["changeFilesPermissions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename a file of an account
+         * @description Gives a file or folder another name in the same folder.
+         */
+        post: operations["renameFilesEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search an account's files
+         * @description Finds files and folders below a folder whose names match, or text files that hold some text, ignoring case, as the account's user may read them.
+         */
+        get: operations["searchFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/ssh-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the SSH keys that sign in to an account
+         * @description Lists every SSH key that signs in to an account: those of the people its shell access lists, from their own profiles, the shell's further keys, and its SFTP users' keys, with what each signs in as and whether it does now.
+         */
+        get: operations["listFilesSSHKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an account's trash
+         * @description Lists what was deleted from an account's files and is kept in its trash, the latest first.
+         */
+        get: operations["listFilesTrash"];
+        put?: never;
+        /**
+         * Delete an account's files
+         * @description Moves files and folders into the account's trash, where they stay, for restoring, until the trash is emptied or the days the module keeps them pass.
+         */
+        post: operations["trashFiles"];
+        /**
+         * Empty an account's trash
+         * @description Deletes everything in an account's trash for good; it can't be brought back but from a backup.
+         */
+        delete: operations["emptyFilesTrash"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/trash/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an item of the trash for good
+         * @description Deletes one item of an account's trash for good; it can't be brought back but from a backup.
+         */
+        delete: operations["deleteFilesTrashItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/trash/{item}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an account's file from the trash
+         * @description Moves an item of the trash back to where it was, or elsewhere; what is there now is never replaced.
+         */
+        post: operations["restoreFilesTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start uploading a file to an account
+         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An upload left unfinished is removed after a day.
+         */
+        post: operations["startFilesUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads/{upload}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an upload
+         * @description Shows which pieces of an upload the server has, so an upload that was cut off carries on with the rest.
+         */
+        get: operations["getFilesUpload"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel an upload
+         * @description Removes the pieces of an upload that won't be finished.
+         */
+        delete: operations["cancelFilesUpload"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads/{upload}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish an upload
+         * @description Puts the pieces of an upload together into the account's files as the account's user, once every piece is there, and removes them.
+         */
+        post: operations["finishFilesUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads/{upload}/pieces/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send a piece of an upload
+         * @description Sends one piece of an upload: 8 MiB, or what is left for the last. Sending a piece again replaces it.
+         */
+        put: operations["putFilesUploadPiece"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the snapshots of an account's file
+         * @description Lists the snapshots that hold a file, the latest first: those taken before risky changes and by backups, to compare the file with.
+         */
+        get: operations["listFilesVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sftp users
+         * @description Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users. Lists the sftp users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listFilesSftpUsers"];
+        put?: never;
+        /**
+         * Create an SFTP user
+         * @description Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createFilesSftpUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an SFTP user
+         * @description Returns one SFTP user: its settings (spec), and what Racksail last saw of it (status). Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users.
+         */
+        get: operations["getFilesSftpUser"];
+        /**
+         * Change an SFTP user
+         * @description Replaces the SFTP user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateFilesSftpUser"];
+        post?: never;
+        /**
+         * Delete an SFTP user
+         * @description Deletes the SFTP user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteFilesSftpUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users/{id}/actions/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the user's open sessions
+         * @description Ends every SFTP session the user has open now, as after changing its password or removing a key. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["disconnectFilesSftpUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an SFTP user's history
+         * @description Returns every recorded version of the SFTP user's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getFilesSftpUserHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List shells
+         * @description A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH. Lists the shells you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listFilesShells"];
+        put?: never;
+        /**
+         * Create a shell access
+         * @description A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createFilesShell"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a shell access
+         * @description Returns one shell access: its settings (spec), and what Racksail last saw of it (status). A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH.
+         */
+        get: operations["getFilesShell"];
+        /**
+         * Change a shell access
+         * @description Replaces the shell access's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateFilesShell"];
+        post?: never;
+        /**
+         * Delete a shell access
+         * @description Deletes the shell access and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteFilesShell"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells/{id}/actions/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the open SSH sessions
+         * @description Ends every SSH session open to the account's shell now, as after removing someone's key. Terminals open in the panel stay. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["disconnectFilesShell"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a shell access's history
+         * @description Returns every recorded version of the shell access's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getFilesShellHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminal-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the terminals opened
+         * @description Lists the terminals people opened in the panel, the latest first: who, from where, when, for how long and why they closed. The server's admins see every one; others see those of the accounts they name.
+         */
+        get: operations["listFilesTerminalSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminal-sessions/{session}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what a root terminal showed
+         * @description Answers with what a terminal at the server's sign-in prompt showed, up to 4 MiB, to replay in a terminal. Only the server's admins read it.
+         */
+        get: operations["getFilesTerminalTranscript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a shell in an account's sandbox
+         * @description Asks for a terminal with a shell of an account with shell access, as its user and in its sandbox, and answers with a ticket that opens it with connectFilesTerminal, once and within a minute, for the same session. Opening it is recorded in the audit log and the terminal log; it closes after the idle time the module's settings give.
+         */
+        post: operations["openFilesTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals/root": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the server's sign-in prompt
+         * @description Asks for a terminal at the server's own sign-in prompt, where an admin signs in with a user of the server, root or one who may use sudo, and answers with a ticket that opens it with connectFilesRootTerminal, once and within a minute, for the same session. It takes confirming it's you, and the module's settings can turn it off. What the terminal shows is kept in the terminal log, without what is typed, so no password is.
+         */
+        post: operations["openFilesRootTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals/root/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connect to the server's sign-in prompt
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         */
+        get: operations["connectFilesRootTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connect to a shell in an account's sandbox
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         */
+        get: operations["connectFilesTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -14930,6 +15690,33 @@ export interface components {
             /** @description Where they can go */
             types: components["schemas"]["AlertChannelTypeView"][] | null;
         };
+        ArchiveStats: {
+            /**
+             * Format: int64
+             * @description Bytes of file contents
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Directories
+             */
+            dirs: number;
+            /**
+             * Format: int64
+             * @description Regular files
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Symbolic links
+             */
+            links: number;
+            /**
+             * Format: int64
+             * @description Entries left out: devices, sockets and pipes
+             */
+            skipped?: number;
+        };
         AuditListBody: {
             /** @description The cursor of the next page; empty on the last one */
             next?: string;
@@ -23693,6 +24480,344 @@ export interface components {
             /** @description The value its expression gave */
             value?: unknown;
         };
+        FilesAccountKeys: {
+            /** @description The keys, by who they belong to */
+            keys: components["schemas"]["FilesKeyInfo"][] | null;
+        };
+        FilesArchiveResult: {
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+            /** @description The archive made, or the folder unpacked into */
+            entry: components["schemas"]["FilesEntry"];
+            /** @description What was packed or unpacked */
+            stats: components["schemas"]["ArchiveStats"];
+        };
+        FilesChmodInputBody: {
+            /**
+             * Format: int32
+             * @description The permission bits of folders inside, when recursive
+             */
+            dirMode?: number;
+            /**
+             * Format: int32
+             * @description The permission bits of files inside, when recursive
+             */
+            fileMode?: number;
+            /**
+             * Format: int32
+             * @description The permission bits, such as 420 for 0644
+             */
+            mode: number;
+            /** @description What to change */
+            paths: string[] | null;
+            /** @description Change what is inside folders too */
+            recursive?: boolean;
+        };
+        FilesChmodResult: {
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /**
+             * Format: int64
+             * @description How many files and folders changed
+             */
+            count: number;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+            /**
+             * Format: int64
+             * @description How many files and folders inside were left as they were, since the account's user doesn't own them
+             */
+            skipped?: number;
+        };
+        FilesCompressInputBody: {
+            /** @description The archive to make, within the account's files */
+            dest: string;
+            /** @description The folder the entries are in */
+            dir?: string;
+            /**
+             * @description The archive's format; zip when left out
+             * @enum {string}
+             */
+            format?: "zip" | "tar.gz" | "tar.zst" | "tar";
+            /** @description The entries of the folder to compress; all of them when left out */
+            names?: string[] | null;
+        };
+        FilesCopyInputBody: {
+            /** @description What to copy, within the account's files */
+            paths: string[] | null;
+            /** @description The folder the copies go into; a name that is taken there gets a number */
+            to: string;
+        };
+        FilesDiff: {
+            /**
+             * Format: int64
+             * @description How many lines the file has that the snapshot doesn't
+             */
+            added: number;
+            /** @description Whether either holds something other than text, which isn't compared line by line */
+            binary?: boolean;
+            /** @description Whether the file isn't there any more, so all of it is the snapshot's */
+            gone?: boolean;
+            /** @description The stretches that changed */
+            hunks: components["schemas"]["FilesDiffHunk"][] | null;
+            /** @description Whether they are too large, or differ too much, to compare line by line */
+            large?: boolean;
+            /** @description The file */
+            path: string;
+            /**
+             * Format: int64
+             * @description How many lines the snapshot has that the file doesn't
+             */
+            removed: number;
+            /** @description Whether the file is as the snapshot has it */
+            same?: boolean;
+            /**
+             * Format: date-time
+             * @description When the snapshot was taken
+             */
+            taken: string;
+            /** @description The snapshot it is compared with */
+            version: string;
+        };
+        FilesDiffHunk: {
+            /** @description The lines of the stretch */
+            lines: components["schemas"]["FilesDiffLine"][] | null;
+            /**
+             * Format: int64
+             * @description How many lines of the file now the stretch shows
+             */
+            newLines: number;
+            /**
+             * Format: int64
+             * @description The first line of the stretch in the file now, from 1
+             */
+            newStart: number;
+            /**
+             * Format: int64
+             * @description How many lines of the snapshot the stretch shows
+             */
+            oldLines: number;
+            /**
+             * Format: int64
+             * @description The first line of the stretch in the snapshot, from 1
+             */
+            oldStart: number;
+        };
+        FilesDiffLine: {
+            /**
+             * @description same for a line both have, removed for one only the snapshot has, added for one only the file has now
+             * @enum {string}
+             */
+            kind: "same" | "removed" | "added";
+            /** @description The line, without its line break */
+            text: string;
+        };
+        FilesEntry: {
+            /** @description The group that owns it */
+            group?: string;
+            /** @description Where a symbolic link points; it isn't followed */
+            link?: string;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            modTime: string;
+            /**
+             * Format: int32
+             * @description Its permission bits, such as 420 for 0644
+             */
+            mode: number;
+            /**
+             * @description The entry's name
+             * @example index.php
+             */
+            name: string;
+            /** @description The user who owns it */
+            owner?: string;
+            /**
+             * @description Its path within the account's files
+             * @example sites/example.com/index.php
+             */
+            path: string;
+            /** @description Whether the account's user may read it */
+            readable: boolean;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+            /**
+             * @description file, folder, link for a symbolic link, or other for devices, sockets and pipes
+             * @enum {string}
+             */
+            type: "file" | "folder" | "link" | "other";
+            /** @description Whether the account's user may change it */
+            writable: boolean;
+        };
+        FilesExtractInputBody: {
+            /** @description The archive to extract: zip, tar, tar.gz or tar.zst */
+            archive: string;
+            /** @description The folder it goes into, made when it isn't there */
+            dest: string;
+            /** @description Extract into a folder that isn't empty, replacing files with the same names */
+            merge?: boolean;
+        };
+        FilesFileText: {
+            /** @description Whether it holds something other than text */
+            binary?: boolean;
+            /** @description What it holds, as text; empty for a binary file or one too large to edit */
+            content: string;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            modTime: string;
+            /** @description The file, within the account's files */
+            path: string;
+            /** @description The SHA-256 of what it holds, which saving it says it started from */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+            /** @description Whether it is larger than the 2 MiB the editor opens */
+            tooLarge?: boolean;
+            /** @description The snapshot it was read from */
+            version?: string;
+            /** @description Whether the account's user may change it */
+            writable: boolean;
+        };
+        FilesFolderInputBody: {
+            /** @description The new folder, within the account's files */
+            path: string;
+        };
+        FilesKeyInfo: {
+            /** @description Whether the key signs in now */
+            active: boolean;
+            /** @description The SHA256 fingerprint ssh-keygen -l shows */
+            fingerprint: string;
+            /** @description The name the key signs in as */
+            login: string;
+            /** @description What the key is for */
+            name: string;
+            /** @description The person, SFTP user or shell access the key belongs to */
+            owner: string;
+            /** @description Who the key belongs to, as people know them */
+            ownerName: string;
+            /**
+             * @description Where the key comes from: a person's own profile, the shell's further keys, or an SFTP user
+             * @enum {string}
+             */
+            source: "person" | "shell" | "sftp";
+            /** @description The key's algorithm, such as ssh-ed25519 */
+            type: string;
+        };
+        FilesListing: {
+            /** @description What is in it, folders first, then by name */
+            entries: components["schemas"]["FilesEntry"][] | null;
+            /** @description The folder itself */
+            folder: components["schemas"]["FilesEntry"];
+            /** @description The folder, within the account's files */
+            path: string;
+            /** @description Whether the folder has more entries than a listing shows */
+            truncated?: boolean;
+        };
+        FilesMatch: {
+            /** @description The group that owns it */
+            group?: string;
+            /** @description The first lines that hold the text */
+            lines?: components["schemas"]["FilesMatchLine"][] | null;
+            /** @description Where a symbolic link points; it isn't followed */
+            link?: string;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            modTime: string;
+            /**
+             * Format: int32
+             * @description Its permission bits, such as 420 for 0644
+             */
+            mode: number;
+            /**
+             * @description The entry's name
+             * @example index.php
+             */
+            name: string;
+            /** @description The user who owns it */
+            owner?: string;
+            /**
+             * @description Its path within the account's files
+             * @example sites/example.com/index.php
+             */
+            path: string;
+            /** @description Whether the account's user may read it */
+            readable: boolean;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+            /**
+             * @description file, folder, link for a symbolic link, or other for devices, sockets and pipes
+             * @enum {string}
+             */
+            type: "file" | "folder" | "link" | "other";
+            /** @description Whether the account's user may change it */
+            writable: boolean;
+        };
+        FilesMatchLine: {
+            /**
+             * Format: int64
+             * @description The line's number, from 1
+             */
+            line: number;
+            /** @description The line, cut to 240 characters */
+            text: string;
+        };
+        FilesMoveInputBody: {
+            /** @description What to move, within the account's files */
+            paths: string[] | null;
+            /** @description Replace files with the same names there */
+            replace?: boolean;
+            /** @description The folder they go into */
+            to: string;
+        };
+        FilesMoved: {
+            /** @description Where everything is now */
+            entries: components["schemas"]["FilesEntry"][] | null;
+        };
+        FilesOpenRootInputBody: {
+            /**
+             * Format: int64
+             * @description The terminal's width in columns; 80 when left out
+             */
+            cols?: number;
+            /**
+             * Format: int64
+             * @description The terminal's height in rows; 24 when left out
+             */
+            rows?: number;
+        };
+        FilesOpenShellInputBody: {
+            /** @description The account whose shell opens */
+            account: string;
+            /**
+             * Format: int64
+             * @description The terminal's width in columns; 80 when left out
+             */
+            cols?: number;
+            /** @description Where the shell starts, within the account's files; its folder when left out */
+            dir?: string;
+            /**
+             * Format: int64
+             * @description The terminal's height in rows; 24 when left out
+             */
+            rows?: number;
+        };
         FilesOutputBody: {
             /** @description The directory listed; empty for the restore point's own directories */
             dir?: string;
@@ -23700,6 +24825,530 @@ export interface components {
             entries: components["schemas"]["BackupsFileEntry"][] | null;
             /** @description Whether there were more than the limit */
             truncated?: boolean;
+        };
+        FilesRenameInputBody: {
+            /** @description Its new name, in the same folder */
+            name: string;
+            /** @description What to rename */
+            path: string;
+        };
+        FilesRestoreInputBody: {
+            /** @description Where it goes back to; where it was when left out */
+            to?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        FilesSFTPUserSpec: {
+            /**
+             * @description Who or what the user is for
+             * @example The designer's uploads
+             */
+            description?: string;
+            /**
+             * @description The folder the user is kept to, within the account's files, such as sites/example.com; the account's whole folder when empty. It is made when it isn't there.
+             * @example sites/example.com
+             */
+            directory?: string;
+            /** @description Keep the user from signing in without removing it */
+            disabled?: boolean;
+            /**
+             * @description The user's own name: people sign in as the account's short name, a dash and this, such as acme-designer. Lowercase letters, digits, dashes and underscores; it can't be changed.
+             * @example designer
+             */
+            name: string;
+            /** @description A reference to the user's password, set through the change's secrets; a user without one signs in with SSH keys alone */
+            password?: string;
+            /** @description Let the user read and download files but not change them */
+            readOnly?: boolean;
+            /** @description SSH public keys the user signs in with; the account's plan must include SSH keys */
+            sshKeys?: components["schemas"]["FilesSSHKey"][] | null;
+        };
+        FilesSFTPUserStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The folder on the server the user is kept to */
+            folder?: string;
+            /**
+             * @description The name the user signs in with
+             * @example acme-designer
+             */
+            login?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description What the user sees its folder as when it signs in */
+            shown?: string;
+            /**
+             * @description How the user signs in: with its password, its keys, either, or not at all while it is turned off, its account is suspended or it has neither
+             * @enum {string}
+             */
+            signIn?: "password" | "keys" | "both" | "none";
+        };
+        FilesSSHKey: {
+            /**
+             * @description What the key is for, such as the laptop it's on
+             * @example laptop
+             */
+            name: string;
+            /**
+             * @description The public key, as one line of authorized_keys without options
+             * @example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 ada@laptop
+             */
+            publicKey: string;
+        };
+        FilesSaveInputBody: {
+            /** @description What it holds now */
+            content: string;
+            /** @description Make a new file, refusing one that is there */
+            create?: boolean;
+            /** @description The SHA-256 of what the file held when it was opened; when it holds something else now, nothing is saved */
+            expect?: string;
+            /** @description The file, within the account's files */
+            path: string;
+        };
+        FilesSearchResult: {
+            /** @description What was found, in the order the folders were walked */
+            matches: components["schemas"]["FilesMatch"][] | null;
+            /**
+             * Format: int64
+             * @description How many files and folders it looked at
+             */
+            scanned: number;
+            /** @description Whether the search stopped before it looked at everything: it found as many as it returns, or looked at as much as one search does */
+            truncated?: boolean;
+        };
+        FilesSessionList: {
+            /** @description Pass as before to list older sessions; empty when there are none */
+            before?: string;
+            /** @description Terminals opened, the latest first */
+            sessions: components["schemas"]["FilesTerminalSession"][] | null;
+        };
+        /** @description SFTP user: Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users. */
+        FilesSftpUser: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the SFTP user should be: its settings */
+            spec: components["schemas"]["FilesSFTPUserSpec"];
+            /** @description What Racksail last saw of the SFTP user, as its reconciler reports */
+            status?: components["schemas"]["FilesSFTPUserStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new sftp user. */
+        FilesSftpUserCreateRequest: {
+            /** @description An ID chosen up front, starting with sftpu_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new SFTP user's settings */
+            spec: components["schemas"]["FilesSFTPUserSpec"];
+        };
+        /** @description One page of sftp users. */
+        FilesSftpUserList: {
+            /** @description The sftp users on this page */
+            items: components["schemas"]["FilesSftpUser"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a sftp user. */
+        FilesSftpUserUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The SFTP user's new settings, which replace the old ones whole */
+            spec: components["schemas"]["FilesSFTPUserSpec"];
+        };
+        /** @description Shell access: A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH. */
+        FilesShell: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the shell access should be: its settings */
+            spec: components["schemas"]["FilesShellSpec"];
+            /** @description What Racksail last saw of the shell access, as its reconciler reports */
+            status?: components["schemas"]["FilesShellStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new shell access. */
+        FilesShellCreateRequest: {
+            /** @description An ID chosen up front, starting with shell_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new shell access's settings */
+            spec: components["schemas"]["FilesShellSpec"];
+        };
+        /** @description One page of shells. */
+        FilesShellList: {
+            /** @description The shells on this page */
+            items: components["schemas"]["FilesShell"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        FilesShellSpec: {
+            /** @description Further SSH keys that sign in over SSH, such as a deploy key */
+            keys?: components["schemas"]["FilesSSHKey"][] | null;
+            /** @description People of the panel who sign in over SSH with the SSH keys of their own profile; each must be allowed to, by files.shell.sign_in on the account */
+            people?: string[] | null;
+            /** @description Let the people and keys below sign in over SSH to the same shell, as the account's short name followed by -shell; the account's plan must include SSH keys */
+            ssh?: boolean;
+        };
+        FilesShellStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many SSH keys sign in
+             */
+            keys?: number;
+            /** @description People listed whose keys don't sign in: they aren't allowed to any more, are turned off or are gone */
+            leftOut?: string[] | null;
+            /**
+             * @description The name people sign in with over SSH
+             * @example acme-shell
+             */
+            login?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a shell access. */
+        FilesShellUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The shell access's new settings, which replace the old ones whole */
+            spec: components["schemas"]["FilesShellSpec"];
+        };
+        FilesStartUploadInputBody: {
+            /** @description Where the file goes, within the account's files */
+            path: string;
+            /** @description Replace a file that is there */
+            replace?: boolean;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            size: number;
+        };
+        FilesTerminalSession: {
+            /** @description The account whose shell it was */
+            account?: string;
+            /** @description Who opened it, as the audit log names them */
+            actor: string;
+            /** @description The username of whoever opened it */
+            actorName?: string;
+            /**
+             * Format: date-time
+             * @description When it closed; empty while it is open
+             */
+            ended?: string;
+            /** @description The address they opened it from */
+            from?: string;
+            /** @description The session */
+            id: string;
+            /**
+             * Format: int64
+             * @description How many bytes were typed
+             */
+            in: number;
+            /**
+             * @description root for the server's sign-in prompt, account for a shell in an account's sandbox
+             * @enum {string}
+             */
+            kind: "root" | "account";
+            /** @description Whether what it showed was kept, as it is for root terminals */
+            logged?: boolean;
+            /**
+             * Format: int64
+             * @description How many bytes it showed
+             */
+            out: number;
+            /**
+             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error
+             * @enum {string}
+             */
+            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "";
+            /** @description The account's short name */
+            slug?: string;
+            /**
+             * Format: date-time
+             * @description When it opened
+             */
+            started: string;
+            /** @description Whether it showed more than the 4 MiB kept of it */
+            truncated?: boolean;
+        };
+        FilesTerminalTicket: {
+            /**
+             * Format: date-time
+             * @description When the ticket stops working if it isn't used
+             */
+            expires: string;
+            /**
+             * @description root for the server's sign-in prompt, account for a shell in an account's sandbox
+             * @enum {string}
+             */
+            kind: "root" | "account";
+            /** @description The terminal's ticket: it works once, for the session that asked for it, within a minute */
+            ticket: string;
+            /** @description The WebSocket to open with the ticket */
+            url: string;
+        };
+        FilesTranscript: {
+            /** @description What it showed, base64-encoded, with the terminal's own codes, to replay in a terminal */
+            data: string;
+            /** @description The terminal */
+            session: components["schemas"]["FilesTerminalSession"];
+        };
+        FilesTrashEmptied: {
+            /**
+             * Format: int64
+             * @description How many bytes they took, counting files directly in them
+             */
+            bytes: number;
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+            /**
+             * Format: int64
+             * @description How many items were deleted for good
+             */
+            items: number;
+            /**
+             * Format: int64
+             * @description How many items were left in the trash, since they hold what the account's user may not delete
+             */
+            kept?: number;
+        };
+        FilesTrashInputBody: {
+            /** @description What to delete, within the account's files */
+            paths: string[] | null;
+        };
+        FilesTrashItem: {
+            /**
+             * Format: date-time
+             * @description When it was deleted
+             */
+            deletedAt: string;
+            /** @description Who deleted it */
+            deletedBy?: string;
+            /** @description The item, as restoring and deleting it for good name it */
+            id: string;
+            /** @description Where it was within the account's files */
+            path: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes; a folder's own entry only
+             */
+            size: number;
+            /**
+             * @description What it is
+             * @enum {string}
+             */
+            type: "file" | "folder" | "link" | "other";
+        };
+        FilesTrashListing: {
+            /**
+             * Format: int64
+             * @description How many bytes the files directly in the trash's items take
+             */
+            bytes: number;
+            /** @description What the trash holds, the latest first */
+            items: components["schemas"]["FilesTrashItem"][] | null;
+        };
+        FilesTrashed: {
+            /** @description What the trash holds now of what was deleted */
+            items: components["schemas"]["FilesTrashItem"][] | null;
+        };
+        FilesUpload: {
+            /**
+             * Format: int64
+             * @description How many of the file's bytes the server has
+             */
+            bytes: number;
+            /** @description Whether every piece is there */
+            complete: boolean;
+            /**
+             * Format: date-time
+             * @description When the upload started
+             */
+            createdAt: string;
+            /** @description The upload */
+            id: string;
+            /** @description Where the file goes, within the account's files */
+            path: string;
+            /**
+             * Format: int64
+             * @description The size of every piece but the last, in bytes
+             */
+            pieceBytes: number;
+            /**
+             * Format: int64
+             * @description How many pieces the file is sent in
+             */
+            pieces: number;
+            /** @description The pieces the server has, by number from 0 */
+            received: number[] | null;
+            /** @description Whether it replaces a file that is there */
+            replace?: boolean;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            size: number;
+        };
+        FilesVersion: {
+            /** @description The snapshot, as reading the file from it names it */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When the file had last changed when the snapshot was taken
+             */
+            modTime: string;
+            /**
+             * Format: int64
+             * @description The file's size in the snapshot
+             */
+            size: number;
+            /**
+             * Format: date-time
+             * @description When the snapshot was taken
+             */
+            taken: string;
+        };
+        FilesVersionList: {
+            /** @description The snapshots that hold the file, the latest first */
+            versions: components["schemas"]["FilesVersion"][] | null;
         };
         FirewallOpening: {
             /**
@@ -59415,6 +61064,1849 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+        };
+    };
+    compressFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesCompressInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesArchiveResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readFilesContent: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description A snapshot to read the file from, as listFilesVersions lists them */
+                version?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesFileText"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveFilesContent: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesSaveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    copyFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesCopyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesMoved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    diffFilesVersion: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description A snapshot to read the file from, as listFilesVersions lists them */
+                version?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesDiff"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadFilesFile: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description A snapshot to download the file from */
+                version?: string;
+                /** @description Show the file in the browser, for previews, rather than save it; only for kinds of file the browser shows safely */
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the file holds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesEntries: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesListing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesEntry: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    extractFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesExtractInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesArchiveResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFilesFolder: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesFolderInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    moveFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesMoveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesMoved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeFilesPermissions: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesChmodInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesChmodResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renameFilesEntry: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesRenameInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchFiles: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description Part of the names to find, or a pattern with * and ? */
+                name?: string;
+                /** @description Text the files must hold */
+                text?: string;
+                /** @description How many results to return; 200 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSearchResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesSSHKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesAccountKeys"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashListing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    trashFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesTrashInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashed"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    emptyFilesTrash: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashEmptied"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteFilesTrashItem: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The item of the trash */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashEmptied"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreFilesTrash: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The item of the trash */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesRestoreInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startFilesUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesStartUploadInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelFilesUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishFilesUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putFilesUploadPiece: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+                /** @description The piece's number, from 0 */
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesVersions: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesVersionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesSftpUsers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sftp users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSftpUserList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesSftpUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The SFTP user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSftpUser"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesSftpUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the SFTP user since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the SFTP user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    disconnectFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesSftpUserHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesShells: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of shells */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesShellList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesShellCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shell access */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesShell"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesShellUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteFilesShell: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the shell access since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the shell access from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    disconnectFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesShellHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesTerminalSessions: {
+        parameters: {
+            query?: {
+                /** @description Only the shells of this account */
+                account?: string;
+                /** @description Only the server's sign-in prompts, or only accounts' shells */
+                kind?: "root" | "account" | "";
+                /** @description Only sessions that started before this time, as before in the last page said */
+                before?: string;
+                /** @description How many sessions to list; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSessionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesTerminalTranscript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The terminal's session */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTranscript"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openFilesTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesOpenShellInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTerminalTicket"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openFilesRootTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesOpenRootInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTerminalTicket"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connectFilesRootTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The terminal's ticket */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The terminal, on the WebSocket */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectFilesTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The terminal's ticket */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The terminal, on the WebSocket */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
