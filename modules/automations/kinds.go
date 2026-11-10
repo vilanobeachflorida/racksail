@@ -351,9 +351,6 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 	return validateSpec(obj.Scope, obj.Spec)
 })
 
-// The permission to approve runs, which the kind's approve action is.
-var permApprove = auth.KindPermission(Workflow.Name(), "approve")
-
 var (
 	stepIDPattern    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
 	triggerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)

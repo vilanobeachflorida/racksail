@@ -182,7 +182,7 @@ func (r *workflowReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 		if err := r.m.cancel(ctx, svc, wf, in.Run, actor); err != nil {
 			return nil, err
 		}
-		return RunOutput{Run: in.Run}, nil
+		return RunOutput(in), nil
 	}
 	return nil, nil
 }
