@@ -1465,6 +1465,14 @@
             "description": "The download an archive transfer takes data out of; the uploaded archive when left out",
             "type": "string"
           },
+          "as": {
+            "description": "The user on the source an rsync copy reads as, such as the account whose files they are; the user signed in as when left out",
+            "examples": [
+              "acme"
+            ],
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,31}$",
+            "type": "string"
+          },
           "command": {
             "description": "What a dump runs on the source, as an argument vector",
             "items": {

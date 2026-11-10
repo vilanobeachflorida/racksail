@@ -39,6 +39,10 @@ export interface SiteDraft {
   version: string;
   databases: string[];
   exclude: string;
+  /** The user its files are read as on the source; empty for whoever owns its directory. */
+  user: string;
+  /** Who owns its directory, as the scan found. */
+  owner?: string;
 }
 
 interface MailboxDraft {
@@ -67,6 +71,8 @@ export function siteDrafts(mig: Migration): SiteDraft[] {
     version: s?.runtimeVersion ?? "",
     databases: list(s?.databases),
     exclude: list(s?.exclude).join("\n"),
+    user: s?.user ?? "",
+    ...(found?.owner ? { owner: found.owner } : {}),
   });
   const out = list(mig.status?.discovery?.directories).map((d) =>
     draft(
@@ -84,6 +90,8 @@ export function siteDrafts(mig: Migration): SiteDraft[] {
         version: "",
         databases: [],
         exclude: "",
+        user: "",
+        ...(d.owner ? { owner: d.owner } : {}),
       },
     ),
   );
@@ -119,6 +127,7 @@ export function siteMappings(
         ...(s.version.trim() ? { runtimeVersion: s.version.trim() } : {}),
         ...(dbs.length > 0 ? { databases: dbs } : {}),
         ...(exclude.length > 0 ? { exclude } : {}),
+        ...(s.user.trim() ? { user: s.user.trim() } : {}),
       };
     });
 }
@@ -188,6 +197,7 @@ export function MappingPanel({ mig, kind, change, editable }: PanelProps) {
         version: "",
         databases: [],
         exclude: "",
+        user: "",
       },
     ]);
     setNewPath("");
@@ -381,6 +391,29 @@ export function MappingPanel({ mig, kind, change, editable }: PanelProps) {
                       className="font-mono"
                       spellCheck={false}
                       onChange={(e) => setSite(i, { exclude: e.target.value })}
+                    />
+                  </Field>
+                  <Field
+                    label={intl.formatMessage(m("migration.mapping.user"))}
+                    description={intl.formatMessage(
+                      m(
+                        s.owner
+                          ? "migration.mapping.userOwnerDescription"
+                          : "migration.mapping.userDescription",
+                      ),
+                      { owner: s.owner },
+                    )}
+                  >
+                    <Input
+                      value={s.user}
+                      disabled={!editable}
+                      placeholder={s.owner ?? ""}
+                      className="max-w-48 font-mono"
+                      spellCheck={false}
+                      autoComplete="off"
+                      maxLength={32}
+                      pattern="[A-Za-z_][A-Za-z0-9_.\-]*"
+                      onChange={(e) => setSite(i, { user: e.target.value })}
                     />
                   </Field>
                   {databaseNames.length > 0 ? (

@@ -494,6 +494,9 @@ func validateMapping(m *source.Mapping) []i18n.FieldError {
 				fields = append(fields, field(p+".aliases", a+" isn't a domain name"))
 			}
 		}
+		if s.User != "" && !source.ValidUser(s.User) {
+			fields = append(fields, field(p+".user", "use the name of a user on the old server"))
+		}
 	}
 	names := map[string]bool{}
 	for i, d := range m.Databases {

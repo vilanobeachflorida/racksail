@@ -117,11 +117,29 @@ const mapped: Migration = {
     inventory: { source: { product: "ssh" }, accounts: [] },
     discovery: {
       directories: [
-        { path: "/var/www/blog", domain: "blog.example.org", runtime: "static", sizeBytes: 4096 },
+        {
+          path: "/var/www/blog",
+          domain: "blog.example.org",
+          runtime: "static",
+          sizeBytes: 4096,
+          owner: "www-data",
+        },
       ],
       databases: [{ engine: "mariadb", name: "shop", sizeBytes: 8192 }],
     },
     mailPasswords: ["jo@example.com"],
+    transfers: [
+      {
+        item: "site:blog.example.org",
+        data: "files",
+        method: "rsync",
+        sizeBytes: 4096,
+        copied: 10,
+        readAs: "www-data",
+        unreadable: 2,
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
+    ],
   },
 } as unknown as Migration;
 
@@ -434,6 +452,15 @@ describe("the migrations", () => {
       "www.shop.example.com",
     );
     await user.type(within(shop).getByRole("textbox", { name: /Leave out/ }), "cache/");
+    // A directory the scan found is read as its owner unless people choose
+    // another user; one added by hand names its own.
+    const blog = screen.getByRole("group", { name: "/var/www/blog" });
+    await user.click(within(blog).getByRole("checkbox", { name: "/var/www/blog" }));
+    expect(within(blog).getByRole("textbox", { name: /Read as/ })).toHaveAttribute(
+      "placeholder",
+      "www-data",
+    );
+    await user.type(within(shop).getByRole("textbox", { name: /Read as/ }), "acme");
     await user.click(screen.getByRole("checkbox", { name: /^shop \(mariadb/ }));
     await user.click(within(shop).getByRole("checkbox", { name: "shop" }));
     await user.click(screen.getByRole("button", { name: "Add a mailbox" }));
@@ -450,6 +477,7 @@ describe("the migrations", () => {
     expect(body.spec.mapping).toEqual({
       account: "acme",
       sites: [
+        { path: "/var/www/blog", domain: "blog.example.org", runtime: "static" },
         {
           path: "/home/acme/shop",
           domain: "shop.example.com",
@@ -457,6 +485,7 @@ describe("the migrations", () => {
           aliases: ["www.shop.example.com"],
           databases: ["shop"],
           exclude: ["cache/"],
+          user: "acme",
         },
       ],
       databases: [{ engine: "mariadb", name: "shop" }],
@@ -481,6 +510,9 @@ describe("the migrations", () => {
     await screen.findByRole("heading", { level: 1, name: "Old VPS" });
     await user.click(screen.getByRole("tab", { name: "Copies" }));
     const cap = await screen.findByRole("textbox", { name: /Bandwidth cap/ });
+    // Who a copy read as, and what that user couldn't read, which stayed.
+    expect(screen.getByText("Read as www-data")).toBeInTheDocument();
+    expect(screen.getByText("2 files www-data couldn't read stayed behind")).toBeInTheDocument();
     expect(cap).toHaveAttribute("placeholder", "No cap");
     await user.type(cap, "2048");
     await user.click(screen.getByRole("button", { name: "Save the cap" }));

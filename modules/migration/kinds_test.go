@@ -53,12 +53,12 @@ func TestValidate(t *testing.T) {
 		}
 	}
 	generic := MigrationSpec{Name: "Any", Source: "ssh", Settings: ok.Settings, Mapping: &source.Mapping{
-		Sites:     []source.SiteMapping{{Path: "relative", Domain: "example.org", Root: "../up"}},
+		Sites:     []source.SiteMapping{{Path: "relative", Domain: "example.org", Root: "../up", User: "-oProxyCommand=x"}},
 		Databases: []source.DatabaseMapping{{Engine: "mariadb", Name: "shop"}, {Engine: "mariadb", Name: "shop"}},
 		Mailboxes: []source.MailboxMapping{{Address: "not an address"}},
 	}}
 	got := strings.Join(check(generic), " ")
-	for _, want := range []string{"spec.mapping.sites[0].path", "spec.mapping.sites[0].root", "spec.mapping.databases[1].name", "spec.mapping.mailboxes[0].address"} {
+	for _, want := range []string{"spec.mapping.sites[0].path", "spec.mapping.sites[0].root", "spec.mapping.sites[0].user", "spec.mapping.databases[1].name", "spec.mapping.mailboxes[0].address"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the mapping's %s wasn't refused: %s", want, got)
 		}

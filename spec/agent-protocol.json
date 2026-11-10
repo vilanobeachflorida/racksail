@@ -9358,8 +9358,23 @@
             "format": "int64",
             "type": "integer"
           },
+          "skipped": {
+            "description": "The first of the files that stayed behind",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "transferred": {
             "description": "Files copied this time",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unreadable": {
+            "description": "Files the user the copy read as couldn't read, which stayed behind",
             "format": "int64",
             "type": "integer"
           }
@@ -44769,7 +44784,7 @@
     },
     "/v1/ops/migration.Pull": {
       "post": {
-        "description": "Copies a directory or file from a server a migration imports from into the migration's staging directory with rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. Copying again only brings what changed.",
+        "description": "Copies a directory or file from a server a migration imports from into the migration's staging directory with rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. On a source signed in to as root, it can read there as another user, such as the account whose files they are, so the copy brings nothing that user couldn't read. Copying again only brings what changed.",
         "operationId": "migration.Pull",
         "parameters": [
           {

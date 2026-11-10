@@ -25445,6 +25445,8 @@ export interface components {
         MigrationFoundDirectory: {
             /** @description The domain its name suggests */
             domain?: string;
+            /** @description Who owns it on the source */
+            owner?: string;
             /** @description The directory on the source */
             path: string;
             /** @description The document root it seems to have, within it */
@@ -25794,6 +25796,11 @@ export interface components {
              * @example 8.3
              */
             runtimeVersion?: string;
+            /**
+             * @description The user on the source its files are read as, so the copy brings nothing that user couldn't read there; the owner of its directory when left out
+             * @example www-data
+             */
+            user?: string;
         };
         MigrationSourceInfo: {
             /** @description What it brings over */
@@ -25938,6 +25945,8 @@ export interface components {
             item: string;
             /** @description How it is copied */
             method: string;
+            /** @description The user on the source the copy read as, so it brought nothing that user couldn't read */
+            readAs?: string;
             /**
              * Format: int64
              * @description What it takes here, in bytes
@@ -25948,6 +25957,11 @@ export interface components {
              * @description When it was last copied
              */
             syncedAt?: string;
+            /**
+             * Format: int64
+             * @description How many files that user couldn't read, which stayed behind
+             */
+            unreadable?: number;
         };
         MigrationWarning: {
             /** @description The source's account it is about */

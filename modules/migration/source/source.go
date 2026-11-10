@@ -259,6 +259,13 @@ type FoundDatabase struct {
 	SizeBytes int64  `json:"sizeBytes,omitempty" doc:"What it takes, in bytes"`
 }
 
+// userName is the shape of a user's name on a source, which reaches its
+// shell through runuser.
+var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+
+// ValidUser reports whether name can be a user's name on a source.
+func ValidUser(name string) bool { return userName.MatchString(name) }
+
 // ErrSharedDirectory says no one user reads a path of the source: a
 // directory of root's on the way that others may change, which a copy read
 // as root would follow wherever they had it lead.

@@ -124,7 +124,14 @@ export function CopiesPanel(props: PanelProps) {
                     </span>
                   ) : null}
                 </TableCell>
-                <TableCell>{dataWords(t.data, t.method)}</TableCell>
+                <TableCell>
+                  {dataWords(t.data, t.method)}
+                  {t.readAs ? (
+                    <span className="block text-muted-foreground text-sm">
+                      {intl.formatMessage(m("migration.copies.readAs"), { user: t.readAs })}
+                    </span>
+                  ) : null}
+                </TableCell>
                 <TableCell>{t.sizeBytes ? format.bytes(t.sizeBytes) : ""}</TableCell>
                 <TableCell>
                   {t.error ? (
@@ -134,6 +141,14 @@ export function CopiesPanel(props: PanelProps) {
                   ) : (
                     intl.formatNumber(t.copied ?? 0)
                   )}
+                  {!t.error && t.unreadable ? (
+                    <span className="block text-sm text-warning">
+                      {intl.formatMessage(m("migration.copies.unreadable"), {
+                        count: t.unreadable,
+                        user: t.readAs ?? "",
+                      })}
+                    </span>
+                  ) : null}
                 </TableCell>
                 <TableCell>{t.syncedAt ? format.dateTime(new Date(t.syncedAt)) : ""}</TableCell>
               </TableRow>

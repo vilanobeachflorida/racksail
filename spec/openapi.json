@@ -27815,6 +27815,10 @@
             "description": "The domain its name suggests",
             "type": "string"
           },
+          "owner": {
+            "description": "Who owns it on the source",
+            "type": "string"
+          },
           "path": {
             "description": "The directory on the source",
             "type": "string"
@@ -28670,6 +28674,14 @@
             ],
             "maxLength": 16,
             "type": "string"
+          },
+          "user": {
+            "description": "The user on the source its files are read as, so the copy brings nothing that user couldn't read there; the owner of its directory when left out",
+            "examples": [
+              "www-data"
+            ],
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,31}$",
+            "type": "string"
           }
         },
         "required": [
@@ -28970,6 +28982,10 @@
             "description": "How it is copied",
             "type": "string"
           },
+          "readAs": {
+            "description": "The user on the source the copy read as, so it brought nothing that user couldn't read",
+            "type": "string"
+          },
           "sizeBytes": {
             "description": "What it takes here, in bytes",
             "format": "int64",
@@ -28979,6 +28995,11 @@
             "description": "When it was last copied",
             "format": "date-time",
             "type": "string"
+          },
+          "unreadable": {
+            "description": "How many files that user couldn't read, which stayed behind",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
