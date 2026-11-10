@@ -9,24 +9,24 @@ When the old server runs no panel Racksail reads, or one it doesn't read yet, th
 
 Choose **Any server over SSH**, and sign in as a user that can read the sites' directories and dump the databases, usually `root`. **Scan the source** then looks for what could come over:
 
-- directories in `/var/www`, `/srv/www`, `/srv/http` and `/usr/share/nginx`, and the `public_html`, `www`, `htdocs` and `web` directories in users' homes, with their sizes, the domain their names suggest, and whether they run PHP;
+- directories in `/var/www`, `/srv/www`, `/srv/http` and `/usr/share/nginx`, and the `public_html`, `www`, `htdocs` and `web` directories in users' homes, with their sizes, the domain their names suggest, and whether they run PHP; a site anywhere else is added on the mapping screen by its path;
 - the databases of the server's MariaDB or MySQL, which `mysql` reads with root's own settings, and of its PostgreSQL, which `psql` reads as `postgres`.
 
 ## Map what comes over
 
 The **Mapping** tab lists what the scan found:
 
-- **Account name** is the account everything goes into; the plan lets you name it here.
-- Tick each directory that is a site, and give its domain, its document root within the directory, such as `public` for Laravel, and what runs it.
+- **Account name** is the account everything goes into; the plan lets you name it here. **Owner's email** gives the account a user for its owner, who signs in with the account's name.
+- Tick each directory that is a site, or add any other directory by its full path under **Add a directory**. Give each its domain, its other names apart by spaces, such as `www.example.com`, its document root within the directory, such as `public` for Laravel, what runs it and the version, the patterns of what isn't copied, such as `cache/`, one a line, and the databases it uses.
 - Tick the databases that come over. MariaDB and MySQL users with grants on them come over too, with their password hashes.
-- For mail, give the IMAP server and, in **Mailboxes**, one mailbox a line: its address, then its password. The passwords are kept as the migration's own secret, and the mailboxes get them here too, so mail clients only need the new server's name.
+- For mail, give the IMAP server, then add each mailbox with its address, the user it signs in as when that isn't the address, and its password. Passwords are kept as the migration's own secret and never shown again: a mailbox whose password was typed before says so, and leaving its field empty keeps it. The mailboxes get the same passwords here, so mail clients only need the new server's name.
 
 **Save the mapping**, then **Scan the source** again: the plan now has the account with its sites, databases and mailboxes, and says what to know first.
 
 ## Copying
 
-Sites' directories come over with rsync, links that stay inside them kept and devices left out. Databases are dumped on the old server with `mysqldump --single-transaction`, or `pg_dump` run as `postgres`, and loaded here. Mail is copied from the IMAP server with `mbsync`, folder by folder, deleting nothing on either side; copying again only brings what arrived since. Give the IMAP server by the name its certificate has: the certificate is checked against it.
+Sites' directories come over with rsync, links that stay inside them kept and devices left out. Databases are dumped on the old server with `mysqldump --single-transaction`, or `pg_dump` run as `postgres`, and loaded here. Mail is copied from the IMAP server with `mbsync`, folder by folder, deleting nothing on either side; copying again only brings what arrived since. Give the IMAP server by the name its certificate has: the migration reads the certificate the server shows at the address it checked, checks it against the name, and has `mbsync` trust only that certificate at that address.
 
 ## Switching
 
-This source keeps no zones, so the switch lists the records to change where the domains' DNS is hosted, or the name servers to delegate to when this server's [DNS](../../modules/dns/) module serves their zones.
+This source keeps no zones, so preparing the switch lists the domains whose TTLs to lower where their DNS is hosted, and the switch lists the records to change there: each site's names pointing here, and an MX record for each mail domain naming this server. When this server's [DNS](../../modules/dns/) module serves a domain's zone, it lists the name servers to delegate to instead, and the records the zone here doesn't have yet.

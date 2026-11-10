@@ -1,6 +1,6 @@
 ---
 title: "Moving to Racksail"
-description: "How migrations work: plans, previews, test runs and the cutover."
+description: "How migrations work: plans, copies, previews, the switch and rolling back."
 ---
 
 A migration moves what another server keeps, its accounts, sites, databases, mail and DNS, to this one in steps you can check and undo. The old server keeps serving everything until you switch, and the migration only reads it, unless you let the switch change its zones.
@@ -11,7 +11,7 @@ Turn on the [Migration](../../modules/migration/) module, then open **Migrations
 
 - The old server must be reachable over SSH from this one. A migration signs in with a password or a private key without a passphrase.
 - Turn on the modules that keep what comes over: usually [Web hosting](../../modules/web/), [Databases](../../modules/databases/) and [Mail](../../modules/mail/), with [Hosting business](../../modules/hosting/) for plans and [DNS](../../modules/dns/) for zones. The plan says which are needed.
-- Make sure this server has room: the data is copied once into the migration's staging directory, `/srv/racksail/migration`, and once where it is imported, until the migration finishes.
+- Make sure this server has room: the data is copied once into the migration's staging directory, `/srv/racksail/migration`, and once where it is imported, until the migration finishes. Copies and imports that wouldn't fit, with a twentieth of the disk and at least 1 GiB kept free for the server, are refused before they start.
 
 ## 1. Connect and confirm the host key
 
@@ -24,18 +24,20 @@ The address is checked before anything connects: a migration never connects to t
 **Scan the source** reads what the server holds, changing nothing there, and makes the plan:
 
 - every account, with the name it gets here, which you can change, and whether it comes over;
-- what to know first: names that are taken or aren't valid account names, which block the copy until you change them; password hashes that can't come over, whose owners set new passwords; sites that need the Apache-compatible stack because of their `.htaccess` files; modules that are off; and what nothing here imports yet;
+- what to know first: names that are taken or aren't valid account names, which block the copy until you change them; password hashes that can't come over, whose owners set new passwords; sites that need the Apache-compatible stack because of their `.htaccess` files, and the password files of their protected directories; modules that are off; and what nothing here imports;
 - the modules that keep what comes over, and how much data comes over.
 
-Change the names and the accounts that come over, then **Save the choices**. Scan again whenever the old server changed.
+Change the names and the accounts that come over, untick single items that stay behind, give domains other names here, and choose the reseller the accounts go to and the plans here they go on instead of copies of the old server's, then **Save the choices**. Scan again whenever the old server changed.
 
 ## 3. Copy the data
 
-**Copy the data** copies each site's files and each mailbox with rsync, and each database with `mysqldump` or `pg_dump` on the old server, into the staging directory, and keeps the password hashes and certificate keys the items need as the migration's own secret. **Copies** lists every piece with its size and when it was copied. Copy again as often as you like: only what changed comes over. To spare the old server, give the migration a bandwidth cap, `bandwidthKiB`, through the API or the `racksail` command.
+**Copy the data** copies each site's files and each mailbox with rsync, and each database with `mysqldump` or `pg_dump` on the old server, into the staging directory, and keeps the password hashes the items need as the migration's own secret. **Copies** lists every piece with its size and when it was copied. Copy again as often as you like: only what changed comes over. To spare the old server, give the migration a bandwidth cap, `bandwidthKiB`, through the API or the `racksail` command: it caps each copy of files and each database dump, though not mail copied over IMAP.
 
 ## 4. Import
 
-**Import the accounts** previews one change with every account, plan, site, database, mailbox and zone it makes. Applying it makes them, then a job puts the data in place: files copied into each site, dumps loaded and mail imported, messages the mailbox has already left out. Accounts that are already imported aren't imported again, so you can import some accounts now and the rest later.
+**Import the accounts** previews one change with every account, plan, site, database, mailbox and zone it makes, and a user for each account's owner when the old server has the owner's email. Applying it makes them, then a job puts the data in place: files copied into each site, dumps loaded and mail imported, messages the mailbox has already left out. The preview can be applied later from **Changes** too; the migration notices and puts the data in place all the same. Accounts that are already imported aren't imported again, so you can import some accounts now and the rest later.
+
+Zones come over with the records that pointed at the old server pointing here, so they are ready once the domains are delegated to this server.
 
 ## 5. Check the previews
 
@@ -43,12 +45,13 @@ Change the names and the accounts that come over, then **Save the choices**. Sca
 
 ## 6. Switch
 
-A day or so before, **Prepare the switch** lowers the TTLs of the domains' records to the TTL in the switch settings, 300 seconds when left out, on the old server's zones when the migration may change them. The screen says when resolvers have forgotten the old TTLs.
+A day or so before, **Prepare the switch**. When the migration may change the old server's zones, it lowers the TTLs of the domains' records there to the TTL in the switch settings, 300 seconds when left out, and the screen says when resolvers have forgotten the old TTLs. Otherwise nothing changes anywhere, and the screen lists the domains whose TTLs to lower where their DNS is hosted; switch once the TTLs they had before have passed.
 
 **Switch to this server** copies what changed once more and puts it in place, then:
 
 - with **Change the zones on the old server too**, points the names that pointed at the old server here, on the old server's own zones, so visitors and mail come here even before the domains' name servers change;
-- lists the name servers to delegate the domains to at their registrar, for the zones this server serves, and the records to change by hand where neither server serves a domain.
+- lists the name servers to delegate the domains to at their registrar, for the zones this server serves, with any records those zones don't have yet;
+- lists the records to change by hand where neither server serves a domain: the sites' names and the names the domains' mail goes to, pointing here, and the records to remove that would still lead to the old server, such as an IPv6 address when this server has none.
 
 Mail sent while the records move may still reach the old server. **Catch up mail** copies the mailboxes again and adds what arrived since; run it until nothing new comes.
 

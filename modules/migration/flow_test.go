@@ -236,10 +236,14 @@ func TestMigrationFromCWP(t *testing.T) {
 	if !f.exists(t, stagedPath(t, mig, "database:acme_wp", "dump")) || !f.exists(t, stagedPath(t, mig, "mailbox:jo@example.com", "mail")+"/.Sent/cur") {
 		t.Error("a dump or a mailbox wasn't copied")
 	}
-	if secrets := f.m.sourceSecrets(ctx, id); !slices.ContainsFunc(secrets, func(s capabilities.ArchiveSecret) bool {
+	secrets := f.m.sourceSecrets(ctx, id)
+	if !slices.ContainsFunc(secrets, func(s capabilities.ArchiveSecret) bool {
 		return s.Item == "mailbox:jo@example.com" && strings.HasPrefix(s.Value, "{SHA512-CRYPT}")
 	}) {
 		t.Errorf("the source's secrets = %+v", secrets)
+	}
+	if slices.ContainsFunc(secrets, func(s capabilities.ArchiveSecret) bool { return strings.HasPrefix(s.Item, "certificate:") }) {
+		t.Error("the migration keeps the keys of certificates nothing here imports")
 	}
 
 	cs := f.importAll(t, id)

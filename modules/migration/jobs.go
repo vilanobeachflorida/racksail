@@ -468,6 +468,17 @@ func (m *Module) keepSecrets(ctx context.Context, o *opened, items []capabilitie
 		}
 		found = append(found, capabilities.ArchiveSecret{Item: t.Item, Name: "passwordHash", Value: h})
 	}
+	// The secrets of items no module here imports, such as certificates'
+	// keys, aren't kept.
+	provs := archiveProviders(svc.Capabilities)
+	types := map[string]capabilities.ItemType{}
+	for _, it := range items {
+		types[it.Key] = it.Type
+	}
+	found = slices.DeleteFunc(found, func(s capabilities.ArchiveSecret) bool {
+		id, _ := provs.moduleFor(types[s.Item])
+		return id == ""
+	})
 	raw, err := json.Marshal(found)
 	if err != nil {
 		return err
