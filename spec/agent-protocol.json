@@ -8848,6 +8848,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "pid": {
+            "description": "The worker's process ID",
+            "format": "int64",
+            "type": "integer"
+          },
           "request duration": {
             "description": "How long its current or last request took, in microseconds",
             "format": "int64",
@@ -8877,6 +8882,7 @@
           }
         },
         "required": [
+          "pid",
           "state",
           "requests",
           "request duration",
@@ -8944,11 +8950,6 @@
               "null"
             ]
           },
-          "slow requests": {
-            "description": "Requests that took longer than the pool's slow log threshold",
-            "format": "int64",
-            "type": "integer"
-          },
           "start time": {
             "description": "When the pool started, in seconds since 1970",
             "format": "int64",
@@ -8971,8 +8972,7 @@
           "active processes",
           "total processes",
           "max active processes",
-          "max children reached",
-          "slow requests"
+          "max children reached"
         ],
         "type": "object"
       },
@@ -39131,7 +39131,7 @@
     },
     "/v1/ops/performance.InstallLoadTester": {
       "post": {
-        "description": "Downloads the release of oha Racksail pins for the machine's architecture, checks it against its pinned SHA-256 and size, and installs it as a program in a versioned directory under /opt/racksail/runtimes/oha. An installed release is left as it is.",
+        "description": "Downloads the release of oha Racksail pins for the machine's architecture, checks it against its pinned SHA-256 and size, and installs it as a program in a versioned directory under /opt/racksail/runtimes/oha. An installed release is left as it is; a release's directory without its program is installed again.",
         "operationId": "performance.InstallLoadTester",
         "parameters": [
           {

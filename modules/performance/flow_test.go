@@ -62,6 +62,15 @@ func TestSuggestionAppliedMeasuredAndRolledBack(t *testing.T) {
 	if sug.Params["from"] != "4" || sug.Params["to"] != "6" {
 		t.Errorf("params: %v", sug.Params)
 	}
+	// The inbox says it with the rule's own words and values.
+	items, err := e.m.suggestionItems(ctx, inbox.Query{All: true})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("inbox: %+v, %v", items, err)
+	}
+	if p := items[0].Params; p["rule"] != "php_workers_saturated" || p["from"] != "4" || p["to"] != "6" || p["target"] != sug.TargetName ||
+		p["title"] != sug.Title || p["share"] != "" || p["server"] != "" || p["count"] != "1" {
+		t.Errorf("the inbox item's values: %+v", p)
+	}
 
 	req, err := suggestionRequest(ctx, e.Store, sug, SourceSuggestion)
 	if err != nil {
@@ -158,6 +167,11 @@ func TestWorseChangeWaitsForAPerson(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Subject != c.ID || items[0].Code != "worse" {
 		t.Fatalf("inbox: %+v, %v", items, err)
 	}
+	name := (&site{spec: s.Spec}).name()
+	if p := items[0].Params; p["what"] != "rule" || p["rule"] != "php_workers_saturated" || p["target"] != name || p["from"] != "4" || p["to"] != "6" ||
+		items[0].Title != "Raising the PHP workers of "+name+" from 4 to 6 made things worse" {
+		t.Errorf("the inbox item: %q %+v", items[0].Title, p)
+	}
 
 	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Comparison.Name(), ID: c.ID, Action: "keep"}}})
 	c, _ = Comparison.Get(ctx, e.Store, c.ID)
@@ -223,5 +237,37 @@ func TestRollbackKeepsWhatChangedSince(t *testing.T) {
 	}
 	if _, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Comparison.Name(), ID: c.ID, Action: "roll_back"}}}); !ErrRolledBack.Is(err) {
 		t.Errorf("rolling back twice: %v", err)
+	}
+}
+
+// An inbox item about a change that made things worse names it by what
+// kind of change it was, with every value its message names in any of
+// them, and its English says it as the panel's English does.
+func TestWorseChangesSaidByKind(t *testing.T) {
+	for _, c := range []struct {
+		spec              ComparisonSpec
+		target, want      string
+		wantWhat, wantSel string
+	}{
+		{ComparisonSpec{Source: SourceAutoTune, Rule: "php-workers-saturated", Params: map[string]string{"from": "4", "to": "6"}}, "shop",
+			"Raising the PHP workers of shop from 4 to 6 made things worse", "rule", "php_workers_saturated"},
+		{ComparisonSpec{Source: SourcePreset, Params: map[string]string{"app": "woocommerce", "site": "shop"}}, "shop",
+			"The WooCommerce preset on shop made things worse", "preset", ""},
+		{ComparisonSpec{Source: SourceOneClick, Rule: "page-cache", Params: map[string]string{"site": "shop"}}, "shop",
+			"Turning on the page cache of shop made things worse", "page_cache", "page_cache"},
+		{ComparisonSpec{Source: SourceSuggestion, Rule: "db-connections-near-limit", Params: map[string]string{"from": "100", "to": "150", "server": "main"}}, "main",
+			"Letting main take 150 connections made things worse", "rule", "db_connections_near_limit"},
+		{ComparisonSpec{Source: SourceManual, Title: "Moved the uploads"}, "shop", "Moved the uploads made things worse", "manual", ""},
+		{ComparisonSpec{Source: SourceSuggestion, Rule: "some-future-rule"}, "shop", "A change to shop made things worse", "rule", "some_future_rule"},
+	} {
+		p := worseParams(&comparisonObj{Spec: c.spec}, c.target)
+		if got := worseTitle(p); got != c.want || p["what"] != c.wantWhat || p["rule"] != c.wantSel {
+			t.Errorf("%+v: %q %+v", c.spec, got, p)
+		}
+		for _, k := range []string{"what", "rule", "target", "title", "app", "from", "to", "server"} {
+			if _, ok := p[k]; !ok {
+				t.Errorf("%+v: no %s", c.spec, k)
+			}
+		}
 	}
 }

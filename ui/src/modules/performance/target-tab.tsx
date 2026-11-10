@@ -43,6 +43,7 @@ import {
 import { PerformanceMessages } from "./catalog";
 import { MetricChart } from "./charts";
 import {
+  comparisonTitle,
   FindingsState,
   formatMetric,
   m,
@@ -418,7 +419,7 @@ function Changes({ target }: { target: string }) {
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
               <span className="flex min-w-0 flex-col">
                 <Link to={paths.comparison(r.id)} className="font-medium hover:underline">
-                  {spec.title}
+                  {comparisonTitle(intl, spec)}
                 </Link>
                 <span className="text-muted-foreground text-xs">
                   <When time={status.started ?? r.createdAt} />

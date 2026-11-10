@@ -22560,9 +22560,15 @@ export interface components {
             changes?: components["schemas"]["PerformanceFieldChange"][] | null;
             /** @description Whether you chose to keep a change that measured worse; the keep action sets it */
             kept?: boolean;
+            /** @description Who made the change; Racksail fills it in from the change set, and a rollback it makes on its own has no more access than they have now */
+            madeBy?: components["schemas"]["PerformanceMaker"];
             /** @description The measurements compared; those of the target's kind when left out */
             metrics?: string[] | null;
-            /** @description What the change made, such as an object cache, which rolling it back removes */
+            /** @description The values the title names, which the panel says it in other languages with */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description What the change made, which rolling it back removes: the target's own object cache or app preset */
             resources?: string[] | null;
             /**
              * @description automatic rolls the change back on its own when it makes things worse; ask leaves it to you. automatic when left out
@@ -23039,6 +23045,19 @@ export interface components {
             statuses?: {
                 [key: string]: number;
             };
+        };
+        PerformanceMaker: {
+            /** @description The user, token, automation or add-on; empty for Racksail itself */
+            id?: string;
+            /** @description Its name, as it was then */
+            name?: string;
+            /**
+             * @description What made the change: a person, an API token, an automation, an add-on, the assistant or Racksail itself
+             * @enum {string}
+             */
+            type: "user" | "token" | "automation" | "addon" | "assistant" | "system";
+            /** @description The person responsible for the change, whose access a rollback Racksail makes on its own has */
+            user?: string;
         };
         PerformanceMetricInfo: {
             /**
@@ -23660,6 +23679,8 @@ export interface components {
             windowMinutes?: number;
         };
         PerformanceRolledBack: {
+            /** @description Who rolled it back: Racksail on its own, or the person who did */
+            by?: string;
             /** @description Why the change was rolled back */
             reason?: string;
         };

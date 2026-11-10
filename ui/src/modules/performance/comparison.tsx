@@ -33,6 +33,7 @@ import {
 import { PerformanceMessages } from "./catalog";
 import { MetricChart } from "./charts";
 import {
+  comparisonTitle,
   formatMetric,
   m,
   messageOr,
@@ -141,7 +142,7 @@ function ComparisonView({
             : "performance.comparison.rollBackTitle",
         ),
         {
-          title: spec.title,
+          title: comparisonTitle(intl, spec),
         },
       ),
       intl.formatMessage(
@@ -161,7 +162,7 @@ function ComparisonView({
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="min-w-0 font-semibold text-2xl">{spec.title}</h1>
+          <h1 className="min-w-0 font-semibold text-2xl">{comparisonTitle(intl, spec)}</h1>
           <VerdictBadge
             {...(status.verdict ? { verdict: status.verdict } : {})}
             rolledBack={rolledBack}

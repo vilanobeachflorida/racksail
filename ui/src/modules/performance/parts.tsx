@@ -26,9 +26,11 @@ import {
 } from "@/design/components/ui/table";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { messageArguments } from "@/lib/events";
 import { type Formatters, useFormat } from "@/lib/format";
 import {
   applySuggestion,
+  type ComparisonSpec,
   type Evidence,
   type Findings,
   type RequestDigest,
@@ -139,13 +141,58 @@ export function formatMetric(
 
 const numeric = /^-?\d+(\.\d+)?$/;
 
-/** A suggestion's values, numbers as numbers so messages count and format them for the locale. */
-function paramsOf(s: Suggestion): Record<string, string | number> {
+/** Values the server sends as text, numbers as numbers so messages count and format them for the locale. */
+function valuesOf(params?: Record<string, string>): Record<string, string | number> {
   const out: Record<string, string | number> = {};
-  for (const [key, value] of Object.entries(s.params ?? {})) {
+  for (const [key, value] of Object.entries(params ?? {})) {
     out[key] = numeric.test(value) ? Number(value) : value;
   }
   return out;
+}
+
+/** A suggestion's values. */
+function paramsOf(s: Suggestion): Record<string, string | number> {
+  return valuesOf(s.params);
+}
+
+/** A message of the module's catalogs when it has one and every value it names, or the English the server gave. */
+function complete(
+  intl: IntlShape,
+  id: string,
+  english: string,
+  values: Record<string, string | number>,
+): string {
+  const text = intl.messages[id];
+  return typeof text === "string" && messageArguments(text).every((name) => name in values)
+    ? intl.formatMessage({ id }, values)
+    : english;
+}
+
+/**
+ * What a comparison's change was, in the person's language: an app preset
+ * or a one-click cache by its site, a suggestion by its rule's words with
+ * the values it found, and a change a person made by the words they gave.
+ */
+export function comparisonTitle(intl: IntlShape, spec: ComparisonSpec): string {
+  const values = valuesOf(spec.params);
+  const site = spec.params?.site;
+  const app = spec.params?.app;
+  if (spec.source === "preset" && site && app) {
+    return complete(intl, "performance.comparison.title.preset", spec.title, {
+      site,
+      app: messageOr(intl, `performance.kinds.preset.values.app.${app}`, app),
+    });
+  }
+  if (spec.source === "one-click" && site && spec.rule === "page-cache") {
+    return complete(intl, "performance.comparison.title.pageCache", spec.title, { site });
+  }
+  if (spec.source === "one-click" && site && spec.rule === "object-cache") {
+    return complete(intl, "performance.comparison.title.objectCache", spec.title, { site });
+  }
+  if (spec.rule && spec.source !== "manual") {
+    return complete(intl, `performance.rule.${spec.rule}`, spec.title, values);
+  }
+  return spec.title;
 }
 
 /** What a suggestion says, in the person's language: its rule's words with the values it found. */

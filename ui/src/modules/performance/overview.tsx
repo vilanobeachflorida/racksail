@@ -18,7 +18,7 @@ import {
   useSuggestions,
 } from "./api";
 import { PerformanceMessages } from "./catalog";
-import { m, SuggestionCard, VerdictBadge } from "./parts";
+import { comparisonTitle, m, SuggestionCard, VerdictBadge } from "./parts";
 
 /** The module's first screen: what matters now, recent changes and the measured defaults. */
 function Overview() {
@@ -160,7 +160,7 @@ function RecentChanges() {
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                 <span className="flex min-w-0 flex-col">
                   <Link to={paths.comparison(c.id)} className="font-medium hover:underline">
-                    {spec.title}
+                    {comparisonTitle(intl, spec)}
                   </Link>
                   <span className="text-muted-foreground text-xs">
                     {c.createdAt ? format.relative(new Date(c.createdAt)) : null}

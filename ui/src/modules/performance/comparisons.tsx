@@ -23,7 +23,7 @@ import {
   usePerformanceKinds,
 } from "./api";
 import { PerformanceMessages } from "./catalog";
-import { m, messageOr, VerdictBadge } from "./parts";
+import { comparisonTitle, m, messageOr, VerdictBadge } from "./parts";
 
 /** A comparison's settings and status, newest first by when it started. */
 function sorted(items: readonly Resource[]) {
@@ -80,7 +80,7 @@ function Comparisons() {
                 {waiting.map((c) => (
                   <li key={c.resource.id}>
                     <Link to={paths.comparison(c.resource.id)} className="hover:underline">
-                      {c.spec.title}
+                      {comparisonTitle(intl, c.spec)}
                     </Link>
                   </li>
                 ))}
@@ -104,7 +104,7 @@ function Comparisons() {
                       to={paths.comparison(c.resource.id)}
                       className="font-medium hover:underline"
                     >
-                      {c.spec.title}
+                      {comparisonTitle(intl, c.spec)}
                     </Link>
                   </TableCell>
                   <TableCell className="text-muted-foreground">

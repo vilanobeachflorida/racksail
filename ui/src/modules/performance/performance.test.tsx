@@ -17,12 +17,13 @@ import { shellMessages } from "@/lib/i18n";
 import type { ResourceContext } from "@/modules/types";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
-import type { Suggestion, TargetPerformance } from "./api";
+import type { ComparisonSpec, Suggestion, TargetPerformance } from "./api";
 import PerformanceCard from "./home-card";
 import performance from "./index";
 import catalog from "./messages/en.json";
 import errors from "./messages/errors/en.json";
 import screensOwn from "./messages/screens/en.json";
+import { comparisonTitle } from "./parts";
 import TargetTab from "./target-tab";
 
 const messages = { ...shellMessages, ...catalog };
@@ -228,6 +229,93 @@ describe("the performance module", () => {
       expect(Object.hasOwn(catalog, `performance.inbox.${code}`), code).toBe(true);
       expect(Object.hasOwn(catalog, `performance.inbox.${code}.message`), code).toBe(true);
     }
+  });
+
+  it("says its inbox items in its own words, as the panel's English does", () => {
+    const intl = createIntl({
+      locale: "en",
+      messages: catalog,
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const worse = (params: Record<string, string>) =>
+      intl.formatMessage(
+        { id: "performance.inbox.worse" },
+        {
+          what: "change",
+          rule: "",
+          target: "",
+          title: "",
+          app: "",
+          from: "",
+          to: "",
+          server: "",
+          ...params,
+        },
+      );
+    expect(
+      worse({ what: "rule", rule: "php_workers_saturated", target: "shop", from: "4", to: "6" }),
+    ).toBe("Raising the PHP workers of shop from 4 to 6 made things worse");
+    expect(worse({ what: "preset", app: "WooCommerce", target: "shop" })).toBe(
+      "The WooCommerce preset on shop made things worse",
+    );
+    expect(worse({ what: "page_cache", rule: "page_cache", target: "shop" })).toBe(
+      "Turning on the page cache of shop made things worse",
+    );
+    expect(
+      worse({
+        what: "rule",
+        rule: "db_connections_near_limit",
+        target: "main",
+        server: "main",
+        from: "100",
+        to: "150",
+      }),
+    ).toBe("Letting main take 150 connections made things worse");
+    expect(worse({ what: "manual", target: "shop", title: "Moved the uploads" })).toBe(
+      "Moved the uploads made things worse",
+    );
+    expect(worse({ what: "rule", rule: "some_future_rule", target: "shop" })).toBe(
+      "A change to shop made things worse",
+    );
+    const suggestions = (params: Record<string, string>) =>
+      intl.formatMessage(
+        { id: "performance.inbox.suggestions" },
+        { rule: "", target: "", title: "", from: "", to: "", share: "", server: "", ...params },
+      );
+    expect(suggestions({ rule: "php_workers_saturated", target: "shop", from: "4", to: "6" })).toBe(
+      "Raise PHP workers from 4 to 6, for shop",
+    );
+    expect(suggestions({ rule: "server_errors", target: "shop", share: "12.5" })).toBe(
+      "12.5% of the site's requests in the last day were server errors, for shop",
+    );
+    expect(suggestions({ rule: "some_future_rule", target: "shop", title: "Something new" })).toBe(
+      "Something new, for shop",
+    );
+  });
+
+  it("names a comparison's change in the person's language", () => {
+    const intl = createIntl({ locale: "en", messages: { ...catalog, ...screensOwn } });
+    const title = (spec: Partial<ComparisonSpec>) =>
+      comparisonTitle(intl, { target: "site_01", title: "English", source: "suggestion", ...spec });
+    expect(title({ source: "preset", params: { app: "woocommerce", site: "shop" } })).toBe(
+      "Apply the WooCommerce preset to shop",
+    );
+    expect(title({ source: "one-click", rule: "object-cache", params: { site: "shop" } })).toBe(
+      "Give shop an object cache",
+    );
+    expect(
+      title({
+        source: "autotune",
+        rule: "php-workers-saturated",
+        params: { from: "4", to: "6", variant: "more", times: "12" },
+      }),
+    ).toBe("Raise PHP workers from 4 to 6");
+    expect(title({ rule: "opcache-off" })).toBe("Turn the OPcache on");
+    // What a rule's words need and the comparison lacks keeps the English.
+    expect(title({ rule: "php-memory-tight" })).toBe("English");
+    expect(title({ source: "manual", title: "Moved the uploads" })).toBe("Moved the uploads");
   });
 
   it("formats every message it has", () => {

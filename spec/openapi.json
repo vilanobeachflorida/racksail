@@ -25221,6 +25221,10 @@
             "description": "Whether you chose to keep a change that measured worse; the keep action sets it",
             "type": "boolean"
           },
+          "madeBy": {
+            "$ref": "#/components/schemas/PerformanceMaker",
+            "description": "Who made the change; Racksail fills it in from the change set, and a rollback it makes on its own has no more access than they have now"
+          },
           "metrics": {
             "description": "The measurements compared; those of the target's kind when left out",
             "items": {
@@ -25232,8 +25236,15 @@
               "null"
             ]
           },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values the title names, which the panel says it in other languages with",
+            "type": "object"
+          },
           "resources": {
-            "description": "What the change made, such as an object cache, which rolling it back removes",
+            "description": "What the change made, which rolling it back removes: the target's own object cache or app preset",
             "items": {
               "type": "string"
             },
@@ -26083,6 +26094,39 @@
           "p95Ms",
           "p99Ms",
           "errorPercent"
+        ],
+        "type": "object"
+      },
+      "PerformanceMaker": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The user, token, automation or add-on; empty for Racksail itself",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name, as it was then",
+            "type": "string"
+          },
+          "type": {
+            "description": "What made the change: a person, an API token, an automation, an add-on, the assistant or Racksail itself",
+            "enum": [
+              "user",
+              "token",
+              "automation",
+              "addon",
+              "assistant",
+              "system"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "description": "The person responsible for the change, whose access a rollback Racksail makes on its own has",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
         ],
         "type": "object"
       },
@@ -27292,6 +27336,11 @@
       "PerformanceRolledBack": {
         "additionalProperties": false,
         "properties": {
+          "by": {
+            "description": "Who rolled it back: Racksail on its own, or the person who did",
+            "maxLength": 200,
+            "type": "string"
+          },
           "reason": {
             "description": "Why the change was rolled back",
             "maxLength": 300,
