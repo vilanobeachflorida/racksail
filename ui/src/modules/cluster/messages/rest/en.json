@@ -1,3 +1,17 @@
 {
-  "cluster.description": "Servers, roles, placement, account moves, standby pairs, failover and a standby panel."
+  "cluster.description": "Joins other servers with a one-time token over mutual TLS, gives them roles and labels, places new accounts by the room each has and checks their release against the panel's.",
+  "cluster.commands.addServer": "Add a server to the cluster",
+  "cluster.commands.servers": "Show the cluster's servers",
+  "cluster.commands.placement": "See where the next account goes",
+  "cluster.hints.module": "Other servers joined to this panel: their health, capacity and release, and where new accounts go.",
+  "cluster.hints.moduleAdd": "Add a server called web2 with the web and mail roles",
+  "cluster.hints.moduleOffline": "Which servers of the cluster don't answer?",
+  "cluster.hints.server": "A server of the cluster, which joins with a one-time token and then connects out to the panel over mutual TLS. Roles say what it may run, labels pick it out for placement, and drain keeps new accounts off it.",
+  "cluster.hints.serverDrain": "Drain web1 so new accounts go elsewhere",
+  "cluster.hints.serverRoles": "Give web2 the dns role",
+  "cluster.hints.upgrade": "Installs the panel's Racksail release on a server. Upgrade the panel first, then the servers one at a time; a server one minor release behind still works meanwhile.",
+  "cluster.hints.upgradeOne": "Upgrade web2 to the panel's release",
+  "cluster.hints.placement": "How new accounts are spread over the servers: balanced puts each where the most room is left, packed fills one server before the next.",
+  "cluster.hints.placementPanel": "Keep accounts off the panel's own server",
+  "cluster.hints.placementRegion": "Only place accounts on servers labelled region=eu"
 }
