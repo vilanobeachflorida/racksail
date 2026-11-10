@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -215,8 +216,9 @@ func objectCacheRemoval(ctx context.Context, rd store.Reader, caps *capabilities
 		}
 		changes = append(changes, released...)
 	case obj.Spec.Server != "":
-		// Without the databases module its servers stay as they are; it
-		// removes what nothing owns once it is on again.
+		// Without the databases module its servers stay as they are,
+		// stopped with it; the first round once it is on again releases
+		// the cache's server (releaseCacheServers).
 	}
 	s, err := readSite(ctx, rd, obj.Spec.Site)
 	if store.ErrNotFound.Is(err) {
@@ -327,4 +329,45 @@ func (m *Module) checkObjectCachePlan(ctx context.Context, c *hooks.Context) err
 	refusal := plan.NotInPlan(capabilities.FeatureObjectCache)
 	refusal.Fields = append(refusal.Fields, plan.NotInPlan(capabilities.FeatureObjectCache).At("spec.site"))
 	return refusal
+}
+
+// releaseCacheServers releases the servers of object caches that are gone,
+// which those removed while the databases module was off leave, since only
+// it can remove them: a round does it once the module is on again. A
+// cache's server carries the cache as its owner.
+func (m *Module) releaseCacheServers(ctx context.Context, w *world) error {
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	provider, err := capabilities.Databases.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	prefix := ObjectCache.Info().Prefix
+	var changes []changeset.Change
+	released := map[store.ID]bool{}
+	for _, srv := range w.servers {
+		owner := store.ID(srv.res.Labels[capabilities.OwnerLabel])
+		if owner == "" || owner.Prefix() != prefix || released[owner] {
+			continue
+		}
+		switch r, err := svc.Store.Get(ctx, owner); {
+		case err == nil && !r.Deleted():
+			continue
+		case err != nil && !store.ErrNotFound.Is(err):
+			return err
+		}
+		released[owner] = true
+		deletes, err := provider.Release(ctx, svc.Store, owner)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, deletes...)
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("performance"), Title: "Remove the servers of object caches that are gone", Changes: changes})
+	return err
 }

@@ -198,6 +198,54 @@ func TestObjectCacheNeedsTheDatabasesModule(t *testing.T) {
 	}
 }
 
+// An object cache removed while the databases module is off leaves its
+// server, which only that module can remove, until it is on again: the
+// next round then releases it.
+func TestCacheServerReleasedOnceDatabasesIsBack(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(t, "app", map[string]any{"framework": "laravel"})
+	req, err := objectCacheRequest(ctx, e.Store, s.ID, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, req)
+	caches, err := listIndexed(ctx, e.Store, ObjectCache, "site", string(s.ID))
+	if err != nil || len(caches) != 1 {
+		t.Fatalf("caches: %v, %v", caches, err)
+	}
+	c := caches[0]
+	// The server the databases module runs the cache on, which names the
+	// cache as its owner.
+	srv := e.server(t, e.scope, serverSpec{Name: "cache", Engine: engineValkey, Version: "8.1"})
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, srv.ID)
+		if err != nil {
+			return err
+		}
+		r.Labels = map[string]string{capabilities.OwnerLabel: string(c.ID)}
+		return tx.Update(ctx, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	released := func() bool {
+		_, err := e.db.Connection(ctx, e.Store, c.Spec.Server)
+		return store.ErrNotFound.Is(err)
+	}
+
+	e.SetAvailable(t, "databases", false)
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: ObjectCache.Name(), ID: c.ID}}})
+	e.round(t)
+	if released() {
+		t.Fatal("the cache's server was released while the databases module was off")
+	}
+	e.SetAvailable(t, "databases", true)
+	e.round(t)
+	if !released() {
+		t.Error("the server of a cache that is gone wasn't released once the databases module was on again")
+	}
+}
+
 // One click turns a WordPress site's page cache on with WordPress's
 // cookies, measured before and after.
 func TestPageCacheOneClick(t *testing.T) {

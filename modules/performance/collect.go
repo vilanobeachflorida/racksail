@@ -264,6 +264,9 @@ func (m *Module) round(ctx context.Context, only store.ID) error {
 		if err := m.tidy(ctx, w, settings, now); err != nil {
 			m.log().Warn("dropping old measurements", "error", err)
 		}
+		if err := m.releaseCacheServers(ctx, w); err != nil {
+			m.log().Warn("removing the servers of object caches that are gone", "error", err)
+		}
 	}
 	// A round in which every target failed failed as a whole; one that
 	// measured some is a round that worked.
