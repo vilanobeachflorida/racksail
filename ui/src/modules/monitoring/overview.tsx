@@ -46,6 +46,7 @@ import {
   ScreenHeader,
   Section,
 } from "./parts";
+import { alertReasonText, serviceCheckProblem, warningText } from "./texts";
 
 interface Attention {
   key: string;
@@ -59,6 +60,7 @@ interface Attention {
 /** What needs someone's attention now, the most urgent first. */
 function useAttention(): Attention[] {
   const intl = useIntl();
+  const f = useFormat();
   const allowed = usePermission();
   const alerts = useAlerts(0, allowed("monitoring.alert_rule.read"));
   const warnings = useWarnings();
@@ -69,7 +71,7 @@ function useAttention(): Attention[] {
       key: `alert-${a.rule}`,
       tone: a.severity === "error" || a.severity === "critical" ? "danger" : "warning",
       title: intl.formatMessage(m("monitoring.overview.alertFiring"), { name: a.name }),
-      body: a.detail,
+      body: alertReasonText(intl, f, a.reason, a.value, a.detail),
       to: `${base}/alerts`,
       open: intl.formatMessage(m("monitoring.overview.openAlerts")),
     });
@@ -85,10 +87,20 @@ function useAttention(): Attention[] {
             : m("monitoring.overview.serviceDegraded"),
           { name: s.name },
         ),
-        body: (s.checks ?? [])
-          .filter((c) => c.state === "down" && c.error)
-          .map((c) => `${c.name}: ${c.error}`)
-          .join(" "),
+        body: intl.formatList(
+          (s.checks ?? []).flatMap((c) => {
+            const problem = c.state === "down" ? serviceCheckProblem(intl, c) : undefined;
+            return problem
+              ? [
+                  intl.formatMessage(m("monitoring.overview.checkProblem"), {
+                    name: c.name,
+                    problem,
+                  }),
+                ]
+              : [];
+          }),
+          { type: "unit" },
+        ),
         to: `${base}/services`,
         open: intl.formatMessage(m("monitoring.overview.openServices")),
       });
@@ -98,11 +110,12 @@ function useAttention(): Attention[] {
     if (w.cleared) {
       continue;
     }
+    const text = warningText(intl, f, w);
     out.push({
       key: `warning-${w.id}`,
       tone: w.severity === "error" || w.severity === "critical" ? "danger" : "warning",
-      title: w.title,
-      body: w.message,
+      title: text.title,
+      body: text.message,
       to: `${base}/alerts`,
       open: intl.formatMessage(m("monitoring.overview.openWarnings")),
     });

@@ -346,8 +346,10 @@ func (m *Module) run(ctx context.Context) {
 
 // everyMinute records a minute's metrics, reads the access logs, evaluates
 // alerts and, every few minutes, early warnings, at the start of every
-// minute.
+// minute. Its first minute, and every hour after, it makes sure the
+// settings that hold the access log archive's backups are there.
 func (m *Module) everyMinute(ctx context.Context) {
+	var kept time.Time
 	for {
 		now := m.now()
 		next := now.Truncate(time.Minute).Add(time.Minute)
@@ -355,6 +357,12 @@ func (m *Module) everyMinute(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(next.Sub(now)):
+		}
+		if now := m.now(); now.Sub(kept) >= time.Hour {
+			kept = now
+			if err := m.ensureSettings(ctx); err != nil && ctx.Err() == nil {
+				m.logWarn("keeping monitoring's settings", err)
+			}
 		}
 		m.minute(ctx)
 	}

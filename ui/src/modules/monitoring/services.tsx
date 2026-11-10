@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Activity, HeartPulse, Play, Plus } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import { useIntl } from "react-intl";
+import { type MessageDescriptor, useIntl } from "react-intl";
 import { useModules, usePermission } from "@/app/modules";
 import { useResourceChanges } from "@/app/screens/resources/actions";
 import { moduleName } from "@/app/screens/resources/kinds";
@@ -39,6 +39,15 @@ import {
   StateDot,
   useMilliseconds,
 } from "./parts";
+import { checkProblemText, serviceCheckProblem } from "./texts";
+
+const checkTypes: Record<string, MessageDescriptor> = {
+  http: m("monitoring.kinds.check.values.type.http"),
+  tcp: m("monitoring.kinds.check.values.type.tcp"),
+  tls: m("monitoring.kinds.check.values.type.tls"),
+  dns: m("monitoring.kinds.check.values.type.dns"),
+  unit: m("monitoring.kinds.check.values.type.unit"),
+};
 
 const unitActive = new Set(["active", "reloading", "activating"]);
 
@@ -94,18 +103,21 @@ function Checks({ service }: { service: Service }) {
   }
   return (
     <ul className="flex flex-col gap-1">
-      {checks.map((c) => (
-        <li key={c.name} className="flex flex-col text-xs">
-          <span className="flex flex-wrap items-center gap-2">
-            <StateDot state={c.state} />
-            <span>{c.name}</span>
-            {c.latencyMs ? (
-              <span className="text-muted-foreground tabular-nums">{ms(c.latencyMs)}</span>
-            ) : null}
-          </span>
-          {c.error ? <span className="text-muted-foreground">{c.error}</span> : null}
-        </li>
-      ))}
+      {checks.map((c) => {
+        const problem = serviceCheckProblem(intl, c);
+        return (
+          <li key={c.name} className="flex flex-col text-xs">
+            <span className="flex flex-wrap items-center gap-2">
+              <StateDot state={c.state} />
+              <span>{c.name}</span>
+              {c.latencyMs ? (
+                <span className="text-muted-foreground tabular-nums">{ms(c.latencyMs)}</span>
+              ) : null}
+            </span>
+            {problem ? <span className="text-muted-foreground">{problem}</span> : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -252,7 +264,11 @@ function CheckList() {
                       {c.spec.name}
                     </Link>
                     <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                      <Badge variant="outline">{c.spec.type}</Badge>
+                      <Badge variant="outline">
+                        {checkTypes[c.spec.type]
+                          ? intl.formatMessage(checkTypes[c.spec.type] as MessageDescriptor)
+                          : c.spec.type}
+                      </Badge>
                       <span className="break-all font-mono">{c.spec.target}</span>
                     </span>
                   </div>
@@ -260,8 +276,19 @@ function CheckList() {
                 <TableCell>
                   <div className="flex flex-col gap-0.5">
                     <StateDot state={c.status?.state} />
-                    {c.status?.lastError ? (
-                      <span className="text-muted-foreground text-xs">{c.status.lastError}</span>
+                    {c.status?.lastError || c.status?.lastProblem ? (
+                      <span className="text-muted-foreground text-xs">
+                        {checkProblemText(intl, {
+                          ...(c.status.lastProblem ? { problem: c.status.lastProblem } : {}),
+                          ...(c.status.lastDetail ? { detail: c.status.lastDetail } : {}),
+                          ...(c.spec.expect ? { expect: c.spec.expect } : {}),
+                          ...(c.status.lastError ? { error: c.status.lastError } : {}),
+                          ...(c.status.certificate
+                            ? { certificateDays: c.status.certificate.days }
+                            : {}),
+                          type: c.spec.type,
+                        })}
+                      </span>
                     ) : null}
                   </div>
                 </TableCell>

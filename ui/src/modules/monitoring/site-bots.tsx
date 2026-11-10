@@ -36,6 +36,7 @@ import { type BotRules, type Range, useMonitoringPulse, useSiteBots } from "./ap
 import { MonitoringMessages } from "./catalog";
 import { m } from "./ids";
 import { RangePicker, TimeChart } from "./parts";
+import { botName } from "./texts";
 
 const loading = <Skeleton className="h-64 w-full" />;
 
@@ -328,7 +329,7 @@ function Bots({ resource }: ResourceContext) {
               <TableBody>
                 {(b.bots ?? []).map((bot) => (
                   <TableRow key={`${bot.class}-${bot.name}`}>
-                    <TableCell className="font-medium">{bot.name}</TableCell>
+                    <TableCell className="font-medium">{botName(intl, bot.name ?? "")}</TableCell>
                     <TableCell>
                       {intl.formatMessage(classMessages[bot.class] as MessageDescriptor)}
                     </TableCell>

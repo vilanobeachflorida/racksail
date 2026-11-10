@@ -28,6 +28,7 @@ import {
 } from "./api";
 import { m } from "./ids";
 import { base, Gate, MonitoringScreen, ScreenHeader, Section, SeverityBadge } from "./parts";
+import { alertReasonText, warningText } from "./texts";
 
 const conditionMessages: Record<string, MessageDescriptor> = {
   metric: m("monitoring.alerts.condition.metric"),
@@ -47,9 +48,10 @@ function WarningItem({ warning }: { warning: Warning }) {
     : warning.severity === "error" || warning.severity === "critical"
       ? "danger"
       : "warning";
+  const text = warningText(intl, f, warning);
   return (
-    <Alert tone={tone} title={warning.title}>
-      <p>{warning.message}</p>
+    <Alert tone={tone} title={text.title}>
+      <p>{text.message}</p>
       <p className="mt-1 text-muted-foreground text-xs">
         {warning.cleared
           ? intl.formatMessage(m("monitoring.warnings.cleared"), {
@@ -254,7 +256,7 @@ function Alerts() {
                       </Button>
                     }
                   >
-                    <p>{a.detail}</p>
+                    <p>{alertReasonText(intl, f, a.reason, a.value, a.detail)}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
                       {a.since
                         ? intl.formatMessage(m("monitoring.alerts.firingSince"), {
@@ -331,7 +333,9 @@ function Alerts() {
                     <TableCell>
                       <SeverityBadge severity={h.severity} />
                     </TableCell>
-                    <TableCell className="text-sm">{h.detail}</TableCell>
+                    <TableCell className="text-sm">
+                      {alertReasonText(intl, f, h.reason, h.value, h.detail)}
+                    </TableCell>
                     <TableCell className="whitespace-nowrap text-sm">
                       {h.resolved ? (
                         <time dateTime={h.resolved}>{f.dateTime(new Date(h.resolved))}</time>

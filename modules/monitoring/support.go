@@ -6,15 +6,18 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // Backups implements modules.BackupProvider. The checks and alert rules
-// are settings the store keeps, and the figures the module counts live in
-// the panel's database, which is backed up with the panel's state. Its
-// files are the sites' access log archive: the settings resource holds all
-// of it, and a site's analytics the site's own days.
+// are settings the store keeps, and the metrics and figures the module
+// counts live in the panel's database, which is backed up with the panel's
+// state. Its files are the sites' access log archive: the settings
+// resource, which the module keeps while it runs, holds all of it, and a
+// site's analytics the site's own days, with a dump of the site's figures
+// that a restore loads back.
 func (m *Module) Backups() []modules.Backup {
 	archive := func() string {
 		svc := m.services()
@@ -45,6 +48,20 @@ func (m *Module) Backups() []modules.Backup {
 					return nil, nil
 				}
 				return []string{filepath.Join(dir, string(obj.Spec.Site))}, nil
+			},
+			Dump: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+				obj, err := SiteAnalytics.Decode(r)
+				if err != nil {
+					return nil, err
+				}
+				return m.dumpSteps(ctx, obj.Spec.Site, dir)
+			},
+			Restore: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+				obj, err := SiteAnalytics.Decode(r)
+				if err != nil {
+					return nil, err
+				}
+				return nil, m.restoreFigures(ctx, obj.Spec.Site, dir)
 			},
 		},
 	}

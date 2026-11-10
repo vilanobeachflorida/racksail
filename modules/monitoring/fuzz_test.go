@@ -2,7 +2,9 @@ package monitoring
 
 import (
 	"bytes"
+	"compress/gzip"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,8 +15,8 @@ import (
 )
 
 // What the module reads from outside, fuzzed: the registries' files the
-// agent downloads, and what visitors and sshd write into the logs it
-// reads.
+// agent downloads, what visitors and sshd write into the logs it reads,
+// and the dumps of figures restores bring back.
 
 const sampleRegistry = `2|ripencc|20261018|5|19830101|20261017|+0000
 ripencc|*|ipv4|*|3|summary
@@ -140,6 +142,63 @@ func FuzzSSHEvent(f *testing.F) {
 			if _, err := netip.ParseAddr(ev.Source); err != nil {
 				t.Fatalf("sshEvent(%q) has the source %q", line, ev.Source)
 			}
+		}
+	})
+}
+
+// A dump of figures is read from a backup, which may have been changed
+// since it was written: what is read holds to what the module records, and
+// writes and reads back the same.
+func FuzzReadFigures(f *testing.F) {
+	header := `{"format":1,"taken":"2026-10-19T09:00:00Z"}` + "\n"
+	f.Add([]byte(header + `{"h":{"hour":1792400400,"requests":3,"visitors":2,"durHist":[1,2]}}` + "\n" + `{"d":{"day":"2026-10-19","dim":"page","key":"/","hits":1}}` + "\n"))
+	f.Add([]byte(header))
+	f.Add([]byte(header + `{"h":{"hour":-3600,"requests":1}}` + "\n"))
+	f.Add([]byte(header + `{"d":{"day":"2026-10-19","dim":"page","key":"\u00ff\ud800","hits":1e3}}` + "\n"))
+	f.Add([]byte(`{"format":1}{"format":1}` + "\n" + `{"h":{"hour":3600,"durSum":1e400}}`))
+	f.Fuzz(func(t *testing.T, lines []byte) {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		zw.Write(lines)
+		zw.Close()
+		hours, days, err := readFigures([][]byte{buf.Bytes()})
+		if err != nil {
+			return
+		}
+		w := &figuresWriter{taken: start}
+		for i := range hours {
+			if err := hours[i].check(); err != nil {
+				t.Fatalf("an hour read that doesn't hold: %v", err)
+			}
+			if err := w.put(figureLine{Hour: &hours[i]}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range days {
+			if err := days[i].check(); err != nil {
+				t.Fatalf("a day read that doesn't hold: %v", err)
+			}
+			if err := w.put(figureLine{Day: &days[i]}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(hours)+len(days) == 0 {
+			return
+		}
+		if err := w.close(); err != nil {
+			t.Fatal(err)
+		}
+		again, againDays, err := readFigures(w.files)
+		if err != nil {
+			t.Fatalf("reading back what was read: %v", err)
+		}
+		for i := range hours {
+			if len(hours[i].DurHist) == 0 {
+				hours[i].DurHist = nil
+			}
+		}
+		if !reflect.DeepEqual(again, hours) || !reflect.DeepEqual(againDays, days) {
+			t.Fatalf("read back %+v %+v, want %+v %+v", again, againDays, hours, days)
 		}
 	})
 }

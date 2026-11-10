@@ -87,7 +87,7 @@ Monitoring looks for trouble on its own, every five minutes, without any rule:
 | A restart loop | systemd restarted a service three times in 15 minutes |
 | An error spike | a site answered with five times its usual rate of server errors in the last ten minutes |
 | A sign-in attack | 30 sign-ins failed in ten minutes, to the panel and over SSH |
-| Sudden outgoing mail | four times the usual mail went out in the last quarter of an hour |
+| Sudden outgoing mail | at least 100 messages went out in the last hour, four times as many as usually went out in an hour over the day before |
 
 A warning shows on the overview and under **Monitoring → Alerts** while it holds, with its forecast for a disk, and is published as `monitoring.warning.raised`, which reaches you as your notification settings say. The settings change each threshold, or leave a warning out.
 
@@ -101,7 +101,7 @@ A warning shows on the overview and under **Monitoring → Alerts** while it hol
 - **Events**: some event types, such as `backups.run.failed` or `*.failed`, at least as urgent as you choose, a number of times in a window.
 - **Security**: Debian security updates waiting, or known vulnerabilities in the runtimes.
 
-When an alert fires, `monitoring.alert.fired` is published, and when it stops, `monitoring.alert.resolved`. Both reach people and notification channels by their own [notification settings](../../notifications/): email, webhooks, Matrix, ntfy, Telegram, Discord or Slack, with each person's own choices and quiet hours. To get every alert you may see by email, add `monitoring.alert.*` to the events under **Your notifications**; a channel does the same with `monitoring.alert.*` among its events. A rule can also send its alert straight to channels it names, again every so many minutes while it keeps firing, and say nothing when it resolves. **Muted until** holds back its notifications for a while, and add-ons can hold them back too, such as during a maintenance window, with a validate hook at `monitoring.alert.notify`. The alert still fires and shows in the panel. **Send a test** sends the rule's channels a test of its alert.
+When an alert fires, `monitoring.alert.fired` is published, and when it stops, `monitoring.alert.resolved`. Both reach people and notification channels by their own [notification settings](../../notifications/): email, webhooks, Matrix, ntfy, Telegram, Discord or Slack, with each person's own choices and quiet hours. Until you choose otherwise, you hear by email about the alerts you may see when they fire; under **Your notifications**, `monitoring.alert.*` among your events tells you when they stop too, and a channel picks alerts up with `monitoring.alert.*` among its events. A rule can also send its alert straight to channels it names, again every so many minutes while it keeps firing, and say nothing when it resolves. **Muted until** holds back its notifications for a while, and add-ons can hold them back too, such as during a maintenance window, with a validate hook at `monitoring.alert.notify`. The alert still fires and shows in the panel. **Send a test** sends the rule's channels a test of its alert.
 
 ## Security
 
@@ -133,6 +133,14 @@ To push metrics instead, give an OpenTelemetry collector's OTLP/HTTP address und
 ## Settings
 
 **Settings → Monitoring** sets how long metrics are kept at each resolution, how much and how long the journals keep, how many days of access logs are kept, whether visitors are counted and whose visits aren't, the early warnings' thresholds, whether security updates and vulnerabilities are looked for, and the OpenTelemetry collector. Every change is previewed first.
+
+## Backups
+
+What monitoring keeps is in the server's backups:
+
+- **Access logs**: every site's are kept with monitoring's settings, which monitoring makes for you with every default if nobody has saved any, so they are in the server's backups whether or not a site's visitors are counted. A site's analytics carry that site's access logs in its own backups too.
+- **A site's figures**: its traffic by hour and its visitors, pages, referrers, countries, devices and bots by day are dumped with the backup of the site's analytics. Restoring it brings back what was lost and keeps what was counted since: for an hour, or a day's page or country, both have, whichever counted more stays.
+- **Checks, alert rules, metrics, warnings and when alerts fired**: they are part of the panel's own state, which the server's backups keep and restoring the whole server brings back. An account's checks and alert rules don't travel in its [account archive](../backups/#account-archives).
 
 ## Events
 

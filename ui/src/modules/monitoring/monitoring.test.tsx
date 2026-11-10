@@ -1,13 +1,18 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import { createFormatters } from "@/lib/format";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
+import type { Warning } from "./api";
 import monitoring from "./index";
 import catalog from "./messages/en.json";
 import { alignChart } from "./parts";
+import screenCatalog from "./screens/messages/en.json";
+import { alertReasonText, botName, checkProblemText, warningText } from "./texts";
 
 const messages = { ...shellMessages, ...catalog };
 
@@ -95,6 +100,8 @@ const check = resource(
   {
     state: "down",
     lastError: "the page answered 502",
+    lastProblem: "status",
+    lastDetail: "502",
     lastRun: "2026-10-26T09:59:00Z",
     uptime: { day: 97.5 },
   },
@@ -178,6 +185,7 @@ const services = [
         target: "https://shop.example.com/",
         state: "down",
         error: "connection refused",
+        problem: "refused",
       },
     ],
     dependsOn: ["db_1"],
@@ -190,10 +198,12 @@ const warnings = [
     kind: "disk_full",
     target: "/",
     scope: { level: "server" },
+    name: "/",
     severity: "warning",
     title: "/ fills up in about 3 days",
     message: "It grows by 2.0 GB a day and is 93% full.",
-    forecast: { fullAt: "2026-10-29T12:00:00Z", days: 3.1, perDay: 2147483648, confidence: 0.92 },
+    values: { percent: 93, used: 93e9, capacity: 100e9 },
+    forecast: { fullAt: "2026-10-29T10:00:00Z", days: 3, perDay: 2147483648, confidence: 0.92 },
     since: "2026-10-26T08:00:00Z",
     updated: "2026-10-26T10:00:00Z",
   },
@@ -207,7 +217,15 @@ const alerts = {
       scope: { level: "server" },
       severity: "error",
       since: "2026-10-26T09:30:00Z",
-      detail: "system.fs.percent of / is 93.0%.",
+      detail: "system.fs.percent of / is 93.0%, above the threshold of 90.0%.",
+      reason: {
+        code: "above",
+        metric: "system.fs.percent",
+        target: "/",
+        unit: "percent",
+        threshold: 90,
+      },
+      value: 93,
     },
   ],
   history: [
@@ -217,7 +235,9 @@ const alerts = {
       scope: { level: "server" },
       severity: "error",
       fired: "2026-10-26T09:30:00Z",
-      detail: "system.fs.percent of / is 93.0%.",
+      detail: "Down: Checkout.",
+      reason: { code: "checks_down", names: ["Checkout"], count: 1 },
+      value: 1,
     },
   ],
 };
@@ -310,11 +330,11 @@ describe("the monitoring screens", () => {
     // The service is down, and so is its health check.
     expect(within(row).getAllByText("Down")).toHaveLength(2);
     expect(within(row).getByText("restarted 5 times")).toBeInTheDocument();
-    expect(within(row).getByText("connection refused")).toBeInTheDocument();
+    expect(within(row).getByText("The connection was refused")).toBeInTheDocument();
     const checkRow = (await screen.findByRole("link", { name: "Checkout" })).closest(
       "tr",
     ) as HTMLElement;
-    expect(within(checkRow).getByText("the page answered 502")).toBeInTheDocument();
+    expect(within(checkRow).getByText("The page answered 502")).toBeInTheDocument();
     expect(within(checkRow).getByText("97.5%")).toBeInTheDocument();
     await user.click(within(checkRow).getByRole("button", { name: "Run now" }));
     await waitFor(() => expect(new URL(url).searchParams.get("dryRun")).toBe("true"));
@@ -398,7 +418,9 @@ describe("the monitoring screens", () => {
   it("show the alerts that fire, early warnings with their forecasts, and the rules", async () => {
     renderShell({ modules: [monitoring], messages, path: "/monitoring/alerts", api: api() });
     expect(await screen.findByText("Firing now")).toBeInTheDocument();
-    expect(screen.getAllByText("system.fs.percent of / is 93.0%.").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("system.fs.percent of / is 93%, above the threshold of 90%."),
+    ).toBeInTheDocument();
     expect(screen.getByText(/as the trend fits 92%/)).toBeInTheDocument();
     const rules = screen.getByRole("table", { name: "Alert rules" });
     expect(within(rules).getByRole("link", { name: "Disk almost full" })).toHaveAttribute(
@@ -408,6 +430,8 @@ describe("the monitoring screens", () => {
     expect(within(rules).getByText("A metric's threshold")).toBeInTheDocument();
     const history = screen.getByRole("table", { name: "When alerts fired" });
     expect(within(history).getByText("Still firing")).toBeInTheDocument();
+    expect(within(history).getByText("A check is down: Checkout.")).toBeInTheDocument();
+    expect(screen.getByText("/ fills up in about 3 days")).toBeInTheDocument();
   });
 
   it("list the updates waiting and look again when asked", async () => {
@@ -622,7 +646,10 @@ describe("the tabs on sites", () => {
               { class: "ai", requests: 150, bytes: 4e6, share: 12.5 },
               { class: "other", requests: 50, bytes: 1e6, share: 4.1 },
             ],
-            bots: [{ class: "ai", name: "GPTBot", requests: 150, bytes: 4e6, share: 12.5 }],
+            bots: [
+              { class: "ai", name: "GPTBot", requests: 150, bytes: 4e6, share: 12.5 },
+              { class: "other", name: "-", requests: 30, bytes: 6e5, share: 2.5 },
+            ],
             series: [],
             rules: {},
             robots: {},
@@ -643,6 +670,7 @@ describe("the tabs on sites", () => {
     });
     await user.click(await screen.findByRole("tab", { name: "Bots" }));
     expect(await screen.findByText("GPTBot")).toBeInTheDocument();
+    expect(screen.getByText("No user agent")).toBeInTheDocument();
     expect(screen.getByText("12.5%")).toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: /AI crawlers/ }));
     await user.click(await screen.findByRole("option", { name: "Block them" }));
@@ -654,6 +682,151 @@ describe("the tabs on sites", () => {
       }),
     );
     expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+  });
+});
+
+describe("what monitoring found, in the person's words", () => {
+  const english = createIntl({ locale: "en", messages: { ...messages, ...screenCatalog } });
+  const f = createFormatters(english);
+  const warning = (kind: Warning["kind"], values: Record<string, number>, more = {}): Warning => ({
+    id: `${kind}:x`,
+    kind,
+    scope: { level: "server" },
+    severity: "warning",
+    title: "The server's English title",
+    message: "The server's English message.",
+    since: "2026-10-26T08:00:00Z",
+    updated: "2026-10-26T10:00:00Z",
+    values,
+    ...more,
+  });
+
+  it("say each early warning from its kind and values", () => {
+    expect(
+      warningText(
+        english,
+        f,
+        warning("disk_full", { percent: 97, used: 97e9, capacity: 100e9 }, { name: "/srv" }),
+      ),
+    ).toEqual({
+      title: "/srv is almost full",
+      message: "97% of 93 GiB is in use, 2.8 GiB left.",
+    });
+    expect(
+      warningText(
+        english,
+        f,
+        warning("memory_creep", { from: 2 ** 30, to: 3 * 2 ** 30 }, { name: "shop" }),
+      ).title,
+    ).toBe("shop keeps taking more memory");
+    expect(
+      warningText(
+        english,
+        f,
+        warning("restart_loop", { restarts: 1, total: 6 }, { name: "php.service" }),
+      ).message,
+    ).toMatch(/^systemd restarted it once in the last 15 minutes, 6 times since it started\./);
+    expect(
+      warningText(english, f, warning("error_spike", { errors: 40, usual: 2.25 }, { name: "shop" }))
+        .message,
+    ).toMatch(
+      /^It answered 40 requests with an error of 500 or more in the last ten minutes, against about 2\.3 usually\./,
+    );
+    expect(
+      warningText(
+        english,
+        f,
+        warning(
+          "login_attack",
+          { failures: 60, panel: 10, ssh: 50 },
+          { sources: ["203.0.113.9", "198.51.100.4"] },
+        ),
+      ).message,
+    ).toMatch(
+      /^60 failed sign-ins in the last ten minutes: 10 to the panel and 50 over SSH\. Most came from 203\.0\.113\.9 and 198\.51\.100\.4\./,
+    );
+    expect(
+      warningText(english, f, warning("mail_volume", { messages: 400, usual: 20 })).title,
+    ).toBe("The server suddenly sends much more mail");
+    // A warning kept before warnings carried their values reads as the server put it.
+    expect(warningText(english, f, warning("memory_creep", {}))).toEqual({
+      title: "The server's English title",
+      message: "The server's English message.",
+    });
+  });
+
+  it("say why an alert fires from its reason", () => {
+    expect(
+      alertReasonText(
+        english,
+        f,
+        { code: "below", metric: "system.memory.available", unit: "bytes", threshold: 5e8 },
+        2e8,
+        "",
+      ),
+    ).toBe("system.memory.available is 200 MB, below the threshold of 500 MB.");
+    expect(
+      alertReasonText(
+        english,
+        f,
+        { code: "services_down", names: ["mail", "shop"], count: 2 },
+        2,
+        "",
+      ),
+    ).toBe("2 services are down: mail and shop.");
+    expect(
+      alertReasonText(english, f, { code: "warnings", names: ["disk_full"], count: 2 }, 2, ""),
+    ).toBe("2 early warnings hold: A disk filling up.");
+    expect(
+      alertReasonText(english, f, { code: "events", count: 3, windowMinutes: 10 }, 3, ""),
+    ).toBe("3 matching events in the last 10 min.");
+    expect(alertReasonText(english, f, undefined, undefined, "Down: shop.")).toBe("Down: shop.");
+  });
+
+  it("say why a check failed from its problem", () => {
+    expect(checkProblemText(english, { problem: "status", detail: "302", expect: "200" })).toBe(
+      "The page answered 302, not 200",
+    );
+    expect(checkProblemText(english, { problem: "unit_state", detail: "failed" })).toBe(
+      "The unit is failed, not active",
+    );
+    expect(checkProblemText(english, { problem: "certificate_expiring", certificateDays: 1 })).toBe(
+      "The certificate expires in 1 day",
+    );
+    // What the panel doesn't name is the system's own message.
+    expect(
+      checkProblemText(english, { problem: "other", error: "read: connection reset by peer" }),
+    ).toBe("read: connection reset by peer");
+    expect(checkProblemText(english, {})).toBeUndefined();
+  });
+
+  it("name the bots it groups", () => {
+    expect(botName(english, "Other")).toBe("Other bots");
+    expect(botName(english, "-")).toBe("No user agent");
+    expect(botName(english, "GPTBot")).toBe("GPTBot");
+  });
+
+  it("use a translation when there is one", () => {
+    const french = createIntl({
+      locale: "fr",
+      messages: {
+        ...messages,
+        ...screenCatalog,
+        "monitoring.warning.restartLoop": "{name} redémarre sans cesse",
+        "monitoring.problem.timeout": "Pas de réponse à temps",
+      },
+    });
+    const ff = createFormatters(french);
+    expect(
+      warningText(
+        french,
+        ff,
+        warning("restart_loop", { restarts: 4, total: 9 }, { name: "php.service" }),
+      ).title,
+    ).toBe("php.service redémarre sans cesse");
+    expect(checkProblemText(french, { problem: "timeout", error: "no answer in time" })).toBe(
+      "Pas de réponse à temps",
+    );
   });
 });
 
