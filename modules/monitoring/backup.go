@@ -20,6 +20,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // A site's figures, its traffic by hour and its visitors, pages,
@@ -235,61 +236,74 @@ func readFigures(files [][]byte) ([]hourFigures, []dayFigures, error) {
 	var hours []hourFigures
 	var days []dayFigures
 	for i, raw := range files {
-		zr, err := gzip.NewReader(bytes.NewReader(raw))
+		h, d, err := readFigureFile(i, raw)
 		if err != nil {
-			return nil, nil, fmt.Errorf("file %d of the dump isn't compressed as dumps are: %w", i+1, err)
+			return nil, nil, err
 		}
-		limited := &io.LimitedReader{R: zr, N: maxFigureFile + 1}
-		sc := bufio.NewScanner(limited)
-		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-		first := true
-		for sc.Scan() {
-			var l figureLine
-			dec := json.NewDecoder(bytes.NewReader(sc.Bytes()))
-			dec.DisallowUnknownFields()
-			err := dec.Decode(&l)
-			if err == nil {
-				if _, more := dec.Token(); more != io.EOF {
-					err = errors.New("more follows the line's JSON")
-				}
-			}
-			if err != nil {
-				if limited.N <= 0 {
-					return nil, nil, fmt.Errorf("file %d of the dump unpacks to more than a dump file holds", i+1)
-				}
-				return nil, nil, fmt.Errorf("file %d of the dump has a line that isn't one of a dump: %w", i+1, err)
-			}
-			if first {
-				if l.Format != figuresFormat || l.Hour != nil || l.Day != nil {
-					return nil, nil, fmt.Errorf("file %d of the dump doesn't start as a dump of format %d does", i+1, figuresFormat)
-				}
-				first = false
-				continue
-			}
-			switch {
-			case l.Format != 0 || l.Taken != nil || (l.Hour == nil) == (l.Day == nil):
-				return nil, nil, fmt.Errorf("file %d of the dump has a line that is neither an hour nor a day", i+1)
-			case l.Hour != nil:
-				if err := l.Hour.check(); err != nil {
-					return nil, nil, err
-				}
-				hours = append(hours, *l.Hour)
-			default:
-				if err := l.Day.check(); err != nil {
-					return nil, nil, err
-				}
-				days = append(days, *l.Day)
+		hours, days = append(hours, h...), append(days, d...)
+	}
+	return hours, days, nil
+}
+
+// readFigureFile reads the lines of the file of a dump at index i, which
+// starts with the dump's header, checking each.
+func readFigureFile(i int, raw []byte) ([]hourFigures, []dayFigures, error) {
+	var hours []hourFigures
+	var days []dayFigures
+	zr, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, nil, fmt.Errorf("file %d of the dump isn't compressed as dumps are: %w", i+1, err)
+	}
+	limited := &io.LimitedReader{R: zr, N: maxFigureFile + 1}
+	sc := bufio.NewScanner(limited)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	first := true
+	for sc.Scan() {
+		var l figureLine
+		dec := json.NewDecoder(bytes.NewReader(sc.Bytes()))
+		dec.DisallowUnknownFields()
+		err := dec.Decode(&l)
+		if err == nil {
+			if _, more := dec.Token(); more != io.EOF {
+				err = errors.New("more follows the line's JSON")
 			}
 		}
-		if err := sc.Err(); err != nil {
-			return nil, nil, fmt.Errorf("reading file %d of the dump: %w", i+1, err)
-		}
-		if limited.N <= 0 {
-			return nil, nil, fmt.Errorf("file %d of the dump unpacks to more than a dump file holds", i+1)
+		if err != nil {
+			if limited.N <= 0 {
+				return nil, nil, fmt.Errorf("file %d of the dump unpacks to more than a dump file holds", i+1)
+			}
+			return nil, nil, fmt.Errorf("file %d of the dump has a line that isn't one of a dump: %w", i+1, err)
 		}
 		if first {
-			return nil, nil, fmt.Errorf("file %d of the dump is empty", i+1)
+			if l.Format != figuresFormat || l.Hour != nil || l.Day != nil {
+				return nil, nil, fmt.Errorf("file %d of the dump doesn't start as a dump of format %d does", i+1, figuresFormat)
+			}
+			first = false
+			continue
 		}
+		switch {
+		case l.Format != 0 || l.Taken != nil || (l.Hour == nil) == (l.Day == nil):
+			return nil, nil, fmt.Errorf("file %d of the dump has a line that is neither an hour nor a day", i+1)
+		case l.Hour != nil:
+			if err := l.Hour.check(); err != nil {
+				return nil, nil, err
+			}
+			hours = append(hours, *l.Hour)
+		default:
+			if err := l.Day.check(); err != nil {
+				return nil, nil, err
+			}
+			days = append(days, *l.Day)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, nil, fmt.Errorf("reading file %d of the dump: %w", i+1, err)
+	}
+	if limited.N <= 0 {
+		return nil, nil, fmt.Errorf("file %d of the dump unpacks to more than a dump file holds", i+1)
+	}
+	if first {
+		return nil, nil, fmt.Errorf("file %d of the dump is empty", i+1)
 	}
 	return hours, days, nil
 }
@@ -355,7 +369,9 @@ func (m *Module) dumpSteps(ctx context.Context, site store.ID, dir string) ([]ag
 // restoreFigures loads a dump under dir back as a site's figures. They
 // live in the panel's database, which no agent operation reaches, so the
 // agent only reads the dump's files and the module loads them itself,
-// leaving no steps to run.
+// leaving no steps to run. Each file is read, checked and loaded in turn,
+// so the panel holds one file's figures at a time; loading a file again
+// changes nothing, so a load that stops at a damaged file can be retried.
 func (m *Module) restoreFigures(ctx context.Context, site store.ID, dir string) error {
 	svc := m.services()
 	if svc == nil || svc.Agent == nil {
@@ -379,19 +395,94 @@ func (m *Module) restoreFigures(ctx context.Context, site store.ID, dir string) 
 	if len(names) == 0 {
 		return fmt.Errorf("the dump of %s's figures has no files", site)
 	}
-	files := make([][]byte, 0, len(names))
-	for _, name := range names {
+	for i, name := range names {
 		got, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: path.Join(dir, name), MaxBytes: maxFigureRead}, agent.CallOptions{})
 		if err != nil {
 			return fmt.Errorf("reading %s of the dump: %w", name, err)
 		}
-		files = append(files, got.Content)
+		hours, days, err := readFigureFile(i, got.Content)
+		if err != nil {
+			return err
+		}
+		if err := loadFigures(ctx, ds.db, site, hours, days); err != nil {
+			return err
+		}
 	}
-	hours, days, err := readFigures(files)
+	return nil
+}
+
+// Figures an archive brings wait under the module's state, in imports, in
+// a directory named after their site with a mark beside it, written last,
+// that says the directory is whole.
+const (
+	importsDir = "imports"
+	readyMark  = ".ready"
+	// maxImportedFigures and maxFigureFiles bound what the figures an
+	// archive brings may unpack to.
+	maxImportedFigures = 512 << 20
+	maxFigureFiles     = 128
+)
+
+// panelOwner owns what the panel reads and writes itself.
+var panelOwner = system.Owner{User: "racksail", Group: "racksail"}
+
+// loadImports loads the figures archives brought, once their steps have
+// put them in place, into their sites, when those still count their
+// visitors. What an import left unfinished goes after a day.
+func (m *Module) loadImports(ctx context.Context) error {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil || svc.Config.Paths.State == "" {
+		return nil
+	}
+	dir := path.Join(svc.Config.Paths.State, "monitoring", importsDir)
+	info, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: dir}, agent.CallOptions{})
+	if err != nil || !info.Exists {
+		return err
+	}
+	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: dir}, agent.CallOptions{})
 	if err != nil {
 		return err
 	}
-	return loadFigures(ctx, ds.db, site, hours, days)
+	dirs, marks := map[string]bool{}, map[string]bool{}
+	for _, e := range list.Entries {
+		name := path.Base(e.Path)
+		if site, ok := strings.CutSuffix(name, readyMark); ok && e.Mode.IsRegular() {
+			marks[site] = true
+		} else if e.Mode.IsDir() {
+			dirs[name] = true
+		}
+	}
+	var errs []error
+	remove := func(p string) {
+		if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: p, Recursive: true}, agent.CallOptions{}); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, e := range list.Entries {
+		name := path.Base(e.Path)
+		switch {
+		case marks[name] && dirs[name]:
+			site := store.ID(name)
+			if site.Valid() {
+				a, err := m.analyticsOf(ctx, site)
+				if err != nil {
+					errs = append(errs, err)
+					continue
+				}
+				if a != nil {
+					if err := m.restoreFigures(ctx, site, e.Path); err != nil {
+						errs = append(errs, fmt.Errorf("loading the visitor figures of %s an archive brought: %w", site, err))
+					}
+				}
+			}
+			remove(e.Path)
+			remove(e.Path + readyMark)
+		case strings.HasSuffix(name, readyMark) && !dirs[strings.TrimSuffix(name, readyMark)],
+			!marks[name] && m.now().Sub(e.ModTime) > 24*time.Hour:
+			remove(e.Path)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // settingsMade is the cursor that says monitoring made its settings.

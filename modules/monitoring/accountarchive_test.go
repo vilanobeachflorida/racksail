@@ -1,16 +1,20 @@
 package monitoring
 
 import (
+	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // archiveDir is where the tests' archives are written.
@@ -352,5 +356,187 @@ func TestAccountArchiveRestoreWatchesWhatIsStillThere(t *testing.T) {
 	other := e.Account(t)
 	if _, skipped := e.importItems(t, other, rules, resources, map[string]store.ID{}); len(skipped) != 2 {
 		t.Errorf("another account's import left out %+v", skipped)
+	}
+}
+
+// A site's analytics travel with the site they count, with what was
+// counted and the site's access logs as their data, and come back counting
+// the site the import makes, the figures loaded into it once the steps
+// have put them in place.
+func TestAccountArchiveCarriesSiteAnalytics(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	shop := e.site(t, "shop", "shop.example.com")
+	cs := e.MustApply(t, e.analyticsRequest(t, shop.ID, "198.51.100.0/24", "203.0.113.9"))
+	analytics := cs.Changes[0].ID
+	e.edge.served(shop.ID,
+		entry(e.clock().Add(time.Second), "203.0.113.5", "/", 200, firefox),
+		entry(e.clock().Add(2*time.Second), "203.0.113.6", "/shop", 200, iphone),
+		entry(e.clock().Add(3*time.Second), "203.0.113.6", "/missing", 404, iphone),
+	)
+	e.minutes(t, 1)
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := e.m.siteAnalytics(ctx, ds, shop.ID, start, start.Add(24*time.Hour))
+	if err != nil || before.Totals.Requests != 3 || before.Totals.Visitors != 2 {
+		t.Fatalf("the figures before the export = %+v, %v", before.Totals, err)
+	}
+
+	// The access logs, as the panel keeps them on the server.
+	e.Services.Config.Paths.State = system.StateDir
+	logs := system.StateDir + "/monitoring/access/" + string(shop.ID)
+	day := gzipped(t, `{"time":"2026-10-19T09:00:01Z","host":"shop.example.com","path":"/","status":200,"ip":"203.0.113.5"}`)
+	if _, err := agent.Execute(ctx, e.Agent, []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: logs, Mode: 0o750, Parents: true}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: logs + "/2026-10-19.jsonl.gz", Content: day, Mode: 0o640}),
+	}, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	r := e.mustResource(t, analytics)
+	ex, err := accountArchive{m: e.m}.Export(ctx, e.Store, r, archiveDir)
+	if err != nil || len(ex.Items) != 1 {
+		t.Fatalf("the export = %+v, %v", ex, err)
+	}
+	it := ex.Items[0]
+	siteKey := "site:" + string(shop.ID)
+	switch a := it.SiteAnalytics; {
+	case it.Type != capabilities.ItemSiteAnalytics || it.Key != analyticsItemKey(analytics) || it.Resource != analytics || a == nil:
+		t.Fatalf("the item = %+v", it)
+	case a.Site != siteKey || !slices.Equal(a.Ignore, []string{"198.51.100.0/24", "203.0.113.9"}):
+		t.Errorf("the analytics' item = %+v", a)
+	}
+	if _, ok := it.DataNamed(capabilities.SiteAnalyticsFigures); !ok {
+		t.Errorf("the item's data = %+v", it.Data)
+	}
+	if _, ok := it.DataNamed(capabilities.SiteAnalyticsAccessLogs); !ok || len(ex.Contents) != 2 {
+		t.Errorf("the item's data = %+v, its contents %+v", it.Data, ex.Contents)
+	}
+	if _, err := agent.Execute(ctx, e.Agent, ex.Steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatalf("writing the analytics' data: %v", err)
+	}
+	var data []capabilities.ImportData
+	for _, c := range ex.Contents {
+		info, err := agent.StatPath.Call(ctx, e.Agent, agent.PathInput{Path: archiveDir + "/" + c.Path}, agent.CallOptions{})
+		if err != nil || !info.Exists || c.Item != it.Key || !strings.HasPrefix(c.Path, "data/monitoring/") {
+			t.Fatalf("the content %+v = %+v, %v", c, info, err)
+		}
+		data = append(data, capabilities.ImportData{Item: c.Item, Name: c.Name, Type: c.Type, Format: c.Format, Path: archiveDir + "/" + c.Path})
+	}
+	if info, _ := agent.StatPath.Call(ctx, e.Agent, agent.PathInput{Path: archiveDir + "/.monitoring-" + string(analytics)}, agent.CallOptions{}); info.Exists {
+		t.Error("the export left its work behind")
+	}
+
+	// Another account takes the archive, with the site web hosting makes.
+	other := e.Account(t)
+	newSite := store.NewID(siteKind.Info().Prefix)
+	plan, err := accountArchive{m: e.m}.Import(ctx, e.Store, capabilities.ArchiveImport{
+		Scope: other, Items: ex.Items, IDs: map[string]store.ID{siteKey: newSite}, Data: data,
+	})
+	if err != nil || len(plan.Skipped) > 0 || len(plan.Changes) != 1 {
+		t.Fatalf("the import = %+v, %v", plan, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Import the archive", Changes: append([]changeset.Change{{
+		Op: changeset.OpCreate, Kind: webSiteKind, ID: newSite, Scope: other, Spec: modulestest.JSON(t, testSiteSpec{Name: "shop"}),
+	}}, plan.Changes...)})
+	got, err := SiteAnalytics.Get(ctx, e.Store, plan.IDs[it.Key])
+	if err != nil || got.Spec.Site != newSite || got.Scope != other || !slices.Equal(got.Spec.Ignore, []string{"198.51.100.0/24", "203.0.113.9"}) {
+		t.Fatalf("the imported analytics = %+v, %v", got, err)
+	}
+	if _, err := agent.Execute(ctx, e.Agent, plan.Steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatalf("putting the analytics' data in place: %v", err)
+	}
+	back, err := agent.ReadFile.Call(ctx, e.Agent, agent.ReadFileInput{Path: system.StateDir + "/monitoring/access/" + string(newSite) + "/2026-10-19.jsonl.gz"}, agent.CallOptions{})
+	if err != nil || !bytes.Equal(back.Content, day) {
+		t.Errorf("the imported site's access logs = %v", err)
+	}
+
+	// The next minute loads the figures and clears what waited for it.
+	e.minutes(t, 1)
+	after, err := e.m.siteAnalytics(ctx, ds, newSite, start, start.Add(24*time.Hour))
+	if err != nil || after.Totals.Requests != 3 || after.Totals.Visitors != 2 {
+		t.Errorf("the imported site's figures = %+v, %v", after.Totals, err)
+	}
+	list, err := agent.ListDir.Call(ctx, e.Agent, agent.PathInput{Path: system.StateDir + "/monitoring/" + importsDir}, agent.CallOptions{})
+	if err != nil || len(list.Entries) != 0 {
+		t.Errorf("what waited to be loaded = %+v, %v", list.Entries, err)
+	}
+
+	// The same site again, as a second import of the archive brings it,
+	// counts its visitors already.
+	again, err := accountArchive{m: e.m}.Import(ctx, e.Store, capabilities.ArchiveImport{
+		Scope: other, Items: ex.Items, IDs: map[string]store.ID{siteKey: newSite},
+	})
+	if err != nil || len(again.Changes) != 0 || len(again.Skipped) != 1 || !strings.Contains(again.Skipped[0].Reason, "counts its visitors already") {
+		t.Errorf("importing the analytics again = %+v, %v", again, err)
+	}
+
+	// A restore onto the server the archive came from, of analytics turned
+	// off since, brings them back with their visitors and leaves the
+	// access logs the site kept, which have more than the archive's.
+	e.MustApply(t, changeset.Request{Title: "Turn off", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: SiteAnalytics.Name(), ID: analytics}}})
+	waitFor(t, func() bool {
+		r, err := e.m.siteAnalytics(ctx, ds, shop.ID, start, start.Add(24*time.Hour))
+		return err == nil && r.Totals.Visitors == 0 && r.Totals.Requests == 3
+	})
+	kept := append(slices.Clone(day), gzipped(t, `{"time":"2026-10-19T09:30:00Z","host":"shop.example.com","path":"/later","status":200,"ip":"203.0.113.7"}`)...)
+	if _, err := agent.WriteFile.Call(ctx, e.Agent, agent.WriteFileInput{Path: logs + "/2026-10-19.jsonl.gz", Content: kept, Mode: 0o640}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	restore, err := accountArchive{m: e.m}.Import(ctx, e.Store, capabilities.ArchiveImport{
+		Scope: e.scope, Items: ex.Items, Data: data,
+		Resources: map[store.ID]capabilities.ArchivedResource{shop.ID: {Kind: shop.Kind, ID: shop.ID, Spec: shop.Spec}},
+	})
+	if err != nil || len(restore.Skipped) > 0 || len(restore.Changes) != 1 {
+		t.Fatalf("the restore = %+v, %v", restore, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Restore the analytics", Changes: restore.Changes})
+	if got, err := SiteAnalytics.Get(ctx, e.Store, restore.IDs[it.Key]); err != nil || got.Spec.Site != shop.ID {
+		t.Fatalf("the restored analytics = %+v, %v", got, err)
+	}
+	if _, err := agent.Execute(ctx, e.Agent, restore.Steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatalf("putting the restored analytics' data in place: %v", err)
+	}
+	if got, err := agent.ReadFile.Call(ctx, e.Agent, agent.ReadFileInput{Path: logs + "/2026-10-19.jsonl.gz"}, agent.CallOptions{}); err != nil || !bytes.Equal(got.Content, kept) {
+		t.Errorf("the restore put back older access logs than the site kept: %v", err)
+	}
+	e.minutes(t, 1)
+	restored, err := e.m.siteAnalytics(ctx, ds, shop.ID, start, start.Add(24*time.Hour))
+	if err != nil || restored.Totals.Requests != 3 || restored.Totals.Visitors != 2 {
+		t.Errorf("the restored site's figures = %+v, %v", restored.Totals, err)
+	}
+}
+
+// Analytics whose site neither comes back nor is still there, or that the
+// account's plan leaves out, are left out of an import, which lists them,
+// rather than fail it; analytics of a site the archive doesn't carry
+// aren't exported.
+func TestAccountArchiveLeavesOutAnalyticsThatCantBeHere(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	shop := e.site(t, "shop", "shop.example.com")
+	cs := e.MustApply(t, e.analyticsRequest(t, shop.ID))
+	items, _ := e.export(t, cs.Changes[0].ID)
+
+	other := e.Account(t)
+	newSite := store.NewID(siteKind.Info().Prefix)
+	small := capabilities.AccountPlan{ID: store.NewID("plan"), Name: "Starter", Features: []string{capabilities.FeatureCron}}
+	e.plans.Put(other.ID, small)
+	changes, skipped := e.importItems(t, other, items, nil, map[string]store.ID{"site:" + string(shop.ID): newSite})
+	if len(changes) != 0 || len(skipped) != 1 || skipped[0].Reason != small.NotInPlan(capabilities.FeatureAnalytics).Message {
+		t.Errorf("an import onto a plan without analytics = %+v, %+v", changes, skipped)
+	}
+
+	e.plans.Remove(other.ID)
+	changes, skipped = e.importItems(t, other, items, nil, map[string]store.ID{})
+	if len(changes) != 0 || len(skipped) != 1 || !strings.Contains(skipped[0].Reason, "a site that wasn't imported") {
+		t.Errorf("an import without the site = %+v, %+v", changes, skipped)
+	}
+
+	e.sites.Exported(shop.ID, capabilities.ArchiveExport{})
+	if _, err := (accountArchive{m: e.m}).Export(ctx, e.Store, e.mustResource(t, cs.Changes[0].ID), archiveDir); err == nil {
+		t.Error("analytics of a site the archive doesn't carry were exported")
 	}
 }

@@ -101,6 +101,7 @@ const (
 	maxCheckText     = 256
 	maxNote          = 4096
 	maxRuleEvents    = 20
+	maxIgnored       = 50
 )
 
 // cleanRelative reports whether p is a clean path relative to the item's
@@ -648,6 +649,31 @@ func (r *AlertRuleItem) Validate() error {
 	for _, p := range r.Events {
 		if len(p) > 128 || !eventPatternPattern.MatchString(p) {
 			return fmt.Errorf("the alert rule %s counts events of %q, which isn't an event type or a pattern of them", r.Name, p)
+		}
+	}
+	return nil
+}
+
+// validate checks a site's analytics: the site's key, whose visits aren't
+// counted, as addresses or networks, and data that are only what was
+// counted and the site's access logs, each a tar.
+func (a *SiteAnalyticsItem) validate(it ArchiveItem) error {
+	switch {
+	case !ValidItemKey(a.Site):
+		return fmt.Errorf("the analytics are of %q, which isn't an item's key", a.Site)
+	case len(a.Ignore) > maxIgnored:
+		return fmt.Errorf("the analytics of %s leave out more than %d addresses or networks", a.Site, maxIgnored)
+	}
+	for _, n := range a.Ignore {
+		_, perr := netip.ParsePrefix(n)
+		addr, aerr := netip.ParseAddr(n)
+		if perr != nil && (aerr != nil || addr.Zone() != "") {
+			return fmt.Errorf("the analytics of %s leave out %q, which isn't an address or a network", a.Site, n)
+		}
+	}
+	for _, d := range it.Data {
+		if (d.Name != SiteAnalyticsFigures && d.Name != SiteAnalyticsAccessLogs) || d.Type != ContentAppData || d.Format != FormatTar {
+			return fmt.Errorf("the analytics of %s have the data %s, where they have only %s and %s, each a tar", a.Site, d.Name, SiteAnalyticsFigures, SiteAnalyticsAccessLogs)
 		}
 	}
 	return nil

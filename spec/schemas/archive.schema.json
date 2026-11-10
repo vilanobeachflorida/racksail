@@ -162,7 +162,7 @@
       "required": ["type", "key", "title"],
       "properties": {
         "type": {
-          "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share_group", "share", "app", "vm", "check", "alert_rule"]
+          "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share_group", "share", "app", "vm", "check", "alert_rule", "site_analytics"]
         },
         "key": { "$ref": "#/$defs/key" },
         "title": { "description": "What the item is called, for people.", "$ref": "#/$defs/text", "maxLength": 255 },
@@ -202,7 +202,8 @@
         "app": { "$ref": "#/$defs/app" },
         "vm": { "$ref": "#/$defs/vm" },
         "check": { "$ref": "#/$defs/check" },
-        "alertRule": { "$ref": "#/$defs/alertRule" }
+        "alertRule": { "$ref": "#/$defs/alertRule" },
+        "siteAnalytics": { "$ref": "#/$defs/siteAnalytics" }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "plan" } } }, "then": { "required": ["plan"] } },
@@ -223,7 +224,8 @@
         { "if": { "properties": { "type": { "const": "app" } } }, "then": { "required": ["app"] } },
         { "if": { "properties": { "type": { "const": "vm" } } }, "then": { "required": ["vm"] } },
         { "if": { "properties": { "type": { "const": "check" } } }, "then": { "required": ["check"] } },
-        { "if": { "properties": { "type": { "const": "alert_rule" } } }, "then": { "required": ["alertRule"] } }
+        { "if": { "properties": { "type": { "const": "alert_rule" } } }, "then": { "required": ["alertRule"] } },
+        { "if": { "properties": { "type": { "const": "site_analytics" } } }, "then": { "required": ["siteAnalytics"] } }
       ]
     },
     "plan": {
@@ -614,6 +616,21 @@
         "severity": { "enum": ["notice", "warning", "error", "critical"] },
         "disabled": { "type": "boolean" },
         "note": { "$ref": "#/$defs/prose", "maxLength": 4096 }
+      }
+    },
+    "siteAnalytics": {
+      "description": "A site's visitor analytics: that its visitors are counted, and whose visits aren't. Its data are what was counted, as the monitoring module dumps it, and the site's access logs, as compressed daily files, each a tar.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["site"],
+      "properties": {
+        "site": { "description": "The key of the item of the site whose visitors are counted.", "$ref": "#/$defs/key" },
+        "ignore": {
+          "description": "Addresses or networks whose visits to the site aren't counted.",
+          "type": "array",
+          "maxItems": 50,
+          "items": { "type": "string", "minLength": 2, "maxLength": 49, "pattern": "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$" }
+        }
       }
     }
   }

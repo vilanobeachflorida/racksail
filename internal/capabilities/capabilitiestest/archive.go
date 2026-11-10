@@ -136,6 +136,8 @@ func setPayload(it *capabilities.ArchiveItem, id store.ID) error {
 		it.Check = &capabilities.CheckItem{Name: name, Type: "http", Target: "https://" + domain + "/"}
 	case capabilities.ItemAlertRule:
 		it.AlertRule = &capabilities.AlertRuleItem{Name: name, Condition: "check"}
+	case capabilities.ItemSiteAnalytics:
+		it.SiteAnalytics = &capabilities.SiteAnalyticsItem{Site: "site:" + domain}
 	default:
 		return fmt.Errorf("item type %q", it.Type)
 	}

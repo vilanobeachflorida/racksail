@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -272,7 +274,7 @@ func (m *Module) clear(ctx context.Context, ds *dataStore) error {
 		return nil
 	})
 	m.geo.Store(nil)
-	return errors.Join(err, ds.metrics.Clear(ctx), m.archive(ds).Clear(), m.ingest.clearSalts(ds.dir))
+	return errors.Join(err, ds.metrics.Clear(ctx), m.archive(ds).Clear(), m.ingest.clearSalts(ds.dir), os.RemoveAll(filepath.Join(ds.dir, importsDir)))
 }
 
 // watchStore has the journals' settings written again when accounts come

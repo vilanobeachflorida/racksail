@@ -95,6 +95,12 @@ func fullItems() []ArchiveItem {
 		{Type: ItemAlertRule, Key: "alert_rule:shop", Title: "The shop is down", AlertRule: &AlertRuleItem{
 			Name: "The shop is down", Condition: "service", Resource: "site:example.com", Severity: "critical",
 		}},
+		{Type: ItemSiteAnalytics, Key: "site_analytics:example.com", Title: "example.com", SiteAnalytics: &SiteAnalyticsItem{
+			Site: "site:example.com", Ignore: []string{"198.51.100.0/24", "203.0.113.7", "2001:db8::/32"},
+		}, Data: []ItemData{
+			{Name: SiteAnalyticsFigures, Type: ContentAppData, Format: FormatTar},
+			{Name: SiteAnalyticsAccessLogs, Type: ContentAppData, Format: FormatTar, SizeBytes: 1 << 20},
+		}},
 	}
 }
 
@@ -331,6 +337,17 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		"an alert counting events with a space": at(ItemAlertRule, func(it *ArchiveItem) {
 			it.AlertRule.Condition, it.AlertRule.Events = "event", []string{"backups run failed"}
 		}),
+		"analytics of a site of no key":       at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Site = "site: x" }),
+		"analytics ignoring a name":           at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Ignore = []string{"office.example.com"} }),
+		"analytics ignoring two lines":        at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Ignore = []string{"203.0.113.7\n10.0.0.1"} }),
+		"analytics ignoring a network of 999": goOnly(at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Ignore = []string{"203.0.113.0/999"} })),
+		"analytics ignoring 51 networks": at(ItemSiteAnalytics, func(it *ArchiveItem) {
+			it.SiteAnalytics.Ignore = slices.Repeat([]string{"203.0.113.7"}, 51)
+		}),
+		"analytics with a site's files": goOnly(at(ItemSiteAnalytics, func(it *ArchiveItem) {
+			it.Data = append(it.Data, ItemData{Name: "files", Type: ContentFiles, Format: FormatTar})
+		})),
+		"analytics with figures of SQL": goOnly(at(ItemSiteAnalytics, func(it *ArchiveItem) { it.Data[0].Format = FormatSQL })),
 	} {
 		it := fullItems()[r.item]
 		r.change(&it)

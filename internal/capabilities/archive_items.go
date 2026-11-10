@@ -36,17 +36,19 @@ const (
 	ItemVM            ItemType = "vm"
 	ItemCheck         ItemType = "check"
 	ItemAlertRule     ItemType = "alert_rule"
+	ItemSiteAnalytics ItemType = "site_analytics"
 )
 
 // ItemOrder is the order items are imported in, so that what an item
 // refers to is there first: pools before the shares, apps and VMs on them,
 // databases before the sites that use them, mail domains before their
 // mailboxes, share users before their groups and both before the shares
-// they reach, and checks before the alert rules that watch them.
+// they reach, checks before the alert rules that watch them, and sites
+// before their analytics.
 var ItemOrder = []ItemType{
 	ItemPool, ItemPlan, ItemDNSZone, ItemCertificate, ItemDatabase, ItemDatabaseUser, ItemMailDomain, ItemMailbox,
 	ItemMailAlias, ItemAutoresponder, ItemSite, ItemCronJob, ItemSFTPUser, ItemShareUser, ItemShareGroup, ItemShare, ItemApp, ItemVM,
-	ItemCheck, ItemAlertRule,
+	ItemCheck, ItemAlertRule, ItemSiteAnalytics,
 }
 
 // itemLevels are the scope levels items of each type are imported at; the
@@ -99,7 +101,7 @@ func SortItems(items []ArchiveItem) {
 // the one Type names. Items say what their data is, never where it is, and
 // carry no secret values: an archive keeps those in its secrets file.
 type ArchiveItem struct {
-	Type ItemType `json:"type" enum:"pool,plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share_group,share,app,vm,check,alert_rule" doc:"What the item is"`
+	Type ItemType `json:"type" enum:"pool,plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share_group,share,app,vm,check,alert_rule,site_analytics" doc:"What the item is"`
 	// Key identifies the item within the archive or the migration, and is
 	// how items, contents, secrets and transfers refer to it, such as
 	// "site:example.com" or "database:acme_wp".
@@ -134,6 +136,7 @@ type ArchiveItem struct {
 	VM            *VMItem            `json:"vm,omitempty" doc:"A virtual machine"`
 	Check         *CheckItem         `json:"check,omitempty" doc:"A check run on a schedule"`
 	AlertRule     *AlertRuleItem     `json:"alertRule,omitempty" doc:"A rule that fires an alert"`
+	SiteAnalytics *SiteAnalyticsItem `json:"siteAnalytics,omitempty" doc:"A site's visitor analytics"`
 }
 
 // payloads maps item types to the field of ArchiveItem that holds them.
@@ -142,7 +145,7 @@ var payloads = map[ItemType]string{
 	ItemDatabaseUser: "DatabaseUser", ItemMailDomain: "MailDomain", ItemMailbox: "Mailbox", ItemMailAlias: "MailAlias",
 	ItemAutoresponder: "Autoresponder", ItemSite: "Site", ItemCronJob: "CronJob", ItemSFTPUser: "SFTPUser",
 	ItemShareUser: "ShareUser", ItemShareGroup: "ShareGroup", ItemShare: "Share", ItemApp: "App", ItemVM: "VM",
-	ItemCheck: "Check", ItemAlertRule: "AlertRule",
+	ItemCheck: "Check", ItemAlertRule: "AlertRule", ItemSiteAnalytics: "SiteAnalytics",
 }
 
 // maxItemData bounds the data of one item.
@@ -249,6 +252,8 @@ func (it ArchiveItem) validatePayload() error {
 		return it.Check.Validate()
 	case ItemAlertRule:
 		return it.AlertRule.Validate()
+	case ItemSiteAnalytics:
+		return it.SiteAnalytics.validate(it)
 	}
 	return nil
 }
@@ -642,3 +647,21 @@ type AlertRuleItem struct {
 	Disabled    bool     `json:"disabled,omitempty" doc:"Whether the rule is turned off"`
 	Note        string   `json:"note,omitempty" doc:"What to do when the alert fires"`
 }
+
+// SiteAnalyticsItem is a site's visitor analytics: that its visitors are
+// counted, and whose visits aren't. Its data are what was counted, as the
+// monitoring module dumps it, and the site's access logs, as compressed
+// daily files.
+type SiteAnalyticsItem struct {
+	// Site is the key of the site's item.
+	Site string `json:"site" doc:"The key of the item of the site whose visitors are counted" example:"site:example.com"`
+	// Ignore leaves out visits from some addresses, such as an office's.
+	Ignore []string `json:"ignore,omitempty" maxItems:"50" doc:"Addresses or networks whose visits to the site aren't counted" example:"[\"198.51.100.0/24\"]"`
+}
+
+// The data of a site's analytics: what was counted of its traffic and its
+// visitors, and its access logs.
+const (
+	SiteAnalyticsFigures    = "figures"
+	SiteAnalyticsAccessLogs = "access-logs"
+)

@@ -389,6 +389,9 @@ func (m *Module) minute(ctx context.Context) {
 	if err := m.ingest.round(ctx, now); err != nil && ctx.Err() == nil {
 		svc.Log.Warn("reading the access logs", "error", err)
 	}
+	if err := m.loadImports(ctx); err != nil && ctx.Err() == nil {
+		svc.Log.Warn("loading the visitor figures archives brought", "error", err)
+	}
 	ds, err := m.store(ctx)
 	if err == nil {
 		if err := ds.metrics.Rollup(ctx, now); err != nil && ctx.Err() == nil {

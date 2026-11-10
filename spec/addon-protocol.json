@@ -432,6 +432,10 @@
             "$ref": "#/components/schemas/SiteItem",
             "description": "A website"
           },
+          "siteAnalytics": {
+            "$ref": "#/components/schemas/SiteAnalyticsItem",
+            "description": "A site's visitor analytics"
+          },
           "title": {
             "description": "What the item is called, for people",
             "examples": [
@@ -461,7 +465,8 @@
               "app",
               "vm",
               "check",
-              "alert_rule"
+              "alert_rule",
+              "site_analytics"
             ],
             "type": "string"
           },
@@ -2603,6 +2608,38 @@
         },
         "required": [
           "username"
+        ],
+        "type": "object"
+      },
+      "SiteAnalyticsItem": {
+        "additionalProperties": false,
+        "properties": {
+          "ignore": {
+            "description": "Addresses or networks whose visits to the site aren't counted",
+            "examples": [
+              [
+                "198.51.100.0/24"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "site": {
+            "description": "The key of the item of the site whose visitors are counted",
+            "examples": [
+              "site:example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "site"
         ],
         "type": "object"
       },
