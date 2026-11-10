@@ -26,6 +26,11 @@ type Probe interface {
 	// or the one routing picks, and reads the first line the other side
 	// sends within the timeout, as an SMTP server greets.
 	Dial(ctx context.Context, req DialRequest) (DialResult, error)
+	// FastCGI sends one request to a FastCGI server on a Unix socket of the
+	// machine, such as a PHP-FPM pool's status page, and returns its
+	// answer. A socket that isn't there, or that nothing listens on, is
+	// ErrNotFound; one that isn't the owner's, or is a link, is refused.
+	FastCGI(ctx context.Context, req FastCGIRequest) (FastCGIResponse, error)
 }
 
 // DialRequest is a TCP connection to try.

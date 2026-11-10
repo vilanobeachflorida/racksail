@@ -1,0 +1,7 @@
+/usr/bin/mariadb-admin
+  --no-defaults
+  --protocol=socket
+  --socket=/run/racksail-db/main/mysqld.sock
+  --user=root
+  extended-status
+  variables

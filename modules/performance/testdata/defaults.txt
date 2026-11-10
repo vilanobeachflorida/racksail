@@ -1,0 +1,6 @@
+1 GB, 1 CPU, 1 site
+{"memoryMB":1024,"cpus":1,"phpSites":1,"sqlServers":1,"requestMB":48,"measured":false,"phpBudgetMB":256,"workers":4,"opcacheMB":64,"databaseMemoryMB":256,"databaseConnections":100,"cacheMemoryMB":64}
+4 GB, 2 CPUs, 10 sites
+{"memoryMB":4096,"cpus":4,"phpSites":10,"sqlServers":1,"requestMB":48,"measured":false,"phpBudgetMB":2176,"workers":4,"opcacheMB":128,"databaseMemoryMB":1024,"databaseConnections":100,"cacheMemoryMB":128}
+64 GB, 32 CPUs, 200 sites
+{"memoryMB":65536,"cpus":32,"phpSites":200,"sqlServers":2,"requestMB":119,"measured":true,"phpBudgetMB":48384,"workers":2,"opcacheMB":256,"databaseMemoryMB":16384,"databaseConnections":100,"cacheMemoryMB":128}

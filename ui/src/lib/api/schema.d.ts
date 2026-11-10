@@ -12776,6 +12776,698 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/performance/app-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the app presets
+         * @description The presets the module ships for WordPress, WooCommerce, Laravel and Magento, with the settings each gives a site and why. Install one on a site with installCatalogItem, naming the module performance and the preset's id; the catalog's tuning presets are listed with the catalog's items.
+         */
+        get: operations["listPerformanceAppPresets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List capacity tests
+         * @description A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account. Lists the capacity tests you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceCapacityTests"];
+        put?: never;
+        /**
+         * Create a capacity test
+         * @description A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceCapacityTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a capacity test
+         * @description Returns one capacity test: its settings (spec), and what Racksail last saw of it (status). A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account.
+         */
+        get: operations["getPerformanceCapacityTest"];
+        /**
+         * Change a capacity test
+         * @description Replaces the capacity test's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceCapacityTest"];
+        post?: never;
+        /**
+         * Delete a capacity test
+         * @description Deletes the capacity test and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceCapacityTest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the capacity test now
+         * @description Sends a growing load to the site, step by step, until it saturates or reaches the test's maximum, and records what each step measured. Visitors share the site with the test while it runs, so run it when traffic is low. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runPerformanceCapacityTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a capacity test's history
+         * @description Returns every recorded version of the capacity test's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceCapacityTestHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List comparisons
+         * @description A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values. Lists the comparisons you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceComparisons"];
+        put?: never;
+        /**
+         * Create a before-and-after comparison
+         * @description A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceComparison"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a before-and-after comparison
+         * @description Returns one before-and-after comparison: its settings (spec), and what Racksail last saw of it (status). A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values.
+         */
+        get: operations["getPerformanceComparison"];
+        /**
+         * Change a before-and-after comparison
+         * @description Replaces the before-and-after comparison's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceComparison"];
+        post?: never;
+        /**
+         * Delete a before-and-after comparison
+         * @description Deletes the before-and-after comparison and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceComparison"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}/actions/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a change that measured worse
+         * @description Keeps a change whose comparison found it made things worse, when its rollback is left to you, so it no longer waits for a decision. Nothing on the target changes. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["keepPerformanceComparison"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}/actions/roll_back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put back the settings the change replaced
+         * @description Puts back the target's settings as they were before the change, those that still hold the change's values, removes what the change made, and marks the comparison as rolled back. Settings changed again since are left as they are. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollBackPerformanceComparison"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a before-and-after comparison's history
+         * @description Returns every recorded version of the before-and-after comparison's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceComparisonHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the measured defaults
+         * @description The defaults measured for this server from its memory, its processors, the sites and database servers it runs and the memory PHP's requests were measured to use: the PHP workers and OPcache new sites get, and the memory and connections new database servers and object caches get, with what they were worked out from.
+         */
+        get: operations["getPerformanceDefaults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List image optimizations
+         * @description Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs. Lists the image optimizations you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceImageOptimizations"];
+        put?: never;
+        /**
+         * Create an image optimization
+         * @description Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceImageOptimization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an image optimization
+         * @description Returns one image optimization: its settings (spec), and what Racksail last saw of it (status). Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs.
+         */
+        get: operations["getPerformanceImageOptimization"];
+        /**
+         * Change an image optimization
+         * @description Replaces the image optimization's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceImageOptimization"];
+        post?: never;
+        /**
+         * Delete an image optimization
+         * @description Deletes the image optimization and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceImageOptimization"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Optimize the site's images now
+         * @description Makes the images added or changed since the last run smaller, at most a few thousand in a run, and records how much it saved. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runPerformanceImageOptimization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an image optimization's history
+         * @description Returns every recorded version of the image optimization's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceImageOptimizationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/object-caches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List object caches
+         * @description A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings. Lists the object caches you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceObjectCaches"];
+        put?: never;
+        /**
+         * Create an object cache
+         * @description A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceObjectCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/object-caches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an object cache
+         * @description Returns one object cache: its settings (spec), and what Racksail last saw of it (status). A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings.
+         */
+        get: operations["getPerformanceObjectCache"];
+        /**
+         * Change an object cache
+         * @description Replaces the object cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceObjectCache"];
+        post?: never;
+        /**
+         * Delete an object cache
+         * @description Deletes the object cache and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceObjectCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/object-caches/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an object cache's history
+         * @description Returns every recorded version of the object cache's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceObjectCacheHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List presets
+         * @description Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these. Lists the presets you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformancePresets"];
+        put?: never;
+        /**
+         * Create an app preset
+         * @description Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformancePreset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/presets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an app preset
+         * @description Returns one app preset: its settings (spec), and what Racksail last saw of it (status). Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these.
+         */
+        get: operations["getPerformancePreset"];
+        /**
+         * Change an app preset
+         * @description Replaces the app preset's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformancePreset"];
+        post?: never;
+        /**
+         * Delete an app preset
+         * @description Deletes the app preset and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformancePreset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/presets/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an app preset's history
+         * @description Returns every recorded version of the app preset's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformancePresetHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List profiles
+         * @description How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one. Lists the profiles you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceProfiles"];
+        put?: never;
+        /**
+         * Create a performance profile
+         * @description How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a performance profile
+         * @description Returns one performance profile: its settings (spec), and what Racksail last saw of it (status). How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one.
+         */
+        get: operations["getPerformanceProfile"];
+        /**
+         * Change a performance profile
+         * @description Replaces the performance profile's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceProfile"];
+        post?: never;
+        /**
+         * Delete a performance profile
+         * @description Deletes the performance profile and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceProfile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/profiles/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a performance profile's history
+         * @description Returns every recorded version of the performance profile's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceProfileHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/sites/{id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Optimize a site's images
+         * @description Sets image optimization up for a site, or changes how it runs, and runs it now: jpegoptim and optipng make its JPEG and PNG images smaller as the account's own user, keeping every pixel unless lossy recompression is on, and cwebp can write WebP copies. The tools are installed the first time.
+         */
+        post: operations["optimizePerformanceImages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/sites/{id}/object-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a site an object cache
+         * @description Gives a site a Valkey or Memcached server of its own, which the databases module runs, reached on a socket only the account reaches, and tells the site's app where it is. The account's plan must include the object cache. It is measured before and after, and removing the object cache puts the site back as it was.
+         */
+        post: operations["addPerformanceObjectCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/sites/{id}/page-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn a site's page cache on
+         * @description Turns on the edge's page cache for a site with the settings its app wants: the cookies that mark visitors who are signed in or have a cart, who always reach the site, and the pages never cached. It is measured before and after like any change.
+         */
+        post: operations["turnOnPerformancePageCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what the rules suggest
+         * @description The suggestions the rules make for the sites and database servers you may see, the most pressing first, each with the measurements it rests on, what applying it is expected to do and the settings it changes. Apply one with applyPerformanceSuggestion.
+         */
+        get: operations["listPerformanceSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/suggestions/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a suggestion
+         * @description Applies a suggestion as one change set: the settings it changes on its site or database server, or what it makes, such as an object cache, and a before-and-after comparison that measures the change for its window and rolls it back on its own when it makes things worse, unless the target's profile leaves that to you.
+         */
+        post: operations["applyPerformanceSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/targets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show how a site or a database server performs
+         * @description What the latest round found of a site or a database server, its suggestions and slowest requests, and its measurements over the hours asked for: response times, PHP's workers, the OPcache, the page cache, buffers, connections and cache hit rates.
+         */
+        get: operations["getPerformanceTarget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/targets/{id}/measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Measure a site or a database server now
+         * @description Measures a site or a database server now rather than at the next round, and runs the rules again on what it found. Measuring changes no settings; a site that sleeps isn't woken. A dry run answers with what the latest round found, measuring nothing.
+         */
+        post: operations["measurePerformanceTarget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/resources/stream": {
         parameters: {
             query?: never;
@@ -28995,6 +29687,24 @@ export interface components {
              */
             total?: number;
         };
+        ImagesInputBody: {
+            /** @description Recompress JPEG images, which makes them much smaller and changes them slightly */
+            lossy?: boolean;
+            /** @description Folders of the site's files whose images are optimized; the app's uploads folder, or all of the site's files, when left out */
+            paths?: string[] | null;
+            /**
+             * Format: int64
+             * @description The JPEG quality lossy recompression and WebP copies keep; 82 when left out
+             */
+            quality?: number;
+            /**
+             * @description Optimize images added since on a schedule; off when left out
+             * @enum {string}
+             */
+            schedule?: "off" | "daily" | "weekly";
+            /** @description Also write a WebP copy beside each image */
+            webp?: boolean;
+        };
         ImagesOutputBody: {
             /** @description The engine */
             engine: string;
@@ -35940,6 +36650,18 @@ export interface components {
             /** @description The Debian release's number, such as 13 */
             version: string;
         };
+        ObjectCacheInputBody: {
+            /**
+             * @description The cache server's engine; valkey when left out
+             * @enum {string}
+             */
+            engine?: "valkey" | "memcached";
+            /**
+             * Format: int64
+             * @description The memory the cache keeps objects in, in MB; the measured default when left out
+             */
+            memoryMB?: number;
+        };
         OffersOutputBody: {
             /** @description Every runtime, its versions and what each can be built with */
             runtimes: components["schemas"]["RuntimeOffer"][] | null;
@@ -36184,6 +36906,1543 @@ export interface components {
             /** @description A name for the configuration's file */
             fileName: string;
         };
+        PerformanceAutoTune: {
+            /**
+             * Format: int64
+             * @description How long auto-tune leaves the target alone after a change it made, in hours; 24 when left out
+             */
+            cooldownHours?: number;
+            /** @description Apply suggestions that are safe to apply on their own, one at a time, each with a before-and-after comparison that rolls it back when worse */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description The most connections auto-tune lets a database server take; 1000 when left out
+             */
+            maxConnections?: number;
+            /**
+             * Format: int64
+             * @description The most memory auto-tune gives a database or cache server, in MB; the measured default when left out
+             */
+            maxMemoryMB?: number;
+            /**
+             * Format: int64
+             * @description The most OPcache memory auto-tune gives a site, in MiB; 512 when left out
+             */
+            maxOpcacheMB?: number;
+            /**
+             * Format: int64
+             * @description The most PHP workers auto-tune gives a site; twice the measured default when left out
+             */
+            maxWorkers?: number;
+            /** @description The rules auto-tune may apply; every rule that can be applied on its own when left out */
+            rules?: string[] | null;
+        };
+        PerformanceCapacityRun: {
+            /**
+             * Format: int64
+             * @description How many requests in flight it took to get there
+             */
+            capacityConcurrency: number;
+            /**
+             * Format: double
+             * @description The most requests per second the site answered within the thresholds
+             */
+            capacityRps: number;
+            /**
+             * Format: date-time
+             * @description When it finished
+             */
+            finished: string;
+            /**
+             * @description What stopped the ramp: response times, errors, or the test's maximum when the site never saturated
+             * @enum {string}
+             */
+            limitedBy: "latency" | "errors" | "maximum";
+            /**
+             * Format: date-time
+             * @description When the run started
+             */
+            started: string;
+            /** @description Each step of the ramp */
+            steps: components["schemas"]["PerformanceLoadStep"][] | null;
+            /** @description The load generator and its version */
+            tool?: string;
+            /** @description What was requested */
+            url: string;
+        };
+        PerformanceCapacitySummary: {
+            /**
+             * Format: int64
+             * @description How many requests in flight it took
+             */
+            capacityConcurrency: number;
+            /**
+             * Format: double
+             * @description The most requests per second within the thresholds
+             */
+            capacityRps: number;
+            /**
+             * Format: date-time
+             * @description When the run finished
+             */
+            finished: string;
+            /**
+             * @description What stopped the ramp
+             * @enum {string}
+             */
+            limitedBy: "latency" | "errors" | "maximum";
+            /**
+             * Format: double
+             * @description The 95th percentile response time at the best step, in milliseconds
+             */
+            p95Ms: number;
+        };
+        /** @description Capacity test: A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account. */
+        PerformanceCapacityTest: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the capacity test should be: its settings */
+            spec: components["schemas"]["PerformanceCapacityTestSpec"];
+            /** @description What Racksail last saw of the capacity test, as its reconciler reports */
+            status?: components["schemas"]["PerformanceCapacityTestStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new capacity test. */
+        PerformanceCapacityTestCreateRequest: {
+            /** @description An ID chosen up front, starting with perfload_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new capacity test's settings */
+            spec: components["schemas"]["PerformanceCapacityTestSpec"];
+        };
+        /** @description One page of capacity tests. */
+        PerformanceCapacityTestList: {
+            /** @description The capacity tests on this page */
+            items: components["schemas"]["PerformanceCapacityTest"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceCapacityTestSpec: {
+            /**
+             * Format: int64
+             * @description The share of failed requests past which the site counts as saturated, in percent; 2 when left out
+             */
+            errorPercent?: number;
+            /**
+             * @description The name the requests go to, one the edge serves the site at; its main domain, or its temporary address, when left out
+             * @example www.example.com
+             */
+            host?: string;
+            /**
+             * Format: int64
+             * @description The 95th percentile response time past which the site counts as saturated, in milliseconds; 1000 when left out
+             */
+            latencyMs?: number;
+            /**
+             * Format: int64
+             * @description The most requests in flight at once at the last step; 50 when left out
+             */
+            maxConcurrency?: number;
+            /**
+             * @description The page requested; the home page when left out
+             * @example /shop
+             */
+            path?: string;
+            /** @description The site the test loads; only sites of the test's own account */
+            site: string;
+            /**
+             * Format: int64
+             * @description How long each step lasts, in seconds, at least 5; 15 when left out
+             */
+            stepSeconds?: number;
+            /**
+             * Format: int64
+             * @description How many steps the load grows in; 5 when left out
+             */
+            steps?: number;
+        };
+        PerformanceCapacityTestStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The latest runs, newest first */
+            history?: components["schemas"]["PerformanceCapacitySummary"][] | null;
+            /** @description The latest run */
+            last?: components["schemas"]["PerformanceCapacityRun"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a capacity test. */
+        PerformanceCapacityTestUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The capacity test's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceCapacityTestSpec"];
+        };
+        /** @description Before-and-after comparison: A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values. */
+        PerformanceComparison: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the before-and-after comparison should be: its settings */
+            spec: components["schemas"]["PerformanceComparisonSpec"];
+            /** @description What Racksail last saw of the before-and-after comparison, as its reconciler reports */
+            status?: components["schemas"]["PerformanceComparisonStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new before-and-after comparison. */
+        PerformanceComparisonCreateRequest: {
+            /** @description An ID chosen up front, starting with perfcmp_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new before-and-after comparison's settings */
+            spec: components["schemas"]["PerformanceComparisonSpec"];
+        };
+        /** @description One page of comparisons. */
+        PerformanceComparisonList: {
+            /** @description The comparisons on this page */
+            items: components["schemas"]["PerformanceComparison"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceComparisonSpec: {
+            /** @description The settings the change set on the target, with what they were */
+            changes?: components["schemas"]["PerformanceFieldChange"][] | null;
+            /** @description Whether you chose to keep a change that measured worse; the keep action sets it */
+            kept?: boolean;
+            /** @description Who made the change; Racksail fills it in from the change set, and a rollback it makes on its own has no more access than they have now */
+            madeBy?: components["schemas"]["PerformanceMaker"];
+            /** @description The measurements compared; those of the target's kind when left out */
+            metrics?: string[] | null;
+            /** @description The values the title names, which the panel says it in other languages with */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description What the change made, which rolling it back removes: the target's own object cache or app preset */
+            resources?: string[] | null;
+            /**
+             * @description automatic rolls the change back on its own when it makes things worse; ask leaves it to you. automatic when left out
+             * @enum {string}
+             */
+            rollback?: "automatic" | "ask";
+            /** @description Set once the change is rolled back, with why; the roll_back action sets it */
+            rolledBack?: components["schemas"]["PerformanceRolledBack"];
+            /** @description The rule whose suggestion the change applies */
+            rule?: string;
+            /**
+             * @description What made the change: a suggestion someone applied, an app preset, auto-tune, a one-click change or a person
+             * @enum {string}
+             */
+            source: "suggestion" | "preset" | "autotune" | "one-click" | "manual";
+            /** @description The site or database server that was changed */
+            target: string;
+            /**
+             * @description What changed, in a few words
+             * @example Raise PHP workers from 5 to 8
+             */
+            title: string;
+            /**
+             * Format: int64
+             * @description How much worse, in percent, a measurement may get before the change counts as worse; 10 when left out
+             */
+            tolerancePercent?: number;
+            /**
+             * Format: int64
+             * @description How long the change is measured before it is compared, in minutes; 60 when left out
+             */
+            windowMinutes?: number;
+        };
+        PerformanceComparisonStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When the comparison was decided
+             */
+            decided?: string;
+            /**
+             * Format: date-time
+             * @description When the change is compared
+             */
+            ends?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Each measurement before and after */
+            results?: components["schemas"]["PerformanceMetricResult"][] | null;
+            /**
+             * Format: date-time
+             * @description When the change was rolled back
+             */
+            rolledBackAt?: string;
+            /** @description Who rolled it back: Racksail on its own, or a person */
+            rolledBackBy?: string;
+            /**
+             * Format: date-time
+             * @description When the change was in place and measuring started
+             */
+            started?: string;
+            /**
+             * @description How the change compares: measuring until its window ends, then better, unchanged, worse, or inconclusive when there was too little to measure
+             * @enum {string}
+             */
+            verdict?: "" | "measuring" | "better" | "unchanged" | "worse" | "inconclusive";
+            /** @description Whether a change that made things worse waits for you to keep it or roll it back */
+            waiting?: boolean;
+        };
+        /** @description New settings for a before-and-after comparison. */
+        PerformanceComparisonUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The before-and-after comparison's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceComparisonSpec"];
+        };
+        PerformanceCreation: {
+            /** @description The kind of the resource made */
+            kind: string;
+            /** @description Its settings */
+            spec: unknown;
+        };
+        PerformanceDefaults: {
+            /**
+             * Format: int64
+             * @description Memory for an object cache, in MB
+             */
+            cacheMemoryMB: number;
+            /**
+             * Format: int64
+             * @description The server's processor threads
+             */
+            cpus: number;
+            /**
+             * Format: int64
+             * @description Connections a shared SQL server takes
+             */
+            databaseConnections: number;
+            /**
+             * Format: int64
+             * @description Memory for a shared SQL server's buffers, in MB
+             */
+            databaseMemoryMB: number;
+            /** @description Whether RequestMB was measured rather than estimated */
+            measured: boolean;
+            /**
+             * Format: int64
+             * @description The server's memory, in MB
+             */
+            memoryMB: number;
+            /**
+             * Format: int64
+             * @description OPcache memory a PHP site gets, in MiB
+             */
+            opcacheMB: number;
+            /**
+             * Format: int64
+             * @description The memory left for PHP once the system and the database servers have theirs, in MB
+             */
+            phpBudgetMB: number;
+            /**
+             * Format: int64
+             * @description The PHP sites it runs
+             */
+            phpSites: number;
+            /**
+             * Format: double
+             * @description The memory a PHP request was measured to use, 95th percentile across sites, in MB; an estimate until measured
+             */
+            requestMB: number;
+            /**
+             * Format: int64
+             * @description The SQL database servers it runs
+             */
+            sqlServers: number;
+            /**
+             * Format: int64
+             * @description PHP workers a site gets
+             */
+            workers: number;
+        };
+        PerformanceEvidence: {
+            /**
+             * @description What was measured
+             * @example php.saturated
+             */
+            metric: string;
+            /**
+             * Format: double
+             * @description Where the rule draws the line
+             */
+            threshold?: number;
+            /** @description The value's unit, as the metric's */
+            unit: string;
+            /**
+             * Format: double
+             * @description What it measured
+             */
+            value: number;
+            /**
+             * @description What the value covers: now, the last day or the last week
+             * @enum {string}
+             */
+            window: "now" | "day" | "week";
+        };
+        PerformanceFieldChange: {
+            /** @description Its value after the change; left out when the change unsets it */
+            after?: unknown;
+            /** @description Its value before the change; left out when it wasn't set */
+            before?: unknown;
+            /**
+             * @description The setting, as its path in the target's settings
+             * @example php.workers
+             */
+            path: string;
+        };
+        PerformanceFindings: {
+            /**
+             * Format: date-time
+             * @description When the target was last looked at
+             */
+            at: string;
+            /** @description Why the latest measurement failed */
+            error?: string;
+            /** @description The site's slowest requests of the last day, by page */
+            slowRequests?: components["schemas"]["PerformanceRequestDigest"][] | null;
+            /**
+             * @description How the latest measurement went: measured; asleep when the site's PHP wasn't running; partial when PHP-FPM's status page couldn't be read, as PHP before 8.0 doesn't serve it to Racksail; stopped when the server wasn't running; or failed
+             * @enum {string}
+             */
+            state: "measured" | "asleep" | "partial" | "stopped" | "failed";
+            /** @description What the rules suggest now */
+            suggestions?: components["schemas"]["PerformanceSuggestion"][] | null;
+        };
+        /** @description Image optimization: Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs. */
+        PerformanceImageOptimization: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the image optimization should be: its settings */
+            spec: components["schemas"]["PerformanceImageOptimizationSpec"];
+            /** @description What Racksail last saw of the image optimization, as its reconciler reports */
+            status?: components["schemas"]["PerformanceImageOptimizationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new image optimization. */
+        PerformanceImageOptimizationCreateRequest: {
+            /** @description An ID chosen up front, starting with perfimg_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new image optimization's settings */
+            spec: components["schemas"]["PerformanceImageOptimizationSpec"];
+        };
+        /** @description One page of image optimizations. */
+        PerformanceImageOptimizationList: {
+            /** @description The image optimizations on this page */
+            items: components["schemas"]["PerformanceImageOptimization"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceImageOptimizationSpec: {
+            /** @description Recompress JPEG images at the quality below, which makes them much smaller and changes them slightly; otherwise images keep every pixel */
+            lossy?: boolean;
+            /**
+             * @description Folders of the site's files whose images are optimized, such as wp-content/uploads; the app's uploads folder, or all of the site's files, when left out
+             * @example [
+             *       "wp-content/uploads"
+             *     ]
+             */
+            paths?: string[] | null;
+            /**
+             * Format: int64
+             * @description The JPEG quality lossy recompression and WebP copies keep, from 1 to 100; 82 when left out
+             */
+            quality?: number;
+            /**
+             * @description Optimize images added since on a schedule: off, daily or weekly; off when left out
+             * @enum {string}
+             */
+            schedule?: "off" | "daily" | "weekly";
+            /** @description The site whose images are optimized */
+            site: string;
+            /** @description Also write a WebP copy beside each image */
+            webp?: boolean;
+        };
+        PerformanceImageOptimizationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The latest run */
+            last?: components["schemas"]["PerformanceImageRun"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the schedule runs it next
+             */
+            nextRun?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many runs there were
+             */
+            runs?: number;
+            /**
+             * Format: int64
+             * @description What every run saved together, in bytes
+             */
+            savedBytes?: number;
+            /**
+             * Format: date-time
+             * @description Images changed after this are looked at in the next run
+             */
+            since?: string;
+        };
+        /** @description New settings for a image optimization. */
+        PerformanceImageOptimizationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The image optimization's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceImageOptimizationSpec"];
+        };
+        PerformanceImageRun: {
+            /**
+             * Format: int64
+             * @description What they take now, in bytes
+             */
+            bytesAfter: number;
+            /**
+             * Format: int64
+             * @description What the images took before, in bytes
+             */
+            bytesBefore: number;
+            /**
+             * Format: int64
+             * @description How many couldn't be optimized
+             */
+            failed?: number;
+            /**
+             * Format: int64
+             * @description How many images were looked at
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it finished
+             */
+            finished: string;
+            /** @description Whether images are left for the next run, which stops at a limit of its own */
+            more?: boolean;
+            /**
+             * Format: int64
+             * @description How many were made smaller
+             */
+            optimized: number;
+            /**
+             * Format: date-time
+             * @description When the run started
+             */
+            started: string;
+            /**
+             * Format: int64
+             * @description How many WebP copies were written
+             */
+            webp?: number;
+        };
+        PerformanceImpact: {
+            /**
+             * Format: double
+             * @description Where it is now
+             */
+            from: number;
+            /** @description The measurement expected to move */
+            metric: string;
+            /** @description The expected impact, in words */
+            text: string;
+            /**
+             * Format: double
+             * @description Where it is expected to go
+             */
+            to: number;
+        };
+        PerformanceLoadStep: {
+            /**
+             * Format: int64
+             * @description How many requests were in flight at once
+             */
+            concurrency: number;
+            /**
+             * Format: double
+             * @description The share of requests that failed or answered with a server error, in percent
+             */
+            errorPercent: number;
+            /** @description How many requests failed, by what went wrong */
+            errors?: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @description The median response time, in milliseconds
+             */
+            p50Ms: number;
+            /**
+             * Format: double
+             * @description The 95th percentile response time, in milliseconds
+             */
+            p95Ms: number;
+            /**
+             * Format: double
+             * @description The 99th percentile response time, in milliseconds
+             */
+            p99Ms: number;
+            /**
+             * Format: int64
+             * @description How many requests were answered
+             */
+            requests: number;
+            /**
+             * Format: double
+             * @description Requests answered per second
+             */
+            rps: number;
+            /** @description How many answers had each status code */
+            statuses?: {
+                [key: string]: number;
+            };
+        };
+        PerformanceMaker: {
+            /** @description The accounts the API token that made the change was narrowed to */
+            accounts?: string[] | null;
+            /** @description The user, token, automation or add-on; empty for Racksail itself */
+            id?: string;
+            /** @description The permissions the API token that made the change was narrowed to */
+            limit?: string[] | null;
+            /** @description Its name, as it was then */
+            name?: string;
+            /**
+             * @description What made the change: a person, an API token, an automation, an add-on, the assistant or Racksail itself
+             * @enum {string}
+             */
+            type: "user" | "token" | "automation" | "addon" | "assistant" | "system";
+            /** @description The person responsible for the change, whose access a rollback Racksail makes on its own has */
+            user?: string;
+        };
+        PerformanceMetricInfo: {
+            /**
+             * @description Which way is better
+             * @enum {string}
+             */
+            better: "higher" | "lower" | "neither";
+            /**
+             * @description The metric's name
+             * @example app.time.p95
+             */
+            name: string;
+            /** @description What it measures */
+            title: string;
+            /**
+             * @description Its unit
+             * @enum {string}
+             */
+            unit: "count" | "percent" | "ms" | "mb" | "rpm" | "qps" | "per_round";
+        };
+        PerformanceMetricResult: {
+            /** @description How it was after the change */
+            after: components["schemas"]["PerformanceMetricWindow"];
+            /** @description How it was before the change */
+            before: components["schemas"]["PerformanceMetricWindow"];
+            /**
+             * Format: double
+             * @description How much it moved, in percent; positive when it went up
+             */
+            changePercent: number;
+            /**
+             * @description The measurement
+             * @example app.time.p95
+             */
+            metric: string;
+            /**
+             * @description Whether the move is for the better, given which way is better for it; unknown when there was too little to measure
+             * @enum {string}
+             */
+            outcome: "better" | "unchanged" | "worse" | "unknown";
+            /**
+             * @description The measurement's unit
+             * @enum {string}
+             */
+            unit?: "count" | "percent" | "ms" | "mb" | "rpm" | "qps" | "per_round";
+        };
+        PerformanceMetricWindow: {
+            /**
+             * Format: date-time
+             * @description When the window starts
+             */
+            from: string;
+            /**
+             * Format: int64
+             * @description How many measurements the average is of
+             */
+            samples: number;
+            /**
+             * Format: date-time
+             * @description When the window ends
+             */
+            to: string;
+            /**
+             * Format: double
+             * @description The measurement's average over the window
+             */
+            value: number;
+        };
+        /** @description Object cache: A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings. */
+        PerformanceObjectCache: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the object cache should be: its settings */
+            spec: components["schemas"]["PerformanceObjectCacheSpec"];
+            /** @description What Racksail last saw of the object cache, as its reconciler reports */
+            status?: components["schemas"]["PerformanceObjectCacheStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new object cache. */
+        PerformanceObjectCacheCreateRequest: {
+            /** @description An ID chosen up front, starting with perfobj_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new object cache's settings */
+            spec: components["schemas"]["PerformanceObjectCacheSpec"];
+        };
+        /** @description One page of object caches. */
+        PerformanceObjectCacheList: {
+            /** @description The object caches on this page */
+            items: components["schemas"]["PerformanceObjectCache"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceObjectCacheSpec: {
+            /**
+             * @description The cache server's engine; valkey when left out
+             * @enum {string}
+             */
+            engine?: "valkey" | "memcached";
+            /**
+             * Format: int64
+             * @description The memory the cache keeps objects in, in MB; the measured default when left out
+             */
+            memoryMB?: number;
+            /** @description The site's settings the cache replaced, which removing it puts back; Racksail fills it in */
+            previous?: {
+                [key: string]: unknown;
+            };
+            /** @description The cache server made for the site; Racksail fills it in */
+            server?: string;
+            /** @description The site the cache is for */
+            site: string;
+        };
+        PerformanceObjectCacheStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description Keys dropped for want of memory over the last day
+             */
+            evictions?: number;
+            /**
+             * Format: double
+             * @description The share of lookups the cache answered, in percent, over the last day
+             */
+            hitRate?: number;
+            /**
+             * Format: int64
+             * @description How many keys the cache holds now
+             */
+            keys?: number;
+            /**
+             * Format: double
+             * @description The memory the cache uses now, in MB
+             */
+            memoryMB?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where the site's processes reach the cache */
+            socket?: string;
+        };
+        /** @description New settings for a object cache. */
+        PerformanceObjectCacheUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The object cache's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceObjectCacheSpec"];
+        };
+        PerformancePoint: {
+            /**
+             * Format: date-time
+             * @description When the target was measured
+             */
+            at: string;
+            /** @description What was measured, by metric */
+            values: {
+                [key: string]: number;
+            };
+        };
+        /** @description App preset: Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these. */
+        PerformancePreset: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the app preset should be: its settings */
+            spec: components["schemas"]["PerformancePresetSpec"];
+            /** @description What Racksail last saw of the app preset, as its reconciler reports */
+            status?: components["schemas"]["PerformancePresetStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new app preset. */
+        PerformancePresetCreateRequest: {
+            /** @description An ID chosen up front, starting with perfset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new app preset's settings */
+            spec: components["schemas"]["PerformancePresetSpec"];
+        };
+        /** @description One page of presets. */
+        PerformancePresetList: {
+            /** @description The presets on this page */
+            items: components["schemas"]["PerformancePreset"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        PerformancePresetPHP: {
+            /** @description Turn on PHP's JIT compiler */
+            jit?: boolean;
+            /**
+             * Format: int64
+             * @description How long a script may run, in seconds
+             */
+            maxExecutionSeconds?: number;
+            /**
+             * Format: int64
+             * @description How many form fields a request may send
+             */
+            maxInputVars?: number;
+            /**
+             * Format: int64
+             * @description The memory one PHP request may use, in MiB
+             */
+            memoryLimitMB?: number;
+            /** @description Check scripts for changes as requests arrive, for sites whose files change in place, such as through plugin updates; the site's own choice when left out */
+            opcacheCheckFiles?: boolean;
+            /**
+             * Format: int64
+             * @description The memory the OPcache takes, in MiB
+             */
+            opcacheMB?: number;
+            /**
+             * Format: int64
+             * @description How many scripts the OPcache holds
+             */
+            opcacheMaxFiles?: number;
+            /**
+             * Format: int64
+             * @description The largest file a form may upload, in MiB
+             */
+            uploadMaxMB?: number;
+            /**
+             * Format: int64
+             * @description How many requests PHP handles at once; the site's own when left out
+             */
+            workers?: number;
+        };
+        PerformancePresetPageCache: {
+            /** @description Prefixes of cookie names that mark signed-in visitors, who always reach the site */
+            bypassCookies?: string[] | null;
+            /** @description Answer anonymous visitors from the page cache */
+            enabled?: boolean;
+            /** @description Paths never cached */
+            exclude?: string[] | null;
+            /**
+             * Format: int64
+             * @description How long a page is kept, in seconds
+             */
+            ttlSeconds?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformancePresetSpec: {
+            /**
+             * @description The app the settings were measured for
+             * @enum {string}
+             */
+            app: "wordpress" | "woocommerce" | "laravel" | "magento";
+            /** @description The page cache settings the preset gives the site */
+            pageCache?: components["schemas"]["PerformancePresetPageCache"];
+            /** @description The PHP settings the preset gives the site */
+            php?: components["schemas"]["PerformancePresetPHP"];
+            /** @description The site's settings the preset replaced, which removing it puts back; Racksail fills it in */
+            previous?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description Whether the preset's settings are rolled back on their own when they make the site slower; the site's profile decides when left out
+             * @enum {string}
+             */
+            rollback?: "automatic" | "ask";
+            /** @description The site the preset tunes */
+            site: string;
+        };
+        PerformancePresetStatus: {
+            /** @description The settings the site has of those the preset sets, within the account's plan and what the server has */
+            applied?: {
+                [key: string]: unknown;
+            };
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The settings the preset asks for that the account's plan or the server held back */
+            heldBack?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a app preset. */
+        PerformancePresetUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The app preset's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformancePresetSpec"];
+        };
+        /** @description Performance profile: How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one. */
+        PerformanceProfile: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the performance profile should be: its settings */
+            spec: components["schemas"]["PerformanceProfileSpec"];
+            /** @description What Racksail last saw of the performance profile, as its reconciler reports */
+            status?: components["schemas"]["PerformanceProfileStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new performance profile. */
+        PerformanceProfileCreateRequest: {
+            /** @description An ID chosen up front, starting with perfprof_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new performance profile's settings */
+            spec: components["schemas"]["PerformanceProfileSpec"];
+        };
+        /** @description One page of profiles. */
+        PerformanceProfileList: {
+            /** @description The profiles on this page */
+            items: components["schemas"]["PerformanceProfile"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceProfileSpec: {
+            /** @description Whether Racksail applies some suggestions on its own, and within which bounds */
+            autoTune?: components["schemas"]["PerformanceAutoTune"];
+            /** @description Rules whose suggestions aren't made for the target, such as php-workers-saturated */
+            ignore?: string[] | null;
+            /** @description What happens to a change that makes things worse */
+            rollback?: components["schemas"]["PerformanceRollbackPolicy"];
+            /**
+             * Format: int64
+             * @description Requests slower than this many milliseconds are listed as slow; the module's setting, 1000 unless changed, when left out
+             */
+            slowRequestMs?: number;
+            /** @description The site or database server the settings are for */
+            target: string;
+        };
+        PerformanceProfileStatus: {
+            /**
+             * Format: date-time
+             * @description When auto-tune last changed the target
+             */
+            autoTuned?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /**
+             * Format: date-time
+             * @description When the target was last measured
+             */
+            collected?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many suggestions there are for the target
+             */
+            suggestions?: number;
+        };
+        /** @description New settings for a performance profile. */
+        PerformanceProfileUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The performance profile's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceProfileSpec"];
+        };
+        PerformanceRequestDigest: {
+            /**
+             * Format: int64
+             * @description How many requests to it were slow
+             */
+            count: number;
+            /**
+             * Format: date-time
+             * @description When the latest of them finished
+             */
+            lastSeen: string;
+            /**
+             * Format: double
+             * @description The slowest of them, in milliseconds
+             */
+            maxMs: number;
+            /**
+             * Format: double
+             * @description The most memory one of them used, in MB
+             */
+            memoryMB?: number;
+            /**
+             * @description The requests' method
+             * @example GET
+             */
+            method: string;
+            /**
+             * @description The page asked for, without its query
+             * @example /shop
+             */
+            path: string;
+            /**
+             * Format: double
+             * @description How long they took in all, in milliseconds
+             */
+            totalMs: number;
+        };
+        PerformanceRollBackInput: {
+            /** @description Why the change is rolled back, for the timeline */
+            reason?: string;
+        };
+        PerformanceRollBackOutput: {
+            /** @description The settings changed again since, which were left as they are */
+            kept?: string[] | null;
+            /** @description What the change made that was removed */
+            removed?: string[] | null;
+            /** @description The settings put back as they were */
+            restored?: string[] | null;
+        };
+        PerformanceRollbackPolicy: {
+            /**
+             * @description automatic rolls a change back on its own when it makes things worse; ask leaves it to you. automatic when left out
+             * @enum {string}
+             */
+            mode?: "automatic" | "ask";
+            /**
+             * Format: int64
+             * @description How much worse, in percent, a measurement may get before a change counts as making things worse; 10 when left out
+             */
+            tolerancePercent?: number;
+            /**
+             * Format: int64
+             * @description How long a change is measured before it is compared with how things were before, in minutes; 60 when left out
+             */
+            windowMinutes?: number;
+        };
+        PerformanceRolledBack: {
+            /** @description Who rolled it back: Racksail on its own, or the person who did */
+            by?: string;
+            /** @description Why the change was rolled back */
+            reason?: string;
+        };
+        PerformanceShippedPreset: {
+            /**
+             * @description The app it was measured for
+             * @enum {string}
+             */
+            app: "wordpress" | "woocommerce" | "laravel" | "magento";
+            /** @description Why its settings are what they are */
+            description?: string;
+            /**
+             * @description The recipe's id, which installing it from the module names
+             * @example wordpress
+             */
+            id: string;
+            /** @description What the preset is called */
+            name: string;
+            /** @description The page cache settings it gives a site */
+            pageCache: components["schemas"]["PerformancePresetPageCache"];
+            /** @description The PHP settings it gives a site */
+            php: components["schemas"]["PerformancePresetPHP"];
+            /** @description What it does, in a sentence */
+            summary: string;
+            /** @description The recipe's version */
+            version: string;
+        };
+        PerformanceSuggestion: {
+            /** @description Whether auto-tune may apply it on its own */
+            autoTune?: boolean;
+            /** @description The settings applying it sets on the target */
+            changes?: components["schemas"]["PerformanceFieldChange"][] | null;
+            /** @description A resource applying it makes */
+            create?: components["schemas"]["PerformanceCreation"];
+            /** @description The measurements it rests on */
+            evidence: components["schemas"]["PerformanceEvidence"][] | null;
+            /**
+             * Format: date-time
+             * @description Since when the rule suggests it
+             */
+            firstSeen: string;
+            /** @description What tells the suggestion apart; the same for as long as the rule suggests it for the target */
+            id: string;
+            /** @description What applying it is expected to do */
+            impact: components["schemas"]["PerformanceImpact"];
+            /** @description The measurements its comparison compares */
+            metrics?: string[] | null;
+            /** @description The values the suggestion's message names */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description How risky applying it is
+             * @enum {string}
+             */
+            risk: "low" | "medium" | "high";
+            /**
+             * @description The rule that suggests it
+             * @example php-workers-saturated
+             */
+            rule: string;
+            /** @description Who the target belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How much it matters: high and medium are worth doing soon, low is a tidy-up, info says what was found without a setting to change
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "low" | "info";
+            /** @description The site or database server it is for */
+            target: string;
+            /** @description The target's kind */
+            targetKind: string;
+            /** @description How the target is called */
+            targetName: string;
+            /** @description What the suggestion is, in English */
+            title: string;
+        };
+        PerformanceTargetPerformance: {
+            /** @description What the latest round found of it, with the rules' suggestions */
+            findings: components["schemas"]["PerformanceFindings"];
+            /** @description Its kind */
+            kind: string;
+            /** @description What each measurement the points hold is, its unit and which way is better */
+            metrics: components["schemas"]["PerformanceMetricInfo"][] | null;
+            /** @description How it is called */
+            name: string;
+            /** @description Its measurements over the hours asked for, oldest first */
+            points: components["schemas"]["PerformancePoint"][] | null;
+            /** @description Its performance profile, when it has one */
+            profile?: string;
+            /** @description Who it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description The site's or database server's ID */
+            target: string;
+        };
         Permission: {
             /** @description What the permission allows */
             description: string;
@@ -36418,6 +38677,10 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        PresetsOutputBody: {
+            /** @description The app presets the module ships, which installCatalogItem installs with module performance and the preset's id */
+            presets: components["schemas"]["PerformanceShippedPreset"][] | null;
         };
         PreviewInputBody: {
             /** @description For a connection, the connection to read the zone from */
@@ -39587,6 +41850,10 @@ export interface components {
             changes: components["schemas"]["Change"][] | null;
             /** @description What the change set does; made up from the changes when left out */
             title?: string;
+        };
+        SuggestionsOutputBody: {
+            /** @description What the rules suggest now, the most pressing first */
+            suggestions: components["schemas"]["PerformanceSuggestion"][] | null;
         };
         SyncOutput: {
             /**
@@ -79744,6 +82011,2181 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceAppPresets: {
+        parameters: {
+            query?: {
+                /** @description The account whose sites the presets are for; the server's when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceCapacityTests: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of capacity tests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceCapacityTestList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceCapacityTestCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The capacity test */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceCapacityTest"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceCapacityTestUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the capacity test since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the capacity test from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runPerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceCapacityTestHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceComparisons: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, target, rule, source, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose target is this value */
+                target?: string;
+                /** @description Only those whose rule is this value */
+                rule?: string;
+                /** @description Only those whose source is this value */
+                source?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of comparisons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceComparisonList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceComparisonCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The before-and-after comparison */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceComparison"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceComparisonUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the before-and-after comparison since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the before-and-after comparison from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keepPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollBackPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceRollBackInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceComparisonHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceDefaults"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceImageOptimizations: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of image optimizations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceImageOptimizationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceImageOptimizationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image optimization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceImageOptimization"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceImageOptimizationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the image optimization since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the image optimization from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runPerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceImageOptimizationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceObjectCaches: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of object caches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceObjectCacheList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceObjectCacheCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The object cache */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceObjectCache"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceObjectCacheUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the object cache since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the object cache from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceObjectCacheHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformancePresets: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of presets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformancePresetList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformancePresetCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app preset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformancePreset"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformancePresetUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the app preset since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the app preset from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformancePresetHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceProfiles: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, target, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose target is this value */
+                target?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of profiles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceProfileList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceProfileCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The performance profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceProfile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the performance profile since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the performance profile from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceProfileHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    optimizePerformanceImages: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImagesInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job optimizes the images */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addPerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ObjectCacheInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job makes the cache server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    turnOnPerformancePageCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job applies them */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceSuggestions: {
+        parameters: {
+            query?: {
+                /** @description Only the suggestions for this site or database server */
+                target?: string;
+                /** @description Only the suggestions for the sites and servers of this account */
+                account?: string;
+                /** @description Only the suggestions for sites, or for database servers */
+                kind?: "web.site" | "databases.server";
+                /** @description Only the suggestions of this severity */
+                severity?: "high" | "medium" | "low" | "info";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applyPerformanceSuggestion: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The suggestion's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job applies them on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceTarget: {
+        parameters: {
+            query?: {
+                /** @description How many hours of measurements to return; 24 when left out */
+                hours?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The site's or database server's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceTargetPerformance"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    measurePerformanceTarget: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's or database server's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the latest round found, without measuring, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceFindings"];
+                };
+            };
+            /** @description What measuring it now found, with the rules' suggestions */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceFindings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
