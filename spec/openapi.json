@@ -681,6 +681,1463 @@
         ],
         "type": "object"
       },
+      "AutomationsActionStep": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "additionalProperties": {},
+            "description": "For action: the action's input, in which text may hold {{ expressions }}",
+            "type": "object"
+          },
+          "kind": {
+            "description": "The kind of resource, such as web.site",
+            "examples": [
+              "web.site"
+            ],
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "For action: the action's name, such as deploy",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "op": {
+            "description": "create, update, delete, or action to take one of the resource's actions",
+            "enum": [
+              "create",
+              "update",
+              "delete",
+              "action"
+            ],
+            "type": "string"
+          },
+          "resource": {
+            "description": "The resource, by ID or as an expression such as {{ inputs.site }}; not for create",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "scope": {
+            "description": "For create: who the resource belongs to, as account:\u003cid\u003e; where the workflow belongs when empty",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "spec": {
+            "additionalProperties": {},
+            "description": "For create and update: the settings, in which text may hold {{ expressions }}; an update changes only the fields given",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "op"
+        ],
+        "type": "object"
+      },
+      "AutomationsApprovalStep": {
+        "additionalProperties": false,
+        "properties": {
+          "approvers": {
+            "description": "Users who may decide, who are told they're asked; anyone with the approve permission on the workflow when empty",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "What the people asked are asked, which may hold {{ expressions }}",
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "timeoutMinutes": {
+            "description": "How long to wait for a decision, in minutes; a day when 0. The run fails when nobody decided",
+            "format": "int64",
+            "maximum": 43200,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "AutomationsCancelInput": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "description": "The run to cancel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
+      "AutomationsConcurrency": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "How many runs may go on at once, waiting ones included; 1 when 0",
+            "format": "int64",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "whenBusy": {
+            "description": "What a run that would go past the limit does: queue waits for its turn, skip doesn't run; queue when empty",
+            "enum": [
+              "queue",
+              "skip"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AutomationsConditionStep": {
+        "additionalProperties": false,
+        "properties": {
+          "else": {
+            "description": "When it doesn't hold: stop ends the run as done, fail fails it, continue goes on; stop when empty",
+            "enum": [
+              "stop",
+              "fail",
+              "continue"
+            ],
+            "type": "string"
+          },
+          "expression": {
+            "description": "What has to hold, such as steps.check.result.status.phase == 'ready'",
+            "examples": [
+              "vars.updates \u003e 0"
+            ],
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "goto": {
+            "description": "When it doesn't hold, go on from this later step instead",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "message": {
+            "description": "What the run's log says when it doesn't hold",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "type": "object"
+      },
+      "AutomationsDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "description": "Whether it was approved",
+            "type": "boolean"
+          },
+          "at": {
+            "description": "When",
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who decided",
+            "type": "string"
+          },
+          "comment": {
+            "description": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "by",
+          "at"
+        ],
+        "type": "object"
+      },
+      "AutomationsDecisionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "description": "Why, which the run's log keeps",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "run": {
+            "description": "The run waiting for approval",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
+      "AutomationsExport": {
+        "additionalProperties": false,
+        "properties": {
+          "filename": {
+            "description": "A name for the file",
+            "type": "string"
+          },
+          "yaml": {
+            "description": "The workflow, as YAML that importAutomationsWorkflow takes back",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "yaml"
+        ],
+        "type": "object"
+      },
+      "AutomationsIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "description": "The person responsible for the runs, whom the audit log names beside the workflow",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "What runs may change, as permissions such as web.site.deploy or patterns such as databases.database.*; they read where the workflow belongs and change nothing when empty",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "AutomationsImportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the workflow belongs to; one of the same name there is updated rather than made"
+          },
+          "yaml": {
+            "description": "The workflow, as exportAutomationsWorkflow writes it",
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "AutomationsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "The value when a run doesn't give one"
+          },
+          "description": {
+            "description": "More about the input",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "kind": {
+            "description": "For resource: the kind of resource to choose, such as web.site",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "name": {
+            "description": "The input's name, which steps use as inputs.\u003cname\u003e",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "required": {
+            "description": "Whether a run can't start without it",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "What the input is, as a person starting a run sees it",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "type": {
+            "description": "string, number, boolean or resource; string when empty",
+            "enum": [
+              "string",
+              "number",
+              "boolean",
+              "resource"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "AutomationsLogLine": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When",
+            "format": "date-time",
+            "type": "string"
+          },
+          "level": {
+            "description": "info, warning or error",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "What happened",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "level",
+          "message"
+        ],
+        "type": "object"
+      },
+      "AutomationsNextRun": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When it next starts a run",
+            "format": "date-time",
+            "type": "string"
+          },
+          "trigger": {
+            "description": "The trigger's ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger",
+          "at"
+        ],
+        "type": "object"
+      },
+      "AutomationsNotifyStep": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "The message, which may hold {{ expressions }}",
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "severity": {
+            "description": "How serious it is; info when empty",
+            "enum": [
+              "info",
+              "notice",
+              "warning",
+              "error",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "What happened, in a few words, which may hold {{ expressions }}",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "to": {
+            "description": "Who is told",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsRecipient"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "to",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AutomationsReadStep": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "The kind of resource, such as core.service_certificate",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Only resources with these labels",
+            "type": "object"
+          },
+          "limit": {
+            "description": "How many resources a list reads at most; 100 when 0",
+            "format": "int64",
+            "maximum": 500,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resource": {
+            "description": "One resource, by ID or as an expression; every resource of the kind the workflow may read when empty",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "AutomationsRecipeStep": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog": {
+            "description": "The catalog the recipe comes from, such as official",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {},
+            "description": "Values for the recipe's inputs, in which text may hold {{ expressions }}",
+            "type": "object"
+          },
+          "item": {
+            "description": "The recipe's item id",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "module": {
+            "description": "Or the module that ships it",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      },
+      "AutomationsRecipient": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "description": "A notification channel",
+            "type": "string"
+          },
+          "email": {
+            "description": "An email address",
+            "format": "email",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "person": {
+            "description": "A user, by their notification preferences",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AutomationsRetry": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "description": "How many times the step is tried in all",
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "backoff": {
+            "description": "What each wait is multiplied by for the next try; 2 when 0",
+            "format": "double",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "number"
+          },
+          "delaySeconds": {
+            "description": "How long to wait before the second try, in seconds; 30 when 0",
+            "format": "int64",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts"
+        ],
+        "type": "object"
+      },
+      "AutomationsRotateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "trigger": {
+            "description": "The webhook trigger whose address to replace",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger"
+        ],
+        "type": "object"
+      },
+      "AutomationsRun": {
+        "additionalProperties": false,
+        "properties": {
+          "dryRun": {
+            "description": "Whether it is a dry run, which changes nothing",
+            "type": "boolean"
+          },
+          "ended": {
+            "description": "When it ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed, was rejected or skipped",
+            "type": "string"
+          },
+          "generation": {
+            "description": "The generation of the workflow the run follows; it keeps the steps it started with",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The run's ID",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {},
+            "description": "The inputs it was given",
+            "type": "object"
+          },
+          "queued": {
+            "description": "When it was started",
+            "format": "date-time",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the workflow belongs to"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AutomationsWorkflowSpec",
+            "description": "The workflow as the run started, which it follows"
+          },
+          "started": {
+            "description": "When its first step ran",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "Where it is: queued, running, waiting, succeeded, failed, canceled, rejected, or skipped by its concurrency limit or a hook",
+            "enum": [
+              "queued",
+              "running",
+              "waiting",
+              "succeeded",
+              "failed",
+              "canceled",
+              "rejected",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "description": "The index of the step it is at",
+            "format": "int64",
+            "type": "integer"
+          },
+          "steps": {
+            "description": "What each step did, in order",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsStepRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationsRunTrigger",
+            "description": "What started it"
+          },
+          "vars": {
+            "additionalProperties": {},
+            "description": "Its variables, as they are now",
+            "type": "object"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/AutomationsWaiting",
+            "description": "What it waits for, while it waits"
+          },
+          "wake": {
+            "description": "When it is looked at again, while it waits",
+            "format": "date-time",
+            "type": "string"
+          },
+          "workflow": {
+            "description": "The workflow it is a run of",
+            "type": "string"
+          },
+          "workflowName": {
+            "description": "The workflow's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workflow",
+          "workflowName",
+          "scope",
+          "generation",
+          "trigger",
+          "state",
+          "step",
+          "steps",
+          "queued",
+          "spec"
+        ],
+        "type": "object"
+      },
+      "AutomationsRunInput": {
+        "additionalProperties": false,
+        "properties": {
+          "dryRun": {
+            "description": "Go through the steps without changing anything: changes are previewed, waits and approvals pass at once, and nobody is notified",
+            "type": "boolean"
+          },
+          "inputs": {
+            "additionalProperties": {},
+            "description": "Values for the workflow's inputs, by name",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "AutomationsRunOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "description": "The run",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
+      "AutomationsRunSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "dryRun": {
+            "description": "Whether it is a dry run",
+            "type": "boolean"
+          },
+          "ended": {
+            "description": "When it ended",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed, was rejected or skipped",
+            "type": "string"
+          },
+          "id": {
+            "description": "The run's ID",
+            "type": "string"
+          },
+          "queued": {
+            "description": "When it was started",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the workflow belongs to"
+          },
+          "state": {
+            "description": "Where it is",
+            "type": "string"
+          },
+          "step": {
+            "description": "The step it is at, or ended at",
+            "type": "string"
+          },
+          "steps": {
+            "description": "How many steps the workflow had",
+            "format": "int64",
+            "type": "integer"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationsRunTrigger",
+            "description": "What started it"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/AutomationsWaiting",
+            "description": "What it waits for, while it waits"
+          },
+          "workflow": {
+            "description": "The workflow it is a run of",
+            "type": "string"
+          },
+          "workflowName": {
+            "description": "The workflow's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workflow",
+          "workflowName",
+          "scope",
+          "trigger",
+          "state",
+          "steps",
+          "queued"
+        ],
+        "type": "object"
+      },
+      "AutomationsRunTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "description": "Who started it, for a run started by hand",
+            "type": "string"
+          },
+          "data": {
+            "description": "What the trigger handed the run, which steps read as trigger.data"
+          },
+          "event": {
+            "description": "The event that started it",
+            "type": "string"
+          },
+          "eventType": {
+            "description": "The type of that event",
+            "type": "string"
+          },
+          "id": {
+            "description": "The trigger's ID",
+            "type": "string"
+          },
+          "type": {
+            "description": "schedule, event, webhook or manual",
+            "enum": [
+              "schedule",
+              "event",
+              "webhook",
+              "manual"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "AutomationsStep": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AutomationsActionStep",
+            "description": "For action: the change to make, through the change pipeline"
+          },
+          "approval": {
+            "$ref": "#/components/schemas/AutomationsApprovalStep",
+            "description": "For approval: who is asked, and what"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/AutomationsConditionStep",
+            "description": "For condition: what has to hold for the run to go on"
+          },
+          "continueOnError": {
+            "description": "Go on with the run when the step fails, rather than failing the run",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The step's ID, unique in the workflow, which later steps read its result by, as steps.\u003cid\u003e",
+            "examples": [
+              "deploy"
+            ],
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "if": {
+            "description": "An expression that has to hold for the step to run, such as vars.changed; it is skipped otherwise",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "name": {
+            "description": "What the step does, in a few words",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "notify": {
+            "$ref": "#/components/schemas/AutomationsNotifyStep",
+            "description": "For notify: who is told, and what"
+          },
+          "read": {
+            "$ref": "#/components/schemas/AutomationsReadStep",
+            "description": "For read: the resource or resources to read"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/AutomationsRecipeStep",
+            "description": "For recipe: the recipe to run"
+          },
+          "retry": {
+            "$ref": "#/components/schemas/AutomationsRetry",
+            "description": "How often to try the step again when it fails"
+          },
+          "set": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Variables to set once the step succeeded, by name, from expressions that can read its result as result",
+            "type": "object"
+          },
+          "timeoutSeconds": {
+            "description": "How long the step may take, in seconds, waiting included; its type's own default when 0",
+            "format": "int64",
+            "maximum": 2592000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "action, read, condition, wait, approval, notify or recipe",
+            "enum": [
+              "action",
+              "read",
+              "condition",
+              "wait",
+              "approval",
+              "notify",
+              "recipe"
+            ],
+            "type": "string"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/AutomationsWaitStep",
+            "description": "For wait: how long to wait, or what to wait for"
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "AutomationsStepRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "description": "How many times it was tried",
+            "format": "int64",
+            "type": "integer"
+          },
+          "changeSet": {
+            "description": "The change set it made, or previewed in a dry run",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/AutomationsDecision",
+            "description": "Who decided, for an approval"
+          },
+          "ended": {
+            "description": "When it ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed",
+            "type": "string"
+          },
+          "id": {
+            "description": "The step's ID",
+            "type": "string"
+          },
+          "job": {
+            "description": "The job that carried out its change set",
+            "type": "string"
+          },
+          "logs": {
+            "description": "What it did, line by line",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsLogLine"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "What the step does",
+            "type": "string"
+          },
+          "result": {
+            "description": "What it gave, which later steps read as steps.\u003cid\u003e.result"
+          },
+          "started": {
+            "description": "When it first ran",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "How it went, or pending before it ran",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "succeeded",
+              "failed",
+              "skipped",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "description": "The step's type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "state"
+        ],
+        "type": "object"
+      },
+      "AutomationsTrigger": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "description": "For event: the event types that start a run, such as web.site.unreachable, with * for any part, as in backups.*",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "filter": {
+            "description": "For event: an expression the event has to meet, such as event.data.code \u003e= 500; every matching event starts a run when empty",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "id": {
+            "description": "The trigger's ID, unique in the workflow, which its webhook's address names",
+            "examples": [
+              "nightly"
+            ],
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "minSeverity": {
+            "description": "For event: only events at least this serious",
+            "enum": [
+              "info",
+              "notice",
+              "warning",
+              "error",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "nonce": {
+            "description": "For webhook: what makes the signed address unique; rotateWebhook replaces it, which stops the old address working",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "schedule": {
+            "description": "For schedule: five cron fields, such as 0 3 * * 1, a shortcut such as @daily, or @every 15m",
+            "examples": [
+              "0 3 * * *"
+            ],
+            "maxLength": 100,
+            "type": "string"
+          },
+          "timezone": {
+            "description": "For schedule: the time zone the cron fields are read in, such as Europe/Lisbon; UTC when empty",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "type": {
+            "description": "schedule, event, webhook or manual",
+            "enum": [
+              "schedule",
+              "event",
+              "webhook",
+              "manual"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "AutomationsWaitStep": {
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "description": "An expression to wait for, checked again until it holds or the step's timeout ends",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "duration": {
+            "description": "How long to wait, such as 10m, 2h or 1d",
+            "examples": [
+              "15m"
+            ],
+            "maxLength": 20,
+            "type": "string"
+          },
+          "pollSeconds": {
+            "description": "How often to check the condition, in seconds; every minute when 0",
+            "format": "int64",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "until": {
+            "description": "A time to wait until, in RFC 3339, or an expression giving one",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AutomationsWaiting": {
+        "additionalProperties": false,
+        "properties": {
+          "approvers": {
+            "description": "Who may decide, for an approval; anyone with the approve permission when empty",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "changeSet": {
+            "description": "The change set whose job it waits for",
+            "type": "string"
+          },
+          "message": {
+            "description": "What the people asked are asked",
+            "type": "string"
+          },
+          "reason": {
+            "description": "turn: for a run before it to end; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job",
+            "enum": [
+              "turn",
+              "wait",
+              "approval",
+              "retry",
+              "change"
+            ],
+            "type": "string"
+          },
+          "until": {
+            "description": "When the wait ends, or when it times out",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AutomationsWebhookAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The address's path on the panel, with its signature",
+            "type": "string"
+          },
+          "trigger": {
+            "description": "The trigger's ID",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where to post; the signature in it is what lets a request start a run. It starts with the panel's address when its hostname is set",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger",
+          "url",
+          "path"
+        ],
+        "type": "object"
+      },
+      "AutomationsWorkflow": {
+        "additionalProperties": false,
+        "description": "Automation: A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AutomationsWorkflowSpec",
+            "description": "What the automation should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AutomationsWorkflowStatus",
+            "description": "What Racksail last saw of the automation, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AutomationsWorkflowCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new automation.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with auwf_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the account, the reseller or the server"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AutomationsWorkflowSpec",
+            "description": "The new automation's settings"
+          }
+        },
+        "required": [
+          "spec",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "AutomationsWorkflowList": {
+        "additionalProperties": false,
+        "description": "One page of workflows.",
+        "properties": {
+          "items": {
+            "description": "The workflows on this page",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsWorkflow"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AutomationsWorkflowSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "concurrency": {
+            "$ref": "#/components/schemas/AutomationsConcurrency",
+            "description": "How many of its runs go on at once, and what happens to one that would go past that"
+          },
+          "description": {
+            "description": "What the workflow is for, in a sentence",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "disabled": {
+            "description": "Pause the workflow: its schedules, events and webhooks start nothing and it can't be run until it's resumed; runs going on carry on",
+            "type": "boolean"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/AutomationsIdentity",
+            "description": "What the workflow's runs may do: they act as the workflow, with read access where it belongs and the permissions named here"
+          },
+          "inputs": {
+            "description": "Values a run asks for, which steps use as inputs.\u003cname\u003e",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsInput"
+            },
+            "maxItems": 30,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The workflow's name, unique where it belongs, in lowercase letters, digits and hyphens",
+            "examples": [
+              "nightly-updates"
+            ],
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "type": "string"
+          },
+          "onFailure": {
+            "description": "Who is told when a run fails, besides those whose notification preferences take the failure event",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsRecipient"
+            },
+            "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "steps": {
+            "description": "What a run does, in order",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsStep"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "timeoutMinutes": {
+            "description": "How long a whole run may take, waits and approvals included, in minutes; a day when 0",
+            "format": "int64",
+            "maximum": 43200,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "triggers": {
+            "description": "What starts a run: schedules, events, webhooks, or a person; without any it is run by hand",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsTrigger"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Variables every run starts with, by name, as text or {{ expressions }}; steps read them as vars.\u003cname\u003e and can set them",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "AutomationsWorkflowStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "next": {
+            "description": "When each schedule next starts a run",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsNextRun"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "webhooks": {
+            "description": "The signed address of each webhook trigger, which starts a run when something posts to it",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsWebhookAddress"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "AutomationsWorkflowUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a automation.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AutomationsWorkflowSpec",
+            "description": "The automation's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "Available": {
         "additionalProperties": false,
         "properties": {
@@ -32970,6 +34427,29 @@
         "additionalProperties": false,
         "properties": {
           "next": {
+            "description": "The next page's cursor, when there is one",
+            "type": "string"
+          },
+          "runs": {
+            "description": "Runs of the workflows you may read, newest first",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsRunSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "type": "object"
+      },
+      "RunsOutputBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "next": {
             "description": "The cursor of the next page",
             "type": "string"
           },
@@ -45740,6 +47220,19 @@
         ],
         "type": "object"
       },
+      "WebhookOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "description": "The run the delivery started",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
       "WebhookResult": {
         "additionalProperties": false,
         "properties": {
@@ -47269,6 +48762,1419 @@
         ],
         "x-racksail-risk": "low",
         "x-racksail-session": true
+      }
+    },
+    "/api/v1/automations/import": {
+      "post": {
+        "description": "Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. Webhooks get new signed addresses.",
+        "operationId": "importAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Plan the change and return its change set without applying it",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsImportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Import a workflow from YAML",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "import",
+        "x-racksail-permission": "automations.workflow.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/automations/runs": {
+      "get": {
+        "description": "Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. getAutomationsRun has a run's steps with their logs.",
+        "operationId": "listAutomationsRuns",
+        "parameters": [
+          {
+            "description": "Only the runs of this workflow",
+            "explode": false,
+            "in": "query",
+            "name": "workflow",
+            "schema": {
+              "description": "Only the runs of this workflow",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only runs in this state",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "Only runs in this state",
+              "enum": [
+                "queued",
+                "running",
+                "waiting",
+                "succeeded",
+                "failed",
+                "canceled",
+                "rejected",
+                "skipped"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many runs a page holds; 50 when 0",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "How many runs a page holds; 50 when 0",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The next page's cursor, from the page before",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The next page's cursor, from the page before",
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List workflow runs",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "runs",
+        "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/automations/runs/{run}": {
+      "get": {
+        "description": "Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it.",
+        "operationId": "getAutomationsRun",
+        "parameters": [
+          {
+            "description": "The run's ID",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "description": "The run's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationsRun"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a workflow run",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "run-record",
+        "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/automations/webhooks/{workflow}/{trigger}": {
+      "post": {
+        "description": "Starts a run of a workflow from one of its webhook triggers, with the body posted, as JSON when it is JSON, and a few headers, which steps read as trigger.data. It needs no sign-in: the signature in the address, which the workflow's status shows, is the credential, and a delivery with another answers as if there were no webhook.",
+        "operationId": "receiveAutomationsWebhook",
+        "parameters": [
+          {
+            "description": "The workflow",
+            "in": "path",
+            "name": "workflow",
+            "required": true,
+            "schema": {
+              "description": "The workflow",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The webhook trigger's ID",
+            "in": "path",
+            "name": "trigger",
+            "required": true,
+            "schema": {
+              "description": "The webhook trigger's ID",
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The signature of the address, which is the credential",
+            "explode": false,
+            "in": "query",
+            "name": "signature",
+            "schema": {
+              "description": "The signature of the address, which is the credential",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The body's type",
+            "in": "header",
+            "name": "Content-Type",
+            "schema": {
+              "description": "The body's type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What sent it",
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "description": "What sent it",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The kind of delivery, when the sender names it",
+            "in": "header",
+            "name": "X-Event-Type",
+            "schema": {
+              "description": "The kind of delivery, when the sender names it",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start a run from a webhook",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "webhook",
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/automations/workflows": {
+      "get": {
+        "description": "A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. Lists the workflows you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listAutomationsWorkflows",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationsWorkflowList"
+                }
+              }
+            },
+            "description": "A page of workflows"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List workflows",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsWorkflowCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create an automation",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "automations.workflow.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/automations/workflows/{id}": {
+      "delete": {
+        "description": "Deletes the automation and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the automation since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the automation from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete an automation",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "automations.workflow.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      },
+      "get": {
+        "description": "Returns one automation: its settings (spec), and what Racksail last saw of it (status). A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything.",
+        "operationId": "getAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationsWorkflow"
+                }
+              }
+            },
+            "description": "The automation"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get an automation",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the automation's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsWorkflowUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change an automation",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "automations.workflow.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/automations/workflows/{id}/actions/approve": {
+      "post": {
+        "description": "Lets a run waiting at an approval step go on. When the step names approvers, only they may decide. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "approveAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Approve a run waiting for approval",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "approve",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/AutomationsRunOutput"
+        },
+        "x-racksail-permission": "automations.workflow.approve",
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/automations/workflows/{id}/actions/cancel": {
+      "post": {
+        "description": "Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "cancelAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsCancelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Cancel a run that is going on",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "cancel",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/AutomationsRunOutput"
+        },
+        "x-racksail-permission": "automations.workflow.cancel",
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/automations/workflows/{id}/actions/reject": {
+      "post": {
+        "description": "Stops a run waiting at an approval step; it ends as rejected and changes nothing more. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "rejectAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Reject a run waiting for approval",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "reject",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/AutomationsRunOutput"
+        },
+        "x-racksail-permission": "automations.workflow.reject",
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/automations/workflows/{id}/actions/rotate_webhook": {
+      "post": {
+        "description": "Replaces the signed address of a webhook trigger. The old address stops working at once, so whatever posts to it needs the new one. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "rotateWebhookAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsRotateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a webhook trigger a new signed address",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "rotate_webhook",
+        "x-racksail-permission": "automations.workflow.rotate_webhook",
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/automations/workflows/{id}/actions/run": {
+      "post": {
+        "description": "Starts a run with the inputs given, as a person starting it by hand, and answers with the run. A dry run goes through every step without changing anything: changes are previewed, waits and approvals pass at once and nobody is notified. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "runAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationsRunInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Start a run of the workflow now",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "run",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/AutomationsRunOutput"
+        },
+        "x-racksail-permission": "automations.workflow.run",
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/automations/workflows/{id}/export": {
+      "get": {
+        "description": "Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. Webhook addresses are left out, as the panel that imports it signs its own.",
+        "operationId": "exportAutomationsWorkflow",
+        "parameters": [
+          {
+            "description": "The workflow's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The workflow's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationsExport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Export a workflow as YAML",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "export",
+        "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/automations/workflows/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the automation's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getAutomationsWorkflowHistory",
+        "parameters": [
+          {
+            "description": "The automation's ID, which starts with auwf_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show an automation's history",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/backups/accounts/{account}/backup": {
@@ -51911,7 +54817,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunsOutputBody"
+                  "$ref": "#/components/schemas/RunsOutputBody1"
                 }
               }
             },

@@ -1,0 +1,472 @@
+package automations
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+var ctx = context.Background()
+
+// fakeClock is a clock tests move by hand.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// harness is a panel with the module on and a clock the test moves.
+type harness struct {
+	*modulestest.Env
+	m     *Module
+	clock *fakeClock
+}
+
+func newEnv(t *testing.T) *harness {
+	t.Helper()
+	m := New()
+	clock := &fakeClock{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
+	m.now = clock.Now
+	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("ai"), modulestest.StandIn("marketplace"), m)
+	e.TurnOn(t, ID)
+	return &harness{Env: e, m: m, clock: clock}
+}
+
+// create makes a workflow as the admin and returns it once applied.
+func (e *harness) create(t *testing.T, scope store.Scope, spec WorkflowSpec) *store.Object[WorkflowSpec, WorkflowStatus] {
+	t.Helper()
+	id := store.NewID(Workflow.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Create " + spec.Name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Workflow.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, spec),
+	}}})
+	wf, err := Workflow.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wf
+}
+
+// action takes one of a workflow's actions as actor.
+func (e *harness) action(t *testing.T, actor *auth.Actor, wf store.ID, action string, input any) (*changeset.ChangeSet, error) {
+	t.Helper()
+	return e.Submit(t, changeset.Request{Actor: actor, Title: action, Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Workflow.Name(), ID: wf, Action: action, Input: modulestest.JSON(t, input),
+	}}})
+}
+
+// runNow starts a run by hand and returns it.
+func (e *harness) runNow(t *testing.T, wf store.ID, in RunInput) *Run {
+	t.Helper()
+	cs, err := e.action(t, e.Admin, wf, "run", in)
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("running: %v %+v", err, cs)
+	}
+	runs, _, err := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{wf}, Limit: 1})
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("no run: %v", err)
+	}
+	return runs[0]
+}
+
+// settle lets runs go on: change sets' jobs end and the clock moves past
+// the engine's polls, until the run ends or waits for something the test
+// has to do.
+func (e *harness) settle(t *testing.T, id store.ID) *Run {
+	t.Helper()
+	var run *Run
+	for range 40 {
+		e.Settle(t)
+		e.m.drain(ctx)
+		e.Settle(t)
+		var err error
+		if run, err = e.m.records().Run(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if finished(run.State) || (run.State == RunWaiting && run.Waiting != nil && run.Waiting.Reason != "change") {
+			return run
+		}
+		e.clock.Add(3 * time.Second)
+	}
+	t.Fatalf("the run didn't settle: %+v", run)
+	return nil
+}
+
+func steps(run *Run) string {
+	var parts []string
+	for _, s := range run.Steps {
+		parts = append(parts, s.ID+"="+s.State)
+	}
+	return strings.Join(parts, " ")
+}
+
+// A run reads, checks, changes a resource through the pipeline as the
+// workflow, waits for approval, waits a while, and ends; every change it
+// makes is the workflow's in the change set and the audit log.
+func TestRunFlow(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	target := e.create(t, server, WorkflowSpec{Name: "target", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+	wf := e.create(t, server, WorkflowSpec{
+		Name:      "flow",
+		Inputs:    []Input{{Name: "note", Required: true}},
+		Variables: map[string]string{"greeting": "hello {{ inputs.note }}"},
+		Steps: []Step{
+			{ID: "list", Type: StepRead, Read: &ReadStep{Kind: Workflow.Name()}, Set: map[string]string{"count": "result.count"}},
+			{ID: "enough", Type: StepCondition, Condition: &ConditionStep{Expression: "vars.count >= 2", Else: ElseFail}},
+			{ID: "change", Type: StepAction, Action: &ActionStep{Kind: Workflow.Name(), Op: "update", Resource: string(target.ID),
+				Spec: map[string]any{"description": "{{ vars.greeting }}"}}},
+			{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Message: "Go on with {{ inputs.note }}?"}},
+			{ID: "pause", Type: StepWait, Wait: &WaitStep{Duration: "10m"}},
+			{ID: "skipped", Type: StepCondition, If: "false", Condition: &ConditionStep{Expression: "true"}},
+			{ID: "tell", Type: StepNotify, Notify: &NotifyStep{To: []Recipient{{Email: "ops@example.com"}}, Title: "Done"}, ContinueOnError: true},
+		},
+		Identity: Identity{Permissions: []string{"automations.workflow.update"}},
+	})
+	if _, err := e.action(t, e.Admin, wf.ID, "run", RunInput{}); !ErrMissing.Is(err) {
+		t.Fatalf("a run without its required input = %v", err)
+	}
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{Inputs: map[string]any{"note": "now"}}).ID)
+	if run.State != RunWaiting || run.Waiting.Reason != "approval" || run.Waiting.Message != "Go on with now?" {
+		t.Fatalf("the run = %s %+v (%s)", run.State, run.Waiting, steps(run))
+	}
+	got, err := Workflow.Get(ctx, e.Store, target.ID)
+	if err != nil || got.Spec.Description != "hello now" {
+		t.Fatalf("the target = %+v, %v", got.Spec, err)
+	}
+	cs, err := e.Pipeline.Get(ctx, run.Steps[2].ChangeSet)
+	if err != nil || cs.Actor.Type != auth.ActorAutomation || cs.Actor.ID != wf.ID {
+		t.Fatalf("the change set's actor = %+v, %v", cs.Actor, err)
+	}
+	if run.Vars["count"] != 2.0 {
+		t.Errorf("vars = %v", run.Vars)
+	}
+
+	// Someone without the approve permission can't decide.
+	reader := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "reader", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: server}}}
+	if _, err := e.action(t, reader, wf.ID, "approve", DecisionInput{Run: run.ID}); err == nil {
+		t.Fatal("a read-only user approved the run")
+	}
+	if _, err := e.action(t, e.Admin, wf.ID, "approve", DecisionInput{Run: run.ID, Comment: "fine"}); err != nil {
+		t.Fatal(err)
+	}
+	run = e.settle(t, run.ID)
+	if run.State != RunWaiting || run.Waiting.Reason != "wait" {
+		t.Fatalf("after the approval the run = %s %+v (%s)", run.State, run.Waiting, steps(run))
+	}
+	if d := run.Steps[3].Decision; d == nil || !d.Approved || d.Comment != "fine" {
+		t.Errorf("the decision = %+v", d)
+	}
+	e.clock.Add(11 * time.Minute)
+	run = e.settle(t, run.ID)
+	if run.State != RunSucceeded {
+		t.Fatalf("the run = %s %s (%s)", run.State, run.Error, steps(run))
+	}
+	if want := "list=succeeded enough=succeeded change=succeeded ask=succeeded pause=succeeded skipped=skipped tell=failed"; steps(run) != want {
+		t.Errorf("steps = %s, want %s", steps(run), want)
+	}
+
+	records, _, err := e.Events.QueryAudit(ctx, events.Query{Actor: wf.ID, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, r := range records {
+		actions = append(actions, r.Action)
+	}
+	joined := strings.Join(actions, " ")
+	if !strings.Contains(joined, "automations.workflow.update") || !strings.Contains(joined, "automations.workflow.run") {
+		t.Errorf("the workflow's audit records = %v", actions)
+	}
+	evts, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{"automations.run.*"}, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, ev := range evts {
+		seen[ev.Type] = true
+	}
+	if !seen[EventRunStarted] || !seen[EventRunSucceeded] {
+		t.Errorf("events = %v", seen)
+	}
+}
+
+// A dry run previews its changes and passes waits and approvals, and a
+// workflow can't change what its identity doesn't name.
+func TestDryRunAndIdentity(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	target := e.create(t, server, WorkflowSpec{Name: "target", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+	spec := WorkflowSpec{
+		Name: "changer",
+		Steps: []Step{
+			{ID: "change", Type: StepAction, Action: &ActionStep{Kind: Workflow.Name(), Op: "update", Resource: string(target.ID), Spec: map[string]any{"description": "changed"}}},
+			{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{}},
+			{ID: "pause", Type: StepWait, Wait: &WaitStep{Duration: "1h"}},
+		},
+		Identity: Identity{Permissions: []string{"automations.workflow.update"}},
+	}
+	wf := e.create(t, server, spec)
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{DryRun: true}).ID)
+	if run.State != RunSucceeded || !run.DryRun {
+		t.Fatalf("the dry run = %s %s (%s)", run.State, run.Error, steps(run))
+	}
+	if got, _ := Workflow.Get(ctx, e.Store, target.ID); got.Spec.Description != "" {
+		t.Errorf("a dry run changed the target: %q", got.Spec.Description)
+	}
+	cs, err := e.Pipeline.Get(ctx, run.Steps[0].ChangeSet)
+	if err != nil || !cs.DryRun {
+		t.Errorf("the step's change set = %+v, %v", cs, err)
+	}
+
+	// Without the permission, the change is refused and the run fails.
+	spec.Name, spec.Identity = "reader", Identity{}
+	weak := e.create(t, server, spec)
+	run = e.settle(t, e.runNow(t, weak.ID, RunInput{}).ID)
+	if run.State != RunFailed || run.Steps[0].State != StepFailed {
+		t.Fatalf("a run beyond its identity = %s (%s)", run.State, steps(run))
+	}
+
+	// Nobody hands a workflow more than they may do.
+	acct := e.Account(t)
+	helper := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "helper", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{"automations.workflow.*", "*.read"}}}}
+	spec.Name, spec.Identity = "escalate", Identity{Permissions: []string{"core.account.update"}}
+	_, err = e.Submit(t, changeset.Request{Actor: helper, Title: "escalate", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Workflow.Name(), ID: store.NewID("auwf"), Scope: acct, Spec: modulestest.JSON(t, spec),
+	}}})
+	if !auth.ErrGrantNotAllowed.Is(err) {
+		t.Errorf("handing a workflow more than one may do = %v", err)
+	}
+}
+
+// Rejecting ends a run; canceling stops one; a paused workflow doesn't run;
+// a busy workflow that skips doesn't start a second run.
+func TestRejectCancelPauseSkip(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	wf := e.create(t, server, WorkflowSpec{
+		Name:        "gate",
+		Steps:       []Step{{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{TimeoutMinutes: 30}}, {ID: "after", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}},
+		Concurrency: Concurrency{Limit: 1, WhenBusy: BusySkip},
+	})
+	first := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if first.State != RunWaiting {
+		t.Fatalf("the run = %s", first.State)
+	}
+	second := e.runNow(t, wf.ID, RunInput{})
+	if second.State != RunSkipped {
+		t.Errorf("a run past the limit = %s", second.State)
+	}
+	if _, err := e.action(t, e.Admin, wf.ID, "reject", DecisionInput{Run: first.ID, Comment: "not tonight"}); err != nil {
+		t.Fatal(err)
+	}
+	first = e.settle(t, first.ID)
+	if first.State != RunRejected || first.Steps[1].State != StepSkipped {
+		t.Errorf("the rejected run = %s (%s)", first.State, steps(first))
+	}
+	if _, err := e.action(t, e.Admin, wf.ID, "approve", DecisionInput{Run: first.ID}); !ErrNotWaiting.Is(err) {
+		t.Errorf("approving an ended run = %v", err)
+	}
+
+	third := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if _, err := e.action(t, e.Admin, wf.ID, "cancel", CancelInput{Run: third.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if third = e.settle(t, third.ID); third.State != RunCanceled {
+		t.Errorf("the canceled run = %s", third.State)
+	}
+
+	// An approval nobody decides on times out.
+	fourth := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	e.clock.Add(31 * time.Minute)
+	if fourth = e.settle(t, fourth.ID); fourth.State != RunFailed || !strings.Contains(fourth.Error, "in time") {
+		t.Errorf("the unanswered run = %s %s", fourth.State, fourth.Error)
+	}
+
+	spec := wf.Spec
+	spec.Disabled = true
+	e.MustApply(t, changeset.Request{Title: "Pause", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Workflow.Name(), ID: wf.ID, Spec: modulestest.JSON(t, spec)}}})
+	if _, err := e.action(t, e.Admin, wf.ID, "run", RunInput{}); !ErrPaused.Is(err) {
+		t.Errorf("running a paused workflow = %v", err)
+	}
+}
+
+// Retries try a failing step again after a delay, and a step that may
+// fail lets the run go on.
+func TestRetries(t *testing.T) {
+	e := newEnv(t)
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name: "flaky",
+		Steps: []Step{
+			{ID: "read", Type: StepRead, Read: &ReadStep{Kind: Workflow.Name(), Resource: "auwf_missing00000000000000"}, Retry: &Retry{Attempts: 3, DelaySeconds: 10}},
+		},
+	})
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if run.State != RunWaiting || run.Waiting.Reason != "retry" {
+		t.Fatalf("the run = %s %+v", run.State, run.Waiting)
+	}
+	e.clock.Add(11 * time.Second)
+	run = e.settle(t, run.ID)
+	e.clock.Add(21 * time.Second)
+	run = e.settle(t, run.ID)
+	if run.State != RunFailed || run.Steps[0].Attempts != 3 {
+		t.Errorf("after three tries the run = %s, attempts %d", run.State, run.Steps[0].Attempts)
+	}
+}
+
+// Schedules, events and webhooks start runs.
+func TestTriggers(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	wf := e.create(t, server, WorkflowSpec{
+		Name: "triggered",
+		Triggers: []Trigger{
+			{ID: "often", Type: TriggerSchedule, Schedule: "@every 15m"},
+			{ID: "down", Type: TriggerEvent, Events: []string{"web.site.*"}, Filter: "event.data.status >= 500"},
+			{ID: "hook", Type: TriggerWebhook},
+		},
+		Steps: []Step{{ID: "look", Type: StepCondition, Condition: &ConditionStep{Expression: "trigger.type != ''"}}},
+	})
+	if len(wf.Status.Webhooks) != 1 || !strings.Contains(wf.Status.Webhooks[0].Path, "/automations/webhooks/"+string(wf.ID)+"/hook?signature=") {
+		t.Fatalf("webhooks = %+v", wf.Status.Webhooks)
+	}
+	if len(wf.Spec.Triggers[2].Nonce) == 0 {
+		t.Fatal("the webhook has no nonce")
+	}
+	count := func(typ string) int {
+		runs, _, _ := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{wf.ID}})
+		n := 0
+		for _, r := range runs {
+			if r.Trigger.Type == typ {
+				n++
+			}
+		}
+		return n
+	}
+
+	// The first pass takes its place; the schedule fires once it is due.
+	e.m.tick(ctx)
+	e.clock.Add(16 * time.Minute)
+	e.m.tick(ctx)
+	if count(TriggerSchedule) != 1 {
+		t.Errorf("scheduled runs = %d", count(TriggerSchedule))
+	}
+
+	publish := func(status float64) {
+		data, _ := json.Marshal(map[string]any{"status": status})
+		if err := e.Events.Publish(ctx, events.Event{Type: "web.site.unreachable", Severity: events.SeverityWarning, Scope: server, Message: "down", Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish(503)
+	publish(404)
+	e.m.tick(ctx)
+	if count(TriggerEvent) != 1 {
+		t.Errorf("runs for events = %d", count(TriggerEvent))
+	}
+
+	path := wf.Status.Webhooks[0].Path
+	sig := path[strings.Index(path, "signature=")+len("signature="):]
+	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", "0000", []byte(`{}`), nil); !ErrBadSignal.Is(err) {
+		t.Errorf("a wrong signature = %v", err)
+	}
+	run, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, []byte(`{"ref":"main"}`), map[string]string{"event": "push"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run = e.settle(t, run.ID)
+	if run.State != RunSucceeded {
+		t.Errorf("the webhook's run = %s %s", run.State, run.Error)
+	}
+	if data, _ := run.Trigger.Data.(map[string]any); data == nil || data["body"].(map[string]any)["ref"] != "main" {
+		t.Errorf("the webhook's data = %+v", run.Trigger.Data)
+	}
+
+	// A new address stops the old one working.
+	if _, err := e.action(t, e.Admin, wf.ID, "rotate_webhook", RotateInput{Trigger: "hook"}); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, nil, nil); !ErrBadSignal.Is(err) {
+		t.Errorf("the old address = %v", err)
+	}
+	rotated, _ := Workflow.Get(ctx, e.Store, wf.ID)
+	if len(rotated.Status.Webhooks) != 1 || rotated.Status.Webhooks[0].Path == path {
+		t.Errorf("the new address = %+v", rotated.Status.Webhooks)
+	}
+}
+
+// Exported workflows import back as a change set, and their run history
+// goes with them when they're deleted.
+func TestImportAndDelete(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	wf := e.create(t, server, sample())
+	text, err := exportYAML(wf.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := e.m.importRequest(ctx, e.Services, ImportInput{YAML: text, Scope: server})
+	if err != nil || len(req.Changes) != 1 || req.Changes[0].Op != changeset.OpUpdate || req.Changes[0].ID != wf.ID {
+		t.Fatalf("importing over the workflow = %+v, %v", req.Changes, err)
+	}
+	acct := e.Account(t)
+	req, err = e.m.importRequest(ctx, e.Services, ImportInput{YAML: text, Scope: acct})
+	if err != nil || req.Changes[0].Op != changeset.OpCreate {
+		t.Fatalf("importing into an account = %+v, %v", req.Changes, err)
+	}
+	e.MustApply(t, req)
+
+	simple := e.create(t, server, WorkflowSpec{Name: "short", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+	e.settle(t, e.runNow(t, simple.ID, RunInput{}).ID)
+	e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Workflow.Name(), ID: simple.ID}}})
+	if runs, _, _ := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{simple.ID}}); len(runs) != 0 {
+		t.Errorf("a deleted workflow's runs = %d", len(runs))
+	}
+}
+
+// The monitoring capability counts workflows and runs.
+func TestMetrics(t *testing.T) {
+	e := newEnv(t)
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{Name: "counted", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+	e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	samples, err := e.m.collect(ctx, e.Services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, s := range samples {
+		if s.Name == "racksail_automations_runs_last_day" && s.Labels["state"] == RunSucceeded && s.Value == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("metrics = %+v", samples)
+	}
+	for _, check := range e.m.HealthChecks() {
+		if err := check.Check(ctx, e.Services); err != nil {
+			t.Errorf("%s: %v", check.Name, err)
+		}
+	}
+}

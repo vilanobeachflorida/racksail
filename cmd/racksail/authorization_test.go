@@ -443,6 +443,13 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		// The shares module: the pools new shares can go in are for who may
 		// make shares.
 		"listSharesPools": {},
+
+		// Automations: runs and exports are for who may read the workflow,
+		// and an import for who may make or change workflows where it goes.
+		"listAutomationsRuns":       {},
+		"getAutomationsRun":         {path: map[string]string{"run": string(store.NewID("aurun"))}},
+		"exportAutomationsWorkflow": {path: map[string]string{"id": string(store.NewID("auwf"))}},
+		"importAutomationsWorkflow": {body: map[string]any{"yaml": "format: 1\nworkflow:\n  name: x\n", "scope": map[string]any{"level": "account", "id": string(account.ID)}}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

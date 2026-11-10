@@ -35,6 +35,8 @@ var PublicOperations = map[string]string{
 	"useSignInLink":          "the sign-in link is the credential",
 	"signOut":                "an expired session's cookie can always be cleared",
 	"receiveWebSiteWebhook":  "the signature made with the site's webhook secret is the credential",
+	// A workflow's webhook trigger answers whatever posts to its address.
+	"receiveAutomationsWebhook": "the signature in the webhook's address is the credential",
 }
 
 // SignedInOperations need a signed-in caller and no permission of their own.

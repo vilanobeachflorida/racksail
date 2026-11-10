@@ -348,6 +348,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automations/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a workflow from YAML
+         * @description Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. Webhooks get new signed addresses.
+         */
+        post: operations["importAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List workflow runs
+         * @description Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. getAutomationsRun has a run's steps with their logs.
+         */
+        get: operations["listAutomationsRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/runs/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a workflow run
+         * @description Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it.
+         */
+        get: operations["getAutomationsRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/webhooks/{workflow}/{trigger}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a run from a webhook
+         * @description Starts a run of a workflow from one of its webhook triggers, with the body posted, as JSON when it is JSON, and a few headers, which steps read as trigger.data. It needs no sign-in: the signature in the address, which the workflow's status shows, is the credential, and a delivery with another answers as if there were no webhook.
+         */
+        post: operations["receiveAutomationsWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List workflows
+         * @description A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. Lists the workflows you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listAutomationsWorkflows"];
+        put?: never;
+        /**
+         * Create an automation
+         * @description A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an automation
+         * @description Returns one automation: its settings (spec), and what Racksail last saw of it (status). A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything.
+         */
+        get: operations["getAutomationsWorkflow"];
+        /**
+         * Change an automation
+         * @description Replaces the automation's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateAutomationsWorkflow"];
+        post?: never;
+        /**
+         * Delete an automation
+         * @description Deletes the automation and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteAutomationsWorkflow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a run waiting for approval
+         * @description Lets a run waiting at an approval step go on. When the step names approvers, only they may decide. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["approveAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a run that is going on
+         * @description Stops a queued, running or waiting run before its next step. What its finished steps changed stays; each change can be undone from its change set. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["cancelAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a run waiting for approval
+         * @description Stops a run waiting at an approval step; it ends as rejected and changes nothing more. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rejectAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/rotate_webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a webhook trigger a new signed address
+         * @description Replaces the signed address of a webhook trigger. The old address stops working at once, so whatever posts to it needs the new one. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rotateWebhookAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a run of the workflow now
+         * @description Starts a run with the inputs given, as a person starting it by hand, and answers with the run. A dry run goes through every step without changing anything: changes are previewed, waits and approvals pass at once and nobody is notified. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["runAutomationsWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export a workflow as YAML
+         * @description Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. Webhook addresses are left out, as the panel that imports it signs its own.
+         */
+        get: operations["exportAutomationsWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/workflows/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an automation's history
+         * @description Returns every recorded version of the automation's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getAutomationsWorkflowHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backups/accounts/{account}/backup": {
         parameters: {
             query?: never;
@@ -12409,6 +12681,649 @@ export interface components {
              * @description When it happened
              */
             time: string;
+        };
+        AutomationsActionStep: {
+            /** @description For action: the action's input, in which text may hold {{ expressions }} */
+            input?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description The kind of resource, such as web.site
+             * @example web.site
+             */
+            kind: string;
+            /** @description For action: the action's name, such as deploy */
+            name?: string;
+            /**
+             * @description create, update, delete, or action to take one of the resource's actions
+             * @enum {string}
+             */
+            op: "create" | "update" | "delete" | "action";
+            /** @description The resource, by ID or as an expression such as {{ inputs.site }}; not for create */
+            resource?: string;
+            /** @description For create: who the resource belongs to, as account:<id>; where the workflow belongs when empty */
+            scope?: string;
+            /** @description For create and update: the settings, in which text may hold {{ expressions }}; an update changes only the fields given */
+            spec?: {
+                [key: string]: unknown;
+            };
+        };
+        AutomationsApprovalStep: {
+            /** @description Users who may decide, who are told they're asked; anyone with the approve permission on the workflow when empty */
+            approvers?: string[] | null;
+            /** @description What the people asked are asked, which may hold {{ expressions }} */
+            message?: string;
+            /**
+             * Format: int64
+             * @description How long to wait for a decision, in minutes; a day when 0. The run fails when nobody decided
+             */
+            timeoutMinutes?: number;
+        };
+        AutomationsCancelInput: {
+            /** @description The run to cancel */
+            run: string;
+        };
+        AutomationsConcurrency: {
+            /**
+             * Format: int64
+             * @description How many runs may go on at once, waiting ones included; 1 when 0
+             */
+            limit?: number;
+            /**
+             * @description What a run that would go past the limit does: queue waits for its turn, skip doesn't run; queue when empty
+             * @enum {string}
+             */
+            whenBusy?: "queue" | "skip";
+        };
+        AutomationsConditionStep: {
+            /**
+             * @description When it doesn't hold: stop ends the run as done, fail fails it, continue goes on; stop when empty
+             * @enum {string}
+             */
+            else?: "stop" | "fail" | "continue";
+            /**
+             * @description What has to hold, such as steps.check.result.status.phase == 'ready'
+             * @example vars.updates > 0
+             */
+            expression: string;
+            /** @description When it doesn't hold, go on from this later step instead */
+            goto?: string;
+            /** @description What the run's log says when it doesn't hold */
+            message?: string;
+        };
+        AutomationsDecision: {
+            /** @description Whether it was approved */
+            approved: boolean;
+            /**
+             * Format: date-time
+             * @description When
+             */
+            at: string;
+            /** @description Who decided */
+            by: string;
+            /** @description Why */
+            comment?: string;
+        };
+        AutomationsDecisionInput: {
+            /** @description Why, which the run's log keeps */
+            comment?: string;
+            /** @description The run waiting for approval */
+            run: string;
+        };
+        AutomationsExport: {
+            /** @description A name for the file */
+            filename: string;
+            /** @description The workflow, as YAML that importAutomationsWorkflow takes back */
+            yaml: string;
+        };
+        AutomationsIdentity: {
+            /** @description The person responsible for the runs, whom the audit log names beside the workflow */
+            owner?: string;
+            /** @description What runs may change, as permissions such as web.site.deploy or patterns such as databases.database.*; they read where the workflow belongs and change nothing when empty */
+            permissions?: string[] | null;
+        };
+        AutomationsImportInput: {
+            /** @description Who the workflow belongs to; one of the same name there is updated rather than made */
+            scope: components["schemas"]["Scope"];
+            /** @description The workflow, as exportAutomationsWorkflow writes it */
+            yaml: string;
+        };
+        AutomationsInput: {
+            /** @description The value when a run doesn't give one */
+            default?: unknown;
+            /** @description More about the input */
+            description?: string;
+            /** @description For resource: the kind of resource to choose, such as web.site */
+            kind?: string;
+            /** @description The input's name, which steps use as inputs.<name> */
+            name: string;
+            /** @description Whether a run can't start without it */
+            required?: boolean;
+            /** @description What the input is, as a person starting a run sees it */
+            title?: string;
+            /**
+             * @description string, number, boolean or resource; string when empty
+             * @enum {string}
+             */
+            type?: "string" | "number" | "boolean" | "resource";
+        };
+        AutomationsLogLine: {
+            /**
+             * Format: date-time
+             * @description When
+             */
+            at: string;
+            /**
+             * @description info, warning or error
+             * @enum {string}
+             */
+            level: "info" | "warning" | "error";
+            /** @description What happened */
+            message: string;
+        };
+        AutomationsNextRun: {
+            /**
+             * Format: date-time
+             * @description When it next starts a run
+             */
+            at: string;
+            /** @description The trigger's ID */
+            trigger: string;
+        };
+        AutomationsNotifyStep: {
+            /** @description The message, which may hold {{ expressions }} */
+            body?: string;
+            /**
+             * @description How serious it is; info when empty
+             * @enum {string}
+             */
+            severity?: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description What happened, in a few words, which may hold {{ expressions }} */
+            title: string;
+            /** @description Who is told */
+            to: components["schemas"]["AutomationsRecipient"][] | null;
+        };
+        AutomationsReadStep: {
+            /** @description The kind of resource, such as core.service_certificate */
+            kind: string;
+            /** @description Only resources with these labels */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How many resources a list reads at most; 100 when 0
+             */
+            limit?: number;
+            /** @description One resource, by ID or as an expression; every resource of the kind the workflow may read when empty */
+            resource?: string;
+        };
+        AutomationsRecipeStep: {
+            /** @description The catalog the recipe comes from, such as official */
+            catalog?: string;
+            /** @description Values for the recipe's inputs, in which text may hold {{ expressions }} */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /** @description The recipe's item id */
+            item: string;
+            /** @description Or the module that ships it */
+            module?: string;
+        };
+        AutomationsRecipient: {
+            /** @description A notification channel */
+            channel?: string;
+            /**
+             * Format: email
+             * @description An email address
+             */
+            email?: string;
+            /** @description A user, by their notification preferences */
+            person?: string;
+        };
+        AutomationsRetry: {
+            /**
+             * Format: int64
+             * @description How many times the step is tried in all
+             */
+            attempts: number;
+            /**
+             * Format: double
+             * @description What each wait is multiplied by for the next try; 2 when 0
+             */
+            backoff?: number;
+            /**
+             * Format: int64
+             * @description How long to wait before the second try, in seconds; 30 when 0
+             */
+            delaySeconds?: number;
+        };
+        AutomationsRotateInput: {
+            /** @description The webhook trigger whose address to replace */
+            trigger: string;
+        };
+        AutomationsRun: {
+            /** @description Whether it is a dry run, which changes nothing */
+            dryRun?: boolean;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            ended?: string;
+            /** @description Why it failed, was rejected or skipped */
+            error?: string;
+            /**
+             * Format: int64
+             * @description The generation of the workflow the run follows; it keeps the steps it started with
+             */
+            generation: number;
+            /** @description The run's ID */
+            id: string;
+            /** @description The inputs it was given */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description When it was started
+             */
+            queued: string;
+            /** @description Who the workflow belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description The workflow as the run started, which it follows */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
+            /**
+             * Format: date-time
+             * @description When its first step ran
+             */
+            started?: string;
+            /**
+             * @description Where it is: queued, running, waiting, succeeded, failed, canceled, rejected, or skipped by its concurrency limit or a hook
+             * @enum {string}
+             */
+            state: "queued" | "running" | "waiting" | "succeeded" | "failed" | "canceled" | "rejected" | "skipped";
+            /**
+             * Format: int64
+             * @description The index of the step it is at
+             */
+            step: number;
+            /** @description What each step did, in order */
+            steps: components["schemas"]["AutomationsStepRecord"][] | null;
+            /** @description What started it */
+            trigger: components["schemas"]["AutomationsRunTrigger"];
+            /** @description Its variables, as they are now */
+            vars?: {
+                [key: string]: unknown;
+            };
+            /** @description What it waits for, while it waits */
+            waiting?: components["schemas"]["AutomationsWaiting"];
+            /**
+             * Format: date-time
+             * @description When it is looked at again, while it waits
+             */
+            wake?: string;
+            /** @description The workflow it is a run of */
+            workflow: string;
+            /** @description The workflow's name */
+            workflowName: string;
+        };
+        AutomationsRunInput: {
+            /** @description Go through the steps without changing anything: changes are previewed, waits and approvals pass at once, and nobody is notified */
+            dryRun?: boolean;
+            /** @description Values for the workflow's inputs, by name */
+            inputs?: {
+                [key: string]: unknown;
+            };
+        };
+        AutomationsRunOutput: {
+            /** @description The run */
+            run: string;
+        };
+        AutomationsRunSummary: {
+            /** @description Whether it is a dry run */
+            dryRun?: boolean;
+            /** @description When it ended */
+            ended?: string;
+            /** @description Why it failed, was rejected or skipped */
+            error?: string;
+            /** @description The run's ID */
+            id: string;
+            /** @description When it was started */
+            queued: string;
+            /** @description Who the workflow belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Where it is */
+            state: string;
+            /** @description The step it is at, or ended at */
+            step?: string;
+            /**
+             * Format: int64
+             * @description How many steps the workflow had
+             */
+            steps: number;
+            /** @description What started it */
+            trigger: components["schemas"]["AutomationsRunTrigger"];
+            /** @description What it waits for, while it waits */
+            waiting?: components["schemas"]["AutomationsWaiting"];
+            /** @description The workflow it is a run of */
+            workflow: string;
+            /** @description The workflow's name */
+            workflowName: string;
+        };
+        AutomationsRunTrigger: {
+            /** @description Who started it, for a run started by hand */
+            by?: string;
+            /** @description What the trigger handed the run, which steps read as trigger.data */
+            data?: unknown;
+            /** @description The event that started it */
+            event?: string;
+            /** @description The type of that event */
+            eventType?: string;
+            /** @description The trigger's ID */
+            id?: string;
+            /**
+             * @description schedule, event, webhook or manual
+             * @enum {string}
+             */
+            type: "schedule" | "event" | "webhook" | "manual";
+        };
+        AutomationsStep: {
+            /** @description For action: the change to make, through the change pipeline */
+            action?: components["schemas"]["AutomationsActionStep"];
+            /** @description For approval: who is asked, and what */
+            approval?: components["schemas"]["AutomationsApprovalStep"];
+            /** @description For condition: what has to hold for the run to go on */
+            condition?: components["schemas"]["AutomationsConditionStep"];
+            /** @description Go on with the run when the step fails, rather than failing the run */
+            continueOnError?: boolean;
+            /**
+             * @description The step's ID, unique in the workflow, which later steps read its result by, as steps.<id>
+             * @example deploy
+             */
+            id: string;
+            /** @description An expression that has to hold for the step to run, such as vars.changed; it is skipped otherwise */
+            if?: string;
+            /** @description What the step does, in a few words */
+            name?: string;
+            /** @description For notify: who is told, and what */
+            notify?: components["schemas"]["AutomationsNotifyStep"];
+            /** @description For read: the resource or resources to read */
+            read?: components["schemas"]["AutomationsReadStep"];
+            /** @description For recipe: the recipe to run */
+            recipe?: components["schemas"]["AutomationsRecipeStep"];
+            /** @description How often to try the step again when it fails */
+            retry?: components["schemas"]["AutomationsRetry"];
+            /** @description Variables to set once the step succeeded, by name, from expressions that can read its result as result */
+            set?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How long the step may take, in seconds, waiting included; its type's own default when 0
+             */
+            timeoutSeconds?: number;
+            /**
+             * @description action, read, condition, wait, approval, notify or recipe
+             * @enum {string}
+             */
+            type: "action" | "read" | "condition" | "wait" | "approval" | "notify" | "recipe";
+            /** @description For wait: how long to wait, or what to wait for */
+            wait?: components["schemas"]["AutomationsWaitStep"];
+        };
+        AutomationsStepRecord: {
+            /**
+             * Format: int64
+             * @description How many times it was tried
+             */
+            attempts?: number;
+            /** @description The change set it made, or previewed in a dry run */
+            changeSet?: string;
+            /** @description Who decided, for an approval */
+            decision?: components["schemas"]["AutomationsDecision"];
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            ended?: string;
+            /** @description Why it failed */
+            error?: string;
+            /** @description The step's ID */
+            id: string;
+            /** @description The job that carried out its change set */
+            job?: string;
+            /** @description What it did, line by line */
+            logs?: components["schemas"]["AutomationsLogLine"][] | null;
+            /** @description What the step does */
+            name?: string;
+            /** @description What it gave, which later steps read as steps.<id>.result */
+            result?: unknown;
+            /**
+             * Format: date-time
+             * @description When it first ran
+             */
+            started?: string;
+            /**
+             * @description How it went, or pending before it ran
+             * @enum {string}
+             */
+            state: "pending" | "running" | "waiting" | "succeeded" | "failed" | "skipped" | "canceled";
+            /** @description The step's type */
+            type: string;
+        };
+        AutomationsTrigger: {
+            /** @description For event: the event types that start a run, such as web.site.unreachable, with * for any part, as in backups.* */
+            events?: string[] | null;
+            /** @description For event: an expression the event has to meet, such as event.data.code >= 500; every matching event starts a run when empty */
+            filter?: string;
+            /**
+             * @description The trigger's ID, unique in the workflow, which its webhook's address names
+             * @example nightly
+             */
+            id: string;
+            /**
+             * @description For event: only events at least this serious
+             * @enum {string}
+             */
+            minSeverity?: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description For webhook: what makes the signed address unique; rotateWebhook replaces it, which stops the old address working */
+            nonce?: string;
+            /**
+             * @description For schedule: five cron fields, such as 0 3 * * 1, a shortcut such as @daily, or @every 15m
+             * @example 0 3 * * *
+             */
+            schedule?: string;
+            /** @description For schedule: the time zone the cron fields are read in, such as Europe/Lisbon; UTC when empty */
+            timezone?: string;
+            /**
+             * @description schedule, event, webhook or manual
+             * @enum {string}
+             */
+            type: "schedule" | "event" | "webhook" | "manual";
+        };
+        AutomationsWaitStep: {
+            /** @description An expression to wait for, checked again until it holds or the step's timeout ends */
+            condition?: string;
+            /**
+             * @description How long to wait, such as 10m, 2h or 1d
+             * @example 15m
+             */
+            duration?: string;
+            /**
+             * Format: int64
+             * @description How often to check the condition, in seconds; every minute when 0
+             */
+            pollSeconds?: number;
+            /** @description A time to wait until, in RFC 3339, or an expression giving one */
+            until?: string;
+        };
+        AutomationsWaiting: {
+            /** @description Who may decide, for an approval; anyone with the approve permission when empty */
+            approvers?: string[] | null;
+            /** @description The change set whose job it waits for */
+            changeSet?: string;
+            /** @description What the people asked are asked */
+            message?: string;
+            /**
+             * @description turn: for a run before it to end; wait: for a time or a condition; approval: for a decision; retry: to try a step again; change: for a change set's job
+             * @enum {string}
+             */
+            reason: "turn" | "wait" | "approval" | "retry" | "change";
+            /**
+             * Format: date-time
+             * @description When the wait ends, or when it times out
+             */
+            until?: string;
+        };
+        AutomationsWebhookAddress: {
+            /** @description The address's path on the panel, with its signature */
+            path: string;
+            /** @description The trigger's ID */
+            trigger: string;
+            /** @description Where to post; the signature in it is what lets a request start a run. It starts with the panel's address when its hostname is set */
+            url: string;
+        };
+        /** @description Automation: A workflow that runs on a schedule, when events happen, when something posts to its signed webhook, or by hand. Its steps make changes through the change pipeline, read resources, check conditions, wait, ask people for approval, send notifications and run recipes, with variables, retries, timeouts and a limit on how many runs go on at once. Runs act as the workflow, which may do only what the person who saved it gave it, and every change they make is audited. A dry run goes through the steps without changing anything. */
+        AutomationsWorkflow: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the automation should be: its settings */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
+            /** @description What Racksail last saw of the automation, as its reconciler reports */
+            status?: components["schemas"]["AutomationsWorkflowStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new automation. */
+        AutomationsWorkflowCreateRequest: {
+            /** @description An ID chosen up front, starting with auwf_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account, the reseller or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new automation's settings */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
+        };
+        /** @description One page of workflows. */
+        AutomationsWorkflowList: {
+            /** @description The workflows on this page */
+            items: components["schemas"]["AutomationsWorkflow"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        AutomationsWorkflowSpec: {
+            /** @description How many of its runs go on at once, and what happens to one that would go past that */
+            concurrency?: components["schemas"]["AutomationsConcurrency"];
+            /** @description What the workflow is for, in a sentence */
+            description?: string;
+            /** @description Pause the workflow: its schedules, events and webhooks start nothing and it can't be run until it's resumed; runs going on carry on */
+            disabled?: boolean;
+            /** @description What the workflow's runs may do: they act as the workflow, with read access where it belongs and the permissions named here */
+            identity?: components["schemas"]["AutomationsIdentity"];
+            /** @description Values a run asks for, which steps use as inputs.<name> */
+            inputs?: components["schemas"]["AutomationsInput"][] | null;
+            /**
+             * @description The workflow's name, unique where it belongs, in lowercase letters, digits and hyphens
+             * @example nightly-updates
+             */
+            name: string;
+            /** @description Who is told when a run fails, besides those whose notification preferences take the failure event */
+            onFailure?: components["schemas"]["AutomationsRecipient"][] | null;
+            /** @description What a run does, in order */
+            steps: components["schemas"]["AutomationsStep"][] | null;
+            /**
+             * Format: int64
+             * @description How long a whole run may take, waits and approvals included, in minutes; a day when 0
+             */
+            timeoutMinutes?: number;
+            /** @description What starts a run: schedules, events, webhooks, or a person; without any it is run by hand */
+            triggers?: components["schemas"]["AutomationsTrigger"][] | null;
+            /** @description Variables every run starts with, by name, as text or {{ expressions }}; steps read them as vars.<name> and can set them */
+            variables?: {
+                [key: string]: string;
+            };
+        };
+        AutomationsWorkflowStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description When each schedule next starts a run */
+            next?: components["schemas"]["AutomationsNextRun"][] | null;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The signed address of each webhook trigger, which starts a run when something posts to it */
+            webhooks?: components["schemas"]["AutomationsWebhookAddress"][] | null;
+        };
+        /** @description New settings for a automation. */
+        AutomationsWorkflowUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The automation's new settings, which replace the old ones whole */
+            spec: components["schemas"]["AutomationsWorkflowSpec"];
         };
         Available: {
             /** @description The binary for this server's architecture, as the release's signed manifest lists it */
@@ -27507,6 +28422,12 @@ export interface components {
             table?: number;
         };
         RunsOutputBody: {
+            /** @description The next page's cursor, when there is one */
+            next?: string;
+            /** @description Runs of the workflows you may read, newest first */
+            runs: components["schemas"]["AutomationsRunSummary"][] | null;
+        };
+        RunsOutputBody1: {
             /** @description The cursor of the next page */
             next?: string;
             /** @description The backups, newest first */
@@ -33337,6 +34258,10 @@ export interface components {
             /** @description The address the Git host sends pushes to */
             url: string;
         };
+        WebhookOutputBody: {
+            /** @description The run the delivery started */
+            run: string;
+        };
         WebhookResult: {
             /** @description The change it made */
             changeSet?: string;
@@ -34149,6 +35074,726 @@ export interface operations {
                 content?: never;
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsImportInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAutomationsRuns: {
+        parameters: {
+            query?: {
+                /** @description Only the runs of this workflow */
+                workflow?: string;
+                /** @description Only runs in this state */
+                state?: "queued" | "running" | "waiting" | "succeeded" | "failed" | "canceled" | "rejected" | "skipped";
+                /** @description How many runs a page holds; 50 when 0 */
+                limit?: number;
+                /** @description The next page's cursor, from the page before */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's ID */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    receiveAutomationsWebhook: {
+        parameters: {
+            query?: {
+                /** @description The signature of the address, which is the credential */
+                signature?: string;
+            };
+            header?: {
+                /** @description The body's type */
+                "Content-Type"?: string;
+                /** @description What sent it */
+                "User-Agent"?: string;
+                /** @description The kind of delivery, when the sender names it */
+                "X-Event-Type"?: string;
+            };
+            path: {
+                /** @description The workflow */
+                workflow: string;
+                /** @description The webhook trigger's ID */
+                trigger: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAutomationsWorkflows: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of workflows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWorkflowList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsWorkflowCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The automation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsWorkflow"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsWorkflowUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the automation since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the automation from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approveAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsCancelInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rejectAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rotateWebhookAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsRotateInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runAutomationsWorkflow: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationsRunInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportAutomationsWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workflow's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsExport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsWorkflowHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's ID, which starts with auwf_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -36521,7 +38166,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunsOutputBody"];
+                    "application/json": components["schemas"]["RunsOutputBody1"];
                 };
             };
             /** @description Error */
