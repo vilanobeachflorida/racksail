@@ -493,6 +493,12 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
     setDocs(null);
     setNotice(null);
     setHelp(false);
+    // Without a model only the dock's own commands, such as /docs, answer;
+    // the alert above says where to get one.
+    if (status.isSuccess && models.length === 0) {
+      setNotice(intl.formatMessage(m("ai.noModel")));
+      return;
+    }
     setOutgoing(text);
     try {
       let id = conversationId;
@@ -912,7 +918,6 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
         ) : null}
         <Composer
           running={busy}
-          disabled={status.isSuccess && models.length === 0}
           onSend={(text, mentions) => handle(text, "chat", mentions)}
           onStop={() => void stop()}
         />

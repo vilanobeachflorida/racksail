@@ -385,10 +385,16 @@ describe("the assistant dock", () => {
 
   it("searches the documentation without a model", async () => {
     const user = userEvent.setup();
+    let started = false;
     renderShell({
       modules: [ai],
       messages,
       api: api({
+        "GET /api/v1/ai/status": () => json({ ...status, models: [] }),
+        "POST /api/v1/ai/conversations": () => {
+          started = true;
+          return json(detail());
+        },
         "GET /api/v1/ai/docs": (request) =>
           json({
             items:
@@ -413,6 +419,16 @@ describe("the assistant dock", () => {
       "href",
       "https://racksail.org/modules/backups/",
     );
+    // A question waits for a model, without starting a conversation: the
+    // dock says where to get one, beside the alert that says so too.
+    const why = "Add a model provider or download a local model for the assistant to answer.";
+    expect(within(dock).getAllByText(why)).toHaveLength(1);
+    await user.type(
+      within(dock).getByRole("textbox", { name: "Message to the assistant" }),
+      "Why is shop slow?{Enter}",
+    );
+    await waitFor(() => expect(within(dock).getAllByText(why)).toHaveLength(2));
+    expect(started).toBe(false);
   });
 
   it("takes questions from anywhere in the panel, about what they name", async () => {

@@ -61,12 +61,10 @@ function mentionAt(text: string, caret: number): { start: number; query: string 
  */
 export function Composer({
   running,
-  disabled,
   onSend,
   onStop,
 }: {
   running: boolean;
-  disabled: boolean;
   onSend: (text: string, mentions: string[]) => void;
   onStop: () => void;
 }) {
@@ -83,7 +81,7 @@ export function Composer({
 
   const send = () => {
     const trimmed = text.trim();
-    if (trimmed === "" || disabled) {
+    if (trimmed === "") {
       return;
     }
     onSend(trimmed, mentionsOf(trimmed, picked));
@@ -192,7 +190,7 @@ export function Composer({
             size="icon"
             aria-label={intl.formatMessage(m("ai.send"))}
             onClick={send}
-            disabled={disabled || text.trim() === ""}
+            disabled={text.trim() === ""}
           >
             <ArrowUp aria-hidden="true" />
           </Button>
