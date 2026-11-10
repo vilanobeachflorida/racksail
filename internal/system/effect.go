@@ -39,4 +39,7 @@ type Effect struct {
 	// Contributor labels effects added by something other than the requested
 	// change, such as "hook:backups.second-copy" or "addon:cdn".
 	Contributor string `json:"contributor,omitempty" doc:"Who added this effect when it wasn't the requested change itself"`
+	// Server is the cluster server the effect happens on, so what a
+	// destructive change removes there is snapshotted there.
+	Server string `json:"server,omitempty" doc:"The cluster server it happens on; empty for the panel's own server"`
 }

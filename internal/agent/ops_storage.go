@@ -205,6 +205,8 @@ func (in SnapshotPathsInput) Validate() error {
 type Snapshot struct {
 	Source string `json:"source" doc:"The subvolume, such as /srv/racksail"`
 	Path   string `json:"path" doc:"Where the snapshot is"`
+	// Server is set by the panel, which keeps snapshots of several servers.
+	Server string `json:"server,omitempty" doc:"The cluster server the snapshot is on, as the panel records it; empty for the panel's own server"`
 }
 
 // SnapshotResult is what SnapshotPaths took, or in check mode would take.

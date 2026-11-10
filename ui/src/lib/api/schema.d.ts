@@ -24196,6 +24196,8 @@ export interface components {
              * @description Estimated memory use in bytes
              */
             memoryBytes?: number;
+            /** @description The cluster server it happens on; empty for the panel's own server */
+            server?: string;
             /** @description Where a download comes from */
             source?: string;
             /** @description What changes: a package, a port such as tcp/443, a unit or a path */
@@ -37427,6 +37429,8 @@ export interface components {
         Snapshot: {
             /** @description Where the snapshot is */
             path: string;
+            /** @description The cluster server the snapshot is on, as the panel records it; empty for the panel's own server */
+            server?: string;
             /** @description The subvolume, such as /srv/racksail */
             source: string;
         };

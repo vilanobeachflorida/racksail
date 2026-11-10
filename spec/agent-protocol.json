@@ -6919,6 +6919,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "server": {
+            "description": "The cluster server it happens on; empty for the panel's own server",
+            "type": "string"
+          },
           "source": {
             "description": "Where a download comes from",
             "type": "string"
@@ -15818,6 +15822,10 @@
         "properties": {
           "path": {
             "description": "Where the snapshot is",
+            "type": "string"
+          },
+          "server": {
+            "description": "The cluster server the snapshot is on, as the panel records it; empty for the panel's own server",
             "type": "string"
           },
           "source": {

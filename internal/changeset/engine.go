@@ -502,7 +502,8 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 			return err
 		}
 	}
-	pc.actions = e.stepEffects(ctx, change.Steps, next.ID, next.Server)
+	pc.action = onServer(pc.action, next.Server)
+	pc.actions = onServer(e.stepEffects(ctx, change.Steps, next.ID, next.Server), next.Server)
 	pc.state = next.Clone()
 	p.planned = append(p.planned, pc)
 	cs.Effects = append(cs.Effects, pc.effects()...)
@@ -532,7 +533,19 @@ func (e *Engine) planEffects(ctx context.Context, p *draft, view store.Reader, r
 	if err != nil {
 		return nil, err
 	}
-	return append(slices.Clone(plan.Effects), e.stepEffects(ctx, plan.Steps, r.ID, r.Server)...), nil
+	return onServer(append(slices.Clone(plan.Effects), e.stepEffects(ctx, plan.Steps, r.ID, r.Server)...), r.Server), nil
+}
+
+// onServer marks effects as happening on the cluster server a resource is
+// placed on.
+func onServer(effects []system.Effect, server store.ID) []system.Effect {
+	if server == "" {
+		return effects
+	}
+	for i := range effects {
+		effects[i].Server = string(server)
+	}
+	return effects
 }
 
 // planContext is the context a change is validated in. A kind's

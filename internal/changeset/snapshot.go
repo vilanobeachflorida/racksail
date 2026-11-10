@@ -2,6 +2,7 @@ package changeset
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"path"
 	"slices"
@@ -21,17 +22,18 @@ var ErrSnapshotFailed = i18n.Define("changeset.snapshot_failed", http.StatusInte
 // snapshotBatch is how many paths one SnapshotPaths call takes.
 const snapshotBatch = 256
 
-// snapshotPaths lists the paths the destructive effects of a change set
-// remove that a filesystem snapshot could keep: absolute paths, leaving out
-// devices, which are wiped or formatted whole.
-func snapshotPaths(effects []system.Effect) []string {
-	var out []string
+// snapshotPaths lists, for each server, the paths the destructive effects
+// of a change set remove there that a filesystem snapshot could keep:
+// absolute paths, leaving out devices, which are wiped or formatted whole.
+// The panel's own server is "".
+func snapshotPaths(effects []system.Effect) map[string][]string {
+	out := map[string][]string{}
 	for _, eff := range effects {
 		t := eff.Target
-		if !eff.Destructive || !path.IsAbs(t) || path.Clean(t) != t || t == "/dev" || strings.HasPrefix(t, "/dev/") || slices.Contains(out, t) {
+		if !eff.Destructive || !path.IsAbs(t) || path.Clean(t) != t || t == "/dev" || strings.HasPrefix(t, "/dev/") || slices.Contains(out[eff.Server], t) {
 			continue
 		}
-		out = append(out, t)
+		out[eff.Server] = append(out[eff.Server], t)
 	}
 	return out
 }
@@ -43,35 +45,54 @@ func (e *Engine) agent() agent.Client {
 	return e.opts.Runner.Agent
 }
 
-// snapshot asks the agent for the snapshots of a change set, in check mode
-// for a preview. Paths go in batches the operation accepts; a subvolume
-// already snapshotted in an earlier batch is reported once.
+// agentFor returns the client of the agent of a cluster server, the
+// panel's own for "".
+func (e *Engine) agentFor(ctx context.Context, server string) (agent.Client, error) {
+	if server == "" || e.opts.Runner == nil {
+		return e.agent(), nil
+	}
+	return e.opts.Runner.AgentFor(ctx, store.ID(server))
+}
+
+// snapshot asks the agents of the servers a change set removes data on for
+// its snapshots, in check mode for a preview. Paths go in batches the
+// operation accepts; a subvolume already snapshotted in an earlier batch is
+// reported once. Each snapshot records its server, so it is dropped there.
 func (e *Engine) snapshot(ctx context.Context, cs *ChangeSet, check bool) ([]agent.Snapshot, []system.Effect, error) {
-	client := e.agent()
-	paths := snapshotPaths(cs.Effects)
-	if client == nil || len(paths) == 0 {
+	if e.agent() == nil {
 		return nil, nil, nil
 	}
+	byServer := snapshotPaths(cs.Effects)
+	servers := slices.Sorted(maps.Keys(byServer))
 	var snaps []agent.Snapshot
 	var effects []system.Effect
-	for start := 0; start < len(paths); start += snapshotBatch {
-		batch := paths[start:min(start+snapshotBatch, len(paths))]
-		res, err := agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: batch, Label: string(cs.ID)}, agent.CallOptions{Check: check})
+	for _, server := range servers {
+		client, err := e.agentFor(ctx, server)
 		if err != nil {
 			return snaps, effects, err
 		}
-		for _, s := range res.Snapshots {
-			if !slices.Contains(snaps, s) {
-				snaps = append(snaps, s)
+		paths := byServer[server]
+		for start := 0; start < len(paths); start += snapshotBatch {
+			batch := paths[start:min(start+snapshotBatch, len(paths))]
+			res, err := agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: batch, Label: string(cs.ID)}, agent.CallOptions{Check: check})
+			if err != nil {
+				return snaps, effects, err
 			}
-		}
-		for _, eff := range res.Effects {
-			if !slices.Contains(effects, eff) {
-				effects = append(effects, eff)
+			for _, s := range res.Snapshots {
+				s.Server = server
+				if !slices.Contains(snaps, s) {
+					snaps = append(snaps, s)
+				}
 			}
-		}
-		if len(res.Unprotected) > 0 {
-			e.opts.Log.Info("some of what a change removes isn't on Btrfs, so no snapshot keeps it", "changeSet", cs.ID, "paths", res.Unprotected)
+			for _, eff := range res.Effects {
+				eff.Server = server
+				if !slices.Contains(effects, eff) {
+					effects = append(effects, eff)
+				}
+			}
+			if len(res.Unprotected) > 0 {
+				e.opts.Log.Info("some of what a change removes isn't on Btrfs, so no snapshot keeps it", "changeSet", cs.ID, "server", server, "paths", res.Unprotected)
+			}
 		}
 	}
 	return snaps, effects, nil
@@ -158,7 +179,7 @@ func (e *Engine) CollectSnapshots(ctx context.Context) (int, error) {
 		case err == nil && !cs.DryRun:
 			// Only the snapshots the change set lists are its own.
 			for _, s := range snaps {
-				if !slices.ContainsFunc(cs.Snapshots, func(kept agent.Snapshot) bool { return kept.Path == s.Path }) {
+				if !slices.ContainsFunc(cs.Snapshots, func(kept agent.Snapshot) bool { return kept.Path == s.Path && kept.Server == "" }) {
 					orphans = append(orphans, s)
 				}
 			}
@@ -244,23 +265,33 @@ func (e *Engine) snapshotting(id store.ID) bool {
 // once they're empty. Failures are logged; a snapshot left behind only
 // costs disk space, and the collection tries it again.
 func (e *Engine) dropSnapshots(ctx context.Context, snaps []agent.Snapshot) {
-	client := e.agent()
-	if client == nil || len(snaps) == 0 {
+	if e.agent() == nil || len(snaps) == 0 {
 		return
 	}
-	var dirs []string
+	byServer := map[string][]agent.Snapshot{}
 	for _, s := range snaps {
-		if _, err := agent.DeleteSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{}); err != nil {
-			e.opts.Log.Warn("deleting a snapshot", "path", s.Path, "error", err)
+		byServer[s.Server] = append(byServer[s.Server], s)
+	}
+	for _, server := range slices.Sorted(maps.Keys(byServer)) {
+		client, err := e.agentFor(ctx, server)
+		if err != nil {
+			e.opts.Log.Warn("deleting snapshots on a server that can't be reached", "server", server, "error", err)
 			continue
 		}
-		if dir := path.Dir(s.Path); !slices.Contains(dirs, dir) {
-			dirs = append(dirs, dir)
+		var dirs []string
+		for _, s := range byServer[server] {
+			if _, err := agent.DeleteSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{}); err != nil {
+				e.opts.Log.Warn("deleting a snapshot", "server", server, "path", s.Path, "error", err)
+				continue
+			}
+			if dir := path.Dir(s.Path); !slices.Contains(dirs, dir) {
+				dirs = append(dirs, dir)
+			}
 		}
-	}
-	for _, dir := range dirs {
-		if _, err := agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir}, agent.CallOptions{}); err != nil {
-			e.opts.Log.Warn("removing a snapshot directory", "path", dir, "error", err)
+		for _, dir := range dirs {
+			if _, err := agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir}, agent.CallOptions{}); err != nil {
+				e.opts.Log.Warn("removing a snapshot directory", "server", server, "path", dir, "error", err)
+			}
 		}
 	}
 }
