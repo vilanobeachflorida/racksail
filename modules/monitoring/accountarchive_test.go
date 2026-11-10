@@ -300,3 +300,57 @@ func TestAccountArchiveImportLeavesOutWhatCantBeHere(t *testing.T) {
 		t.Error("the server imported an account's checks")
 	}
 }
+
+func TestAccountArchiveRestoreWatchesWhatIsStillThere(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	site := e.site(t, "shop", "shop.example.com")
+	check := e.check(t, e.scope, CheckSpec{Name: "Shop", Type: CheckHTTP, Target: "https://shop.example.com/", Resource: site.ID})
+	down := e.accountRule(t, e.scope, AlertRuleSpec{Name: "Shop down", Condition: AlertCondition{Type: CondCheck, Check: check}})
+	service := e.accountRule(t, e.scope, AlertRuleSpec{Name: "Service down", Condition: AlertCondition{Type: CondService, Resource: site.ID}})
+	items, resources := e.export(t, down, service, check)
+	resources[site.ID] = capabilities.ArchivedResource{Kind: site.Kind, ID: site.ID, Spec: site.Spec}
+
+	// The rules were deleted and the check and the site are still there,
+	// so a restore brings back the rules alone.
+	var rules []capabilities.ArchiveItem
+	for _, it := range items {
+		if it.Type == capabilities.ItemAlertRule {
+			rules = append(rules, it)
+		}
+	}
+	ids := map[string]store.ID{}
+	changes, skipped := e.importItems(t, e.scope, rules, resources, ids)
+	if len(skipped) > 0 || len(changes) != 2 {
+		t.Fatalf("left out %+v, and changed %d", skipped, len(changes))
+	}
+	e.MustApply(t, changeset.Request{Title: "Restore the rules", Changes: changes})
+	if r, err := AlertRule.Get(ctx, e.Store, ids[ruleItemKey(down)]); err != nil || r.Spec.Condition.Check != check {
+		t.Errorf("the restored check rule watches %+v, %v", r, err)
+	}
+	if r, err := AlertRule.Get(ctx, e.Store, ids[ruleItemKey(service)]); err != nil || r.Spec.Condition.Resource != site.ID {
+		t.Errorf("the restored service rule watches %+v, %v", r, err)
+	}
+
+	// The check was deleted and the site is still there.
+	var checks []capabilities.ArchiveItem
+	for _, it := range items {
+		if it.Type == capabilities.ItemCheck {
+			checks = append(checks, it)
+		}
+	}
+	changes, skipped = e.importItems(t, e.scope, checks, resources, ids)
+	if len(skipped) > 0 || len(changes) != 1 {
+		t.Fatalf("left out %+v, and changed %d", skipped, len(changes))
+	}
+	e.MustApply(t, changeset.Request{Title: "Restore the check", Changes: changes})
+	if c, err := Check.Get(ctx, e.Store, ids[checkItemKey(check)]); err != nil || c.Spec.Resource != site.ID {
+		t.Errorf("the restored check watches %+v, %v", c, err)
+	}
+
+	// Another account's import finds nothing of this one's still there.
+	other := e.Account(t)
+	if _, skipped := e.importItems(t, other, rules, resources, map[string]store.ID{}); len(skipped) != 2 {
+		t.Errorf("another account's import left out %+v", skipped)
+	}
+}

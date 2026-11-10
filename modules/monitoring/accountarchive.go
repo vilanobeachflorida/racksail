@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // An account's checks and alert rules travel in its portable archive, so
@@ -171,21 +173,31 @@ func (a accountArchive) itemKey(ctx context.Context, rd store.Reader, id store.I
 }
 
 // Import implements capabilities.AccountArchive: checks come back as they
-// were, watching the resource they watched when it came back too; alert
-// rules come back watching the check or resource they watched, and an
-// alert rule whose check or resource didn't come back is left out rather
-// than watch everything. A rule's channels are the server's, so an
-// account's rules have none; a mute was for a moment that passed.
+// were, watching the resource they watched when it came back too, or is
+// still there; alert rules come back watching the check or resource they
+// watched, and an alert rule whose check or resource is neither back nor
+// still there is left out rather than watch everything. A rule's channels
+// are the server's, so an account's rules have none; a mute was for a
+// moment that passed.
 func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
 	if err := req.Validate(); err != nil {
 		return capabilities.ArchivePlan{}, err
 	}
 	plan := capabilities.ArchivePlan{IDs: map[string]store.ID{}}
+	// found are what the archive's keys name that is still here, worked
+	// out when first needed.
+	var found map[string]store.ID
 	idOf := func(key string) (store.ID, bool) {
 		if id, ok := plan.IDs[key]; ok {
 			return id, true
 		}
-		id, ok := req.IDs[key]
+		if id, ok := req.IDs[key]; ok {
+			return id, true
+		}
+		if found == nil {
+			found = a.stillHere(ctx, rd, req)
+		}
+		id, ok := found[key]
 		return id, ok
 	}
 	skip := func(it capabilities.ArchiveItem, reason string) {
@@ -278,6 +290,21 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		plan.IDs[it.Key] = id
 	}
 	return plan, nil
+}
+
+// stillHere finds, by their keys, the resources of an archive that are
+// still where it is imported: a restore makes again only what was deleted,
+// and a check or a rule it brings back watches what wasn't as it is. A
+// resource's key is the one its module gives it now; the steps an export
+// asks for to find it are never run.
+func (a accountArchive) stillHere(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) map[string]store.ID {
+	found := map[string]store.ID{}
+	for _, id := range slices.Sorted(maps.Keys(req.Resources)) {
+		if key, _, ok := a.itemKey(ctx, rd, id, req.Scope, system.StateDir); ok {
+			found[key] = id
+		}
+	}
+	return found
 }
 
 // The notes the kinds keep, in characters.
