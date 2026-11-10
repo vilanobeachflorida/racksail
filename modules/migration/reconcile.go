@@ -203,19 +203,20 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 }
 
 // syncSoftware is what copies from a source need: rsync always, sshpass
-// to sign in with a password and mbsync for mail from an IMAP server.
+// to sign in with a password, and mbsync for mail from an IMAP server,
+// with openssl to read the certificate the server shows.
 func syncSoftware(spec MigrationSpec) []string {
 	out := []string{"rsync"}
 	if ssh := spec.Settings.SSH; ssh != nil && ssh.Password != "" && ssh.Key == "" {
 		out = append(out, "sshpass")
 	}
 	if spec.Settings.Mail != nil && spec.Settings.Mail.Host != "" {
-		out = append(out, "isync")
+		out = append(out, "isync", "openssl")
 	}
 	if _, ok := source.Lookup(spec.Source); !ok {
 		// An add-on's importer may name an IMAP server or a password of its
 		// own in its transfers.
-		out = append(out, "sshpass", "isync")
+		out = append(out, "sshpass", "isync", "openssl")
 	}
 	return out
 }

@@ -8,10 +8,12 @@ version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
 dependencies:
-  uses: [web, hosting, databases, dns, mail, files, storage, shares, containers, vms]
+  uses: [web, hosting, databases, dns, mail, files, storage, shares, containers, vms, network]
   note: >-
     Turns on the modules for whatever it imports: an import needs the modules that keep what comes over
-    on, and leaves out what no module here takes yet.
+    on, and leaves out what no module here takes yet. Each imports its part through its accounts.archive
+    importer. When they are on, the switch checks the DNS module's zones through dns.records, and points
+    domains at the network module's shared addresses through network.addresses.
 profiles: []
 hardware:
   arch: [amd64, arm64]
@@ -58,6 +60,14 @@ upstream:
       packages: [isync]
       verification: Debian's archive signatures, checked by apt.
     install: When a migration first copies mailboxes from an IMAP server.
+  - id: openssl
+    name: OpenSSL
+    license: Apache-2.0
+    homepage: https://www.openssl.org/
+    source:
+      type: debian
+      packages: [openssl]
+      verification: Debian's archive signatures, checked by apt.
+    install: With isync, to read the certificate an IMAP server shows for its name before mail is copied from it.
 capabilities:
   provides: [migration.importers, monitoring.targets]
-  needs: [core.data]
