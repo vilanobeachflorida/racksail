@@ -24,6 +24,8 @@ export type Discovery = Schemas["MigrationDiscovery"];
 export type Selection = Schemas["MigrationSelection"];
 export type AccountChoice = Schemas["MigrationAccountChoice"];
 export type ImportRecord = Schemas["MigrationImportRecord"];
+export type SiteMapping = Schemas["MigrationSiteMapping"];
+export type DNSRecord = Schemas["DNSRecord"];
 
 export const migrationKind = "migration.migration";
 
@@ -136,10 +138,18 @@ export function nextStep(m: Migration, mapped: boolean): Next {
     if (importable(st)) {
       return "import";
     }
-    return st.cutover?.ttlLoweredAt ? "cutover" : "prepare";
+    return st.cutover?.preparedAt ? "cutover" : "prepare";
   }
   return "finish";
 }
+
+/** The permission one of a migration's actions takes. */
+export function actionPermission(action: string): string {
+  return `${migrationKind}.${action}`;
+}
+
+/** The permission an import takes, besides those of what it makes. */
+export const importPermission = `${migrationKind}.update`;
 
 /** The actions behind each next step. */
 export const nextAction: Record<Exclude<Next, null | "map" | "import">, string> = {

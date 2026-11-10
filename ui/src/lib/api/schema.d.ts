@@ -25335,6 +25335,8 @@ export interface components {
              * @description How many of its items come over
              */
             items: number;
+            /** @description The email of the user who comes with the account as its owner, signing in with the account's name */
+            owner?: string;
             /** @description The key of the source's plan it is on */
             plan?: string;
             /**
@@ -25705,6 +25707,8 @@ export interface components {
             apache: boolean;
             /** @description Every directive and what becomes of it */
             lines?: components["schemas"]["MigrationLine"][] | null;
+            /** @description The files password-protected directories read their users and groups from, as the .htaccess files name them */
+            passwordFiles?: string[] | null;
         };
         MigrationSSHSettings: {
             /**
@@ -25811,7 +25815,7 @@ export interface components {
         MigrationSpec: {
             /**
              * Format: int64
-             * @description The most a copy of files takes, in KiB a second, so the old server keeps serving; dumps and mail copied over IMAP aren't capped. No cap when left out
+             * @description The most each copy of files or database dump from the source takes, in KiB a second, so the old server keeps serving; mail copied over IMAP isn't capped. No cap when left out
              */
             bandwidthKiB?: number;
             /** @description How the switch to this server goes */

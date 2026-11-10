@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
-import { isOn, useModuleStates } from "@/app/modules";
+import { isOn, useModuleStates, useModules } from "@/app/modules";
 import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { ModuleOff } from "@/app/screens/resources/layout";
@@ -93,17 +93,104 @@ const warningWords = {
   account_name: m("migration.warning.account_name"),
   account_taken: m("migration.warning.account_taken"),
   account_twice: m("migration.warning.account_twice"),
+  owner_taken: m("migration.warning.owner_taken"),
   module_off: m("migration.warning.module_off"),
   no_importer: m("migration.warning.no_importer"),
   htaccess_apache: m("migration.warning.htaccess_apache"),
+  htaccess_unread: m("migration.warning.htaccess_unread"),
+  htaccess_passwords: m("migration.warning.htaccess_passwords"),
+  htaccess_passwords_off: m("migration.warning.htaccess_passwords_off"),
+  htaccess_password_by_hand: m("migration.warning.htaccess_password_by_hand"),
   nothing_selected: m("migration.warning.nothing_selected"),
 } as const;
+
+const itemWords = {
+  pool: m("migration.item.pool"),
+  plan: m("migration.item.plan"),
+  dns_zone: m("migration.item.dns_zone"),
+  certificate: m("migration.item.certificate"),
+  database: m("migration.item.database"),
+  database_user: m("migration.item.database_user"),
+  mail_domain: m("migration.item.mail_domain"),
+  mailbox: m("migration.item.mailbox"),
+  mail_alias: m("migration.item.mail_alias"),
+  autoresponder: m("migration.item.autoresponder"),
+  site: m("migration.item.site"),
+  cron_job: m("migration.item.cron_job"),
+  sftp_user: m("migration.item.sftp_user"),
+  share_user: m("migration.item.share_user"),
+  share_group: m("migration.item.share_group"),
+  share: m("migration.item.share"),
+  app: m("migration.item.app"),
+  vm: m("migration.item.vm"),
+} as const;
+
+/** Item types in the person's words, as a plural noun, such as "DNS zones". */
+export function useItemWords(): (type: string) => string {
+  const intl = useIntl();
+  return (type) => {
+    const words = itemWords[type as keyof typeof itemWords];
+    return words ? intl.formatMessage(words) : type;
+  };
+}
+
+const dataWords = {
+  files: m("migration.data.files"),
+  dump: m("migration.data.dump"),
+  mail: m("migration.data.mail"),
+  password: m("migration.data.password"),
+} as const;
+
+const methodWords = {
+  rsync: m("migration.method.rsync"),
+  dump: m("migration.method.dump"),
+  imap: m("migration.method.imap"),
+} as const;
+
+/** A piece of an item's data and how it is copied, in the person's words. */
+export function useDataWords(): (data: string, method?: string) => string {
+  const intl = useIntl();
+  return (data, method) => {
+    const name = data.startsWith("htpasswd-") ? "password" : data;
+    const d = dataWords[name as keyof typeof dataWords];
+    const what = d ? intl.formatMessage(d) : data;
+    const how = method ? methodWords[method as keyof typeof methodWords] : undefined;
+    return how
+      ? intl.formatMessage(m("migration.data.copiedBy"), { what, how: intl.formatMessage(how) })
+      : what;
+  };
+}
+
+/** A module's name, as the panel calls it. */
+export function useModuleTitle(): (id: string) => string {
+  const intl = useIntl();
+  const modules = useModules();
+  return (id) => {
+    const ui = modules.find((mod) => mod.id === id);
+    return ui ? intl.formatMessage(ui.name) : id;
+  };
+}
 
 /** A plan's warning in the person's words, or the English the source wrote. */
 export function useWarningText(): (w: Warning) => string {
   const intl = useIntl();
+  const items = useItemWords();
+  const moduleTitle = useModuleTitle();
   return (w) => {
     const words = warningWords[w.code as keyof typeof warningWords];
-    return words ? intl.formatMessage(words, w.params ?? {}) : w.message;
+    if (!words) {
+      return w.message;
+    }
+    const params: Record<string, string> = { ...(w.params ?? {}) };
+    if (params.type) {
+      params.type = items(params.type);
+    }
+    if (params.types) {
+      params.types = intl.formatList(params.types.split(", ").map(items));
+    }
+    if (params.module) {
+      params.module = moduleTitle(params.module);
+    }
+    return intl.formatMessage(words, params);
   };
 }

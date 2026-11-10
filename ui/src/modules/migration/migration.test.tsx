@@ -1,5 +1,5 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
@@ -92,9 +92,111 @@ const scanned: Migration = {
   },
 } as unknown as Migration;
 
+const mapped: Migration = {
+  ...scanned,
+  id: "mig_01k00000000000000000000002",
+  spec: {
+    name: "Old VPS",
+    source: "ssh",
+    settings: {
+      ssh: { host: "vps.example.net", user: "root", hostKey: "SHA256:abc" },
+      mail: { host: "mail.example.net" },
+    },
+    mapping: { account: "acme", mailboxes: [{ address: "jo@example.com" }] },
+  },
+  status: {
+    phase: "ready",
+    stage: "scanned",
+    inventory: { source: { product: "ssh" }, accounts: [] },
+    discovery: {
+      directories: [
+        { path: "/var/www/blog", domain: "blog.example.org", runtime: "static", sizeBytes: 4096 },
+      ],
+      databases: [{ engine: "mariadb", name: "shop", sizeBytes: 8192 }],
+    },
+    mailPasswords: ["jo@example.com"],
+  },
+} as unknown as Migration;
+
+const prepared: Migration = {
+  ...scanned,
+  id: "mig_01k00000000000000000000003",
+  status: {
+    phase: "ready",
+    stage: "imported",
+    inventory: { source: { product: "cwp" }, accounts: [] },
+    plan: { accounts: [{ source: "acme", slug: "acme", items: 12, account: "acct_1" }] },
+    transfers: [
+      {
+        item: "site:example.com",
+        data: "files",
+        method: "rsync",
+        sizeBytes: 4096,
+        syncedAt: "2026-10-26T10:30:00Z",
+      },
+    ],
+    imports: [
+      {
+        changeSet: "chg_1",
+        at: "2026-10-26T11:00:00Z",
+        accounts: { acme: "acct_1" },
+        state: "loaded",
+      },
+    ],
+    cutover: {
+      preparedAt: "2026-10-26T12:00:00Z",
+      ttl: 120,
+      lowerByHand: ["example.com", "shop.example.com"],
+    },
+  },
+} as unknown as Migration;
+
+const switched: Migration = {
+  ...prepared,
+  id: "mig_01k00000000000000000000004",
+  status: {
+    ...prepared.status,
+    stage: "cutover",
+    cutoverAt: "2026-10-27T09:00:00Z",
+    cutover: {
+      preparedAt: "2026-10-26T12:00:00Z",
+      ttl: 120,
+      lowerByHand: ["example.com"],
+      nameservers: ["ns1.example.net"],
+      manual: [{ name: "mail.example.com", type: "A", value: "203.0.113.80", ttl: 120 }],
+      missing: [{ name: "shop.example.org", type: "A", value: "203.0.113.80", ttl: 120 }],
+      remove: [{ name: "example.com", type: "AAAA", value: "2001:db8::24" }],
+    },
+  },
+} as unknown as Migration;
+
 function panel() {
   const sent: { method: string; path: string; body: unknown }[] = [];
+  const preview = (id: string) =>
+    json({
+      id: "chg_preview",
+      title: "Change the mapping",
+      actor: { type: "user", name: "admin", source: "ui" },
+      changes: [{ op: "update", kind: "migration.migration", id, source: { type: "request" } }],
+      effects: [],
+      risk: "low",
+      estimate: { downloadBytes: 0, diskBytes: 0, memoryBytes: 0 },
+      state: "planned",
+      dryRun: true,
+      createdAt: "2026-10-26T12:00:00Z",
+    });
   const api = fakeApi({
+    [`GET /api/v1/migration/migrations/${mapped.id}`]: () => json(mapped),
+    [`GET /api/v1/migration/migrations/${prepared.id}`]: () => json(prepared),
+    [`GET /api/v1/migration/migrations/${switched.id}`]: () => json(switched),
+    [`PUT /api/v1/migration/migrations/${mapped.id}`]: async (request) => {
+      sent.push({
+        method: "PUT",
+        path: new URL(request.url).pathname + new URL(request.url).search,
+        body: await request.json(),
+      });
+      return preview(mapped.id);
+    },
     "GET /api/v1/kinds": () => json({ kinds: [migrationKind] }),
     "GET /api/v1/kinds/migration.migration": () => json(migrationKind),
     "GET /api/v1/migration/migrations": () => json({ items: [scanned] }),
@@ -185,7 +287,17 @@ describe("what comes next", () => {
         stage: "imported",
         inventory: { accounts: [] },
         plan: { accounts: [] },
-        cutover: { ttlLoweredAt: "2026-10-26T10:00:00Z" },
+        cutover: { preparedAt: "2026-10-26T10:00:00Z", ttlLoweredAt: "2026-10-26T10:00:00Z" },
+      }),
+    ).toBe("cutover");
+    // Prepared without changing the old server's zones, the TTLs are
+    // lowered by hand, and the switch comes next all the same.
+    expect(
+      at({
+        stage: "imported",
+        inventory: { accounts: [] },
+        plan: { accounts: [] },
+        cutover: { preparedAt: "2026-10-26T10:00:00Z", lowerByHand: ["example.com"] },
       }),
     ).toBe("cutover");
     expect(at({ stage: "cutover", inventory: { accounts: [] } })).toBe("finish");
@@ -235,7 +347,7 @@ describe("the migrations", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Old CWP" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy the data" })).toBeInTheDocument();
     expect(
-      screen.getByText("Nothing on this server imports dns_zone items yet, so they stay behind."),
+      screen.getByText("Nothing on this server imports DNS zones yet, so they stay behind."),
     ).toBeInTheDocument();
     expect(screen.getByText(/password hash isn't one Racksail knows/)).toBeInTheDocument();
     const rows = screen.getAllByRole("row");
@@ -266,5 +378,128 @@ describe("the migrations", () => {
       screen.getByRole("checkbox", { name: "The fingerprint matches what the server shows" }),
     );
     expect(create).toBeEnabled();
+  });
+
+  it("map any directory of a server that is no panel, with its names, databases and passwords", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${mapped.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old VPS" });
+    await user.click(screen.getByRole("tab", { name: "Mapping" }));
+    const jo = await screen.findByRole("group", { name: "jo@example.com" });
+    expect(within(jo).getByLabelText("Password")).toHaveAttribute(
+      "placeholder",
+      "Kept; type to replace it",
+    );
+    await user.type(screen.getByRole("textbox", { name: /Add a directory/ }), "/home/acme/shop");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    const shop = screen.getByRole("group", { name: "/home/acme/shop" });
+    await user.type(within(shop).getByRole("textbox", { name: "Domain" }), "shop.example.com");
+    await user.type(
+      within(shop).getByRole("textbox", { name: /Other names/ }),
+      "www.shop.example.com",
+    );
+    await user.type(within(shop).getByRole("textbox", { name: /Leave out/ }), "cache/");
+    await user.click(screen.getByRole("checkbox", { name: /^shop \(mariadb/ }));
+    await user.click(within(shop).getByRole("checkbox", { name: "shop" }));
+    await user.click(screen.getByRole("button", { name: "Add a mailbox" }));
+    const fresh = screen.getByRole("group", { name: "New mailbox" });
+    await user.type(within(fresh).getByRole("textbox", { name: "Address" }), "sales@example.com");
+    await user.type(within(fresh).getByLabelText("Password"), "s3cret");
+    await user.click(screen.getByRole("button", { name: "Save the mapping" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = sent[0]?.body as {
+      spec: { mapping: Record<string, unknown> };
+      secrets?: Record<string, string>;
+    };
+    expect(sent[0]?.path).toContain("dryRun=true");
+    expect(body.spec.mapping).toEqual({
+      account: "acme",
+      sites: [
+        {
+          path: "/home/acme/shop",
+          domain: "shop.example.com",
+          runtime: "php",
+          aliases: ["www.shop.example.com"],
+          databases: ["shop"],
+          exclude: ["cache/"],
+        },
+      ],
+      databases: [{ engine: "mariadb", name: "shop" }],
+      mailboxes: [{ address: "jo@example.com" }, { address: "sales@example.com" }],
+    });
+    // Only the password typed now goes; the migration keeps jo's.
+    expect(body.secrets).toEqual({
+      "settings.mail.passwords": JSON.stringify({ "sales@example.com": "s3cret" }),
+    });
+  });
+
+  it("say where to lower the TTLs when the switch was prepared by hand", async () => {
+    const { api } = panel();
+    const user = userEvent.setup();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${prepared.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old CWP" });
+    expect(screen.getByRole("button", { name: "Switch to this server" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Switch" }));
+    expect(
+      await screen.findByText("Lower these domains' TTLs where their DNS is hosted"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/to 120 seconds where it's hosted/)).toBeInTheDocument();
+    expect(screen.getByText("shop.example.com")).toBeInTheDocument();
+    expect(screen.queryByText(/came down/)).not.toBeInTheDocument();
+  });
+
+  it("list the records to change after the switch, wherever they are", async () => {
+    const { api } = panel();
+    const user = userEvent.setup();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${switched.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old CWP" });
+    await user.click(screen.getByRole("tab", { name: "Switch" }));
+    expect(await screen.findByText("ns1.example.net")).toBeInTheDocument();
+    for (const [title, name] of [
+      ["Change these records where the domains' DNS is hosted", "mail.example.com"],
+      ["Add these records to the zones this server serves", "shop.example.org"],
+      ["Remove these records where the domains' DNS is hosted", "2001:db8::24"],
+    ] as const) {
+      const card = screen.getByText(title).closest("[data-slot=card]") as HTMLElement;
+      expect(within(card).getByText(name)).toBeInTheDocument();
+    }
+    expect(
+      screen.queryByText("Lower these domains' TTLs where their DNS is hosted"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offer each action only to those who may take it", async () => {
+    const { api } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${prepared.id}`,
+      api,
+      states: { migration: "on" },
+      can: (p) => p === "migration.migration.read" || p === "migration.migration.sync",
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old CWP" });
+    expect(screen.queryByRole("button", { name: "Switch to this server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Roll back" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy again" })).toBeInTheDocument();
   });
 });

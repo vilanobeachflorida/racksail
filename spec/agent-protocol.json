@@ -9124,6 +9124,12 @@
               "null"
             ]
           },
+          "bandwidthKiB": {
+            "description": "The most the dump takes, in KiB a second; no cap when left out",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "conn": {
             "$ref": "#/components/schemas/MigrationConn",
             "description": "How the source is reached"

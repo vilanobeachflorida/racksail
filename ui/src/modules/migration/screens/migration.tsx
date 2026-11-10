@@ -13,8 +13,10 @@ import { ErrorState } from "@/design/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { useApi } from "@/lib/api/context";
 import {
+  actionPermission,
   asMigration,
   importAccounts,
+  importPermission,
   isMapped,
   list,
   type Migration,
@@ -26,7 +28,10 @@ import {
 import { type Change, useChange } from "../change";
 import { m } from "../m";
 import { MigrationScreen, StageBadge, useWork } from "../shared";
-import { CopiesPanel, MappingPanel, PlanPanel, PreviewsPanel, SwitchPanel } from "./panels";
+import { MappingPanel } from "./mapping";
+import { CopiesPanel, PreviewsPanel } from "./panels";
+import { PlanPanel } from "./plan";
+import { SwitchPanel } from "./switch";
 
 const steps = [
   { id: "source", words: m("migration.steps.source"), stages: ["new"] },
@@ -46,6 +51,17 @@ const nextWords = {
   cutover: m("migration.next.cutover"),
   finish: m("migration.next.finish"),
 } as const;
+
+/** The permission each next step takes. */
+function nextPermission(next: Exclude<Next, null>): string {
+  switch (next) {
+    case "map":
+    case "import":
+      return importPermission;
+    default:
+      return actionPermission(nextAction[next]);
+  }
+}
 
 /** The steps of a migration, the one it is at marked. */
 function Steps({ mig }: { mig: Migration }) {
@@ -131,7 +147,9 @@ function Detail({ kind }: { kind: Kind }) {
   const mapped = isMapped(mig, sources.data?.sources);
   const next = nextStep(mig, mapped);
   const running = work(mig);
-  const canChange = may("migration.migration.update");
+  // Settings and imports take update; each action takes its own.
+  const canChange = may(importPermission);
+  const can = (action: string) => may(actionPermission(action));
   const stage = mig.status?.stage ?? "new";
   const imported = list(mig.status?.imports).some((r) => r.state !== "rolled_back");
   return (
@@ -149,7 +167,7 @@ function Detail({ kind }: { kind: Kind }) {
             {running ? ` · ${running}` : ""}
           </p>
         </div>
-        {canChange && next ? (
+        {next && may(nextPermission(next)) ? (
           <Button
             disabled={running !== null || change.busy}
             onClick={() => runNext(next, mig, kind, change, intl, api, () => setTab("mapping"))}
@@ -164,9 +182,9 @@ function Detail({ kind }: { kind: Kind }) {
           {intl.formatMessage(m("migration.detail.failed"), { error: mig.status.failed })}
         </Alert>
       ) : null}
-      {canChange && stage !== "finished" ? (
+      {stage !== "finished" ? (
         <div className="flex flex-wrap gap-2">
-          {!imported && stage !== "new" ? (
+          {!imported && stage !== "new" && can("scan") ? (
             <Button
               variant="outline"
               size="sm"
@@ -183,7 +201,7 @@ function Detail({ kind }: { kind: Kind }) {
               {intl.formatMessage(m("migration.detail.rescan"))}
             </Button>
           ) : null}
-          {list(mig.status?.transfers).length > 0 ? (
+          {list(mig.status?.transfers).length > 0 && can("sync") ? (
             <Button
               variant="outline"
               size="sm"
@@ -200,7 +218,7 @@ function Detail({ kind }: { kind: Kind }) {
               {intl.formatMessage(m("migration.detail.copyAgain"))}
             </Button>
           ) : null}
-          {next !== "finish" && stage !== "new" ? (
+          {next !== "finish" && stage !== "new" && can("finish") ? (
             <Button
               variant="outline"
               size="sm"
@@ -220,7 +238,7 @@ function Detail({ kind }: { kind: Kind }) {
               {intl.formatMessage(m("migration.detail.finish"))}
             </Button>
           ) : null}
-          {imported ? (
+          {imported && can("rollback") ? (
             <Button
               variant="destructive"
               size="sm"

@@ -27572,6 +27572,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "owner": {
+            "description": "The email of the user who comes with the account as its owner, signing in with the account's name",
+            "type": "string"
+          },
           "plan": {
             "description": "The key of the source's plan it is on",
             "type": "string"
@@ -28454,6 +28458,16 @@
               "array",
               "null"
             ]
+          },
+          "passwordFiles": {
+            "description": "The files password-protected directories read their users and groups from, as the .htaccess files name them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -28704,7 +28718,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "bandwidthKiB": {
-            "description": "The most a copy of files takes, in KiB a second, so the old server keeps serving; dumps and mail copied over IMAP aren't capped. No cap when left out",
+            "description": "The most each copy of files or database dump from the source takes, in KiB a second, so the old server keeps serving; mail copied over IMAP isn't capped. No cap when left out",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
