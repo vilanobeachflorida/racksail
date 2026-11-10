@@ -36,6 +36,10 @@ type Command struct {
 	// of memory, and the program needs no access to where they go. Output
 	// then holds none of it.
 	StdoutFile string
+	// StdoutRate, with StdoutFile, writes the output at no more than this
+	// many bytes a second, holding the program back (see Paced); no
+	// limit when zero.
+	StdoutRate int64
 	// Env adds KEY=value entries to a minimal environment.
 	Env []string
 	Dir string

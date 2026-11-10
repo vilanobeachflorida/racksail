@@ -271,9 +271,10 @@ func (s *Session) Pull(ctx context.Context, src, dest string, directory bool, ex
 	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, Directory: directory, Exclude: exclude, BandwidthKiB: bandwidthKiB}, s.opts())
 }
 
-// Dump keeps the output of a dump command on the source in dest.
-func (s *Session) Dump(ctx context.Context, argv []string, dest string) (int64, error) {
-	out, err := Dump.Call(ctx, s.client, DumpInput{Conn: s.conn, Argv: argv, Dest: dest}, s.opts())
+// Dump keeps the output of a dump command on the source in dest, at no
+// more than bandwidthKiB a second when it isn't zero.
+func (s *Session) Dump(ctx context.Context, argv []string, dest string, bandwidthKiB int) (int64, error) {
+	out, err := Dump.Call(ctx, s.client, DumpInput{Conn: s.conn, Argv: argv, Dest: dest, BandwidthKiB: bandwidthKiB}, s.opts())
 	return out.SizeBytes, err
 }
 

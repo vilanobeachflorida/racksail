@@ -694,6 +694,9 @@ type DumpInput struct {
 	// Dest is the file the dump goes to, in the migration's staging
 	// directory.
 	Dest string `json:"dest" doc:"The file the dump goes to, in the migration's staging directory"`
+	// BandwidthKiB caps the dump, which then reaches the agent no faster
+	// and holds the dump on the source back.
+	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most the dump takes, in KiB a second; no cap when left out"`
 }
 
 // Validate implements agent.Input.
@@ -703,6 +706,9 @@ func (in DumpInput) Validate() error {
 	}
 	if err := checkDump(in.Argv); err != nil {
 		return err
+	}
+	if in.BandwidthKiB < 0 {
+		return fmt.Errorf("a cap of %d KiB a second: %w", in.BandwidthKiB, system.ErrInvalid)
 	}
 	return checkStaging(in.Dest)
 }
@@ -743,7 +749,8 @@ var Dump = agent.Register(agent.Def[DumpInput, DumpOutput]{
 		defer cl.close(ctx)
 		prog, args := sshArgs(cl.dir, in.Conn.Port, in.Conn.Password != "", in.Conn.User, in.Conn.Addr, in.Argv)
 		out, err := env.System.Exec.Run(ctx, system.Command{
-			Path: prog, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, StdoutFile: in.Dest, Timeout: copyTimeout,
+			Path: prog, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, StdoutFile: in.Dest, StdoutRate: int64(in.BandwidthKiB) << 10,
+			Timeout: copyTimeout,
 		})
 		code, err := exitOf(out, err)
 		switch {
