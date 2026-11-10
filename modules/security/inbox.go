@@ -104,7 +104,7 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 				meta := in.Meta
 				out = append(out, inbox.Item{
 					ID: "security.integrity", Category: inbox.CategoryAlert, Severity: events.SeverityWarning, Code: "integrity_changed",
-					Params: map[string]string{"changed": strconv.Itoa(last.Changed), "added": strconv.Itoa(last.Added), "removed": strconv.Itoa(last.Removed)},
+					Params: map[string]string{"count": strconv.Itoa(last.Changed + last.Added + last.Removed), "changed": strconv.Itoa(last.Changed), "added": strconv.Itoa(last.Added), "removed": strconv.Itoa(last.Removed)},
 					Title:  fmt.Sprintf("%d system files differ from the baseline", last.Changed+last.Added+last.Removed),
 					Time:   last.At, Subject: in.ID, Kind: Integrity.Name(), Scope: in.Scope,
 					Version: fmt.Sprintf("%d-%d-%d", last.Changed, last.Added, last.Removed),

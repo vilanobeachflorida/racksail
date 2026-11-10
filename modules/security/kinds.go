@@ -21,7 +21,7 @@ var (
 	ErrBadPath       = i18n.Define("security.bad_path", http.StatusUnprocessableEntity, "{path} isn't a folder within an account's files.")
 	ErrBadSystemPath = i18n.Define("security.bad_system_path", http.StatusUnprocessableEntity, "{path} isn't one of the system folders integrity monitoring can watch.")
 	ErrAccountsOnly  = i18n.Define("security.accounts_only", http.StatusUnprocessableEntity, "An account's scan covers its own files. Leave the accounts out.")
-	ErrWebShell      = i18n.Define("security.web_shell", http.StatusUnprocessableEntity, "The deploy holds a known web shell: {file} matches \"{rule}\". Remove it, or mark the finding as resolved if it is safe, and deploy again.")
+	ErrWebShell      = i18n.Define("security.web_shell", http.StatusUnprocessableEntity, "The deploy holds a known web shell: {file} matches \"{rule}\". Remove it and deploy again.")
 	ErrNotFound      = i18n.Define("security.not_found", http.StatusNotFound, "{what} isn't there any more.")
 	ErrFindingState  = i18n.Define("security.finding_state", http.StatusConflict, "The finding is {state} already.")
 	ErrRestoreTaken  = i18n.Define("security.restore_taken", http.StatusConflict, "There is a file at {path} now. Move it away first, or put the quarantined file back under another name.")

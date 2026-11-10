@@ -57,13 +57,9 @@ type findingsInput struct {
 	Limit   int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 100 when left out"`
 }
 
-type findingIDInput struct {
-	ID string `path:"id" pattern:"^f[0-9a-f]{24}$" doc:"The finding"`
-}
-
 type findingStateInput struct {
 	api.KeyedParams
-	findingIDInput
+	ID   string `path:"id" pattern:"^f[0-9a-f]{24}$" doc:"The finding"`
 	Body struct {
 		State string `json:"state" enum:"open,ignored,resolved" doc:"ignored for a file that is safe, resolved once it is dealt with, open to look at it again"`
 	}
@@ -71,11 +67,7 @@ type findingStateInput struct {
 
 type findingQuarantineInput struct {
 	api.KeyedParams
-	findingIDInput
-}
-
-type quarantineIDInput struct {
-	ID string `path:"id" pattern:"^q[0-9a-f]{24}$" doc:"The quarantined file"`
+	ID string `path:"id" pattern:"^f[0-9a-f]{24}$" doc:"The finding"`
 }
 
 type quarantineListInput struct {
@@ -84,7 +76,7 @@ type quarantineListInput struct {
 
 type restoreInput struct {
 	api.KeyedParams
-	quarantineIDInput
+	ID   string `path:"id" pattern:"^q[0-9a-f]{24}$" doc:"The quarantined file"`
 	Body struct {
 		Path string `json:"path,omitempty" maxLength:"4096" doc:"Where the file goes within the account's files; where it was when left out"`
 	}
@@ -92,7 +84,7 @@ type restoreInput struct {
 
 type purgeInput struct {
 	api.KeyedParams
-	quarantineIDInput
+	ID string `path:"id" pattern:"^q[0-9a-f]{24}$" doc:"The quarantined file"`
 }
 
 type runsInput struct {
@@ -364,7 +356,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			return &runListOutput{Body: out}, nil
 		})
 
-	huma.Register(a, op("getSecurityIntegrity", http.MethodGet, "/security/integrity", "Show the system files that changed",
+	huma.Register(a, op("getSecurityIntegrityReport", http.MethodGet, "/security/integrity/report", "Show the system files that changed",
 		"Shows integrity monitoring's baseline and its last check, with each system file that changed, appeared or went since the baseline.",
 		"show integrity", PermIntegrityRead, store.RiskRead),
 		func(ctx context.Context, _ *struct{}) (*integrityOutput, error) {

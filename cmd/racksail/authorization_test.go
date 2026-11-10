@@ -520,6 +520,21 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"addPerformanceObjectCache":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
 		"optimizePerformanceImages":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
 
+		// Security scanning: findings, the quarantine and runs list what the
+		// caller may see; one finding or quarantined file is for who may see
+		// its account's; integrity, the engines and signatures are the
+		// server's admins'.
+		"listSecurityFindings":       {open: true},
+		"setSecurityFindingState":    {path: map[string]string{"id": "f0123456789abcdef01234567"}, body: map[string]any{"state": "ignored"}},
+		"quarantineSecurityFinding":  {path: map[string]string{"id": "f0123456789abcdef01234567"}},
+		"listSecurityQuarantine":     {open: true},
+		"restoreSecurityQuarantined": {path: map[string]string{"id": "q0123456789abcdef01234567"}, body: map[string]any{}},
+		"deleteSecurityQuarantined":  {path: map[string]string{"id": "q0123456789abcdef01234567"}},
+		"listSecurityRuns":           {open: true},
+		"getSecurityIntegrityReport": {},
+		"getSecurityEngines":         {},
+		"updateSecuritySignatures":   {},
+
 		// Mail: the queue and the trace are the server's; the rest are a
 		// domain's or a mailbox's.
 		"listMailQueue":           {},

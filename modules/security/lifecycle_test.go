@@ -62,7 +62,7 @@ func TestLifecycle(t *testing.T) {
 
 type quietReporter struct{}
 
-func (quietReporter) Progress(done, total int64, message string)      {}
+func (quietReporter) Progress(done, total int64, message string)        {}
 func (quietReporter) Log(level slog.Level, message string, args ...any) {}
 
 const wso = "<?php\n// Web Shell by oRb\n$auth_pass = '';\n"
