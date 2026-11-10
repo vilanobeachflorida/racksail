@@ -763,6 +763,15 @@ func (e *engine) dispatchResult(ctx context.Context, tool Tool, args map[string]
 	}
 	if status < 400 && strings.Contains(tool.Path, "/logs") {
 		cards = append(cards, Card{Type: "log", Title: tool.Summary, Data: logLines(clean)})
+	} else if status < 400 {
+		if chart, ok := chartOf(clean); ok {
+			cards = append(cards, Card{Type: "chart", Title: tool.Summary, Data: chart})
+		}
+	}
+	if status < 400 {
+		if card, ok := evidenceCard(tool, args); ok {
+			cards = append(cards, card)
+		}
 	}
 	return result(tr, text, cards...)
 }

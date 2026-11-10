@@ -57,6 +57,7 @@ type Status struct {
 	Recommended string        `json:"recommended,omitempty" enum:"small,medium,large" doc:"The size of local model the server's memory fits best; none when it fits none"`
 	MemoryMB    int64         `json:"memoryMB,omitempty" doc:"The server's memory, in MB"`
 	Shell       bool          `json:"shell,omitempty" doc:"Whether the shell tool is offered to them"`
+	Retention   int           `json:"retentionDays" doc:"How many days conversations are kept after their last message"`
 }
 
 // ModelChoice is a model someone may pick.
@@ -82,7 +83,7 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 			return nil, err
 		}
 		s := m.settingsOf(ctx)
-		out := Status{Mode: s.PermissionMode, Models: []ModelChoice{}}
+		out := Status{Mode: s.PermissionMode, Models: []ModelChoice{}, Retention: s.RetentionDays}
 		def, defErr := m.resolveModel(ctx, svc, p, JobChat, "")
 		choices, localOnly, err := m.choices(ctx, svc, p)
 		if err != nil {
