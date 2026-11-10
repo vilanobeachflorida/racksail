@@ -30,7 +30,7 @@ The editor saves only over the version you opened. When someone or something els
 
 ### Comparing with a snapshot
 
-**Compare with a snapshot** shows how a file differs from its copy in a snapshot, the latest one or one you pick: the lines added and removed, stretch by stretch. The snapshots are the Btrfs snapshots Racksail takes of the account's files, such as before risky changes and for [backups](../backups/), so a server whose accounts aren't on Btrfs has none to compare with. Only the account's own snapshots are read, and in them too only what the account's user could read. A file that isn't there any more shows what the snapshot has of it.
+**Compare with a snapshot** shows how a file differs from its copy in a snapshot, the latest one or one you pick: the lines added and removed, stretch by stretch. The snapshots are the Btrfs snapshots Racksail takes of the account's files, such as before risky changes and for [backups](../backups/), so a server whose accounts aren't on Btrfs has none to compare with. Nothing else is read as a snapshot, and in a snapshot too the file manager reads only the account's files, and of them only what the account's user could. A file that isn't there any more shows what the snapshot has of it.
 
 ### The trash
 
