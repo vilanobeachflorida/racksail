@@ -2,7 +2,8 @@ import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import type { Machine, MachineSpec, TemplateSpec } from "./api";
-import english from "./messages/en.json";
+import englishEntry from "./messages/en.json";
+import englishRest from "./messages/rest/en.json";
 import screens from "./screens/messages/en.json";
 import type { Draft } from "./screens/new";
 import { placeProblems, setsUp, stepOf } from "./screens/new";
@@ -20,6 +21,8 @@ import {
 import { formatCPUs, hardwareProblems, parseCPUs } from "./wizard/hardware";
 import { setupProblems } from "./wizard/setup";
 import { importReady, offeredTemplates } from "./wizard/start";
+
+const english = { ...englishEntry, ...englishRest };
 
 const intl = createIntl({ locale: "en", messages: { ...english, ...screens } });
 

@@ -243,5 +243,12 @@
   "ai.settings.routing.automations": "Writing automations",
   "ai.settings.localOnly": "Only local models",
   "ai.settings.maxToolRounds": "Rounds of tools an answer may take",
-  "ai.settings.shellTool": "Admin shell tool"
+  "ai.settings.shellTool": "Admin shell tool",
+  "ai.card.model": "Answers with {model}",
+  "ai.card.local": "Answers with {model} on this server",
+  "ai.card.noModel": "No model is set up yet",
+  "ai.card.tokens": "{used} tokens this month",
+  "ai.card.budget": "{used} of {budget} tokens this month",
+  "ai.card.open": "Open the assistant",
+  "ai.card.error": "The assistant's state couldn't load"
 }

@@ -56,7 +56,7 @@ func programsOf(c *siteConfig) map[string][]string {
 		case RuntimeDeno:
 			out["deno"] = []string{path.Join(rt.Dir, "deno")}
 		case RuntimePython:
-			out["python"] = []string{path.Join(rt.Dir, "current", "bin", "python3")}
+			out["python"] = []string{pythonOf(rt)}
 			out["python3"] = out["python"]
 		case RuntimeRuby:
 			for _, p := range []string{"bundle", "gem", "rake"} {
@@ -177,6 +177,10 @@ func (r *siteReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 	c, _, err := r.config(ctx, obj, req.Request)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
+	}
+	if c.Runtime.waiting() {
+		// What these run, run on the runtime the builder hasn't made yet.
+		return reconcile.ActionPlan{}, ErrBuildWaiting.New("site", obj.Spec.Name, "runtime", runtimeTitle(c.Runtime))
 	}
 	site := c.siteDir()
 	switch req.Action {
@@ -593,6 +597,9 @@ func (r *siteReconciler) runTool(ctx context.Context, obj *store.Object[SiteSpec
 	}
 	if !slices.Contains(toolPrograms[in.Tool], c.Stack) {
 		return RunOutput{}, ErrToolUnavailable.New("tool", in.Tool, "site", obj.Spec.Name)
+	}
+	if c.Runtime.waiting() {
+		return RunOutput{}, ErrBuildWaiting.New("site", obj.Spec.Name, "runtime", runtimeTitle(c.Runtime))
 	}
 	programs := programsOf(c)
 	var argv []string

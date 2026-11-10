@@ -8,14 +8,24 @@ license: AGPL-3.0-or-later
 category: operations
 dependencies:
   requiresAny: [web, databases]
+  uses: [hosting, backups]
+  note: >-
+    Object caches are servers of the databases module, which must be on to make one. Plans from the
+    hosting module decide whether an account's sites may have an object cache and the page cache, and
+    lossy image optimization snapshots a site's files first when the backups module is on.
 profiles: [all-in-one, web-hosting]
 hardware:
   arch: [amd64, arm64]
 cost:
   idleMemoryMB: 5
   activeMemoryMB: 15
-  diskMB: 10
-  notes: Capacity tests run only when you start one.
+  diskMB: 20
+  notes: >-
+    Measuring keeps two weeks of a few dozen numbers per site and database server in the panel's
+    database. Capacity tests and image optimization run only when you start them or their schedule
+    does.
+services:
+  - {unit: racksail-perf-images-*.service, description: "Optimize a site's images, a batch at a time, as its account's own user in its sandbox."}
 upstream:
   - id: oha
     name: oha
@@ -24,7 +34,46 @@ upstream:
     source:
       type: vendor-archive
       url: https://github.com/hatoo/oha/releases
-      verification: SHA-256 checksum pinned per version.
-    install: On the first capacity test.
+      verification: "The SHA-256 and size of each architecture's build, pinned in Racksail as GitHub publishes them for the release."
+    install: >-
+      On the first capacity test, as one program for the server's architecture in a directory of its
+      release under /opt/racksail/runtimes.
+    downloadMB: 14
+    diskMB: 14
+  - id: image-tools
+    name: jpegoptim, OptiPNG and WebP
+    license: GPL-3.0-or-later AND Zlib AND BSD-3-Clause
+    homepage: https://github.com/tjko/jpegoptim
+    source:
+      type: debian
+      packages: [jpegoptim, optipng, webp]
+    install: The first time a site's images are optimized.
 capabilities:
-  provides: [performance.recommendations]
+  provides: [performance.recommendations, monitoring.targets]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    collectMinutes:
+      type: integer
+      minimum: 1
+      maximum: 60
+      default: 5
+      description: How often sites and database servers are measured, in minutes.
+    retentionDays:
+      type: integer
+      minimum: 1
+      maximum: 90
+      default: 14
+      description: How long measurements are kept, in days.
+    slowRequestMs:
+      type: integer
+      minimum: 50
+      maximum: 600000
+      default: 1000
+      description: Requests slower than this many milliseconds are listed as slow, unless a site's profile says otherwise.
+    manualDefaults:
+      type: boolean
+      default: false
+      description: Leave new sites' PHP workers and OPcache to web hosting's own defaults rather than the measured ones.
+recipes: [laravel, magento, woocommerce, wordpress]

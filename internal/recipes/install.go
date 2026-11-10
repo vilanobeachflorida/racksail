@@ -195,6 +195,13 @@ type EngineOptions struct {
 	ModuleRecipes func(module string) (fs.FS, bool)
 	// ModuleOn says whether a module is on.
 	ModuleOn func(id string) bool
+	// OnDemand says a module that is off turns itself on now when a recipe
+	// needs it, as the builder does for a custom build while the modules
+	// it needs are on, and TurnOn returns the changes that turn it on,
+	// which go first in the recipe's change set. Without them, a recipe
+	// that needs a module that is off waits for it to be turned on.
+	OnDemand func(id string) bool
+	TurnOn   func(ctx context.Context, id string) (changeset.Request, error)
 	// DataKinds says whether resources of a kind hold data, which
 	// uninstalling may keep; DataPaths says where, for snapshots.
 	DataKinds func(kind string) bool
@@ -279,7 +286,7 @@ func (e *Engine) Recipe(ctx context.Context, src Source) (*Recipe, *provenance, 
 // needs, memory, architecture and hardware features.
 func (e *Engine) Fit(ctx context.Context, r *Recipe) error {
 	for _, m := range r.Requires.Modules {
-		if e.opts.ModuleOn != nil && !e.opts.ModuleOn(m) {
+		if e.opts.ModuleOn != nil && !e.opts.ModuleOn(m) && !e.onDemand(m) {
 			return ErrModuleOff.New("name", r.Name, "module", m)
 		}
 	}
@@ -315,6 +322,32 @@ func (e *Engine) Fit(ctx context.Context, r *Recipe) error {
 		}
 	}
 	return nil
+}
+
+// onDemand reports whether a module turns itself on for a recipe.
+func (e *Engine) onDemand(id string) bool {
+	return e.opts.OnDemand != nil && e.opts.TurnOn != nil && e.opts.OnDemand(id)
+}
+
+// turnOn returns the changes that turn on the modules a recipe needs that
+// are off and turn themselves on, with what they need, each once.
+func (e *Engine) turnOn(ctx context.Context, r *Recipe) ([]changeset.Change, error) {
+	var out []changeset.Change
+	for _, m := range r.Requires.Modules {
+		if e.opts.ModuleOn == nil || e.opts.ModuleOn(m) || !e.onDemand(m) {
+			continue
+		}
+		req, err := e.opts.TurnOn(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range req.Changes {
+			if !slices.ContainsFunc(out, func(o changeset.Change) bool { return o.ID == c.ID && o.Kind == c.Kind }) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out, nil
 }
 
 // InstallInput asks for an item to be installed.
@@ -397,7 +430,11 @@ func (e *Engine) InstallRequest(ctx context.Context, in InstallInput) (changeset
 		Op: changeset.OpCreate, Kind: kind.Info().Name, ID: instID, Scope: in.Scope, Spec: raw,
 		Labels: map[string]string{"racksail.com/recipe": r.ID},
 	}
-	req.Changes = append(append([]changeset.Change{installation}, req.Changes...), confirm(kind, instID))
+	on, err := e.turnOn(ctx, r)
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	req.Changes = append(append(append(on, installation), req.Changes...), confirm(kind, instID))
 	req.Title = "Install " + r.Name + " " + r.Version
 	return req, nil
 }
@@ -552,7 +589,11 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	if err != nil {
 		return changeset.Request{}, err
 	}
-	req := changeset.Request{Title: "Upgrade " + r.Name + " to " + r.Version}
+	on, err := e.turnOn(ctx, r)
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	req := changeset.Request{Title: "Upgrade " + r.Name + " to " + r.Version, Changes: on}
 	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpUpdate, Kind: kind.Info().Name, ID: inst.ID, Spec: raw})
 	req.Changes = append(req.Changes, changes...)
 	req.Changes = append(req.Changes, dropped...)

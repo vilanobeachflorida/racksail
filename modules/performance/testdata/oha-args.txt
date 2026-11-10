@@ -1,0 +1,16 @@
+/opt/racksail/runtimes/oha/1.16.0/oha
+  --no-tui
+  --output-format
+  json
+  -z
+  15s
+  -c
+  20
+  -t
+  30s
+  --insecure
+  --connect-to
+  shop.example.com:443:127.0.0.1:443
+  -H
+  User-Agent: Racksail capacity test
+  https://shop.example.com/shop

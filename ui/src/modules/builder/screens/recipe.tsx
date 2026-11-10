@@ -89,8 +89,10 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
   const owner = ownerOf(r);
   const ownerPath = useOwnerPath(owner);
   // What a recipe made for another resource builds is that resource's to
-  // choose; its next change would put back anything changed here.
+  // choose; its next change would put back anything changed here, and the
+  // recipe goes when that resource lets it go.
   const mayChange = allowed("builder.recipe.update") && !owner;
+  const mayDelete = allowed("builder.recipe.delete") && !owner;
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -138,7 +140,7 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
               {intl.formatMessage(m("builder.recipe.rebuild"))}
             </Button>
           ) : null}
-          {allowed("builder.recipe.delete") ? (
+          {mayDelete ? (
             <Button
               variant="outline"
               busy={removal.busy}
@@ -214,7 +216,16 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
             />
           </div>
           {st?.switchFailed ? (
-            <Alert tone="warning" title={intl.formatMessage(m("builder.recipe.switchFailed"))}>
+            <Alert
+              tone={st.switchFailed.switchedBack ? "warning" : "danger"}
+              title={intl.formatMessage(
+                m(
+                  st.switchFailed.switchedBack
+                    ? "builder.recipe.switchFailed"
+                    : "builder.recipe.switchStuck",
+                ),
+              )}
+            >
               {st.switchFailed.message}
             </Alert>
           ) : null}

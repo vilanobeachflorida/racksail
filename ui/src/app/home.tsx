@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { useIntl } from "react-intl";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -6,7 +6,13 @@ import type { HomeCard, LazyComponent } from "@/modules/types";
 import { QuickActions, RecentActivity } from "./activity";
 import { useAddonEntries } from "./addons";
 import { messages } from "./messages";
-import { homeCards, useActiveModules, usePermission } from "./modules";
+import {
+  homeCards,
+  type ResolvedHomeCard,
+  useActiveModules,
+  usePermission,
+  useRestsReady,
+} from "./modules";
 import { PanelStatus } from "./status";
 
 /** Who may see the event timeline, as internal/api checks it. */
@@ -28,6 +34,22 @@ function lazyCard(load: LazyComponent) {
     lazyCards.set(load, card);
   }
   return card;
+}
+
+/**
+ * A module's home card, which shows once its code and the module's rest,
+ * with the rest of its words, have loaded; both start loading at once.
+ */
+function ModuleCard({ card, loading }: { card: ResolvedHomeCard; loading: ReactNode }) {
+  const ready = useRestsReady([card.module]);
+  useEffect(() => {
+    card.card().catch(() => {});
+  }, [card.card]);
+  if (!ready) {
+    return loading;
+  }
+  const Card = lazyCard(card.card);
+  return <Card />;
 }
 
 const spans: Record<NonNullable<HomeCard["size"]>, string> = {
@@ -59,16 +81,13 @@ export function Home() {
         <PanelStatus />
         <QuickActions />
         {allowed(eventReadPermission) ? <RecentActivity /> : null}
-        {homeCards(modules, intl, allowed).map((card) => {
-          const Card = lazyCard(card.card);
-          return (
-            <div key={card.key} className={cn(spans[card.size ?? "small"])}>
-              <Suspense fallback={loading}>
-                <Card />
-              </Suspense>
-            </div>
-          );
-        })}
+        {homeCards(modules, intl, allowed).map((card) => (
+          <div key={card.key} className={cn(spans[card.size ?? "small"])}>
+            <Suspense fallback={loading}>
+              <ModuleCard card={card} loading={loading} />
+            </Suspense>
+          </div>
+        ))}
         {addonCards.length > 0 ? (
           <Suspense fallback={loading}>
             <AddonCards entries={addonCards} />

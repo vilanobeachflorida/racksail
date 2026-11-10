@@ -269,6 +269,8 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 			"headers":     http.Header{"Content-Type": {"text/plain; charset=utf-8"}},
 			"body":        escapePlaceholders(h.Body),
 		}))
+	case HandlePreview:
+		return nil, errors.New("a preview is served by the route of the site it shows")
 	default:
 		return nil, errors.New("unknown handler type " + string(h.Type))
 	}

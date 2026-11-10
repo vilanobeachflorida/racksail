@@ -73,6 +73,34 @@ func fullItems() []ArchiveItem {
 		{Type: ItemVM, Key: "vm:builder", Title: "builder", VM: &VMItem{
 			Name: "builder", CPUs: 2, MemoryMB: 2048, Networks: []string{"nat"}, Container: true,
 		}, Data: []ItemData{{Name: VMContainerBackup, Type: ContentAppData, Format: FormatTar}}},
+		{Type: ItemCheck, Key: "check:checkout", Title: "Checkout", Check: &CheckItem{
+			Name: "Checkout", Type: "http", Target: "https://example.com/checkout?step=1", Expect: "200", Contains: "Pay now",
+			IntervalSeconds: 60, TimeoutSeconds: 10, Failures: 3, CertificateDays: 14, Paused: true, Resource: "site:example.com",
+			Note: "Call the shop's developer.\nThey know.",
+		}},
+		{Type: ItemAlertRule, Key: "alert_rule:slow", Title: "Checkout is slow", AlertRule: &AlertRuleItem{
+			Name: "Checkout is slow", Condition: "metric", Metric: "check.latency", Aggregate: "max", Operator: "above", Threshold: 1500,
+			WindowMinutes: 10, Check: "check:checkout", ForMinutes: 5, Severity: "error", Disabled: true, Note: "Look at the shop's logs.",
+		}},
+		{Type: ItemAlertRule, Key: "alert_rule:backups", Title: "Backups fail", AlertRule: &AlertRuleItem{
+			Name: "Backups fail", Condition: "event", Events: []string{"backups.run.failed", "*.failed"}, MinSeverity: "warning", Count: 2,
+			WindowMinutes: 60,
+		}},
+		{Type: ItemAlertRule, Key: "alert_rule:disk", Title: "Disk", AlertRule: &AlertRuleItem{
+			Name: "Disk", Condition: "warning", Warning: "disk_full",
+		}},
+		{Type: ItemAlertRule, Key: "alert_rule:memory", Title: "The shop's memory", AlertRule: &AlertRuleItem{
+			Name: "The shop's memory", Condition: "metric", Metric: "resource.memory", Threshold: 1 << 30, Resource: "site:example.com",
+		}},
+		{Type: ItemAlertRule, Key: "alert_rule:shop", Title: "The shop is down", AlertRule: &AlertRuleItem{
+			Name: "The shop is down", Condition: "service", Resource: "site:example.com", Severity: "critical",
+		}},
+		{Type: ItemSiteAnalytics, Key: "site_analytics:example.com", Title: "example.com", SiteAnalytics: &SiteAnalyticsItem{
+			Site: "site:example.com", Ignore: []string{"198.51.100.0/24", "203.0.113.7", "2001:db8::/32"},
+		}, Data: []ItemData{
+			{Name: SiteAnalyticsFigures, Type: ContentAppData, Format: FormatTar},
+			{Name: SiteAnalyticsAccessLogs, Type: ContentAppData, Format: FormatTar, SizeBytes: 1 << 20},
+		}},
 	}
 }
 
@@ -284,6 +312,42 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		}),
 		"a system container without its backup": goOnly(container(func(it *ArchiveItem) { it.Data = nil })),
 		"data from an engine of two lines":      at(ItemDatabase, func(it *ArchiveItem) { it.Data[0].Engine = "mariadb\n11.4" }),
+		"a check of a unit":                     at(ItemCheck, func(it *ArchiveItem) { it.Check.Type = "unit" }),
+		"a check of two words":                  at(ItemCheck, func(it *ArchiveItem) { it.Check.Target = "https://example.com/ x" }),
+		"a check with a name of two lines":      at(ItemCheck, func(it *ArchiveItem) { it.Check.Name = "a\nb" }),
+		"a check running every second year":     at(ItemCheck, func(it *ArchiveItem) { it.Check.IntervalSeconds = 2 * 86400 }),
+		"a check's note with an escape":         at(ItemCheck, func(it *ArchiveItem) { it.Check.Note = "\x1b[2J" }),
+		"a check of a page over FTP":            goOnly(at(ItemCheck, func(it *ArchiveItem) { it.Check.Target = "ftp://example.com/" })),
+		"a check with a password":               goOnly(at(ItemCheck, func(it *ArchiveItem) { it.Check.Target = "https://jo:secret@example.com/" })),
+		"a port check without a port":           goOnly(at(ItemCheck, func(it *ArchiveItem) { it.Check.Type, it.Check.Contains = "tcp", "" })),
+		"a check reading text on a port":        goOnly(at(ItemCheck, func(it *ArchiveItem) { it.Check.Type, it.Check.Target = "tcp", "example.com:443" })),
+		"an alert on the server's updates":      at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Condition = "security" }),
+		"an alert on a metric with a space":     at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Metric = "check latency" }),
+		"an alert summing up as the median":     at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Aggregate = "median" }),
+		"an alert watching a check of no key":   at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Check = "check: x" }),
+		"an alert looking back a week":          at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.WindowMinutes = 7 * 1440 }),
+		"an alert of information":               at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Severity = "info" }),
+		"an alert on a metric about nothing":    goOnly(at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Check = "" })),
+		"an alert on a metric about two things": goOnly(at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Resource = "site:example.com" })),
+		"an alert on events of a check":         goOnly(at(ItemAlertRule, func(it *ArchiveItem) { it.AlertRule.Condition, it.AlertRule.Events = "event", []string{"*.failed"} })),
+		"an alert watching a resource of no key": at(ItemAlertRule, func(it *ArchiveItem) {
+			it.AlertRule.Check, it.AlertRule.Resource = "", "site: x"
+		}),
+		"a check watching a resource of no key": at(ItemCheck, func(it *ArchiveItem) { it.Check.Resource = "-site" }),
+		"an alert counting events with a space": at(ItemAlertRule, func(it *ArchiveItem) {
+			it.AlertRule.Condition, it.AlertRule.Events = "event", []string{"backups run failed"}
+		}),
+		"analytics of a site of no key":       at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Site = "site: x" }),
+		"analytics ignoring a name":           at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Ignore = []string{"office.example.com"} }),
+		"analytics ignoring two lines":        at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Ignore = []string{"203.0.113.7\n10.0.0.1"} }),
+		"analytics ignoring a network of 999": goOnly(at(ItemSiteAnalytics, func(it *ArchiveItem) { it.SiteAnalytics.Ignore = []string{"203.0.113.0/999"} })),
+		"analytics ignoring 51 networks": at(ItemSiteAnalytics, func(it *ArchiveItem) {
+			it.SiteAnalytics.Ignore = slices.Repeat([]string{"203.0.113.7"}, 51)
+		}),
+		"analytics with a site's files": goOnly(at(ItemSiteAnalytics, func(it *ArchiveItem) {
+			it.Data = append(it.Data, ItemData{Name: "files", Type: ContentFiles, Format: FormatTar})
+		})),
+		"analytics with figures of SQL": goOnly(at(ItemSiteAnalytics, func(it *ArchiveItem) { it.Data[0].Format = FormatSQL })),
 	} {
 		it := fullItems()[r.item]
 		r.change(&it)

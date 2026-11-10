@@ -1,92 +1,12 @@
 {
   "web.name": "Web hosting",
-  "web.description": "Sites with their domains, runtimes, deploys, releases, staging, previews, per-site rules and temporary URLs.",
   "web.nav.sites": "Sites",
 
   "web.sites.title": "Sites",
-  "web.sites.add": "Add a site",
-
-  "web.state.phase": "{phase, select, ready {Running} degraded {Needs attention} failed {Failed} applying {Changing} deleting {Being removed} other {Starting}}",
-  "web.state.suspended": "Suspended",
 
   "web.new.title": "Add a site",
 
   "web.site.title": "Site",
 
-  "web.settings.runtimes.title": "Runtimes",
-  "web.settings.runtimes.description": "PHP, Node.js, Python and the other runtimes sites run on.",
-
-  "web.card.title": "Sites",
-  "web.card.empty": "No sites yet.",
-  "web.card.summary": "{sites, plural, one {# site} other {# sites}}{trouble, plural, =0 {, all running} one {, # needs attention} other {, # need attention}}",
-  "web.card.all": "All sites",
-
-  "web.tabs.sites": "Sites",
-
-  "web.command.newSite": "Add a site",
-  "web.command.sites": "Go to sites",
-  "web.command.deploy": "Deploy {name}",
-  "web.command.logs": "Show the logs of {name}",
-
-  "web.inbox.open": "Open the site",
-  "web.inbox.legacy_runtime": "{site} runs on {runtime} {version}, past its end of life",
-  "web.inbox.legacy_runtime.message": "It gets no security fixes any more, so the site runs in the strictest sandbox with the firewall blocking attacks. Move it to a supported version.",
-  "web.inbox.domains_waiting": "{domains} doesn't point to this server yet",
-  "web.inbox.domains_waiting.message": "Make the DNS records the site's Domains tab lists where the domain's DNS is hosted. Until then visitors don't reach the site there.",
-  "web.inbox.build_failed": "Release {release} of {site} didn't build",
-  "web.inbox.build_failed.message": "The live release stays as it was. Its deploy log says what went wrong.",
-
-  "web.hints.sites": "Sites: their domains, runtimes, processes, logs and rules.",
-  "web.hints.sitesSlow": "Why is this site slow?",
-  "web.hints.sitesDown": "Why doesn't this site answer?",
-  "web.hints.deploy": "Deploying a site from its repository or an upload, as a new release.",
-  "web.hints.deployFailed": "Why didn't the last deploy build?",
-  "web.hints.runtimes": "The runtimes sites run on, installed when needed.",
-  "web.hints.runtimesLegacy": "Which sites run on versions past their end of life?",
-  "web.hints.previews": "Previews of a site's branches, each at an address of its own.",
-  "web.hints.previewsWhere": "Where is the preview of my feature branch?",
-  "web.hints.run": "Running WP-CLI, Composer, npm and other tools in a site's sandbox.",
-  "web.hints.runPlugins": "Which plugins does my WordPress site have?",
-
-  "web.kinds.site.title": "Site",
-  "web.kinds.site.plural": "Sites",
-  "web.kinds.site.noun": "site",
-  "web.kinds.site.nouns": "sites",
-  "web.kinds.site.description": "A website or web application: its domains, what serves it, where its files come from, its processes, scheduled jobs and the edge's rules for it.",
-  "web.kinds.site.actions.deploy.title": "Deploy",
-  "web.kinds.site.actions.deploy.description": "Fetches the site's files, builds them in a capped sandbox, runs the hooks and switches to the new release without dropping requests.",
-  "web.kinds.site.actions.rollback.title": "Roll back",
-  "web.kinds.site.actions.rollback.description": "Makes an earlier release live again and restarts the site on it.",
-  "web.kinds.site.actions.restart.title": "Restart",
-  "web.kinds.site.actions.restart.description": "Restarts the site's processes one copy at a time, so requests keep being answered.",
-  "web.kinds.site.actions.suspend.title": "Suspend",
-  "web.kinds.site.actions.suspend.description": "Stops the site and its scheduled jobs and shows visitors a page saying it is offline.",
-  "web.kinds.site.actions.unsuspend.title": "Bring back online",
-  "web.kinds.site.actions.unsuspend.description": "Starts the site again and serves it as before.",
-  "web.kinds.site.actions.purge_cache.title": "Clear the page cache",
-  "web.kinds.site.actions.purge_cache.description": "Drops the site's cached pages, all of them or those under some paths.",
-  "web.kinds.site.actions.run.title": "Run a tool",
-  "web.kinds.site.actions.run.description": "Runs WP-CLI, Composer, npm or another tool of the site's stack in its sandbox and shows what it printed.",
-  "web.kinds.site.actions.run_schedule.title": "Run a scheduled job now",
-  "web.kinds.site.actions.run_schedule.description": "Starts one of the site's scheduled jobs at once, as its timer would.",
-  "web.kinds.site.actions.verify_domains.title": "Check domains",
-  "web.kinds.site.actions.verify_domains.description": "Checks whether each domain points here and whether its verification record or file is in place.",
-  "web.kinds.site.actions.push.title": "Push to production",
-  "web.kinds.site.actions.push.description": "Copies the staging site's files, its database or both to production, after a snapshot of production.",
-  "web.kinds.site.actions.refresh.title": "Copy production again",
-  "web.kinds.site.actions.refresh.description": "Replaces the staging site's files and database with production's as they are now.",
-
-  "web.kinds.runtime.title": "Runtime",
-  "web.kinds.runtime.plural": "Runtimes",
-  "web.kinds.runtime.noun": "runtime",
-  "web.kinds.runtime.nouns": "runtimes",
-  "web.kinds.runtime.description": "A runtime or tool sites use, installed the first time a site needs it and removed when none does.",
-
-  "web.kinds.preview.title": "Preview",
-  "web.kinds.preview.plural": "Previews",
-  "web.kinds.preview.noun": "preview",
-  "web.kinds.preview.nouns": "previews",
-  "web.kinds.preview.description": "A preview deployment of one branch of a site, at an address of its own.",
-  "web.kinds.preview.actions.deploy.title": "Redeploy",
-  "web.kinds.preview.actions.deploy.description": "Fetches the branch again, builds it and switches the preview to it."
+  "web.card.title": "Sites"
 }

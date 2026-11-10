@@ -87,6 +87,7 @@ func FuzzImportTransfer(f *testing.F) {
 	f.Add([]byte(`{"item":"share:media","data":"files","method":"adopt","path":"disk1/media"}`))
 	f.Add([]byte(`{"item":"site:a","data":"files","method":"rsync","path":"/home/a","ssh":{"host":"old.example.com","user":"root","hostKey":"SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8","key":"ssh.key"}}`))
 	f.Add([]byte(`{"item":"site:a","data":"files","method":"rsync","path":"/home/a","ssh":{"host":"old.example.com","user":"-oProxyCommand=touch /tmp/x","hostKey":"SHA256:abc","key":"ssh.key"}}`))
+	f.Add([]byte(`{"item":"site:a","data":"files","method":"rsync","path":"/home/a","as":"a","ssh":{"host":"old.example.com","user":"root","hostKey":"SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8","key":"ssh.key"}}`))
 	f.Add([]byte(`{"item":"mailbox:jo","data":"mail","method":"imap","imap":{"host":"mail.example.com","port":99999,"username":"jo\r\nA1 LOGOUT"}}`))
 	f.Add([]byte(`{"id":"backup","method":"download","http":{"url":"https://old.example.com:2087/x","header":"Authorization","prefix":"whm root:","secret":"apiToken"}}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -99,7 +100,12 @@ func FuzzImportTransfer(f *testing.F) {
 				t.Fatalf("a transfer signs in with %q", s)
 			}
 		}
-		lines := slices.Concat([]string{tr.Path, tr.Item, tr.Data}, tr.Exclude, tr.Command)
+		lines := slices.Concat([]string{tr.Path, tr.Item, tr.Data, tr.As}, tr.Exclude, tr.Command)
+		if tr.As != "" && (tr.Method != TransferRsync || strings.HasPrefix(tr.As, "-") || strings.ContainsFunc(tr.As, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_.-", r)
+		})) {
+			t.Fatalf("the %s copy would read as %q", tr.Method, tr.As)
+		}
 		if tr.SSH != nil {
 			if strings.HasPrefix(tr.SSH.User, "-") || strings.ContainsAny(tr.SSH.User, "@: ") || !ValidHostKey(tr.SSH.HostKey) || tr.SSH.Port < 0 || tr.SSH.Port > 65535 {
 				t.Fatalf("ssh would sign in as %q on port %d checking %q", tr.SSH.User, tr.SSH.Port, tr.SSH.HostKey)

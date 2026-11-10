@@ -1,6 +1,6 @@
 import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
 import { ListChecks } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -15,9 +15,15 @@ import { RouteAnnouncer, useRouteFocus } from "./focus";
 import { ImpersonationBanner } from "./identity/banner";
 import { useJobs } from "./jobs";
 import { messages } from "./messages";
-import { moduleCommands, useActiveModules, usePermission } from "./modules";
+import {
+  moduleCommands,
+  useActiveModules,
+  useModules,
+  usePermission,
+  useRestsReady,
+} from "./modules";
 import { ModuleOverlays } from "./overlays";
-import { PageTitleProvider, usePageTitles } from "./page-title";
+import { PageTitleProvider, routeTitle, usePageTitles } from "./page-title";
 import { Rail } from "./rail";
 import { ScreenMessages } from "./screens/catalog";
 import { useShell } from "./shell-state";
@@ -49,6 +55,7 @@ function useDocumentTitle() {
   const intl = useIntl();
   const matches = useMatches();
   const titles = usePageTitles();
+  const modules = useModules();
   let page = "";
   for (const match of matches.toReversed()) {
     const given = titles[match.id];
@@ -56,8 +63,9 @@ function useDocumentTitle() {
       page = given.document ?? given.crumb;
       break;
     }
-    if (match.staticData.title) {
-      page = intl.formatMessage(match.staticData.title);
+    const title = routeTitle(match, modules);
+    if (title) {
+      page = intl.formatMessage(title);
       break;
     }
   }
@@ -107,6 +115,15 @@ export function Shell() {
       </ChangeTrackerProvider>
     </PageTitleProvider>
   );
+}
+
+/**
+ * Shows what offers everything modules add, such as the command bar, once
+ * the rests of the modules that are on have loaded, which they usually
+ * have by the time it opens.
+ */
+function WithRests({ children }: { children: ReactNode }) {
+  return useRestsReady(useActiveModules()) ? children : null;
 }
 
 function Frame() {
@@ -175,7 +192,9 @@ function Frame() {
       {commandShown ? (
         <Suspense fallback={null}>
           <ScreenMessages fallback={null}>
-            <CommandBar />
+            <WithRests>
+              <CommandBar />
+            </WithRests>
           </ScreenMessages>
         </Suspense>
       ) : null}
@@ -199,7 +218,9 @@ function Frame() {
       {helpShown ? (
         <Suspense fallback={null}>
           <ScreenMessages fallback={null}>
-            <ShortcutsHelp />
+            <WithRests>
+              <ShortcutsHelp />
+            </WithRests>
           </ScreenMessages>
         </Suspense>
       ) : null}

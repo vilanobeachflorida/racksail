@@ -298,6 +298,9 @@ func (m *Module) runRemove(ctx context.Context, job *jobs.Job, raw json.RawMessa
 		if !slices.ContainsFunc(obj.Spec.Disks, func(d PoolDisk) bool { return d.Serial == args.Serial }) {
 			// Taken out of the settings already, as by a job that ran
 			// before the panel restarted.
+			if err := m.closeLeft(ctx, svc, obj, args.Serial); err != nil {
+				return fail(err)
+			}
 			m.publishRemoval(ctx, args, job.ID, nil)
 			return RemovalEvent{Pool: obj.Spec.Name, Serial: args.Serial, Job: job.ID}, nil
 		}
@@ -312,6 +315,9 @@ func (m *Module) runRemove(ctx context.Context, job *jobs.Job, raw json.RawMessa
 		r.Progress(int64(progress*10), 1000, message)
 		if done {
 			if err := m.leave(ctx, svc, obj.ID, args.Serial); err != nil {
+				return fail(err)
+			}
+			if err := m.closeLeft(ctx, svc, obj, args.Serial); err != nil {
 				return fail(err)
 			}
 			r.Log(slog.LevelInfo, "the disk is out of the pool", "serial", args.Serial)
@@ -442,6 +448,20 @@ func (m *Module) leave(ctx context.Context, svc *modules.Services, pool store.ID
 	}
 }
 
+// closeLeft closes the container of a disk that left a Btrfs or ZFS pool
+// whose disks are encrypted, once the pool let it go: the pool's reconcile
+// no longer knows of it. What is in it stays, encrypted.
+func (m *Module) closeLeft(ctx context.Context, svc *modules.Services, pool *store.Object[PoolSpec, PoolStatus], serial string) error {
+	if !joinsLater(pool.Spec) {
+		return nil
+	}
+	name := cryptName(pool.Spec.Name, serial)
+	if _, err := agent.CloseEncryptedDisk.Call(ctx, svc.Agent, agent.CryptNameInput{Name: name}, agent.CallOptions{Owner: pool.ID}); err != nil {
+		return fmt.Errorf("the disk %s is out of the pool %s, but its encrypted volume %s stays open: %w", serial, pool.Spec.Name, name, err)
+	}
+	return nil
+}
+
 // publishRemoval publishes how a disk's removal from a pool ended.
 func (m *Module) publishRemoval(ctx context.Context, args removeArgs, job store.ID, failure error) {
 	svc := m.services()
@@ -538,9 +558,21 @@ func (m *Module) runReplace(ctx context.Context, job *jobs.Job, raw json.RawMess
 			if done, progress, message, err = m.rebuildStep(ctx, svc, obj, disk, state, &started); err != nil {
 				return fail(err)
 			}
+			// A ZFS pool whose disks are encrypted keeps the old disk in its
+			// settings until the resilver let it go.
+			if done && obj.Spec.Type == TypeZFS {
+				if err := m.leave(ctx, svc, obj.ID, args.Serial); err != nil {
+					return fail(err)
+				}
+			}
 		}
 		r.Progress(int64(progress*10), 1000, message)
 		if done {
+			if obj.Spec.Type == TypeBtrfs || obj.Spec.Type == TypeZFS {
+				if err := m.closeLeft(ctx, svc, obj, args.Serial); err != nil {
+					return fail(err)
+				}
+			}
 			m.enqueue(args.Pool, "rebuilt")
 			m.publishRebuild(ctx, args, job.ID, nil)
 			return RebuildEvent{Pool: obj.Spec.Name, Serial: args.Serial, With: args.With, Job: job.ID}, nil

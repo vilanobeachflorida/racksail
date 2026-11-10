@@ -1,0 +1,18 @@
+{
+  "error.mail.address_taken": "{value} is already a mailbox or an alias.",
+  "error.mail.domain_taken": "{value} already receives mail on this server.",
+  "error.mail.no_domain": "{domain} isn't one of the account's mail domains. Add it as a mail domain first.",
+  "error.mail.no_mailbox": "There's no such mailbox in this account.",
+  "error.mail.domain_in_use": "{domain} still has {count} mailboxes or aliases. Delete them first.",
+  "error.mail.not_ready": "The mail module is still starting; try again in a moment.",
+  "error.mail.outbound_address": "{address} isn't one of the server's addresses for outgoing mail. Give it that role in the network settings first.",
+  "error.mail.not_quarantined": "{id} isn't held in quarantine for this mailbox.",
+  "error.mail.not_held": "{id} isn't held in quarantine.",
+  "error.mail.tool_failed": "Cyrus IMAP didn't do what was asked: {reason}.",
+  "error.mail.no_webmail": "Webmail isn't set up on this server. Set it up in the mail settings first.",
+  "error.mail.import_running": "Mail is being copied into this mailbox already.",
+  "error.mail.source_unreachable": "{host} isn't a server mail can be copied from: {reason}.",
+  "error.mail.no_fix": "There is nothing for {fix} to fix on {domain}.",
+  "error.mail.not_queued": "Message {id} isn't in the mail queue.",
+  "error.mail.not_set_up": "This server's mail server isn't set up yet. Add a mail domain, or set up a mail relay in the notification settings."
+}

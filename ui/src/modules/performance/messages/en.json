@@ -1,4 +1,16 @@
 {
   "performance.name": "Performance",
-  "performance.description": "Measured defaults, recommendations, app presets, before-and-after comparisons and capacity tests."
+  "performance.nav.overview": "Overview",
+  "performance.nav.suggestions": "Suggestions",
+  "performance.nav.comparisons": "Before and after",
+  "performance.nav.presets": "App presets",
+  "performance.nav.capacity": "Capacity tests",
+  "performance.route.overview": "Performance",
+  "performance.route.suggestions": "Suggestions",
+  "performance.route.comparisons": "Before and after",
+  "performance.route.comparison": "Before and after",
+  "performance.route.presets": "App presets",
+  "performance.route.capacity": "Capacity tests",
+  "performance.route.capacityTest": "Capacity test",
+  "performance.home.title": "Performance"
 }

@@ -1,25 +1,8 @@
 {
   "backups.name": "Backups",
-  "backups.description": "Snapshot schedules, restic repositories, policies, restores, the key ceremony, restore tests and portable archives.",
   "backups.nav.restore": "Restore",
-  "backups.command.restore": "Restore files, a site or a database",
-  "backups.command.restoreThis": "Restore {name} from a backup",
   "backups.command.key": "Make or replace the backup key",
   "backups.command.destination": "Add a backup destination",
   "backups.command.policy": "Choose what to back up",
-  "backups.command.archive": "Download an archive of your account",
-  "backups.inbox.backup_failed": "The backup of {policy} {outcome, select, partial {worked only in part} other {failed}}",
-  "backups.inbox.check_failed": "The integrity check of {destination} found something wrong",
-  "backups.inbox.test_failed": "The restore test of {destination} failed",
-  "backups.inbox.replica_failed": "The copy of {replication} to its standby failed",
-  "backups.inbox.setup": "Nothing is backed up yet",
-  "backups.inbox.setup.message": "Make the backup key, add a destination and choose what to back up.",
-  "backups.inbox.key_rotation_due": "The backup key is {days} days old",
-  "backups.inbox.open": "Open backups",
-  "backups.inbox.key": "Replace the key",
-  "backups.tab": "Backups",
-  "backups.hint.module": "What is backed up and how the last backups went, and restoring files, sites, databases or whole accounts from any moment kept.",
-  "backups.hint.module.example": "When was my site last backed up?",
-  "backups.hint.restore": "Put back files or a resource's data from a backup or snapshot, in place or somewhere else.",
-  "backups.hint.restore.example": "Restore wp-config.php from yesterday's backup."
+  "backups.command.archive": "Download an archive of your account"
 }

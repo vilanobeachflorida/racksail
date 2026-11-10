@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { dockQuery } from "@/app/shell-state";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
+import { fakeApi, fakeLive, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { accessSpec } from "./access";
 import type { ConversationDetail, Message, Status, StreamEvent } from "./api";
@@ -712,3 +712,81 @@ describe("the models screen", () => {
     expect(await screen.findByRole("dialog", { name: "Download Qwen3 4B" })).toBeInTheDocument();
   });
 });
+
+describe("the local models", () => {
+  const model = (id: string, name: string, verified: boolean) => ({
+    id,
+    kind: "ai.model",
+    scope: { level: "server" },
+    revision: 1,
+    spec: {
+      name,
+      title: name,
+      url: `https://huggingface.co/x/${name}.gguf`,
+      sha256: "0".repeat(64),
+      sizeBytes: 4000,
+      size: "small",
+    },
+    status: verified ? { phase: "ready", verified: true } : { phase: "progressing" },
+  });
+
+  it("keep the model in use and follow a download over its stream", async () => {
+    const { live, sources } = fakeLive();
+    let progressReads = 0;
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/models",
+      live,
+      api: api({
+        "GET /api/v1/ai/models": () =>
+          json({ items: [model("aimodel_a", "qwen3-4b", true), model("aimodel_b", "qwen3-8b", false)] }),
+        "GET /api/v1/ai/local-services": () =>
+          json({
+            items: [
+              {
+                id: "ailocal_1",
+                kind: "ai.local",
+                scope: { level: "server" },
+                revision: 1,
+                spec: { model: "aimodel_a" },
+                status: { phase: "ready", model: "qwen3-4b" },
+              },
+            ],
+          }),
+        "GET /api/v1/catalog/items": () => json({ items: [] }),
+        "GET /api/v1/ai/models/aimodel_b/progress": () => {
+          progressReads++;
+          return json({ bytes: 1000, size: 4000, percent: 25, done: false });
+        },
+      }),
+    });
+    const inUse = (await screen.findByText("In use")).closest("li") as HTMLElement;
+    expect(within(inUse).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(
+      within(inUse).getByText(screenCatalog["ai.models.inUseKeep"]),
+    ).toBeInTheDocument();
+    const downloading = (await screen.findByText("qwen3-8b")).closest("li") as HTMLElement;
+    expect(within(downloading).getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(sources.some((s) => s.url.endsWith("/api/v1/ai/models/aimodel_b/progress/stream"))).toBe(
+        true,
+      ),
+    );
+    const source = sources.find((s) => s.url.endsWith("/progress/stream")) as (typeof sources)[number];
+    act(() => {
+      source.open();
+      source.emit("progress", { bytes: 3000, size: 4000, percent: 75, done: false });
+    });
+    expect(await within(downloading).findByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
+    expect(progressReads).toBe(1);
+  });
+
+  it("show the model answering and this month's tokens on the home screen", async () => {
+    renderShell({ modules: [ai], messages, path: "/", api: api() });
+    expect(await screen.findByText("Answers with gpt-4o-mini")).toBeInTheDocument();
+    expect(screen.getByText("1,200 of 100,000 tokens this month")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the assistant" })).toHaveAttribute("href", "/ai");
+  });
+});
+

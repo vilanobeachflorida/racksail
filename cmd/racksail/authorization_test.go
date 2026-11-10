@@ -288,6 +288,27 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"upgradeInstallation":   {path: map[string]string{"id": string(installation)}, body: map[string]any{}},
 		"uninstallInstallation": {path: map[string]string{"id": string(installation)}, body: map[string]any{}},
 
+		// Containers: what an app's or a stack's containers say is for who
+		// may read it, a shell in them for who may open one, reading a
+		// compose file or a template for who may create from it, and the
+		// engines' images and states for who may read the engine.
+		"getContainersAppLogs":           {path: ids},
+		"streamContainersAppLogs":        {path: ids},
+		"getContainersAppStats":          {path: ids},
+		"streamContainersAppStats":       {path: ids},
+		"getContainersAppUpdates":        {path: ids},
+		"execContainersApp":              {path: ids},
+		"getContainersStackLogs":         {path: ids},
+		"streamContainersStackLogs":      {path: ids},
+		"getContainersStackStats":        {path: ids},
+		"streamContainersStackStats":     {path: ids},
+		"getContainersStackUpdates":      {path: ids},
+		"execContainersStack":            {path: ids},
+		"parseContainersCompose":         {body: map[string]any{"compose": "services:\n  web:\n    image: nginx:1.27\n", "scope": server}},
+		"importContainersUnraidTemplate": {body: map[string]any{"template": "<Container><Repository>nginx</Repository></Container>", "scope": server}},
+		"listContainersImages":           {},
+		"listContainersRuntimes":         {},
+
 		// Notifications: the log and the channels are the server's; each
 		// person's preferences are their own.
 		"listNotifications":          {},
@@ -357,6 +378,46 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"putVmsUploadChunk":     {path: map[string]string{"upload": "0123456789abcdef", "index": "0"}, body: "a piece"},
 		"cancelVmsUpload":       {path: map[string]string{"upload": "0123456789abcdef"}},
 		"keepVmsUpload":         {path: map[string]string{"upload": "0123456789abcdef"}},
+		// The files module: an account's files and shell are for who may use
+		// them; the server's sign-in prompt and the terminal log are the
+		// server's admins'.
+		"listFilesEntries":           {path: map[string]string{"account": string(account.ID)}},
+		"getFilesEntry":              {path: map[string]string{"account": string(account.ID)}},
+		"readFilesContent":           {path: map[string]string{"account": string(account.ID)}, query: url.Values{"path": {"index.php"}}},
+		"searchFiles":                {path: map[string]string{"account": string(account.ID)}, query: url.Values{"name": {"*.php"}}},
+		"listFilesVersions":          {path: map[string]string{"account": string(account.ID)}, query: url.Values{"path": {"index.php"}}},
+		"diffFilesVersion":           {path: map[string]string{"account": string(account.ID)}, query: url.Values{"path": {"index.php"}}},
+		"downloadFilesFile":          {path: map[string]string{"account": string(account.ID)}, query: url.Values{"path": {"index.php"}}},
+		"saveFilesContent":           {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"path": "index.php", "content": "<?php"}},
+		"createFilesFolder":          {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"path": "new"}},
+		"moveFiles":                  {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"paths": []string{"a"}, "to": "b"}},
+		"renameFilesEntry":           {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"path": "a", "name": "b"}},
+		"copyFiles":                  {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"paths": []string{"a"}, "to": "b"}},
+		"changeFilesPermissions":     {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"paths": []string{"a"}, "mode": 420}},
+		"compressFiles":              {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"dest": "a.zip"}},
+		"extractFiles":               {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"archive": "a.zip", "dest": "a"}},
+		"listFilesTrash":             {path: map[string]string{"account": string(account.ID)}},
+		"trashFiles":                 {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"paths": []string{"a"}}},
+		"restoreFilesTrash":          {path: map[string]string{"account": string(account.ID), "item": "20261026120000-0123abcd"}, body: map[string]any{}},
+		"deleteFilesTrashItem":       {path: map[string]string{"account": string(account.ID), "item": "20261026120000-0123abcd"}},
+		"emptyFilesTrash":            {path: map[string]string{"account": string(account.ID)}},
+		"startFilesUpload":           {path: map[string]string{"account": string(account.ID)}, body: map[string]any{"path": "a.bin", "size": 10}},
+		"getFilesUpload":             {path: map[string]string{"account": string(account.ID), "upload": strings.Repeat("a", 32)}},
+		"putFilesUploadPiece":        {path: map[string]string{"account": string(account.ID), "upload": strings.Repeat("a", 32), "index": "0"}, body: "a piece"},
+		"finishFilesUpload":          {path: map[string]string{"account": string(account.ID), "upload": strings.Repeat("a", 32)}},
+		"cancelFilesUpload":          {path: map[string]string{"account": string(account.ID), "upload": strings.Repeat("a", 32)}},
+		"listFilesSSHKeys":           {path: map[string]string{"account": string(account.ID)}},
+		"openFilesTerminal":          {body: map[string]any{"account": account.ID}},
+		"openFilesRootTerminal":      {body: map[string]any{}},
+		"connectFilesTerminal":       {path: map[string]string{"ticket": strings.Repeat("a", 48)}},
+		"connectFilesRootTerminal":   {path: map[string]string{"ticket": strings.Repeat("a", 48)}},
+		"listFilesTerminalSessions":  {},
+		"getFilesTerminalTranscript": {path: map[string]string{"session": strings.Repeat("a", 32)}},
+
+		// The migration module: migrations are the server's admins'.
+		"listMigrationSources":    {},
+		"lookUpMigrationHostKeys": {body: map[string]any{"host": "old.example.com"}},
+		"importMigrationAccounts": {path: map[string]string{"id": string(store.NewID("mig"))}, body: map[string]any{}},
 		// The network module: the server's network is its admins'.
 		"getNetworkInventory":     {},
 		"getNetworkPendingChange": {},
@@ -423,6 +484,42 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
 		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
 
+		// The home extras module: reading a UPS, a peer's configuration or
+		// a mesh user's keys, adding a peer and making keys act on that
+		// resource, whose permissions decide; the mesh network's devices,
+		// the sensors, the public address, the DNS providers and the
+		// sign-in provider are for who may read or manage those kinds, and
+		// who may use an app is for who may see the app and the users.
+		"getHomeUpsReadings":    {path: map[string]string{"id": string(store.NewID("ups"))}},
+		"addHomeVpnPeer":        {path: map[string]string{"id": string(store.NewID("vpn"))}, body: map[string]any{"name": "Phone"}},
+		"rekeyHomeVpnPeer":      {path: map[string]string{"id": string(store.NewID("vpnpeer"))}},
+		"getHomeVpnPeerConfig":  {path: map[string]string{"id": string(store.NewID("vpnpeer"))}},
+		"listHomeMeshNodes":     {},
+		"removeHomeMeshNode":    {path: map[string]string{"node": "1"}},
+		"approveHomeMeshRoutes": {path: map[string]string{"node": "1"}, body: map[string]any{"routes": []string{"192.168.1.0/24"}}},
+		"listHomeMeshUserKeys":  {path: map[string]string{"id": string(store.NewID("meshuser"))}},
+		"createHomeMeshUserKey": {path: map[string]string{"id": string(store.NewID("meshuser"))}, body: map[string]any{}},
+		"expireHomeMeshUserKey": {path: map[string]string{"id": string(store.NewID("meshuser")), "key": "1"}},
+		"readHomeSensors":       {},
+		"getHomePublicAddress":  {},
+		"listHomeDnsProviders":  {},
+		"getHomeAccess":         {query: url.Values{"resource": {string(store.NewID("ssoapp"))}}},
+		"getHomeOidcProvider":   {},
+
+		// Performance: the defaults and the presets are for who may see
+		// profiles; the rest are about a site or a database server, which
+		// its own read permission decides, and suggestions only exist for
+		// what the caller may read.
+		"getPerformanceDefaults":     {},
+		"listPerformanceSuggestions": {},
+		"listPerformanceAppPresets":  {},
+		"getPerformanceTarget":       {path: map[string]string{"id": string(store.NewID("site"))}},
+		"measurePerformanceTarget":   {path: map[string]string{"id": string(store.NewID("site"))}},
+		"applyPerformanceSuggestion": {path: map[string]string{"id": "sug_00112233445566778899"}},
+		"turnOnPerformancePageCache": {path: map[string]string{"id": string(store.NewID("site"))}},
+		"addPerformanceObjectCache":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
+		"optimizePerformanceImages":  {path: map[string]string{"id": string(store.NewID("site"))}, body: map[string]any{}},
+
 		// Mail: the queue and the trace are the server's; the rest are a
 		// domain's or a mailbox's.
 		"listMailQueue":           {},
@@ -439,6 +536,29 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getMailAppleProfile":     {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailSieve":            {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailClientSetup":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
+
+		// Monitoring: the overview, the series, services and warnings list
+		// what the caller may see, and the metrics Racksail records and its
+		// pulses are the same for everyone; the server's metrics, logs and
+		// security are its admins', and a site's analytics, bots and access
+		// log are for who may see or change the site.
+		"getMonitoringOverview":      {open: true},
+		"streamMonitoring":           {open: true},
+		"listMonitoringMetrics":      {open: true},
+		"listMonitoringSeries":       {open: true},
+		"listMonitoringServices":     {open: true},
+		"listMonitoringWarnings":     {open: true},
+		"queryMonitoringMetrics":     {query: url.Values{"name": {"system.cpu"}}},
+		"readMonitoringLogs":         {},
+		"streamMonitoringLogs":       {},
+		"listMonitoringAlerts":       {},
+		"getMonitoringSecurity":      {},
+		"checkMonitoringSecurity":    {},
+		"getMonitoringPrometheus":    {},
+		"searchMonitoringSiteAccess": {path: ids},
+		"getMonitoringSiteReport":    {path: ids},
+		"getMonitoringSiteBots":      {path: ids},
+		"setMonitoringSiteBots":      {path: ids, body: map[string]any{"rules": map[string]any{"ai": "block"}}},
 
 		// The shares module: the pools new shares can go in are for who may
 		// make shares.

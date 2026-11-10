@@ -230,20 +230,25 @@ func (m *Module) ownAddresses(ctx context.Context, rd store.Reader) []string {
 
 // ownOutbound is the address a domain's mail leaves from when it has one
 // of its own: the address its settings name, or else its account's own
-// address for outgoing mail. named says the settings name an address,
-// whether or not it is among those for outgoing mail.
+// address for outgoing mail. named says the settings name an address mail
+// may leave from, or one that isn't for outgoing mail at all, which the
+// domain's reconcile refuses. An address dedicated to another account's
+// mail is that account's alone: a domain that names one, as when the
+// address went to that account after the domain named it, leaves from its
+// account's own address or the server's instead.
 func ownOutbound(addrs []capabilities.NetworkAddress, spec DomainSpec, scope store.Scope) (a capabilities.NetworkAddress, ok, named bool) {
 	if spec.OutboundAddress != "" {
 		want, err := netip.ParseAddr(spec.OutboundAddress)
 		if err != nil {
 			return a, false, true
 		}
-		for _, x := range addrs {
-			if x.IP == want {
-				return x, true, true
-			}
+		i := slices.IndexFunc(addrs, func(x capabilities.NetworkAddress) bool { return x.IP.Unmap() == want.Unmap() })
+		switch {
+		case i < 0:
+			return a, false, true
+		case mayLeaveFrom(addrs[i], scope):
+			return addrs[i], true, true
 		}
-		return a, false, true
 	}
 	if scope.Level == store.ScopeAccount {
 		for _, x := range addrs {
@@ -253,6 +258,33 @@ func ownOutbound(addrs []capabilities.NetworkAddress, spec DomainSpec, scope sto
 		}
 	}
 	return a, false, false
+}
+
+// namedElsewhere reports whether the address a domain's settings name for
+// its outgoing mail is another account's, so its mail leaves from another.
+func namedElsewhere(addrs []capabilities.NetworkAddress, spec DomainSpec, scope store.Scope) bool {
+	want, err := netip.ParseAddr(spec.OutboundAddress)
+	if err != nil {
+		return false
+	}
+	i := slices.IndexFunc(addrs, func(x capabilities.NetworkAddress) bool { return x.IP.Unmap() == want.Unmap() })
+	return i >= 0 && !mayLeaveFrom(addrs[i], scope)
+}
+
+// mayLeaveFrom reports whether mail of a scope's domains may leave from an
+// address for outgoing mail: the server's own, or one dedicated to the
+// scope's account.
+func mayLeaveFrom(a capabilities.NetworkAddress, scope store.Scope) bool {
+	return a.Owner == "" || scope.Level == store.ScopeAccount && a.Owner == scope.ID
+}
+
+// greetsAs is the name mail that leaves from an address greets other
+// servers with: the address's reverse name, or else the mail hostname.
+func greetsAs(a capabilities.NetworkAddress, hostname string) string {
+	if name := strings.ToLower(strings.TrimSuffix(a.ReverseName, ".")); name != "" {
+		return name
+	}
+	return hostname
 }
 
 // serverOutbound is the server's own address for outgoing mail, which
@@ -281,11 +313,7 @@ func outboundOf(addrs []capabilities.NetworkAddress, spec DomainSpec, scope stor
 func (p *planEnv) transports() []render.Transport {
 	var out []render.Transport
 	for _, a := range p.m.mailAddresses(p.ctx, p.rd) {
-		helo := a.ReverseName
-		if helo == "" {
-			helo = p.hostname
-		}
-		out = append(out, render.Transport{Name: transportName(a.IP.String()), Address: a.IP.String(), HELO: helo})
+		out = append(out, render.Transport{Name: transportName(a.IP.String()), Address: a.IP.String(), HELO: greetsAs(a, p.hostname)})
 	}
 	slices.SortFunc(out, func(a, b render.Transport) int { return strings.Compare(a.Name, b.Name) })
 	return out

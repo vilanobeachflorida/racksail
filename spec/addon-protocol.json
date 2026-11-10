@@ -75,6 +75,138 @@
         ],
         "type": "object"
       },
+      "AlertRuleItem": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregate": {
+            "description": "How a metric condition sums up its window",
+            "enum": [
+              "avg",
+              "max",
+              "min",
+              "last"
+            ],
+            "type": "string"
+          },
+          "check": {
+            "description": "The key of the check item a metric or check condition watches",
+            "type": "string"
+          },
+          "condition": {
+            "description": "What it fires on: a metric of a check or a resource against a threshold, a check or a service going down, an early warning, or events",
+            "enum": [
+              "metric",
+              "check",
+              "service",
+              "warning",
+              "event"
+            ],
+            "type": "string"
+          },
+          "count": {
+            "description": "How many events in the window fire the alert",
+            "format": "int64",
+            "type": "integer"
+          },
+          "disabled": {
+            "description": "Whether the rule is turned off",
+            "type": "boolean"
+          },
+          "events": {
+            "description": "The event types an event condition counts, as patterns such as backups.run.failed or *.failed",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "forMinutes": {
+            "description": "How many minutes a metric's condition holds before the alert fires",
+            "format": "int64",
+            "type": "integer"
+          },
+          "metric": {
+            "description": "The metric a metric condition compares, one of a check's or a resource's",
+            "examples": [
+              "check.latency"
+            ],
+            "type": "string"
+          },
+          "minSeverity": {
+            "description": "The least urgent events an event condition counts",
+            "enum": [
+              "info",
+              "notice",
+              "warning",
+              "error",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What the alert is called",
+            "examples": [
+              "Checkout is slow"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "description": "What to do when the alert fires",
+            "type": "string"
+          },
+          "operator": {
+            "description": "Whether the metric has to be above or below the threshold",
+            "enum": [
+              "above",
+              "below"
+            ],
+            "type": "string"
+          },
+          "resource": {
+            "description": "The key of the item whose resource a metric condition reads or a service condition watches, such as a site's",
+            "type": "string"
+          },
+          "severity": {
+            "description": "How urgent the alert is",
+            "enum": [
+              "notice",
+              "warning",
+              "error",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "threshold": {
+            "description": "The value the metric is compared with, in its own unit",
+            "format": "double",
+            "type": "number"
+          },
+          "warning": {
+            "description": "The early warning a warning condition fires on; any when left out",
+            "enum": [
+              "disk_full",
+              "memory_creep",
+              "restart_loop",
+              "error_spike",
+              "login_attack",
+              "mail_volume"
+            ],
+            "type": "string"
+          },
+          "windowMinutes": {
+            "description": "How many minutes a metric or event condition looks at",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "condition"
+        ],
+        "type": "object"
+      },
       "AppItem": {
         "additionalProperties": false,
         "properties": {
@@ -203,6 +335,10 @@
       "ArchiveItem": {
         "additionalProperties": false,
         "properties": {
+          "alertRule": {
+            "$ref": "#/components/schemas/AlertRuleItem",
+            "description": "A rule that fires an alert"
+          },
           "app": {
             "$ref": "#/components/schemas/AppItem",
             "description": "A container app"
@@ -214,6 +350,10 @@
           "certificate": {
             "$ref": "#/components/schemas/CertificateItem",
             "description": "A certificate"
+          },
+          "check": {
+            "$ref": "#/components/schemas/CheckItem",
+            "description": "A check run on a schedule"
           },
           "cronJob": {
             "$ref": "#/components/schemas/CronJobItem",
@@ -292,6 +432,10 @@
             "$ref": "#/components/schemas/SiteItem",
             "description": "A website"
           },
+          "siteAnalytics": {
+            "$ref": "#/components/schemas/SiteAnalyticsItem",
+            "description": "A site's visitor analytics"
+          },
           "title": {
             "description": "What the item is called, for people",
             "examples": [
@@ -319,7 +463,10 @@
               "share_group",
               "share",
               "app",
-              "vm"
+              "vm",
+              "check",
+              "alert_rule",
+              "site_analytics"
             ],
             "type": "string"
           },
@@ -600,6 +747,81 @@
           "estimate",
           "state",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "CheckItem": {
+        "additionalProperties": false,
+        "properties": {
+          "certificateDays": {
+            "description": "For https and tls checks, fail when the certificate expires within this many days",
+            "format": "int64",
+            "type": "integer"
+          },
+          "contains": {
+            "description": "Text the page of an http check must contain",
+            "type": "string"
+          },
+          "expect": {
+            "description": "What passes: the status code of an http check, the address a dns name resolves to, or the name a tls certificate is valid for",
+            "type": "string"
+          },
+          "failures": {
+            "description": "How many failures in a row count as down",
+            "format": "int64",
+            "type": "integer"
+          },
+          "intervalSeconds": {
+            "description": "How often it runs, in seconds",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "What the check is called",
+            "examples": [
+              "Shop checkout"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "description": "Notes for whoever looks at it",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Whether it is paused",
+            "type": "boolean"
+          },
+          "resource": {
+            "description": "The key of the item whose resource it watches, such as a site's",
+            "type": "string"
+          },
+          "target": {
+            "description": "A URL for http, host:port for tcp and tls, or a name for dns",
+            "examples": [
+              "https://example.com/checkout"
+            ],
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "How long it waits for an answer, in seconds",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "description": "What it checks: a page over HTTP or HTTPS, that a port answers, a TLS certificate or a DNS name",
+            "enum": [
+              "http",
+              "tcp",
+              "tls",
+              "dns"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "target"
         ],
         "type": "object"
       },
@@ -1463,6 +1685,14 @@
         "properties": {
           "archive": {
             "description": "The download an archive transfer takes data out of; the uploaded archive when left out",
+            "type": "string"
+          },
+          "as": {
+            "description": "The user on the source an rsync copy reads as, such as the account whose files they are; the user signed in as when left out",
+            "examples": [
+              "acme"
+            ],
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,31}$",
             "type": "string"
           },
           "command": {
@@ -2386,6 +2616,38 @@
         },
         "required": [
           "username"
+        ],
+        "type": "object"
+      },
+      "SiteAnalyticsItem": {
+        "additionalProperties": false,
+        "properties": {
+          "ignore": {
+            "description": "Addresses or networks whose visits to the site aren't counted",
+            "examples": [
+              [
+                "198.51.100.0/24"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "site": {
+            "description": "The key of the item of the site whose visitors are counted",
+            "examples": [
+              "site:example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "site"
         ],
         "type": "object"
       },

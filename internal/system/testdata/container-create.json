@@ -1,0 +1,61 @@
+{
+  "Image": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "Env": [
+    "TZ=UTC"
+  ],
+  "Labels": {
+    "racksail.com/owner": "app_01jq0000000000000000000001"
+  },
+  "ExposedPorts": {
+    "8096/tcp": {}
+  },
+  "Healthcheck": {
+    "Test": [
+      "CMD-SHELL",
+      "curl -f localhost:8096"
+    ],
+    "Interval": 30000000000
+  },
+  "HostConfig": {
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/racksail/apps/jellyfin/config",
+        "Target": "/config",
+        "ReadOnly": false,
+        "BindOptions": {
+          "Propagation": "rprivate"
+        }
+      }
+    ],
+    "PortBindings": {
+      "8096/tcp": [
+        {
+          "HostIp": "",
+          "HostPort": "8096"
+        }
+      ]
+    },
+    "RestartPolicy": {
+      "Name": "unless-stopped",
+      "MaximumRetryCount": 0
+    },
+    "NetworkMode": "racksail",
+    "Devices": [
+      {
+        "PathOnHost": "/dev/dri",
+        "PathInContainer": "/dev/dri",
+        "CgroupPermissions": "rwm"
+      }
+    ]
+  },
+  "NetworkingConfig": {
+    "EndpointsConfig": {
+      "racksail": {
+        "Aliases": [
+          "films"
+        ]
+      }
+    }
+  }
+}

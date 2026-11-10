@@ -43,6 +43,12 @@ type Extension struct {
 	// access log names them, never whoever its session cookie signs in;
 	// the route itself still checks the token.
 	PathActor func(svc *modules.Services, token string) *auth.Actor
+	// CrossSite are patterns of Routes that pages of other sites may send
+	// changes to, since what signs such a request in is in the request
+	// itself, never the session: an OpenID Connect token request's client
+	// credentials or PKCE verifier, say. The panel's check against other
+	// sites' pages lets them through.
+	CrossSite []string
 	// Reserved are first path segments under Prefix the extension uses,
 	// which no module's kinds may.
 	Reserved []string
@@ -142,6 +148,9 @@ func (s *Server) addExtensions() {
 				c.actor = func(token string) *auth.Actor { return who(svc, token) }
 			}
 			s.credentials = append(s.credentials, c)
+		}
+		for _, p := range e.CrossSite {
+			s.crossOrigin.AddInsecureBypassPattern(p)
 		}
 	}
 }

@@ -426,7 +426,22 @@ func (m *Manager) installed(ctx context.Context, ex reconcile.Executor, man *Man
 // periodic resync doesn't start what turning the module off stopped.
 // Deleting a resource still removes what it set up.
 func (m *Manager) Gate(rec reconcile.Reconciler) reconcile.Reconciler {
-	return &gated{m: m, rec: rec}
+	g := &gated{m: m, rec: rec}
+	if mg, ok := rec.(reconcile.StatusMerger); ok {
+		return &gatedMerger{gated: g, mg: mg}
+	}
+	return g
+}
+
+// gatedMerger is the gated reconciler of a kind whose status the runner
+// merges into the one stored, as the kind's reconciler merges it.
+type gatedMerger struct {
+	*gated
+	mg reconcile.StatusMerger
+}
+
+func (g *gatedMerger) MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	return g.mg.MergeStatus(ctx, stored, applied)
 }
 
 type gated struct {

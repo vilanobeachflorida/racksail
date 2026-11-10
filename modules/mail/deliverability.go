@@ -182,13 +182,19 @@ func reverseName(ip netip.Addr, zone string) string {
 
 // outboundAddress is the address a domain's mail leaves from, as the world
 // sees it: its own or the server's for outgoing mail, or else the shared
-// address the default route has.
+// address the default route has. A domain that names an address that isn't
+// for outgoing mail, which its reconcile refuses until it is, is checked
+// at the address it names; one that names another account's leaves from
+// elsewhere, and is checked there.
 func (m *Module) outboundAddress(ctx context.Context, rd store.Reader, d *store.Object[DomainSpec, DomainStatus]) netip.Addr {
-	if a, ok := outboundOf(m.mailAddresses(ctx, rd), d.Spec, d.Scope); ok {
+	mail := m.mailAddresses(ctx, rd)
+	if a, ok := outboundOf(mail, d.Spec, d.Scope); ok {
 		return a.Reached()
 	}
-	if ip, err := netip.ParseAddr(d.Spec.OutboundAddress); err == nil {
-		return ip
+	if _, _, named := ownOutbound(mail, d.Spec, d.Scope); named {
+		if ip, err := netip.ParseAddr(d.Spec.OutboundAddress); err == nil {
+			return ip
+		}
 	}
 	svc := m.services()
 	if svc == nil {
@@ -335,25 +341,31 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 	if ip.IsValid() {
 		out.Address = ip.String()
 	}
+	// The reverse DNS of the address mail leaves from gives the name mail
+	// greets other servers with.
+	greeting := hostname
+	if a, ok := outboundOf(m.mailAddresses(ctx, rd), d.Spec, d.Scope); ok {
+		greeting = greetsAs(a, hostname)
+	}
 	ptr := DeliverabilityCheck{ID: "reverse_dns", Title: "Reverse DNS"}
 	lists := DeliverabilityCheck{ID: "blocklists", Title: "Blocklists"}
 	if !ip.IsValid() {
 		ptr.found(stateUnknown, "reverse_dns.no_address")
 		lists.found(stateUnknown, "blocklists.no_address")
 	} else {
-		res := ask([]capabilities.DNSRecord{{Name: reverseName(ip, "in-addr.arpa"), Type: capabilities.DNSPTR, Value: hostname + "."}})
+		res := ask([]capabilities.DNSRecord{{Name: reverseName(ip, "in-addr.arpa"), Type: capabilities.DNSPTR, Value: greeting + "."}})
 		if ip.Is6() {
-			res = ask([]capabilities.DNSRecord{{Name: reverseName(ip, "ip6.arpa"), Type: capabilities.DNSPTR, Value: hostname + "."}})
+			res = ask([]capabilities.DNSRecord{{Name: reverseName(ip, "ip6.arpa"), Type: capabilities.DNSPTR, Value: greeting + "."}})
 		}
 		switch {
 		case len(res) == 0:
 			ptr.found(stateUnknown, "reverse_dns.unknown", "address", ip)
 		case res[0].Found:
-			ptr.found(statePass, "reverse_dns.pass", "address", ip, "hostname", hostname)
+			ptr.found(statePass, "reverse_dns.pass", "address", ip, "hostname", greeting)
 		case len(res[0].Answers) > 0:
-			ptr.found(stateFail, "reverse_dns.mismatch", "address", ip, "answers", strings.Join(res[0].Answers, ", "), "hostname", hostname)
+			ptr.found(stateFail, "reverse_dns.mismatch", "address", ip, "answers", strings.Join(res[0].Answers, ", "), "hostname", greeting)
 		default:
-			ptr.found(stateFail, "reverse_dns.missing", "address", ip, "hostname", hostname)
+			ptr.found(stateFail, "reverse_dns.missing", "address", ip, "hostname", greeting)
 		}
 		if ip.Is4() {
 			var queries []capabilities.DNSRecord

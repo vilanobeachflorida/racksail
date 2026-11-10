@@ -457,10 +457,15 @@ function PoolDetail() {
           present: true,
           state: "pending" as const,
         }));
+  // Disks that join a pool whose disks are encrypted are encrypted with its
+  // key first.
+  const encrypted = (spec.disks ?? []).some((d) => d.encrypted);
   const addDisk = () =>
     change.launch({
       title: intl.formatMessage(m("storage.pool.addTitle"), { pool: name }),
-      description: intl.formatMessage(m("storage.pool.addHelp")),
+      description: intl.formatMessage(m("storage.pool.addHelp"), {
+        encrypted: encrypted ? "yes" : "no",
+      }),
       form: (preview, busy) => (
         <AddDiskForm
           pool={pool}
@@ -475,13 +480,8 @@ function PoolDetail() {
   // server plans it: a parity pool's data disks and a ZFS pool's disks are
   // only replaced, and a parity pool only gives up its highest parity level.
   const lastParity = (spec.disks ?? []).filter((d) => d.role === "parity").at(-1)?.serial;
-  // A Btrfs or ZFS pool taken in encrypted keeps the disks it came with.
-  const keepsDisks = spec.type !== "parity" && (spec.disks ?? []).some((d) => d.encrypted);
   const dataDisks = (spec.disks ?? []).filter((d) => (d.role ?? "data") === "data").length;
   const takeOut = (d: PoolDevice): string | undefined => {
-    if (keepsDisks) {
-      return undefined;
-    }
     switch (spec.type) {
       case "btrfs":
         return "btrfs";
@@ -513,7 +513,9 @@ function PoolDetail() {
   const replaceDisk = (serial: string) =>
     change.launch({
       title: intl.formatMessage(m("storage.pool.replaceTitle"), { serial, pool: name }),
-      description: intl.formatMessage(m("storage.pool.replaceHelp")),
+      description: intl.formatMessage(m("storage.pool.replaceHelp"), {
+        encrypted: encrypted ? "yes" : "no",
+      }),
       keep: true,
       form: (preview, busy) => (
         <ReplaceForm
@@ -552,7 +554,6 @@ function PoolDetail() {
       confirmText: name,
     });
   // A pool taken in read-only whose key didn't open its disks takes it again.
-  const encrypted = (spec.disks ?? []).some((d) => d.encrypted);
   const giveKey = () =>
     change.launch({
       title: intl.formatMessage(m("storage.pool.keyTitle"), { pool: name }),
@@ -757,12 +758,10 @@ function PoolDetail() {
                   {intl.formatMessage(m("storage.pool.balance"))}
                 </Button>
               ) : null}
-              {keepsDisks ? null : (
-                <Button variant="outline" onClick={addDisk} disabled={free.length === 0}>
-                  <Plus aria-hidden="true" />
-                  {intl.formatMessage(m("storage.pool.addDisk"))}
-                </Button>
-              )}
+              <Button variant="outline" onClick={addDisk} disabled={free.length === 0}>
+                <Plus aria-hidden="true" />
+                {intl.formatMessage(m("storage.pool.addDisk"))}
+              </Button>
             </>
           ) : null
         }
@@ -827,7 +826,7 @@ function PoolDetail() {
                     ) : null}
                   </TableCell>
                   <TableCell className="text-end">
-                    {canAct && !spec.readOnly && !keepsDisks ? (
+                    {canAct && !spec.readOnly ? (
                       <span className="inline-flex gap-2">
                         <Button
                           size="sm"

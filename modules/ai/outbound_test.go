@@ -16,10 +16,12 @@ import (
 // messages or events, or forward them somewhere.
 var sendsPattern = regexp.MustCompile(`(?i)^(send|resend|e-?mail|notify|tell|redeliver|forward)\b`)
 
-// sendsToItsOwn are operations that send only to where a resource of
-// their own kind already says, never to an address the call names.
+// sendsToItsOwn are operations whose summaries say they send, but that
+// send only to where a resource of their own kind already says, or only
+// to the server, never to an address the call names.
 var sendsToItsOwn = map[string]string{
-	"syncDnsZone": "the zone's records go to the DNS service its provider names",
+	"syncDnsZone":         "the zone's records go to the DNS service its provider names",
+	"putFilesUploadPiece": "the caller sends a piece of a file to the server; nothing leaves it",
 }
 
 // generatedOperations reads every operation of the whole API from the

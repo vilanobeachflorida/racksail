@@ -20,6 +20,10 @@ type Edge struct {
 	// Hostname is the server's, which temporary names are under;
 	// server.example.com when empty.
 	Hostname string
+	// Manual are the DNS records Publish answers to make by hand for a
+	// host, as the panel does for one whose zone this server doesn't
+	// serve.
+	Manual map[string][]capabilities.DNSRecord
 
 	mu        sync.Mutex
 	published map[store.ID][]capabilities.EdgePublication
@@ -84,6 +88,9 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 					return capabilities.PublishPlan{}, capabilities.ErrHostTaken.New("host", p.Host, "what", p.Name)
 				}
 			}
+		}
+		if !slices.ContainsFunc(plan.Publications, func(q capabilities.EdgePublication) bool { return q.Host == p.Host }) {
+			plan.Manual = append(plan.Manual, e.Manual[p.Host]...)
 		}
 		plan.Publications = append(plan.Publications, p)
 		path := p.Path

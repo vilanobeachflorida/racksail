@@ -6,12 +6,14 @@ import { defaultLocale, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
 import { isPseudoLocale } from "@/lib/pseudo-locales";
 
-// The shell loads only what the rail, the command bar, the inbox and the
-// command bar's slash commands show of the module before it renders. The
-// dock's and the screens' words are in a catalog of their own that loads
-// with the first of them, and the messages of the module's error codes in
-// messages/errors, which only other languages load: the panel's answers
-// explain errors in English.
+// The shell loads only the module's name, its rail, its routes' titles,
+// its home card's title and the command bar's slash commands before it
+// renders, from messages/en.json, and the words of its rest, such as its
+// commands, inbox actions and hints, from messages/rest after that. The
+// dock's, the home card's and the screens' words are in a catalog of their
+// own that loads with the first of them, and the messages of the module's
+// error codes in messages/errors, which only other languages load: the
+// panel's answers explain errors in English.
 const catalogs = import.meta.glob<Messages>("./screens/messages/*.json", { import: "default" });
 
 function load(locale: string): Promise<Messages> {

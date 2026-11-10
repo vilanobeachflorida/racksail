@@ -69,7 +69,7 @@ Each module lives in `modules/<id>/` (Go) and `ui/src/modules/<id>/` (UI), with 
 | `builder` | Builder | runtime build recipes, era-matched build roots, build cache, custom PHP builds | mmdebstrap and build tools inside build roots | web |
 | `ai` | Assistant | chat, providers, local models, model downloads, MCP server, diagnostics | llama.cpp, model files | — |
 | `automations` | Automations | workflows, triggers, runs, templates | — | — |
-| `migration` | Migration | importers for CWP, cPanel, DirectAdmin, HestiaCP and VestaCP, Plesk, Unraid and any SSH server; migration plans; previews; cutover | rsync, openssh-client | target modules |
+| `migration` | Migration | importers for CWP, cPanel, DirectAdmin, HestiaCP and VestaCP, Plesk, Unraid and any SSH server; migration plans; previews; cutover | rsync, openssh-client, sshpass, isync, openssl | target modules |
 | `cluster` | Multi-server | servers, roles, placement, account moves, standby pairs, failover, panel standby | Litestream | — |
 | `security` | Security scanning | malware and web-shell scanning, system file integrity | ClamAV (opt-in) | — |
 
@@ -92,5 +92,5 @@ The assistant, migration, cluster, builder, security and home extras are offered
 ## Registration
 
 - Go: `modules/all/all.go` imports every module package. Each module registers itself in `init()` through `modules.Register`.
-- UI: `ui/src/modules/registry.ts` lists every module with a lazy import of its entry file.
+- UI: `ui/src/modules/registry.ts` lists every module with a lazy import of its entry file, which holds what the first screen shows of the module and loads the rest of it once that screen has rendered.
 - Both registries list all 22 modules from day one, so adding work to a module never touches another module's files.

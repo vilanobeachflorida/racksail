@@ -93,7 +93,25 @@ func TestCustomersFirstDomain(t *testing.T) {
 	// An admin may give it to an account of their own, whose mail is then
 	// the hostname's, apart from the panel's own addresses.
 	ops := e.Account(t)
-	e.MustApply(t, changeset.Request{Title: "Take mail for the hostname", Changes: []changeset.Change{domainChange(t, ops, hostname)}})
+	given := domainChange(t, ops, hostname)
+	e.MustApply(t, changeset.Request{Title: "Take mail for the hostname", Changes: []changeset.Change{given}})
+	// The account's owners then change the domain's settings as their
+	// own, though they couldn't have added it.
+	held, err := Domain.Get(ctx, e.Store, given.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited := held.Spec
+	limited.SendPerHour = 120
+	cs, err := e.Submit(t, changeset.Request{Title: "Limit the hostname's mail", Actor: owner(ops), Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: kindDomain, ID: given.ID, Spec: modulestest.JSON(t, limited),
+	}}})
+	switch {
+	case err != nil:
+		t.Errorf("the owner couldn't change the domain an admin gave the account: %v %+v", err, i18n.From(err).Fields)
+	case cs.State != changeset.StateApplied:
+		t.Errorf("the owner's change of the domain an admin gave the account ended %s: %s", cs.State, cs.Error)
+	}
 	for _, address := range []string{"racksail@" + hostname, "reports@" + hostname} {
 		_, err := e.Submit(t, changeset.Request{Title: "Claim " + address, Changes: []changeset.Change{{
 			Op: changeset.OpCreate, Kind: kindAlias, Scope: ops, Spec: modulestest.JSON(t, AliasSpec{Address: address, Destinations: []string{"jo@example.org"}}),

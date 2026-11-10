@@ -22,8 +22,8 @@ import (
 // to the owner, its account or its reseller, and only to the networks of
 // the bridges the owner is attached to, and an opening only on the
 // addresses the owner is reached at, its own or the shared ones, on a port
-// no active module, SSH, the panel or another owner's opening uses there.
-// Anything more takes a server admin.
+// no active module, SSH, the panel or another owner's opening uses there,
+// and no route through the server. Anything more takes a server admin.
 func (m *Module) checkOwnersOpening(ctx context.Context, c *hooks.Context) error {
 	change := c.Change
 	svc := m.services()
@@ -37,6 +37,11 @@ func (m *Module) checkOwnersOpening(ctx context.Context, c *hooks.Context) error
 	var spec OpeningSpec
 	if err := json.Unmarshal(change.After, &spec); err != nil {
 		return nil
+	}
+	// What is routed through the server reaches every network it does, so
+	// only a server admin's change routes anything.
+	if len(spec.Routes) > 0 {
+		return i18n.Invalid(i18n.ErrForbidden.New("action", "route traffic through the server").At("spec.routes"))
 	}
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {

@@ -56,7 +56,9 @@ export default function ModuleIndex() {
           {moduleName(intl, modules, module, panelMessages.resourcesPanel)}
         </h1>
         <p className="text-muted-foreground">
-          {ui ? intl.formatMessage(ui.description) : intl.formatMessage(m.panelDescription)}
+          {ui?.description
+            ? intl.formatMessage(ui.description)
+            : intl.formatMessage(m.panelDescription)}
         </p>
       </div>
       {kinds.isError ? (

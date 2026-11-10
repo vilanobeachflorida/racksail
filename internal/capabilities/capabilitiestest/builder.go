@@ -34,6 +34,9 @@ type fakeRecipe struct {
 	name  string
 	hash  string
 	spec  json.RawMessage
+	// active is the build its link leads to: the newest of its hashes
+	// SetReady made ready.
+	active string
 }
 
 var _ capabilities.RuntimeBuilds = (*Runtimes)(nil)
@@ -61,11 +64,18 @@ func (r *Runtimes) Requests() []capabilities.RuntimeRequest {
 	return slices.Clone(r.requests)
 }
 
-// SetReady says the build of a hash is installed.
+// SetReady says the build of a hash is installed, and switches the
+// recipes that ask for it to it.
 func (r *Runtimes) SetReady(hash string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.ready[hash] = true
+	for id, made := range r.recipes {
+		if made.hash == hash {
+			made.active = hash
+			r.recipes[id] = made
+		}
+	}
 }
 
 // Offers implements capabilities.RuntimeBuilds.
@@ -137,16 +147,23 @@ func (r *Runtimes) Ensure(ctx context.Context, rd store.Reader, req capabilities
 	plan := capabilities.RuntimePlan{Hash: hash, BundlePath: "/opt/racksail/runtimes/builds/" + hash, Ready: r.ready[hash]}
 	for id, made := range r.recipes {
 		if made.owner == req.Owner.ID && made.name == req.Name {
-			plan.Recipe, plan.Path = id, "/opt/racksail/runtimes/current/"+string(id)
+			plan.Recipe, plan.Path, plan.Active = id, "/opt/racksail/runtimes/current/"+string(id), made.active
 			if made.hash != hash {
 				plan.Changes = []changeset.Change{{Op: changeset.OpUpdate, Kind: "builder.recipe", ID: id, Spec: spec}}
-				r.recipes[id] = fakeRecipe{owner: made.owner, name: made.name, hash: hash, spec: spec}
+				active := made.active
+				if r.ready[hash] {
+					active = hash
+				}
+				r.recipes[id] = fakeRecipe{owner: made.owner, name: made.name, hash: hash, spec: spec, active: active}
 			}
 			return plan, nil
 		}
 	}
 	id := store.NewID("brcp")
 	r.recipes[id] = fakeRecipe{owner: req.Owner.ID, name: req.Name, hash: hash, spec: spec}
+	if r.ready[hash] {
+		r.recipes[id] = fakeRecipe{owner: req.Owner.ID, name: req.Name, hash: hash, spec: spec, active: hash}
+	}
 	plan.Recipe, plan.Path = id, "/opt/racksail/runtimes/current/"+string(id)
 	plan.Changes = []changeset.Change{{
 		Op: changeset.OpCreate, Kind: "builder.recipe", ID: id, Scope: req.Owner.Scope, Spec: spec,

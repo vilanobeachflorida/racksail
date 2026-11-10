@@ -174,6 +174,13 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
                     })}
                   </p>
                 ) : null}
+                {r.status?.switchFailed ? (
+                  <p>
+                    {intl.formatMessage(m("builder.site.switchFailed"), {
+                      message: r.status.switchFailed.message,
+                    })}
+                  </p>
+                ) : null}
                 <p className="text-muted-foreground">
                   {intl.formatMessage(m("builder.site.extensionsHere"))}
                 </p>

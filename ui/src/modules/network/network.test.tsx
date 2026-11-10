@@ -10,7 +10,11 @@ import type { InboxItemView } from "../types";
 import type { Ban, Inventory } from "./api";
 import { networkMessages } from "./i18n";
 import network from "./index";
-import catalog from "./messages/en.json";
+import catalogEntry from "./messages/en.json";
+import catalogRest from "./messages/rest/en.json";
+import networkRest from "./rest";
+
+const catalog = { ...catalogEntry, ...catalogRest };
 
 const messages = { ...shellMessages, ...catalog };
 
@@ -489,7 +493,7 @@ describe("the network module's entry", () => {
   it("sends a change waiting to be kept to the screen that keeps it", () => {
     const navigate = vi.fn();
     const item = { code: "change_pending", source: "network" } as InboxItemView;
-    const provider = network.inbox?.find((p) => p.codes.includes("change_pending"));
+    const provider = networkRest.inbox?.find((p) => p.codes.includes("change_pending"));
     const [action] = provider?.actions(item) ?? [];
     void action?.run({ item, navigate });
     expect(navigate).toHaveBeenCalledWith("/network");

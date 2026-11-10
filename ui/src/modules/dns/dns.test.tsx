@@ -9,9 +9,13 @@ import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import type { DnsRecord, Zone } from "./api";
 import dns from "./index";
-import entry from "./messages/en.json";
+import entryWords from "./messages/en.json";
 import errors from "./messages/errors/en.json";
+import restWords from "./messages/rest/en.json";
 import screens from "./messages/screens/en.json";
+import dnsRest from "./rest";
+
+const entry = { ...entryWords, ...restWords };
 
 const zoneId = "zone_01jq0000000000000000000001";
 const account = "acct_01jq0000000000000000000001";
@@ -821,7 +825,7 @@ describe("reverse zones", () => {
   });
 
   it("are in the command bar, which opens their dialog", () => {
-    const command = dns.commands?.find((c) => c.id === "reverse-zone");
+    const command = dnsRest.commands?.find((c) => c.id === "reverse-zone");
     expect(command?.permission).toBe("dns.zone.create");
     expect(command?.label.id).toBe("dns.command.reverse");
     const went: string[] = [];

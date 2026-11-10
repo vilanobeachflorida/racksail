@@ -8,9 +8,12 @@ import type { LiveClient } from "@/lib/live";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import web from "./index";
-import messages from "./messages/en.json";
+import messagesEntry from "./messages/en.json";
+import messagesRest from "./messages/rest/en.json";
 import screenMessages from "./screens/messages/en.json";
 import { splitArgs } from "./screens/tools";
+
+const messages = { ...messagesEntry, ...messagesRest };
 
 type Route = (request: Request) => Response | Promise<Response>;
 
@@ -232,6 +235,41 @@ describe("the web module's screens", () => {
       "href",
       "/web/sites/new",
     );
+  });
+
+  it("say how the builder's build of a site's runtime is doing", async () => {
+    const built = (active: string, build: string) => ({
+      ...shop,
+      status: {
+        ...shop.status,
+        runtime: {
+          name: "node",
+          version: "24",
+          patch: "24.11.1",
+          recipe: "brcp_01k70000000000000000000001",
+          build,
+          active,
+        },
+      },
+    });
+    for (const [active, build, words] of [
+      [
+        "",
+        "aa".repeat(32),
+        "The builder is making its first build; the site starts once it is in place",
+      ],
+      ["aa".repeat(32), "bb".repeat(32), /Runs on its build from before the latest change/],
+      ["bb".repeat(32), "bb".repeat(32), "Built by the builder"],
+    ] as const) {
+      const { unmount } = renderShell({
+        modules: [web],
+        messages: { ...shellMessages, ...messages },
+        path: `/web/sites/${shop.id}`,
+        api: panel({ [`GET /api/v1/web/sites/${shop.id}`]: () => json(built(active, build)) }).api,
+      });
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("say what to do when there are no sites", async () => {

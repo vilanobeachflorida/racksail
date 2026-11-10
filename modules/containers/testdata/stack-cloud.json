@@ -1,0 +1,183 @@
+{
+  "containers": [
+    {
+      "name": "cloud-db",
+      "image": "docker.io/library/postgres:17-alpine",
+      "env": [
+        "POSTGRES_DB=nextcloud",
+        "POSTGRES_PASSWORD=hunter2"
+      ],
+      "labels": {
+        "racksail.com/owner": "stack_01jq0000000000000000000001",
+        "racksail.com/service": "db"
+      },
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "/srv/racksail/apps/cloud/volumes/db",
+          "target": "/var/lib/postgresql/data"
+        }
+      ],
+      "network": "cloud_back",
+      "networks": [
+        {
+          "network": "cloud_back",
+          "aliases": [
+            "db",
+            "postgres"
+          ]
+        }
+      ],
+      "restart": "unless-stopped",
+      "health": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U postgres"
+        ],
+        "interval": 10000000000
+      },
+      "shmSizeBytes": 268435456
+    },
+    {
+      "name": "cloud-redis",
+      "image": "docker.io/library/redis:7",
+      "command": [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no"
+      ],
+      "labels": {
+        "racksail.com/owner": "stack_01jq0000000000000000000001",
+        "racksail.com/service": "redis"
+      },
+      "mounts": [
+        {
+          "type": "tmpfs",
+          "target": "/tmp",
+          "sizeBytes": 67108864
+        }
+      ],
+      "network": "cloud_back",
+      "networks": [
+        {
+          "network": "cloud_back",
+          "aliases": [
+            "redis"
+          ]
+        }
+      ],
+      "restart": "unless-stopped"
+    },
+    {
+      "name": "cloud-app",
+      "image": "docker.io/library/nextcloud:30-apache",
+      "env": [
+        "NEXTCLOUD_TRUSTED_DOMAINS=cloud.example.com",
+        "POSTGRES_HOST=db",
+        "POSTGRES_PASSWORD=hunter2",
+        "REDIS_HOST=redis"
+      ],
+      "labels": {
+        "com.example.role": "frontend",
+        "racksail.com/owner": "stack_01jq0000000000000000000001",
+        "racksail.com/service": "app"
+      },
+      "ports": [
+        {
+          "hostIp": "127.0.0.1",
+          "hostPort": 8080,
+          "containerPort": 80,
+          "protocol": "tcp"
+        },
+        {
+          "hostPort": 3478,
+          "containerPort": 3478,
+          "protocol": "udp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "/srv/racksail/apps/cloud/volumes/html",
+          "target": "/var/www/html"
+        },
+        {
+          "type": "bind",
+          "source": "/srv/racksail/apps/cloud/config",
+          "target": "/var/www/html/config"
+        },
+        {
+          "type": "bind",
+          "source": "/mnt/racksail/tank/files",
+          "target": "/data",
+          "readOnly": true
+        }
+      ],
+      "network": "cloud_front",
+      "networks": [
+        {
+          "network": "cloud_front",
+          "aliases": [
+            "app"
+          ]
+        },
+        {
+          "network": "cloud_back",
+          "aliases": [
+            "app"
+          ]
+        }
+      ],
+      "restart": "unless-stopped",
+      "health": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost/status.php"
+        ],
+        "interval": 60000000000,
+        "timeout": 10000000000,
+        "startPeriod": 120000000000,
+        "retries": 3
+      },
+      "nanoCpus": 2000000000,
+      "memoryBytes": 2147483648,
+      "memoryReservation": 536870912
+    }
+  ],
+  "networks": [
+    {
+      "name": "cloud_back",
+      "driver": "bridge",
+      "subnets": [
+        {
+          "subnet": "10.89.10.0/24"
+        }
+      ],
+      "internal": true,
+      "labels": {
+        "racksail.com/owner": "stack_01jq0000000000000000000001"
+      }
+    },
+    {
+      "name": "cloud_front",
+      "driver": "bridge",
+      "labels": {
+        "racksail.com/owner": "stack_01jq0000000000000000000001"
+      }
+    }
+  ],
+  "volumes": [
+    {
+      "name": "db",
+      "path": "/srv/racksail/apps/cloud/volumes/db"
+    },
+    {
+      "name": "html",
+      "path": "/srv/racksail/apps/cloud/volumes/html"
+    }
+  ]
+}

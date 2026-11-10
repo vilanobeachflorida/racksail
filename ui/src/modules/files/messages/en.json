@@ -1,4 +1,9 @@
 {
   "files.name": "Files and terminal",
-  "files.description": "The file manager and editor, SFTP users, SSH access, SSH keys and the web terminal."
+  "files.nav.files": "Files",
+  "files.nav.terminal": "Terminal",
+  "files.nav.sftp": "SFTP users",
+  "files.nav.keys": "SSH keys",
+  "files.commands.sessions": "Show the terminal log",
+  "files.cards.files": "Files and terminal"
 }

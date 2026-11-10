@@ -104,6 +104,10 @@ type RuntimePlan struct {
 	BundlePath string `json:"bundlePath" doc:"Where the build of the hash is installed"`
 	// Ready says the build is installed already.
 	Ready bool `json:"ready" doc:"Whether the build is installed already"`
+	// Active is the hash of the build Path leads to now, which stays in use
+	// until the new one is ready and switched to; empty until the owner's
+	// first build is in place, before which nothing runs from Path.
+	Active string `json:"active,omitempty" doc:"The recipe hash of the build Path leads to now; empty until the first build is in place"`
 }
 
 // RuntimeBundle is what a server has of the build of a recipe hash.

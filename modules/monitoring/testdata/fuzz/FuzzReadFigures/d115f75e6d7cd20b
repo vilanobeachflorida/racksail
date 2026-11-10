@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"formAt\":1,\"tAken\":\"0000-10-01T00:00:00Z\"}\n{\"h\":{\"hour\":1702400400,\"requests\":0,\"visitors\":0,\"durHist\":[]}}0")

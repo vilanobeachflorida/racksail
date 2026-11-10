@@ -91,14 +91,18 @@ func (b *BuildRun) pending() bool {
 	return b != nil && (b.State == BuildQueued || b.State == BuildWaiting || b.State == BuildRunning)
 }
 
-// SwitchFailure is a switch to a new build that didn't pass its checks,
-// which isn't tried again for the same settings.
+// SwitchFailure is a switch to a new build that didn't work, as when a
+// service didn't start on it or one of its checks failed, which isn't
+// tried again for the same settings.
 type SwitchFailure struct {
-	Hash       string    `json:"hash" doc:"The build that was switched back from"`
+	Hash       string    `json:"hash" doc:"The build that didn't work"`
 	Generation int64     `json:"generation" doc:"The generation of the settings it was tried for"`
-	Message    string    `json:"message" doc:"Why its checks failed, in English"`
+	Message    string    `json:"message" doc:"What went wrong and where the switch ended, in English"`
 	Code       i18n.Code `json:"code,omitempty" doc:"The error code that translates the message"`
-	Time       time.Time `json:"time" doc:"When it was switched back"`
+	// SwitchedBack says the build in use before is back; otherwise there
+	// was none, or going back failed too.
+	SwitchedBack bool      `json:"switchedBack,omitempty" doc:"Whether the build in use before is back; otherwise there was none, or going back to it failed too"`
+	Time         time.Time `json:"time" doc:"When the switch failed"`
 }
 
 // RecipeStatus is what the builder last saw of a recipe.
@@ -115,7 +119,7 @@ type RecipeStatus struct {
 	Active   *BuildRef      `json:"active,omitempty" doc:"The build in use"`
 	Previous *BuildRef      `json:"previous,omitempty" doc:"The build in use before, kept to switch back to"`
 	Build    *BuildRun      `json:"build,omitempty" doc:"The latest build"`
-	Failed   *SwitchFailure `json:"switchFailed,omitempty" doc:"A switch that didn't pass its checks and was rolled back"`
+	Failed   *SwitchFailure `json:"switchFailed,omitempty" doc:"A switch to a new build that didn't work, because a service didn't start on it or a check failed, and whether the build before is back"`
 	EOL      bool           `json:"endOfLife,omitempty" doc:"Whether upstream no longer fixes the runtime version"`
 }
 

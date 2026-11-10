@@ -54,7 +54,7 @@ allow_networks = ["10.20.0.0/16"]
 Under **Your notifications**, everyone with a sign-in chooses:
 
 - whether to get notifications by email at all;
-- the events they want, as patterns. Until they choose, it's failures, security events, safe mode, hooks switched off, Racksail's updates and reboots the server schedules for itself;
+- the events they want, as patterns. Until they choose, it's failures, security events, alerts that fire, safe mode, hooks switched off, Racksail's updates and reboots the server schedules for itself;
 - how urgent an event has to be, warning and worse unless they choose otherwise;
 - events never to send, whatever the patterns say;
 - quiet hours of their own.

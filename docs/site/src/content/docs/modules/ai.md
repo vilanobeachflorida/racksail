@@ -34,7 +34,7 @@ Questions, the tool results they lead to and what's on your screen go to the pro
 
 ### Local models
 
-The local model service is llama.cpp answering with one of the models you downloaded. It takes nothing while nobody asks: its socket starts it with the first question, and it stops once nothing asked for ten minutes. While it runs, it runs as a user of its own in a sandbox that can't change the server, listens only on its port on the loopback, and sits at the lowest CPU and disk priority within a memory and CPU cap, so sites and mail always come first. The service is set up the first time you choose **Use this model**, which installs llama.cpp's official release for the server's architecture, checked against the checksum Racksail pins. Then **Local model service** on the **Local models** screen sets its caps:
+The local model service is llama.cpp answering with one of the models you downloaded. It takes nothing while nobody asks: its socket starts it with the first question, and it stops once nothing asked for ten minutes. While it runs, it runs as a user of its own in a sandbox that can't change the server, listens on no network port at all, only on a socket in a directory nobody else may enter, which the panel reaches through the socket that starts it, so no site or other user on the server can ask the model around the panel's permissions, plans and budgets, and it sits at the lowest CPU and disk priority within a memory and CPU cap, so sites and mail always come first. The service is set up the first time you choose **Use this model**, which installs llama.cpp's official release for the server's architecture, checked against the checksum Racksail pins. Then **Local model service** on the **Local models** screen sets its caps:
 
 | Setting | When left empty |
 |---|---|
@@ -48,7 +48,7 @@ The local model service is llama.cpp answering with one of the models you downlo
 
 Each request to the local model fits in its context length, with a quarter of it, up to 4,096 tokens, kept for the answer. The tools the model found with `find_tools` and those for the kind of resource on your screen are offered first, without their parameters' descriptions when they take too much room, and the model finds the rest when it needs them. In a long conversation, what tools answered earlier is left out first, and then the earliest exchanges. A longer context keeps more of the conversation, and takes more memory; one shorter than 2,048 tokens is refused, since the assistant's instructions and tools come with every question.
 
-A local model answers more slowly than a provider's, and faster on more cores. The **Test its speed** button of a downloaded model runs llama.cpp's benchmark with it on this server, as the service's user and with its threads, and keeps how many tokens a second it read and wrote, which the screen shows beside the model.
+A local model answers more slowly than a provider's, and faster on more cores. The **Test its speed** button of a downloaded model runs llama.cpp's benchmark with it on this server, as the service's user, with its threads, within its memory and CPU caps and at its lowest priority, so a test on a busy server waits for the sites as the service does, and keeps how many tokens a second it read and wrote, which the screen shows beside the model.
 
 ### The model picker
 
@@ -73,7 +73,7 @@ The memory each needs is for the service's default context of 8,192 tokens; a lo
 
 Every model in a catalog is free to download and use. One under a license the Open Source Initiative hasn't approved shows it, and **Download** waits until you accept it.
 
-**Download** previews the model and the space it takes, then downloads it in the background from its publisher. The screen shows how far it got. A download that was interrupted, by a restart or a dropped connection, picks up where it stopped, and the whole file is checked against the SHA-256 and size its catalog pins before it takes its place, so a file that doesn't match is never used. **Use this model** switches the local model service to the model, restarting it; **Delete** removes the model's file, once the service uses another one.
+**Download** previews the model and the space it takes, then downloads it in the background from its publisher. The screen shows how far it got. A download that was interrupted, by a restart or a dropped connection, picks up where it stopped, and the whole file is checked against the SHA-256 and size its catalog pins before it takes its place, so a file that doesn't match is never used. The screen follows a download as it goes, without asking the server again and again. **Use this model** switches the local model service to the model, which takes over at the next question; the service restarts only when its model or settings change. **Delete** removes the model's file. The model the service answers with can't be deleted, which is refused with `ai.model_in_use`: use another one, or turn the service off, first.
 
 A model that isn't in a catalog can be added by the address of its GGUF file, its SHA-256 and its size, under **Another model**. The same checks apply.
 
@@ -93,7 +93,7 @@ A small local model can answer the command bar quickly while a provider's larger
 
 ## The dock
 
-The assistant's dock sits at the side of every screen. It is open from the start on wide screens; elsewhere the assistant's button opens it. Questions typed in the command bar open it too.
+The assistant's dock sits at the side of every screen. It is open from the start on wide screens; elsewhere the assistant's button opens it. Questions typed in the command bar open it too. The home screen's **Assistant** card shows the model that answers and the tokens used this month, against the budget when there is one.
 
 ### What it knows about
 
@@ -141,7 +141,7 @@ What the assistant may do on its own depends on the conversation's mode:
 | Mode | What it does |
 |---|---|
 | Ask first | Every change becomes a preview you review and apply, or waits for your approval. The default |
-| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them; the rest are previewed or wait for you |
+| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them; the rest are previewed or wait for you, and so do changes that send mail to addresses they name, such as forwarding aliases, filters that redirect, autoresponders and imports from other servers |
 | Read only | Looks things up and explains them, and changes nothing |
 
 `permissionMode` in the settings is the mode new conversations start in. The mode menu at the top of the dock, or `/mode`, changes a conversation's own. Whatever the mode, the assistant only does what your permissions allow, and its changes are change sets with their history and undo.
@@ -188,7 +188,7 @@ racksail ai search-ai-docs --search "dkim records"
 
 The assistant's tools are the API's operations, made for each person from what they may do: an operation they may not use is never offered. Tools are grouped by module and kind and each carries its risk; those of the screen you're on are offered first, and the assistant finds the rest when it needs them. A tool that changes something becomes a change set, as described under [Permission modes](#permission-modes). One answer takes 12 rounds of tool calls at most, or what `maxToolRounds` says.
 
-The assistant has no tool that runs any command it likes, sends requests to addresses of its choosing or sends email, and the panel never offers one, whatever the operation. The only exception is the shell tool, which is off unless root on the server turns it on, as [Safety](#safety) describes.
+The assistant has no tool that runs any command it likes, sends requests to addresses of its choosing or sends email, and the panel never offers one, whatever the operation. Nor does it have one that changes where the panel sends things: notification channels, mail relays and webhooks are yours to change, never the assistant's, so nothing a log or an email says can have the panel's events or mail sent elsewhere. The only exception is the shell tool, which is off unless root on the server turns it on, as [Safety](#safety) describes.
 
 ## The MCP server
 
@@ -230,6 +230,8 @@ curl -s https://panel.example.com/api/v1/ai/mcp \
 With hosting, the assistant is a feature of [plans](../hosting/#plans): the people of an account on a plan without it are refused with `capabilities.not_in_plan`, which names the plan, and the plan's `ai.tokens` limit is the account's monthly budget. An account with both a plan's limit and its own takes the smaller.
 
 **Usage** on the assistant's screen shows the tokens used, by month, account, person and model, to those with `ai.usage.read`: the server's admins see everyone's, and an account's people their own account's.
+
+Resellers use the assistant as themselves, outside their accounts' plans and budgets, or as one of their accounts when they name it. Someone who is one of the people of several accounts talks as the first of them unless they name another: the API's `account` parameter on the status, a new conversation and the MCP server picks it, and a conversation stays in the account it was started in, whose plan and budget it uses.
 
 ```sh
 racksail ai get-ai-usage --months 2

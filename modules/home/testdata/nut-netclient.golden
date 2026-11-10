@@ -1,0 +1,46 @@
+### nut.conf
+# Managed by Racksail. Changes made here are overwritten.
+MODE=netclient
+
+### upsmon.conf
+# Managed by Racksail. Changes made here are overwritten.
+MONITOR ups@192.168.1.10 1 monuser "secret" secondary
+MINSUPPLIES 1
+SHUTDOWNCMD "/sbin/shutdown -h +0"
+NOTIFYCMD "/usr/sbin/upssched"
+POLLFREQ 5
+POLLFREQALERT 5
+HOSTSYNC 15
+DEADTIME 15
+POWERDOWNFLAG /etc/killpower
+RBWARNTIME 43200
+NOCOMMWARNTIME 300
+FINALDELAY 5
+NOTIFYFLAG ONLINE SYSLOG+EXEC
+NOTIFYFLAG ONBATT SYSLOG+EXEC
+NOTIFYFLAG LOWBATT SYSLOG+EXEC
+NOTIFYFLAG FSD SYSLOG+EXEC
+NOTIFYFLAG COMMOK SYSLOG+EXEC
+NOTIFYFLAG COMMBAD SYSLOG+EXEC
+NOTIFYFLAG SHUTDOWN SYSLOG+EXEC
+NOTIFYFLAG REPLBATT SYSLOG+EXEC
+NOTIFYFLAG NOCOMM SYSLOG+EXEC
+
+### upssched.conf
+# Managed by Racksail. Changes made here are overwritten.
+CMDSCRIPT "/usr/local/bin/racksail ups-event"
+PIPEFN /run/nut/upssched.pipe
+LOCKFN /run/nut/upssched.lock
+
+AT ONLINE ups@192.168.1.10 EXECUTE synology.online
+AT ONBATT ups@192.168.1.10 EXECUTE synology.onbatt
+AT LOWBATT ups@192.168.1.10 EXECUTE synology.lowbatt
+AT FSD ups@192.168.1.10 EXECUTE synology.fsd
+AT COMMOK ups@192.168.1.10 EXECUTE synology.commok
+AT COMMBAD ups@192.168.1.10 EXECUTE synology.commbad
+AT SHUTDOWN ups@192.168.1.10 EXECUTE synology.shutdown
+AT REPLBATT ups@192.168.1.10 EXECUTE synology.replbatt
+AT NOCOMM ups@192.168.1.10 EXECUTE synology.nocomm
+AT ONBATT ups@192.168.1.10 START-TIMER synology.deadline 120
+AT ONLINE ups@192.168.1.10 CANCEL-TIMER synology.deadline
+

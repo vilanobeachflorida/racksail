@@ -1,0 +1,17 @@
+{
+  "ai.description": "Chat, providers, local models, model downloads, the MCP server and diagnostics.",
+  "ai.command.model": "Download a local model",
+  "ai.command.provider": "Add a model provider",
+  "ai.command.usage": "See the assistant's usage",
+  "ai.command.diagnose": "Find out why something doesn't work",
+  "ai.command.explain": "Ask the assistant about {name}",
+  "ai.command.fix": "Fix the failed deploy of {name}",
+  "ai.command.logs": "Explain the errors in the logs of {name}",
+  "ai.command.index": "Suggest indexes for {name}",
+  "ai.inbox.explain": "Explain this",
+  "ai.inbox.fix": "Fix it",
+  "ai.hint.module": "The assistant's models, providers, usage and diagnostics.",
+  "ai.hint.module.example": "Which model answers fastest on this server?",
+  "ai.hint.speed": "Measure how fast a local model answers on this server.",
+  "ai.hint.speed.example": "Test the speed of the local model."
+}

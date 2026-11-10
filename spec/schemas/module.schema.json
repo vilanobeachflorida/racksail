@@ -21,6 +21,7 @@
     "license": { "description": "SPDX license expression of the module's code.", "type": "string", "minLength": 1 },
     "category": { "enum": ["core", "hosting", "apps", "storage", "operations", "home", "assistant"] },
     "required": { "description": "Required modules are always on and can't be turned off.", "type": "boolean" },
+    "onDemand": { "description": "Whether the module turns itself on when something needs it, such as a catalog item that needs a custom build, in the same change.", "type": "boolean" },
     "dependencies": {
       "type": "object",
       "additionalProperties": false,

@@ -100,7 +100,18 @@ function DomainSettings({ domain }: { domain: MailDomain }) {
           : intl.formatMessage(t("mail.domain.webmailAt"), { host: `webmail.${s.name}` })}
       </Setting>
       <Setting term={intl.formatMessage(t("mail.domain.outbound"))}>
-        {s.outboundAddress || intl.formatMessage(t("mail.domain.outboundDefault"))}
+        {st?.outboundElsewhere ? (
+          <>
+            {st.outbound || intl.formatMessage(t("mail.domain.outboundRoute"))}
+            <span className="block text-muted-foreground text-xs">
+              {intl.formatMessage(t("mail.domain.outboundElsewhere"), {
+                named: s.outboundAddress ?? "",
+              })}
+            </span>
+          </>
+        ) : (
+          s.outboundAddress || intl.formatMessage(t("mail.domain.outboundDefault"))
+        )}
       </Setting>
       <Setting term={intl.formatMessage(t("mail.domain.relay"))}>
         {s.relay?.host

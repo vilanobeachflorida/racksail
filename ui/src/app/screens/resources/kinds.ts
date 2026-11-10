@@ -4,7 +4,7 @@ import { type ApiClient, ApiError, type Schemas, unwrap } from "@/lib/api/client
 import { useApi } from "@/lib/api/context";
 import type { FieldHint, UIHints } from "@/lib/forms/model";
 import type { JSONSchema } from "@/lib/schema";
-import type { ModuleUI } from "@/modules/types";
+import type { ShellModule } from "@/modules/types";
 
 /** A kind of resource, as the panel describes it for screens built from it. */
 export type Kind = Schemas["KindDescription"];
@@ -307,7 +307,7 @@ export function groupLabel(intl: IntlShape, kind: string, group: string): string
 /** What a module is called: its UI's name, the panel's own word for the core, or its id. */
 export function moduleName(
   intl: IntlShape,
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   id: string,
   core: MessageDescriptor,
 ): string {

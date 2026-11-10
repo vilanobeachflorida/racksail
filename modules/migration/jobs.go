@@ -1,0 +1,947 @@
+package migration
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+)
+
+// The jobs migrations run, by the work they do.
+const (
+	JobScan     = "migration.scan"
+	JobSync     = "migration.sync"
+	JobLoad     = "migration.load"
+	JobPrepare  = "migration.prepare_cutover"
+	JobCutover  = "migration.cutover"
+	JobCatchUp  = "migration.catch_up"
+	JobFinish   = "migration.finish"
+	JobRollback = "migration.rollback"
+)
+
+// jobOf is the job of each action.
+var jobOf = map[string]string{
+	ActionScan: JobScan, ActionSync: JobSync, ActionPrepareCutover: JobPrepare, ActionCutover: JobCutover,
+	ActionCatchUp: JobCatchUp, ActionFinish: JobFinish, ActionRollback: JobRollback,
+}
+
+// ErrTransferMethod is a copy by a method this server's migrations can't
+// make, which an add-on's importer may answer with.
+var ErrTransferMethod = i18n.Define("migration.transfer_method", http.StatusUnprocessableEntity,
+	"The source copies {item} by {method}, which only the sources that bring their own copies, such as cPanel's backups or Unraid's disks, use.")
+
+// jobArgs are what every migration job takes.
+type jobArgs struct {
+	Migration store.ID        `json:"migration"`
+	Input     json.RawMessage `json:"input,omitempty"`
+}
+
+// loadArgs are what a load job takes.
+type loadArgs struct {
+	Migration store.ID `json:"migration"`
+	ChangeSet store.ID `json:"changeSet"`
+	// Modules keeps the load to the steps of these modules, as a mail
+	// catch-up does; every module's when empty.
+	Modules []string `json:"modules,omitempty"`
+}
+
+// handleJobs registers the module's jobs on the panel's queue, once.
+func (m *Module) handleJobs(svc *modules.Services) error {
+	if svc == nil || svc.Jobs == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.handled[svc.Jobs] {
+		return nil
+	}
+	if m.handled == nil {
+		m.handled = map[jobs.Queue]bool{}
+	}
+	ended := func(ctx context.Context, j *jobs.Job) { m.jobEnded(ctx, j) }
+	types := []jobs.Type{
+		{Name: JobScan, Timeout: 2 * time.Hour, Run: m.runScan, Ended: ended},
+		// Copies take as long as the data is large, and copying again
+		// only brings what changed, so a restart starts over safely.
+		{Name: JobSync, Timeout: 72 * time.Hour, Resume: true, Run: m.runSync, Ended: ended},
+		{Name: JobLoad, Timeout: 72 * time.Hour, Run: m.runLoad, Ended: ended},
+		{Name: JobPrepare, Timeout: time.Hour, Run: m.runPrepare, Ended: ended},
+		{Name: JobCutover, Timeout: 72 * time.Hour, Run: m.runCutover, Ended: ended},
+		{Name: JobCatchUp, Timeout: 24 * time.Hour, Resume: true, Run: m.runCatchUp, Ended: ended},
+		{Name: JobFinish, Timeout: time.Hour, Resume: true, Run: m.runFinish, Ended: ended},
+		{Name: JobRollback, Timeout: 6 * time.Hour, Run: m.runRollback, Ended: ended},
+	}
+	for _, t := range types {
+		if err := svc.Jobs.Handle(t); err != nil {
+			return err
+		}
+	}
+	m.handled[svc.Jobs] = true
+	return nil
+}
+
+// startJob queues the job of an action and marks the migration busy with
+// it.
+func (m *Module) startJob(ctx context.Context, id store.ID, action string, input json.RawMessage, actor *auth.Actor) (store.ID, error) {
+	svc := m.services()
+	if svc == nil || svc.Jobs == nil {
+		return "", errors.New("the migration module hasn't started")
+	}
+	if err := m.handleJobs(svc); err != nil {
+		return "", err
+	}
+	typ, ok := jobOf[action]
+	if !ok {
+		return "", fmt.Errorf("a migration has no action %q", action)
+	}
+	if actor == nil {
+		actor = auth.System(ID)
+	}
+	title := map[string]string{
+		JobScan: "Scan the source", JobSync: "Copy the source's data", JobPrepare: "Lower the domains' TTLs",
+		JobCutover: "Switch to this server", JobCatchUp: "Catch up mail", JobFinish: "Finish the migration", JobRollback: "Roll the migration back",
+	}[typ]
+	j, err := svc.Jobs.Enqueue(ctx, typ, jobArgs{Migration: id, Input: input}, jobs.Options{Title: title, Actor: actor, Scope: store.ServerScope(), Resource: id})
+	if err != nil {
+		return "", err
+	}
+	return j.ID, m.setStatus(ctx, id, func(st *MigrationStatus) { st.Job, st.Work, st.Failed = j.ID, action, "" })
+}
+
+// jobEnded clears the migration's job once it ended, and records why it
+// failed.
+func (m *Module) jobEnded(ctx context.Context, j *jobs.Job) {
+	if j.Resource == "" {
+		return
+	}
+	var args struct {
+		Migration store.ID `json:"migration"`
+	}
+	_ = json.Unmarshal(j.Args, &args)
+	id := args.Migration
+	if id == "" {
+		id = j.Resource
+	}
+	failed := ""
+	if j.State == jobs.StateFailed || j.State == jobs.StateCanceled {
+		failed = "The job stopped."
+		if j.Error != nil && j.Error.Message != "" {
+			failed = j.Error.Message
+		}
+	}
+	err := m.setStatus(ctx, id, func(st *MigrationStatus) {
+		if st.Job == j.ID {
+			st.Job, st.Work = "", ""
+		}
+		if failed != "" {
+			st.Failed = failed
+		}
+	})
+	if err != nil && !store.ErrNotFound.Is(err) {
+		m.log().Warn("recording how a migration's job ended", "job", j.ID, "err", err)
+	}
+	if failed != "" {
+		m.publish(ctx, id, EventJobFailed, events.SeverityError, "A migration's job failed: "+failed, JobFailedData{Job: j.ID, Work: j.Type, Error: failed})
+	}
+	if svc := m.services(); svc != nil && svc.Modules != nil {
+		svc.Modules.Enqueue(id, "a migration job ended")
+	}
+}
+
+// migrationOf reads the migration a job works on.
+func (m *Module) migrationOf(ctx context.Context, raw json.RawMessage) (*store.Object[MigrationSpec, MigrationStatus], jobArgs, error) {
+	var args jobArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, args, err
+	}
+	mig, err := Migration.Get(ctx, m.services().Store, args.Migration)
+	return mig, args, err
+}
+
+func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	mig, _, err := m.migrationOf(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	rep.Progress(0, 3, "Connecting to the source")
+	o, err := m.open(ctx, mig)
+	if err != nil {
+		return nil, err
+	}
+	var disc *source.Discovery
+	if d, ok := o.inner.(source.Discoverer); ok {
+		rep.Progress(1, 3, "Looking for sites and databases")
+		if disc, err = d.Discover(ctx); err != nil {
+			return nil, err
+		}
+	}
+	rep.Progress(2, 3, "Reading what the source holds")
+	inv, err := o.importer.Scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var reports map[string]htaccess.Result
+	if h, ok := o.inner.(source.HtaccessReporter); ok {
+		reports = h.Htaccess()
+		addPasswordData(inv, reports)
+	}
+	now := time.Now().UTC()
+	// The plan reads the store, so it is worked out before the status is
+	// written, from the status the scan leaves.
+	cur := *mig
+	cur.Status.Inventory, cur.Status.Htaccess = inv, reports
+	plan, err := computePlan(ctx, m.services().Store, m.services().Capabilities, &cur)
+	if err != nil {
+		return nil, err
+	}
+	summary := ScanData{Accounts: len(inv.Accounts), Warnings: len(inv.Warnings)}
+	err = m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+		st.Inventory, st.Discovery, st.Htaccess, st.ScannedAt, st.Plan = inv, disc, reports, now, plan
+		if st.Stage == "" || st.Stage == StageNew || st.Stage == StageRolledBack {
+			st.Stage = StageScanned
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	rep.Progress(3, 3, "Done")
+	m.publish(ctx, mig.ID, EventScanCompleted, events.SeverityInfo,
+		fmt.Sprintf("Read %d accounts from %s.", summary.Accounts, mig.Spec.Name), summary)
+	return summary, nil
+}
+
+// withData keeps the items that have data to copy.
+func withData(items []capabilities.ArchiveItem) []capabilities.ArchiveItem {
+	var out []capabilities.ArchiveItem
+	for _, it := range items {
+		if len(it.Data) > 0 {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// copyAll copies what transfers say into the staging directory, item by
+// item, and records how each went; a copy that fails doesn't stop the
+// others.
+func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []hooks.ImportTransfer, rep jobs.Reporter) ([]TransferState, int) {
+	mig := o.mig
+	items := map[string]capabilities.ArchiveItem{}
+	for _, it := range c.allItems() {
+		items[it.Key] = it
+	}
+	var own []netip.Addr
+	var out []TransferState
+	failed := 0
+	for i, t := range transfers {
+		if err := jobs.Stopped(ctx); err != nil {
+			break
+		}
+		it := items[t.Item]
+		d, _ := it.DataNamed(t.Data)
+		acct := c.accountOf(t.Item)
+		dest, dir := dataPath(mig.ID, acct, t.Item, d)
+		rep.Progress(int64(i), int64(len(transfers)), "Copying "+it.Title)
+		st := TransferState{Item: t.Item, Data: t.Data, Method: string(t.Method), Account: acct}
+		var err error
+		switch t.Method {
+		case hooks.TransferRsync:
+			var s *remote.Session
+			if s, err = o.dial(ctx, t.SSH); err == nil {
+				var stats remote.PullStats
+				var as string
+				if isPasswordData(t.Data) {
+					stats, as, err = pullPasswordFile(ctx, s, mig, t, dest)
+				} else if as, err = readAs(s, t, it.Title); err == nil {
+					stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+				}
+				if as == "" {
+					as = t.As
+				}
+				st.SizeBytes, st.Files, st.Copied = stats.Bytes, stats.Files, stats.Transferred
+				st.ReadAs, st.Unreadable = as, stats.Unreadable
+				if stats.Unreadable > 0 {
+					rep.Log(slog.LevelWarn, "files the copy couldn't read stayed behind", "item", t.Item, "data", t.Data, "as", as,
+						"files", stats.Unreadable, "first", stats.Skipped)
+				}
+			}
+		case hooks.TransferDump:
+			var s *remote.Session
+			if s, err = o.dial(ctx, t.SSH); err == nil {
+				st.SizeBytes, err = s.Dump(ctx, t.Command, dest, mig.Spec.BandwidthKiB)
+				st.Files, st.Copied = 1, 1
+			}
+		case hooks.TransferIMAP:
+			if own == nil {
+				own, err = remote.OwnAddresses(ctx, m.services().Agent)
+			}
+			if err == nil {
+				var n int
+				n, err = m.pullMail(ctx, mig, t, dest, own)
+				st.Files, st.Copied = int64(n), int64(n)
+			}
+		default:
+			err = ErrTransferMethod.New("item", it.Title, "method", string(t.Method))
+		}
+		st.SyncedAt = time.Now().UTC()
+		if err != nil {
+			failed++
+			st.Error = err.Error()
+			rep.Log(slog.LevelWarn, "a copy failed", "item", t.Item, "data", t.Data, "err", err)
+		} else {
+			rep.Log(slog.LevelInfo, "copied", "item", t.Item, "data", t.Data, "bytes", st.SizeBytes)
+		}
+		out = append(out, st)
+	}
+	return out, failed
+}
+
+// ErrReadAs says a copy reads as a user of the source that the migration
+// doesn't sign in as, and can't read as, signing in as another than root.
+var ErrReadAs = i18n.Define("migration.read_as", http.StatusUnprocessableEntity,
+	"{item} is read as {user} on the old server, so that it brings nothing {user} couldn't read there, and the migration signs in as {login}. Sign in as root, or as {user}.")
+
+// readAs is the user a copy reads as through runuser: none when the
+// session signs in as the transfer's user already, and an error when it
+// signs in as another user than root, which can't read as anyone else.
+// Reading as the login instead could bring what the transfer's user had a
+// link lead to, of the login's.
+func readAs(s *remote.Session, t hooks.ImportTransfer, title string) (string, error) {
+	switch {
+	case t.As == "" || t.As == s.User():
+		return "", nil
+	case s.User() == "root":
+		return t.As, nil
+	}
+	return "", ErrReadAs.New("item", title, "user", t.As, "login", s.User())
+}
+
+// pullMail copies a mailbox from an IMAP server into dest.
+func (m *Module) pullMail(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], t hooks.ImportTransfer, dest string, own []netip.Addr) (int, error) {
+	password, err := m.imapPassword(ctx, mig, t.IMAP)
+	if err != nil {
+		return 0, err
+	}
+	addr, err := remote.Address(ctx, t.IMAP.Host, own, m.resolve)
+	if err != nil {
+		return 0, err
+	}
+	starttls := t.IMAP.Port == 143
+	if mail := mig.Spec.Settings.Mail; mail != nil && strings.EqualFold(mail.Host, t.IMAP.Host) {
+		starttls = mail.STARTTLS
+	}
+	name := ""
+	if _, err := netip.ParseAddr(t.IMAP.Host); err != nil {
+		name = t.IMAP.Host
+	}
+	out, err := remote.PullMail.Call(ctx, m.services().Agent, remote.PullMailInput{
+		Addr: addr, Name: name, Port: t.IMAP.Port, STARTTLS: starttls, Username: t.IMAP.Username, Password: password, Dest: dest,
+	}, agent.CallOptions{Owner: mig.ID})
+	return out.Messages, err
+}
+
+// ErrCopiesFailed says some of a migration's copies failed.
+var ErrCopiesFailed = i18n.Define("migration.copies_failed", http.StatusBadGateway,
+	"{failed} of {total} copies failed. Each one's error is on the migration's Copies tab; copy again once it's fixed.")
+
+// ErrNoMailPassword says a mailbox copied over IMAP has no password.
+var ErrNoMailPassword = i18n.Define("migration.no_mail_password", http.StatusUnprocessableEntity,
+	"{user}'s mail can't be copied without its password: type it on the mapping screen.")
+
+// imapPassword is the password a mailbox is copied with: the secret
+// setting's value, or, when that is a JSON object, its entry for the
+// mailbox's user, as the mapping screen keeps the passwords people type;
+// for the mapping screen's setting, the passwords the migration kept from
+// what people typed before too.
+func (m *Module) imapPassword(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], ep *hooks.IMAPEndpoint) (string, error) {
+	if ep.Password == "" {
+		return "", ErrNoMailPassword.New("user", ep.Username)
+	}
+	typed := ep.Password == source.SettingMailPasswords
+	v, err := m.secret(ctx, mig, ep.Password)
+	switch {
+	case err != nil && !typed:
+		return "", err
+	case err == nil:
+		var byUser map[string]string
+		if json.Unmarshal([]byte(v), &byUser) != nil {
+			return v, nil
+		}
+		if pw, ok := byUser[ep.Username]; ok {
+			if pw == "" {
+				return "", ErrNoMailPassword.New("user", ep.Username)
+			}
+			return pw, nil
+		}
+	}
+	if typed {
+		if pw := m.keptMailPasswords(ctx, mig.ID)[ep.Username]; pw != "" {
+			return pw, nil
+		}
+	}
+	return "", ErrNoMailPassword.New("user", ep.Username)
+}
+
+// mailPasswordsRef keeps the passwords people typed for mailboxes, from
+// every value of the mapping screen's setting they gave.
+func mailPasswordsRef(id store.ID) secrets.Ref { return secrets.NewRef(id, "mail-passwords") }
+
+func (m *Module) keptMailPasswords(ctx context.Context, id store.ID) map[string]string {
+	out := map[string]string{}
+	if raw, err := m.services().Secrets.Get(ctx, mailPasswordsRef(id)); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// mergeMailPasswords merges what the mapping screen's setting holds now
+// into the passwords the migration keeps: a mailbox's password replaces
+// the one kept and an empty one forgets it, while the others stay, so
+// typing one password never drops the rest. Merging the same value again
+// changes nothing.
+func (m *Module) mergeMailPasswords(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) error {
+	svc := m.services()
+	kept := m.keptMailPasswords(ctx, mig.ID)
+	if mail := mig.Spec.Settings.Mail; mail != nil && mail.Passwords != "" {
+		v, err := m.secret(ctx, mig, source.SettingMailPasswords)
+		if err != nil {
+			return err
+		}
+		var typed map[string]string
+		if err := json.Unmarshal([]byte(v), &typed); err == nil {
+			changed := false
+			for user, pw := range typed {
+				if pw == "" {
+					if _, ok := kept[user]; ok {
+						delete(kept, user)
+						changed = true
+					}
+				} else if kept[user] != pw {
+					kept[user], changed = pw, true
+				}
+			}
+			if changed {
+				raw, err := json.Marshal(kept)
+				if err != nil {
+					return err
+				}
+				if err := svc.Secrets.Put(ctx, mailPasswordsRef(mig.ID), raw); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	users := slices.Sorted(maps.Keys(kept))
+	if slices.Equal(users, mig.Status.MailPasswords) {
+		return nil
+	}
+	return m.setStatus(ctx, mig.ID, func(st *MigrationStatus) { st.MailPasswords = users })
+}
+
+func secretsRef(id store.ID) secrets.Ref { return secrets.NewRef(id, "source-secrets") }
+
+// keepSecrets keeps the secrets items need, those the importer read and
+// hashes of the passwords people typed for mailboxes copied over IMAP.
+func (m *Module) keepSecrets(ctx context.Context, o *opened, items []capabilities.ArchiveItem, transfers []hooks.ImportTransfer) error {
+	svc := m.services()
+	keys := map[string]bool{}
+	for _, it := range items {
+		keys[it.Key] = true
+	}
+	var found []capabilities.ArchiveSecret
+	if r, ok := o.inner.(source.SecretReader); ok {
+		list, err := r.Secrets(ctx, items)
+		if err != nil {
+			return err
+		}
+		f := capabilities.ArchiveSecretsFile{Format: capabilities.ArchiveFormat, Secrets: list}
+		man := capabilities.ArchiveManifest{Format: capabilities.ArchiveFormat, Items: items, Secrets: &capabilities.ArchiveSecrets{Encryption: capabilities.SecretsNone}}
+		if err := man.ValidateSecrets(f); err != nil {
+			return fmt.Errorf("the source's secrets aren't valid: %w", err)
+		}
+		found = append(found, list...)
+	}
+	for _, t := range transfers {
+		if t.Method != hooks.TransferIMAP || !keys[t.Item] {
+			continue
+		}
+		if slices.ContainsFunc(found, func(s capabilities.ArchiveSecret) bool { return s.Item == t.Item && s.Name == "passwordHash" }) {
+			continue
+		}
+		pw, err := m.imapPassword(ctx, o.mig, t.IMAP)
+		if err != nil {
+			continue
+		}
+		h, err := source.MailHash(ctx, pw)
+		if err != nil {
+			return err
+		}
+		found = append(found, capabilities.ArchiveSecret{Item: t.Item, Name: "passwordHash", Value: h})
+	}
+	// The secrets of items no module here imports, such as certificates'
+	// keys, aren't kept.
+	provs := archiveProviders(svc.Capabilities)
+	types := map[string]capabilities.ItemType{}
+	for _, it := range items {
+		types[it.Key] = it.Type
+	}
+	found = slices.DeleteFunc(found, func(s capabilities.ArchiveSecret) bool {
+		id, _ := provs.moduleFor(types[s.Item])
+		return id == ""
+	})
+	raw, err := json.Marshal(found)
+	if err != nil {
+		return err
+	}
+	return svc.Secrets.Put(ctx, secretsRef(o.mig.ID), raw)
+}
+
+// sourceSecrets reads the secrets a sync kept.
+func (m *Module) sourceSecrets(ctx context.Context, id store.ID) []capabilities.ArchiveSecret {
+	raw, err := m.services().Secrets.Get(ctx, secretsRef(id))
+	if err != nil {
+		return nil
+	}
+	var out []capabilities.ArchiveSecret
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+// forgetSecrets deletes the secrets a migration kept of its source.
+func (m *Module) forgetSecrets(ctx context.Context, id store.ID) {
+	if svc := m.services(); svc != nil && svc.Secrets != nil {
+		_ = svc.Secrets.Delete(context.WithoutCancel(ctx), secretsRef(id))
+		_ = svc.Secrets.Delete(context.WithoutCancel(ctx), mailPasswordsRef(id))
+	}
+}
+
+// mergeTransfers puts what the latest copies did over what earlier ones
+// did, keeping the copies of items the latest didn't copy.
+func mergeTransfers(old, latest []TransferState) []TransferState {
+	out := slices.Clone(latest)
+	for _, o := range old {
+		if !slices.ContainsFunc(latest, func(l TransferState) bool { return l.Item == o.Item && l.Data == o.Data }) {
+			out = append(out, o)
+		}
+	}
+	slices.SortFunc(out, func(a, b TransferState) int { return strings.Compare(a.Item+" "+a.Data, b.Item+" "+b.Data) })
+	return out
+}
+
+// sync copies the data of the chosen items, or of those keep keeps, and
+// keeps the secrets they need.
+func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], keep func(capabilities.ArchiveItem) bool, rep jobs.Reporter) ([]TransferState, int, error) {
+	c := choose(mig.Spec, mig.Status.Inventory)
+	var items []capabilities.ArchiveItem
+	for _, it := range c.allItems() {
+		if keep == nil || keep(it) {
+			items = append(items, it)
+		}
+	}
+	if len(items) == 0 {
+		return nil, 0, ErrNothingToCopy.New()
+	}
+	o, err := m.open(ctx, mig)
+	if err != nil {
+		return nil, 0, err
+	}
+	data := withData(items)
+	var transfers []hooks.ImportTransfer
+	if len(data) > 0 {
+		if transfers, err = o.importer.Transfers(ctx, data); err != nil {
+			return nil, 0, err
+		}
+		transfers = append(transfers, passwordTransfers(mig, data, transfers)...)
+	}
+	sizes := map[string]int64{}
+	for _, it := range data {
+		for _, d := range it.Data {
+			sizes[it.Key+" "+d.Name] = d.SizeBytes
+		}
+	}
+	if err := m.stagingRoom(ctx).fits(toCopy(sizes, transfers, mig.Status.Transfers), ErrNoRoomToCopy); err != nil {
+		return nil, 0, err
+	}
+	states, failed := m.copyAll(ctx, o, c, transfers, rep)
+	if err := jobs.Stopped(ctx); err != nil {
+		return states, failed, err
+	}
+	if keep == nil {
+		if err := m.keepSecrets(ctx, o, items, transfers); err != nil {
+			return states, failed, err
+		}
+	}
+	return states, failed, nil
+}
+
+func (m *Module) runSync(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	mig, _, err := m.migrationOf(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	states, failed, err := m.sync(ctx, mig, nil, rep)
+	if len(states) > 0 {
+		now := time.Now().UTC()
+		if serr := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+			st.Transfers = mergeTransfers(st.Transfers, states)
+			st.SyncedAt = now
+			if failed == 0 && err == nil && (st.Stage == StageScanned || st.Stage == StageRolledBack) {
+				st.Stage = StageSynced
+			}
+		}); serr != nil {
+			return nil, serr
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	data := SyncData{Copies: len(states), Failed: failed}
+	for _, s := range states {
+		data.Bytes += s.SizeBytes
+	}
+	if failed > 0 {
+		return data, ErrCopiesFailed.New("failed", strconv.Itoa(failed), "total", strconv.Itoa(len(states)))
+	}
+	m.publish(ctx, mig.ID, EventCopyCompleted, events.SeverityInfo, fmt.Sprintf("Copied %d items' data from %s.", len(states), mig.Spec.Name), data)
+	return data, nil
+}
+
+// runSteps runs steps through the agent, one after another.
+func (m *Module) runSteps(ctx context.Context, owner store.ID, steps []agent.Step, rep jobs.Reporter, done, total *int64) ([]json.RawMessage, error) {
+	svc := m.services()
+	var outs []json.RawMessage
+	for _, s := range steps {
+		if err := jobs.Stopped(ctx); err != nil {
+			return outs, err
+		}
+		in, err := json.Marshal(s.Input)
+		if err != nil {
+			return outs, err
+		}
+		rep.Progress(*done, *total, s.Title)
+		out, err := svc.Agent.Call(ctx, s.Op, in, agent.CallOptions{Owner: owner})
+		if err != nil {
+			return outs, fmt.Errorf("%s: %w", s.Title, err)
+		}
+		*done++
+		outs = append(outs, out)
+	}
+	return outs, nil
+}
+
+func (m *Module) runLoad(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	var args loadArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	svc := m.services()
+	cs, err := svc.Pipeline.Get(ctx, args.ChangeSet)
+	if err != nil {
+		return nil, err
+	}
+	if cs.Job != "" {
+		rep.Progress(0, 1, "Waiting for the accounts to be made")
+		if _, err := svc.Jobs.Wait(ctx, cs.Job); err != nil {
+			return nil, err
+		}
+		if cs, err = svc.Pipeline.Get(ctx, args.ChangeSet); err != nil {
+			return nil, err
+		}
+	}
+	if cs.State != changeset.StateApplied {
+		err := fmt.Errorf("the import's changes didn't apply (%s), so its data wasn't put in place", cs.State)
+		_ = m.setStatus(ctx, args.Migration, func(st *MigrationStatus) { setImport(st, args.ChangeSet, "failed", err.Error()) })
+		return nil, err
+	}
+	mig, err := Migration.Get(ctx, svc.Store, args.Migration)
+	if err != nil {
+		return nil, err
+	}
+	// An import applied later, from its preview, may find another job at
+	// work on the migration's copies; the data goes in place after it.
+	if other := mig.Status.Job; other != "" && other != job.ID {
+		if j, err := svc.Jobs.Get(ctx, other); err == nil && (j.State == jobs.StateQueued || j.State == jobs.StateRunning) {
+			rep.Progress(0, 1, "Waiting for the migration's other job to finish")
+			if _, err := svc.Jobs.Wait(ctx, other); err != nil {
+				return nil, err
+			}
+			if mig, err = Migration.Get(ctx, svc.Store, args.Migration); err != nil {
+				return nil, err
+			}
+		}
+	}
+	rec := importRecord(&mig.Status, args.ChangeSet)
+	if rec == nil {
+		return nil, fmt.Errorf("the migration has no import %s", args.ChangeSet)
+	}
+	var steps []agent.Step
+	for _, l := range rec.Loads {
+		if len(args.Modules) == 0 || slices.Contains(args.Modules, l.Module) {
+			steps = append(steps, l.Steps...)
+		}
+	}
+	if len(args.Modules) == 0 {
+		m.placePasswordFiles(ctx, mig, *rec, rep)
+	}
+	var done, total int64 = 0, int64(len(steps))
+	if _, err := m.runSteps(ctx, mig.ID, steps, rep, &done, &total); err != nil {
+		_ = m.setStatus(ctx, mig.ID, func(st *MigrationStatus) { setImport(st, args.ChangeSet, "failed", err.Error()) })
+		return nil, err
+	}
+	if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+		setImport(st, args.ChangeSet, "loaded", "")
+		if !st.Stage.atLeast(StageImported) {
+			st.Stage = StageImported
+		}
+	}); err != nil {
+		return nil, err
+	}
+	// The imported sites get their previews now, rather than at the next
+	// reconcile.
+	if fresh, err := Migration.Get(ctx, svc.Store, mig.ID); err == nil {
+		links, perr := m.publishPreviews(ctx, fresh)
+		if perr != nil {
+			rep.Log(slog.LevelWarn, "the previews couldn't be published", "err", perr)
+		}
+		if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) { st.Previews = links }); err != nil {
+			return nil, err
+		}
+	}
+	data := ImportData{ChangeSet: args.ChangeSet, Accounts: len(rec.Accounts), Steps: len(steps)}
+	m.publish(ctx, mig.ID, EventImportCompleted, events.SeverityInfo, fmt.Sprintf("Imported %d accounts from %s and put their data in place.", len(rec.Accounts), mig.Spec.Name), data)
+	return data, nil
+}
+
+// importRecord finds the record of an import.
+func importRecord(st *MigrationStatus, cs store.ID) *ImportRecord {
+	for i := range st.Imports {
+		if st.Imports[i].ChangeSet == cs {
+			return &st.Imports[i]
+		}
+	}
+	return nil
+}
+
+func setImport(st *MigrationStatus, cs store.ID, state, msg string) {
+	if rec := importRecord(st, cs); rec != nil {
+		rec.State, rec.Error = state, msg
+	}
+}
+
+// reload runs again the steps of the migration's imports, those of the
+// modules given or all of them, as a final copy and a mail catch-up do.
+func (m *Module) reload(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], onlyModules []string, rep jobs.Reporter) ([]json.RawMessage, error) {
+	var steps []agent.Step
+	for _, rec := range mig.Status.Imports {
+		if rec.State == "rolled_back" || rec.State == "failed" {
+			continue
+		}
+		// The copies were made again, so the sites' .htaccess files name
+		// the old server's password files again.
+		if len(onlyModules) == 0 {
+			m.placePasswordFiles(ctx, mig, rec, rep)
+		}
+		for _, l := range rec.Loads {
+			if len(onlyModules) == 0 || slices.Contains(onlyModules, l.Module) {
+				steps = append(steps, l.Steps...)
+			}
+		}
+	}
+	var done, total int64 = 0, int64(len(steps))
+	return m.runSteps(ctx, mig.ID, steps, rep, &done, &total)
+}
+
+func (m *Module) runCatchUp(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	mig, _, err := m.migrationOf(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	mailModules := mailImporters(m.services().Capabilities)
+	if len(mailModules) == 0 {
+		return nil, ErrNothingToCatch.New()
+	}
+	states, failed, err := m.sync(ctx, mig, func(it capabilities.ArchiveItem) bool { return it.Type == capabilities.ItemMailbox }, rep)
+	if err != nil {
+		return nil, err
+	}
+	if failed > 0 {
+		return nil, fmt.Errorf("%d mailboxes couldn't be copied again", failed)
+	}
+	outs, err := m.reload(ctx, mig, mailModules, rep)
+	if err != nil {
+		return nil, err
+	}
+	var copied int64
+	for _, o := range outs {
+		var c struct {
+			Copied int64 `json:"copied"`
+		}
+		if json.Unmarshal(o, &c) == nil {
+			copied += c.Copied
+		}
+	}
+	now := time.Now().UTC()
+	if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+		st.Transfers = mergeTransfers(st.Transfers, states)
+		if st.Cutover == nil {
+			st.Cutover = &CutoverState{}
+		}
+		st.Cutover.CatchUps++
+		st.Cutover.LastCatchUp, st.Cutover.MailCopied = now, copied
+	}); err != nil {
+		return nil, err
+	}
+	data := CatchUpData{Mailboxes: len(states), Messages: copied}
+	m.publish(ctx, mig.ID, EventCatchUpCompleted, events.SeverityInfo, fmt.Sprintf("Brought %d new messages from %s.", copied, mig.Spec.Name), data)
+	return data, nil
+}
+
+// mailImporters are the modules that import mailboxes, which a catch-up
+// has put the new mail in place.
+func mailImporters(caps *capabilities.Registry) []string {
+	var out []string
+	if caps == nil {
+		return nil
+	}
+	for _, a := range capabilities.Archive.All(caps) {
+		if slices.Contains(a.Impl.Types(), capabilities.ItemMailbox) {
+			out = append(out, a.Module)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (m *Module) runFinish(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	mig, _, err := m.migrationOf(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	svc := m.services()
+	rep.Progress(0, 2, "Taking the previews down")
+	if svc.Edge != nil {
+		if err := svc.Edge.DeleteRoutes(ctx, mig.ID); err != nil {
+			return nil, err
+		}
+	}
+	rep.Progress(1, 2, "Deleting the copies")
+	if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: remote.StagingDir(mig.ID), Recursive: true}, agent.CallOptions{Owner: mig.ID}); err != nil {
+		return nil, err
+	}
+	m.forgetSecrets(ctx, mig.ID)
+	now := time.Now().UTC()
+	if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+		st.Stage, st.FinishedAt, st.Previews = StageFinished, now, nil
+		st.Transfers = nil
+	}); err != nil {
+		return nil, err
+	}
+	rep.Progress(2, 2, "Done")
+	m.publish(ctx, mig.ID, EventFinishCompleted, events.SeverityInfo, mig.Spec.Name+" finished.", nil)
+	return nil, nil
+}
+
+func (m *Module) runRollback(ctx context.Context, job *jobs.Job, raw json.RawMessage, rep jobs.Reporter) (any, error) {
+	mig, _, err := m.migrationOf(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	svc := m.services()
+	actor := job.Actor
+	if actor == nil {
+		actor = auth.System(ID)
+	}
+	recs := slices.Clone(mig.Status.Imports)
+	slices.Reverse(recs)
+	total := int64(len(recs) + 1)
+	var undone int
+	for i, rec := range recs {
+		if rec.State == "rolled_back" {
+			continue
+		}
+		rep.Progress(int64(i), total, "Undoing the import of "+fmt.Sprint(len(rec.Accounts))+" accounts")
+		cs, err := svc.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: actor, ChangeSet: rec.ChangeSet})
+		if changeset.ErrNotApplied.Is(err) {
+			// Undone already, from the changes screen.
+			if orig, gerr := svc.Pipeline.Get(ctx, rec.ChangeSet); gerr == nil && orig.State == changeset.StateUndone {
+				err, cs = nil, nil
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("undoing %s: %w", rec.ChangeSet, err)
+		}
+		if cs != nil && cs.Job != "" {
+			j, err := svc.Jobs.Wait(ctx, cs.Job)
+			if err != nil {
+				return nil, err
+			}
+			if j.State != jobs.StateSucceeded {
+				return nil, fmt.Errorf("undoing %s didn't finish: %s", rec.ChangeSet, j.State)
+			}
+		}
+		undone++
+		if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) { setImport(st, rec.ChangeSet, "rolled_back", "") }); err != nil {
+			return nil, err
+		}
+	}
+	rep.Progress(total-1, total, "Putting the old server's zones back")
+	if err := m.restoreSourceZones(ctx, mig); err != nil {
+		return nil, err
+	}
+	if svc.Edge != nil {
+		if err := svc.Edge.DeleteRoutes(ctx, mig.ID); err != nil {
+			return nil, err
+		}
+	}
+	now := time.Now().UTC()
+	if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
+		st.Stage, st.FinishedAt, st.Previews = StageRolledBack, now, nil
+		if st.Cutover != nil {
+			st.Cutover.SourceZones = nil
+		}
+	}); err != nil {
+		return nil, err
+	}
+	m.publish(ctx, mig.ID, EventRollbackCompleted, events.SeverityNotice, fmt.Sprintf("%s was rolled back: %d imports undone.", mig.Spec.Name, undone), nil)
+	return nil, nil
+}
+
+// publish publishes one of the module's events about a migration.
+func (m *Module) publish(ctx context.Context, id store.ID, typ string, sev events.Severity, msg string, data any) {
+	svc := m.services()
+	if svc == nil || svc.Events == nil {
+		return
+	}
+	var raw json.RawMessage
+	if data != nil {
+		raw, _ = json.Marshal(data)
+	}
+	if err := svc.Events.Publish(context.WithoutCancel(ctx), events.Event{
+		Type: typ, Severity: sev, Subject: id, Kind: KindMigration, Scope: store.ServerScope(), Message: msg, Data: raw,
+	}); err != nil {
+		m.log().Warn("publishing a migration's event", "type", typ, "err", err)
+	}
+}

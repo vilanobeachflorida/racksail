@@ -11,6 +11,7 @@ import {
   useActiveModules,
   useModules,
   usePermission,
+  useRestsReady,
 } from "@/app/modules";
 import { useShell } from "@/app/shell-state";
 import { docsURL } from "@/app/topbar";
@@ -391,6 +392,9 @@ function Inbox() {
   };
   const data = inbox.data;
   const items = data?.items ?? [];
+  // Items show with what every module adds to them: their words and actions.
+  const ready = useRestsReady(active);
+  const pending = inbox.isPending || (items.length > 0 && !ready);
   const visible = all ? items : items.slice(0, shown);
   const waiting = items.filter((i) => !i.dismissal).length;
   const source = (name: string) => intl.formatMessage(m.source, { source: name });
@@ -410,7 +414,7 @@ function Inbox() {
     </ul>
   );
   return (
-    <Card aria-labelledby="inbox-title" aria-busy={inbox.isPending}>
+    <Card aria-labelledby="inbox-title" aria-busy={pending}>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle id="inbox-title" className="flex items-center gap-2">
           {intl.formatMessage(m.title)}{" "}
@@ -433,7 +437,7 @@ function Inbox() {
         ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {inbox.isPending ? (
+        {pending ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-4 w-3/4" />
             <Skeleton className="h-4 w-1/2" />

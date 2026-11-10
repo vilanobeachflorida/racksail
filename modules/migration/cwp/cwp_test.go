@@ -1,0 +1,302 @@
+package cwp
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote/remotetest"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
+)
+
+const addr = "192.0.2.10"
+
+func open(t *testing.T) (*Importer, *remotetest.Source) {
+	t.Helper()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, addr, fixtures.CWP(), Queries)
+	id := store.NewID("mig")
+	s := env.Dial(t, src, id)
+	settings := source.Settings{SSH: &source.SSHSettings{Host: addr, User: "root", HostKey: src.Fingerprint, Password: string(id) + "/ssh.password"}}
+	imp, err := (func() (hooks.Importer, error) {
+		s, _ := source.Lookup(Name)
+		return s.Open(context.Background(), source.Env{Migration: id, Settings: settings, Session: env.Dial(t, src, id)})
+	})()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s
+	return imp.(*Importer), src
+}
+
+func find(items []capabilities.ArchiveItem, key string) *capabilities.ArchiveItem {
+	for i := range items {
+		if items[i].Key == key {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+func TestScan(t *testing.T) {
+	imp, src := open(t)
+	inv, err := imp.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Validate(); err != nil {
+		t.Fatalf("the inventory isn't valid: %v", err)
+	}
+	if inv.Source.Product != "cwp" || inv.Source.Version != "0.9.8.1184" || inv.Source.Hostname != "cwp.example.net" {
+		t.Errorf("source = %+v", inv.Source)
+	}
+	var names []string
+	for _, a := range inv.Accounts {
+		names = append(names, a.Account.Slug)
+	}
+	if want := []string{"acme", "bluebird", "Old_User"}; !slices.Equal(names, want) {
+		t.Fatalf("accounts = %v", names)
+	}
+	acme := inv.Accounts[0]
+	if acme.Account.Plan != "plan:business" || acme.Account.Email != "jo@example.com" {
+		t.Errorf("acme = %+v", acme.Account)
+	}
+	plan := find(inv.Items, "plan:business")
+	if plan == nil || plan.Plan.Limits["mail.mailboxes"] != 50 || plan.Plan.Limits["web.sites"] != 16 || plan.Plan.Limits["web.disk"] != 10240<<20 {
+		t.Errorf("plan = %+v", plan)
+	}
+	wp := find(acme.Items, "site:example.com")
+	if wp == nil {
+		t.Fatalf("no example.com site in %v", acme.Items)
+	}
+	if s := wp.Site; s.Runtime != "php" || s.RuntimeVersion != "8.1" || s.Htaccess || !slices.Equal(s.Aliases, []string{"www.example.com"}) ||
+		!slices.Equal(s.Databases, []string{"database:acme_wp"}) || s.Certificate != "certificate:example.com" {
+		t.Errorf("example.com = %+v", s)
+	}
+	shop := find(acme.Items, "site:shop.example.com")
+	if shop == nil || !shop.Site.Htaccess || shop.Site.RuntimeVersion != "7.4" {
+		t.Errorf("shop.example.com = %+v", shop)
+	}
+	if net := find(acme.Items, "site:example.net"); net == nil || net.Site.Runtime != "static" {
+		t.Errorf("example.net = %+v", net)
+	}
+	if u := find(acme.Items, "database_user:acme_shop"); u == nil || len(u.DatabaseUser.Grants) != 1 ||
+		!slices.Equal(u.DatabaseUser.Grants[0].Privileges, []string{"SELECT", "INSERT", "UPDATE", "DELETE"}) {
+		t.Errorf("acme_shop's user = %+v", u)
+	}
+	if u := find(acme.Items, "database_user:acme_wp"); u == nil || !slices.Equal(u.DatabaseUser.Hosts, []string{"localhost", "%"}) ||
+		u.DatabaseUser.Grants[0].Privileges[0] != "ALL" {
+		t.Errorf("acme_wp's user = %+v", u)
+	}
+	if d := find(acme.Items, "mail_domain:example.com"); d == nil || d.MailDomain.CatchAll != "jo@example.com" {
+		t.Errorf("mail domain = %+v", d)
+	}
+	if a := find(acme.Items, "mail_alias:billing@example.com"); a == nil || !slices.Equal(a.MailAlias.Destinations, []string{"accounts@outside.example", "jo@example.com"}) {
+		t.Errorf("forwarder = %+v", a)
+	}
+	if find(acme.Items, "mail_alias:jo@example.com") != nil {
+		t.Error("a mailbox's alias to itself came over as an alias")
+	}
+	if r := find(acme.Items, "autoresponder:sales@example.com"); r == nil || !strings.Contains(r.Autoresponder.Body, "\n") || r.Autoresponder.End.Year() != 2030 {
+		t.Errorf("automatic reply = %+v", r)
+	}
+	z := find(acme.Items, "dns_zone:example.com")
+	if z == nil || z.DNSZone.TTL == 0 {
+		t.Fatalf("zone = %+v", z)
+	}
+	types := map[string]bool{}
+	for _, r := range z.DNSZone.Records {
+		types[string(r.Type)] = true
+	}
+	for _, want := range []string{"A", "CNAME", "MX", "TXT", "SRV", "CAA"} {
+		if !types[want] {
+			t.Errorf("the zone has no %s record: %+v", want, z.DNSZone.Records)
+		}
+	}
+	if types["NS"] || types["SOA"] {
+		t.Errorf("the zone kept the apex's NS or SOA: %+v", z.DNSZone.Records)
+	}
+	var crons []string
+	for _, it := range acme.Items {
+		if it.Type == capabilities.ItemCronJob {
+			crons = append(crons, it.CronJob.Schedule+"|"+it.CronJob.Site)
+		}
+	}
+	if !slices.Equal(crons, []string{"*/15 * * * *|site:example.com", "0 0 * * *|"}) {
+		t.Errorf("cron jobs = %v", crons)
+	}
+	if u := find(acme.Items, "sftp_user:designer@example.com"); u == nil || u.SFTPUser.Home != "public_html" {
+		t.Errorf("FTP user = %+v", u)
+	}
+	warned := func(part string) bool {
+		return slices.ContainsFunc(inv.Warnings, func(w hooks.ImportWarning) bool { return strings.Contains(w.Message, part) })
+	}
+	for _, part := range []string{"hello@bluebird.example.org's password hash", "Apache-compatible stack", "upload_max_filesize 64M", "@reboot", "MAILTO", "HINFO", "SFTP"} {
+		if !warned(part) {
+			t.Errorf("no warning mentions %q: %+v", part, inv.Warnings)
+		}
+	}
+	if rep := imp.Htaccess()["site:shop.example.com"]; !rep.Apache || len(rep.Lines) == 0 {
+		t.Errorf("shop's .htaccess = %+v", rep)
+	}
+	// Reading changed nothing: every command was one that only reads.
+	for _, argv := range src.Sim.Ran() {
+		if err := checkReadOnly(argv); err != nil {
+			t.Errorf("%v: %v", argv, err)
+		}
+	}
+}
+
+func checkReadOnly(argv []string) error {
+	_, err := json.Marshal(argv)
+	if err != nil {
+		return err
+	}
+	switch argv[0] {
+	case "/usr/bin/tee", "/usr/sbin/rndc":
+		return errAgainst(argv)
+	}
+	return nil
+}
+
+type writeErr struct{ argv []string }
+
+func (e writeErr) Error() string { return "writes on the source: " + strings.Join(e.argv, " ") }
+
+func errAgainst(argv []string) error { return writeErr{argv} }
+
+func TestTransfersAndSecrets(t *testing.T) {
+	imp, _ := open(t)
+	ctx := context.Background()
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := inv.Accounts[0].Items
+	ts, err := imp.Transfers(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hooks.ValidateTransfers(ts); err != nil {
+		t.Fatal(err)
+	}
+	byItem := map[string]hooks.ImportTransfer{}
+	for _, tr := range ts {
+		byItem[tr.Item] = tr
+	}
+	if tr := byItem["site:example.com"]; tr.Path != "/home/acme/public_html" || !slices.Equal(tr.Exclude, []string{"/shop/"}) || tr.As != "acme" {
+		t.Errorf("example.com's transfer = %+v", tr)
+	}
+	if tr := byItem["mailbox:jo@example.com"]; tr.As != "" {
+		t.Errorf("jo's mail is read as %q rather than as root, as the mail server keeps it", tr.As)
+	}
+	if tr := byItem["database:acme_wp"]; tr.Method != hooks.TransferDump || tr.Command[len(tr.Command)-1] != "acme_wp" {
+		t.Errorf("acme_wp's transfer = %+v", tr)
+	}
+	if tr := byItem["mailbox:jo@example.com"]; tr.Path != "/var/vmail/example.com/jo" {
+		t.Errorf("jo's transfer = %+v", tr)
+	}
+	secrets, err := imp.Secrets(ctx, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range secrets {
+		got[s.Item+" "+s.Name] = s.Value
+	}
+	if h := got["mailbox:jo@example.com passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}$6$") {
+		t.Errorf("jo's hash = %q", h)
+	}
+	if h := got["mailbox:sales@example.com passwordHash"]; !strings.HasPrefix(h, "{MD5-CRYPT}$1$") {
+		t.Errorf("sales's hash = %q", h)
+	}
+	if h := got["database_user:acme_wp passwordHash"]; h != "*6C8989366EAF75BB670AD8EA7A7FC1176A95CEF4" {
+		t.Errorf("acme_wp's hash = %q", h)
+	}
+	if h := got["sftp_user:designer@example.com passwordHash"]; !strings.HasPrefix(h, "{SHA512-CRYPT}") {
+		t.Errorf("the FTP user's hash = %q", h)
+	}
+	if k := got["certificate:example.com key"]; !strings.Contains(k, "PRIVATE KEY") {
+		t.Errorf("the certificate's key = %q", k)
+	}
+}
+
+// An account that has its site's directory lead to root's files after the
+// source was read, between the transfers and the copy, finds nothing of
+// them among its files: the copy reads as the account's own user.
+func TestLinkMadeAfterTransfers(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.12", fixtures.CWP(), Queries)
+	id := store.ID("mig_01h455vb4pex5vsknk084sn03a")
+	settings := source.Settings{SSH: &source.SSHSettings{Host: "192.0.2.12", User: "root", HostKey: src.Fingerprint, Password: string(id) + "/ssh.password"}}
+	s := env.Dial(t, src, id)
+	imp := &Importer{env: source.Env{Migration: id, Settings: settings, Session: s}, s: s}
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, err := imp.Transfers(ctx, inv.Accounts[0].Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var site hooks.ImportTransfer
+	for _, tr := range ts {
+		if tr.Item == "site:example.com" {
+			site = tr
+		}
+	}
+	if site.Path != "/home/acme/public_html" || site.As != "acme" {
+		t.Fatalf("the site's transfer = %+v", site)
+	}
+	// acme replaces public_html with a link to root's home, which a copy
+	// read as root would follow.
+	src.Sim.Links = map[string]string{"/home/acme/public_html": "/root"}
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dest := remote.StagingDir(id) + "/acme/site/files"
+	if _, err := s.Pull(ctx, site.As, site.Path, dest, true, site.Exclude, 0); err == nil {
+		t.Error("the copy of a site leading to root's home worked")
+	}
+	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
+		t.Fatal("root's MySQL password came over among acme's files")
+	}
+	// So does a subdomain's directory acme replaces on the way.
+	src.Sim.Links = map[string]string{"/home/acme/public_html/shop": "/root"}
+	if _, err := s.Pull(ctx, site.As, "/home/acme/public_html/shop", dest, true, nil, 0); err == nil {
+		t.Error("the copy of a subdomain leading to root's home worked")
+	}
+	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
+		t.Fatal("root's MySQL password came over among acme's files")
+	}
+}
+
+// A server without CWP is told apart before anything else is read.
+func TestNotCWP(t *testing.T) {
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.11", fixtures.Generic(), nil)
+	id := store.NewID("mig")
+	s, _ := source.Lookup(Name)
+	imp, err := s.Open(context.Background(), source.Env{Migration: id, Settings: source.Settings{SSH: &source.SSHSettings{Host: "192.0.2.11", User: "root"}}, Session: env.Dial(t, src, id)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := imp.Scan(context.Background()); !ErrNotCWP.Is(err) {
+		t.Fatalf("scan = %v", err)
+	}
+	_ = remote.User
+}

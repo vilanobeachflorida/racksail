@@ -1,4 +1,4 @@
-import type { ModuleUI } from "./types";
+import type { ModuleEntry } from "./types";
 
 /**
  * Every bundled module, in the order of modules/all in Go, which is the order
@@ -32,7 +32,7 @@ export const moduleIds = [
 
 export type ModuleId = (typeof moduleIds)[number];
 
-export type ModuleLoader = () => Promise<{ default: ModuleUI }>;
+export type ModuleLoader = () => Promise<{ default: ModuleEntry }>;
 
 /** Lazy imports of each module's entry file. */
 export const moduleRegistry: Readonly<Record<ModuleId, ModuleLoader>> = {
@@ -66,7 +66,7 @@ export function isModuleId(id: string): id is ModuleId {
 }
 
 /** Loads the entry files of the given modules, in the given order. */
-export async function loadModules(ids: readonly ModuleId[] = moduleIds): Promise<ModuleUI[]> {
+export async function loadModules(ids: readonly ModuleId[] = moduleIds): Promise<ModuleEntry[]> {
   return Promise.all(
     ids.map(async (id) => {
       const { default: module } = await moduleRegistry[id]();
