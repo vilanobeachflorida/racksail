@@ -966,7 +966,9 @@ describe("confirming it's you for an app", () => {
     window.history.replaceState(null, "", "/home/sign-in/confirm");
     renderPart(Confirm, { confirm: vi.fn(), go: vi.fn() });
     expect(
-      await screen.findByText("There's no sign-in to go on with here. Start it again from the app."),
+      await screen.findByText(
+        "There's no sign-in to go on with here. Start it again from the app.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm and continue" })).not.toBeInTheDocument();
   });
