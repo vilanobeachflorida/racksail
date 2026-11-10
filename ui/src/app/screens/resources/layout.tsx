@@ -64,7 +64,7 @@ export function ModuleOff({ module }: { module: string }) {
         title={intl.formatMessage(m.moduleOff, {
           module: moduleName(intl, modules, module, panelMessages.resourcesPanel),
         })}
-        description={ui ? intl.formatMessage(ui.description) : undefined}
+        description={ui?.description ? intl.formatMessage(ui.description) : undefined}
         action={
           <Button asChild variant="outline">
             <a href={`${docsURL}modules/${module}/`} target="_blank" rel="noreferrer">

@@ -6,13 +6,16 @@ import {
   createRouter,
   lazyRouteComponent,
   type RouterHistory,
+  RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import type { MessageDescriptor } from "react-intl";
-import type { ModuleUI, SettingsPageId } from "@/modules/types";
+import type { LazyComponent, ModuleEntry, SettingsPage, ShellModule } from "@/modules/types";
 import { SettingsSections } from "./contributions";
 import { NotFound, RouteError } from "./errors";
 import { Home } from "./home";
 import { messages } from "./messages";
+import { type ModuleLoading, useModuleLoading, useModules } from "./modules";
 import { ScreenOutlet, screen } from "./screens/catalog";
 import { Shell } from "./shell";
 
@@ -20,27 +23,88 @@ declare module "@tanstack/react-router" {
   interface StaticDataRouteOption {
     /** The page title, shown in the browser tab and the breadcrumb. */
     title?: MessageDescriptor;
+    /**
+     * The title of a page a module's rest declares, such as one of its
+     * settings pages, from the route's params; the rest has loaded by the
+     * time the page shows.
+     */
+    moduleTitle?: (
+      modules: readonly ShellModule[],
+      params: Readonly<Record<string, string>>,
+    ) => MessageDescriptor | undefined;
   }
 }
 
 export interface RouterContext {
   queryClient: QueryClient;
+  /** What screens wait for before they show; nothing without it. */
+  modules?: ModuleLoading;
+}
+
+// One component per settings page, so its code loads once and the page
+// shows at once whenever it is opened again.
+const settingsPages = new WeakMap<LazyComponent, ReturnType<typeof lazyRouteComponent>>();
+
+function settingsPage(page: SettingsPage) {
+  let found = settingsPages.get(page.page);
+  if (!found) {
+    found = lazyRouteComponent(page.page);
+    settingsPages.set(page.page, found);
+  }
+  return found;
+}
+
+function findSettingsPage(
+  module: ShellModule | undefined,
+  id: string | undefined,
+): SettingsPage | undefined {
+  return module?.settings?.find((page) => page.id === id);
 }
 
 /**
- * A module's settings page followed by the sections other modules add to
- * it, preloaded as the page alone would be.
+ * /settings/<module id>/<page id>: a module's settings page, followed by
+ * the sections other modules add to it. The route waits for the module's
+ * rest, which declares the page, and for the page's code.
  */
-function withSections(Page: ReturnType<typeof lazyRouteComponent>, page: SettingsPageId) {
-  const WithSections = () => (
+function ModuleSettingsPage() {
+  const params = useParams({ strict: false }) as { module?: string; page?: string };
+  const module = useModules().find((m) => m.id === params.module);
+  const page = findSettingsPage(module, params.page);
+  if (!module || !page) {
+    return <NotFound />;
+  }
+  const Page = settingsPage(page);
+  return (
     <>
       <Page />
       <div className="mx-auto mt-6 flex max-w-3xl flex-col gap-6 empty:hidden">
-        <SettingsSections page={page} />
+        <SettingsSections page={`${module.id}/${page.id}`} />
       </div>
     </>
   );
-  return Object.assign(WithSections, { preload: Page.preload });
+}
+
+/** Waits for the rests of the modules that are on, and of the route's own module when it has one. */
+function waitForRests(module?: (params: Readonly<Record<string, string>>) => string) {
+  return async ({
+    context,
+    params,
+  }: {
+    context: RouterContext;
+    params: Readonly<Record<string, string>>;
+  }) => {
+    await context.modules?.ready(module?.(params));
+  };
+}
+
+/**
+ * The router, told what its screens wait for: every screen but the home
+ * screen shows once the rests of the modules that are on have loaded, so
+ * whatever they add to it is there when it does.
+ */
+export function ShellRouter({ router }: { router: ReturnType<typeof createAppRouter> }) {
+  const modules = useModuleLoading();
+  return <RouterProvider router={router} context={{ modules }} />;
 }
 
 /**
@@ -53,7 +117,7 @@ function withSections(Page: ReturnType<typeof lazyRouteComponent>, page: Setting
  * the paths they name, and the generic ones answer the rest.
  */
 export function createAppRouter(
-  modules: readonly ModuleUI[],
+  modules: readonly Pick<ModuleEntry, "id" | "name" | "routes">[],
   queryClient: QueryClient,
   history?: RouterHistory,
 ) {
@@ -61,9 +125,11 @@ export function createAppRouter(
     component: Shell,
     notFoundComponent: NotFound,
   });
+  const waits = waitForRests();
   const settings = createRoute({
     getParentRoute: () => root,
     path: "settings",
+    loader: waits,
     staticData: { title: messages.settingsTitle },
   });
   const appearance = createRoute({
@@ -142,28 +208,39 @@ export function createAppRouter(
       component: screen(() => import("./settings/updates")),
       staticData: { title: messages.updatesTitle },
     }),
-    ...modules.flatMap((module) =>
-      (module.settings ?? []).map((page) =>
-        createRoute({
-          getParentRoute: () => settings,
-          path: `${module.id}/${page.id}`,
-          component: withSections(lazyRouteComponent(page.page), `${module.id}/${page.id}`),
-          staticData: { title: page.title },
-        }),
-      ),
-    ),
+    // Modules' settings pages, which their rests declare.
+    createRoute({
+      getParentRoute: () => settings,
+      path: "$module/$page",
+      component: ModuleSettingsPage,
+      loader: async ({ context, params }) => {
+        const page = findSettingsPage(await context.modules?.ready(params.module), params.page);
+        if (page) {
+          await settingsPage(page).preload?.();
+        }
+      },
+      staticData: {
+        moduleTitle: (shown, params) =>
+          findSettingsPage(
+            shown.find((m) => m.id === params.module),
+            params.page,
+          )?.title,
+      },
+    }),
   ]);
 
   // The panel's own screens: jobs, events, changes, search and resources.
   const jobs = createRoute({
     getParentRoute: () => root,
     path: "jobs",
+    loader: waits,
     component: ScreenOutlet,
     staticData: { title: messages.jobsTitle },
   });
   const changes = createRoute({
     getParentRoute: () => root,
     path: "changes",
+    loader: waits,
     component: ScreenOutlet,
     staticData: { title: messages.changesTitle },
   });
@@ -195,18 +272,21 @@ export function createAppRouter(
     createRoute({
       getParentRoute: () => root,
       path: "events",
+      loader: waits,
       component: screen(() => import("./screens/events/screen")),
       staticData: { title: messages.eventsTitle },
     }),
     createRoute({
       getParentRoute: () => root,
       path: "search",
+      loader: waits,
       component: screen(() => import("./screens/search/page")),
       staticData: { title: messages.searchTitle },
     }),
     createRoute({
       getParentRoute: () => root,
       path: "resources",
+      loader: waits,
       component: screen(() => import("./screens/resources/index")),
       staticData: { title: messages.resourcesTitle },
     }),
@@ -214,6 +294,7 @@ export function createAppRouter(
     createRoute({
       getParentRoute: () => root,
       path: "addons/$addon/$",
+      loader: waits,
       component: lazyRouteComponent(() => import("./screens/addon")),
     }),
   ];
@@ -222,6 +303,7 @@ export function createAppRouter(
   const moduleRoute = createRoute({
     getParentRoute: () => root,
     path: "$module",
+    loader: waitForRests((params) => params.module ?? ""),
     component: screen(() => import("./screens/resources/layout")),
   });
   const kindRoute = createRoute({
@@ -279,7 +361,12 @@ export function createAppRouter(
       page: Parameters<typeof lazyRouteComponent>[0];
     },
   ) => {
-    const base = createRoute({ getParentRoute: () => root, path, staticData: { title } });
+    const base = createRoute({
+      getParentRoute: () => root,
+      path,
+      loader: waits,
+      staticData: { title },
+    });
     const children: AnyRoute[] = [
       createRoute({ getParentRoute: () => base, path: "/", component: lazyRouteComponent(list) }),
     ];
@@ -323,6 +410,7 @@ export function createAppRouter(
       const base = createRoute({
         getParentRoute: () => root,
         path: module.id,
+        loader: waitForRests(() => module.id),
         staticData: { title: module.name },
       });
       const children: AnyRoute[] = module.routes.map((route) =>

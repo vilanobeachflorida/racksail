@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { trackedFiles } from "../../scripts/tracked.mjs";
 import { isModuleId, loadModules, moduleIds, moduleRegistry } from "./registry";
+import { hasRest } from "./types";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -74,9 +75,10 @@ describe("module registry", () => {
     for (const module of modules) {
       const messages = catalog(module.id);
       expect(Object.hasOwn(messages, module.name.id as string), `${module.id} name`).toBe(true);
-      expect(Object.hasOwn(messages, module.description.id as string)).toBe(true);
       expect(messages[`${module.id}.name`]).toBe(manifestName(module.id));
-      expect(module.icon).toBeTruthy();
+      const rest = hasRest(module) ? (await module.rest()).default : module;
+      expect(Object.hasOwn(messages, rest.description.id as string)).toBe(true);
+      expect(rest.icon).toBeTruthy();
     }
   });
 

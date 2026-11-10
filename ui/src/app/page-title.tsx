@@ -1,4 +1,4 @@
-import { useMatch } from "@tanstack/react-router";
+import { type StaticDataRouteOption, useMatch } from "@tanstack/react-router";
 import {
   createContext,
   type ReactNode,
@@ -8,6 +8,22 @@ import {
   useMemo,
   useState,
 } from "react";
+import type { MessageDescriptor } from "react-intl";
+import type { ShellModule } from "@/modules/types";
+
+/**
+ * The title a route names its page with: its message, or for a page a
+ * module's rest declares, the one the rest gives it.
+ */
+export function routeTitle(
+  match: { staticData: StaticDataRouteOption; params: object },
+  modules: readonly ShellModule[],
+): MessageDescriptor | undefined {
+  return (
+    match.staticData.title ??
+    match.staticData.moduleTitle?.(modules, match.params as Record<string, string>)
+  );
+}
 
 /** What a route's screen says it is: its crumb, and the browser tab's title when that says more. */
 export interface PageTitle {

@@ -8,7 +8,7 @@ import {
   Search,
   TriangleAlert,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense } from "react";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
@@ -21,7 +21,7 @@ import { useFormat } from "@/lib/format";
 import { useLiveQuery } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { messages } from "./messages";
-import { moduleCommands, useActiveModules, usePermission } from "./modules";
+import { moduleCommands, useActiveModules, usePermission, useRestsReady } from "./modules";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts } from "./shortcuts";
 
@@ -32,7 +32,8 @@ const quickActions = 6;
 
 // New resources of kinds no module starts itself fill the card, with code
 // and words that load apart from the shell.
-const NewResourceActions = lazy(() => import("./screens/resources/quick"));
+const loadNewResourceActions = () => import("./screens/resources/quick");
+const NewResourceActions = lazy(loadNewResourceActions);
 
 /** How each severity looks: an icon, and the color that goes with it. */
 export const severityIcons: Record<Severity, { icon: LucideIcon; tone: string }> = {
@@ -133,16 +134,52 @@ export function RecentActivity() {
 }
 
 /**
+ * The actions modules offer to the person, then new resources of the kinds
+ * they may create. Modules' actions come with their rests, so they show
+ * once those have loaded, as the new resources do once their code has,
+ * which starts loading meanwhile.
+ */
+function StartActions() {
+  const intl = useIntl();
+  const navigate = useNavigate();
+  const modules = useActiveModules();
+  const allowed = usePermission();
+  const ready = useRestsReady(modules);
+  useEffect(() => {
+    loadNewResourceActions().catch(() => {});
+  }, []);
+  if (!ready) {
+    return null;
+  }
+  const actions = moduleCommands(modules, allowed).slice(0, quickActions);
+  return (
+    <>
+      {actions.map((action) => (
+        <Button
+          key={action.key}
+          variant="outline"
+          className="justify-start"
+          aria-keyshortcuts={action.shortcut ? ariaKeyShortcuts(action.shortcut) : undefined}
+          onClick={() => void action.run({ navigate: (to) => void navigate({ to }) })}
+        >
+          {action.icon ? <action.icon aria-hidden="true" /> : null}
+          {intl.formatMessage(action.label)}
+        </Button>
+      ))}
+      <Suspense fallback={null}>
+        <NewResourceActions count={quickActions - actions.length} />
+      </Suspense>
+    </>
+  );
+}
+
+/**
  * The home card of things to start: the actions modules offer to the
  * person, new resources of the kinds they may create, and the command bar.
  */
 export function QuickActions() {
   const intl = useIntl();
   const shell = useShell();
-  const navigate = useNavigate();
-  const modules = useActiveModules();
-  const allowed = usePermission();
-  const actions = moduleCommands(modules, allowed).slice(0, quickActions);
   return (
     <Card aria-labelledby="quick-actions-title">
       <CardHeader>
@@ -151,21 +188,7 @@ export function QuickActions() {
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
-        {actions.map((action) => (
-          <Button
-            key={action.key}
-            variant="outline"
-            className="justify-start"
-            aria-keyshortcuts={action.shortcut ? ariaKeyShortcuts(action.shortcut) : undefined}
-            onClick={() => void action.run({ navigate: (to) => void navigate({ to }) })}
-          >
-            {action.icon ? <action.icon aria-hidden="true" /> : null}
-            {intl.formatMessage(action.label)}
-          </Button>
-        ))}
-        <Suspense fallback={null}>
-          <NewResourceActions count={quickActions - actions.length} />
-        </Suspense>
+        <StartActions />
         <Button
           variant="ghost"
           className="justify-start text-muted-foreground"

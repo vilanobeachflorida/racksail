@@ -30,6 +30,11 @@ const moduleCatalogs = import.meta.glob<Messages>("../modules/*/messages/*.json"
 const moduleErrorCatalogs = import.meta.glob<Messages>("../modules/*/messages/errors/*.json", {
   import: "default",
 });
+// The words of a module's rest, everything it adds but what the first
+// screen shows, are in messages/rest and load with the rest.
+const moduleRestCatalogs = import.meta.glob<Messages>("../modules/*/messages/rest/*.json", {
+  import: "default",
+});
 // The design system's parts that show only on screens, such as change
 // previews, forms and tables, bring their words in English themselves
 // (design/words.tsx); other languages load their translations here.
@@ -181,6 +186,32 @@ export async function loadMessages(
     }
   }
   return Object.assign({}, ...(await Promise.all(loads)));
+}
+
+/**
+ * Loads the messages of the given modules' rests, English with any
+ * translation on top, as loadMessages does for their entries.
+ */
+export async function loadRestMessages(
+  locale: string,
+  moduleIds: readonly string[],
+): Promise<Messages> {
+  if (isPseudoLocale(locale)) {
+    const [{ pseudoMessages }, english] = await Promise.all([
+      import("./pseudo"),
+      loadRestMessages(defaultLocale, moduleIds),
+    ]);
+    return pseudoMessages(english, locale);
+  }
+  const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
+  const loaded = await Promise.all(
+    layers.flatMap((layer) =>
+      moduleIds.map((id) =>
+        load(moduleRestCatalogs, `../modules/${id}/messages/rest/${layer}.json`),
+      ),
+    ),
+  );
+  return Object.assign({}, ...loaded);
 }
 
 /**

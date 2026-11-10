@@ -26,10 +26,10 @@ import { isModuleId } from "@/modules/registry";
 import type {
   AssistantHintView,
   LazyComponent,
-  ModuleUI,
   ResourceContext,
   ResourceView,
   SettingsPageId,
+  ShellModule,
 } from "@/modules/types";
 import { messages } from "./messages";
 import {
@@ -65,7 +65,7 @@ function forgetContribution(load: object) {
 }
 
 interface BoundaryProps {
-  module: ModuleUI;
+  module: ShellModule;
   onRetry: () => void;
   children: ReactNode;
 }
@@ -97,7 +97,7 @@ function BoundaryError({
   error,
   onRetry,
 }: {
-  module: ModuleUI;
+  module: ShellModule;
   error: unknown;
   onRetry: () => void;
 }) {
@@ -124,7 +124,7 @@ export function Contribution<P extends object>({
   props,
   fallback,
 }: {
-  module: ModuleUI;
+  module: ShellModule;
   load: LazyComponent<P>;
   props: P;
   fallback?: ReactNode;
