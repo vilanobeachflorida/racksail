@@ -1,0 +1,302 @@
+1. Partition the disks
+   WipeDevice {"device":"/dev/vda"}
+   PartitionDisk {"disk":"vda","partitions":[{"number":1,"sizeBytes":1048576,"type":"bios","name":"BIOS"},{"number":2,"sizeBytes":1073741824,"type":"efi","name":"EFI"},{"number":3,"sizeBytes":0,"type":"linux","name":"racksail"}]}
+   WipeDevice {"device":"/dev/vdb"}
+   PartitionDisk {"disk":"vdb","partitions":[{"number":1,"sizeBytes":1048576,"type":"bios","name":"BIOS"},{"number":2,"sizeBytes":1073741824,"type":"efi","name":"EFI"},{"number":3,"sizeBytes":0,"type":"linux","name":"racksail"}]}
+2. Create the filesystems
+   FormatDevice {"spec":{"type":"vfat","devices":["/dev/vda2"],"label":"EFI"}}
+   FormatDevice {"spec":{"type":"vfat","devices":["/dev/vdb2"],"label":"EFI"}}
+   FormatDevice {"spec":{"type":"btrfs","devices":["/dev/vda3","/dev/vdb3"],"label":"racksail","profiles":{"data":"raid1","metadata":"raid1"}}}
+3. Lay out the system's subvolumes
+   PrepareInstallTarget {"devices":["/dev/vda3","/dev/vdb3"],"esp":"/dev/vda2","subvolumes":[{"name":"@","mount":"/"},{"name":"@log","mount":"/var/log","data":true},{"name":"@state","mount":"/var/lib/racksail","data":true},{"name":"@srv","mount":"/srv/racksail","data":true},{"name":"@db","mount":"/var/lib/racksail-db","noCow":true,"data":true},{"name":"@snapshots","mount":"/.snapshots","data":true}]}
+4. Install Debian 13
+   BootstrapDebian {"suite":"trixie","arch":"amd64","mirrors":["http://mirror.example.test/debian","https://deb.debian.org/debian","https://ftp.debian.org/debian"],"securityMirror":"https://deb.debian.org/debian-security","packages":["linux-image-amd64","initramfs-tools","btrfs-progs","dosfstools","systemd-resolved","systemd-timesyncd","openssh-server","sudo","ca-certificates","locales","console-setup","keyboard-configuration","zstd","efibootmgr","shim-signed","grub-efi-amd64","grub-efi-amd64-signed","grub-pc-bin"]}
+5. Configure the system
+   WriteTargetFstab {"device":"/dev/vda3","esp":"/dev/vda2","subvolumes":[{"name":"@","mount":"/"},{"name":"@log","mount":"/var/log","data":true},{"name":"@state","mount":"/var/lib/racksail","data":true},{"name":"@srv","mount":"/srv/racksail","data":true},{"name":"@db","mount":"/var/lib/racksail-db","noCow":true,"data":true},{"name":"@snapshots","mount":"/.snapshots","data":true}]}
+   WriteTargetFiles
+   --- /etc/hostname (0644)
+   | web1
+   --- /etc/hosts (0644)
+   | 127.0.0.1	localhost
+   | 127.0.1.1	web1.example.test web1
+   | 
+   | # IPv6
+   | ::1	localhost ip6-localhost ip6-loopback
+   | ff02::1	ip6-allnodes
+   | ff02::2	ip6-allrouters
+   --- /etc/racksail/racksail.toml (0644)
+   | # Racksail's settings. The installer wrote the update channel; anything
+   | # left out keeps its default, and the panel's settings change the rest.
+   | 
+   | [updates]
+   | channel = "beta"
+   --- /etc/systemd/network/50-racksail-uplink.network (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Match]
+   | Name=e*
+   | 
+   | [Network]
+   | IPv6AcceptRA=no
+   | VLAN=vlan20
+   --- /etc/systemd/network/50-racksail-vlan20.netdev (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [NetDev]
+   | Name=vlan20
+   | Kind=vlan
+   | 
+   | [VLAN]
+   | Id=20
+   --- /etc/systemd/network/50-racksail-vlan20.network (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Match]
+   | Name=vlan20
+   | 
+   | [Network]
+   | IPv6AcceptRA=no
+   | Address=203.0.113.10/24
+   | Address=2001:db8::10/64
+   | Gateway=203.0.113.1
+   | Gateway=2001:db8::1
+   | DNS=9.9.9.9
+   --- /usr/lib/sysusers.d/racksail.conf (0644)
+   | # Racksail's system users, written by the installer.
+   | u racksail - "Racksail panel" /var/lib/racksail /usr/sbin/nologin
+   | u racksail-edge - "Racksail edge" /nonexistent /usr/sbin/nologin
+   --- /usr/lib/tmpfiles.d/racksail.conf (0644)
+   | # Racksail's directories, written by the installer.
+   | d /etc/racksail 0755 root root -
+   | d /etc/racksail/generated 0755 root root -
+   | d /etc/racksail/certs 0755 root root -
+   | d /var/lib/racksail 0750 racksail racksail -
+   | d /srv/racksail 0755 root root -
+   | d /srv/racksail/accounts 0755 root root -
+   | d /opt/racksail 0755 root root -
+   | d /opt/racksail/runtimes 0755 root root -
+   | d /opt/racksail/modules 0755 root root -
+   | d /var/log/racksail 0750 root root -
+   | d /mnt/racksail 0755 root root -
+   --- /etc/systemd/system/racksail.slice (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail platform services and accounts
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | Before=slices.target
+   | 
+   | [Slice]
+   | CPUAccounting=yes
+   | MemoryAccounting=yes
+   | IOAccounting=yes
+   | TasksAccounting=yes
+   | MemoryLow=128M
+   --- /etc/systemd/system/racksail-accounts.slice (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail accounts
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | Before=slices.target
+   | 
+   | [Slice]
+   | CPUAccounting=yes
+   | MemoryAccounting=yes
+   | IOAccounting=yes
+   | TasksAccounting=yes
+   | CPUWeight=100
+   | IOWeight=100
+   --- /etc/systemd/system/racksail-agent.service (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail agent
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | After=network-online.target
+   | Wants=network-online.target
+   | 
+   | [Service]
+   | Type=notify
+   | ExecStart=/usr/local/bin/racksail agent
+   | Slice=racksail.slice
+   | CPUWeight=500
+   | IOWeight=500
+   | MemoryLow=32M
+   | Restart=on-failure
+   | RestartSec=2s
+   | RuntimeDirectory=racksail
+   | RuntimeDirectoryMode=0755
+   | RuntimeDirectoryPreserve=yes
+   | StateDirectory=racksail-agent
+   | StateDirectoryMode=0700
+   | LogsDirectory=racksail-agent
+   | LogsDirectoryMode=0700
+   | LimitNOFILE=65536
+   | RestrictRealtime=yes
+   | LockPersonality=yes
+   | KeyringMode=private
+   | UMask=0022
+   | 
+   | [Install]
+   | WantedBy=multi-user.target
+   --- /etc/systemd/system/racksail-panel.socket (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail panel edge socket
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | 
+   | [Socket]
+   | ListenStream=/run/racksail/panel.sock
+   | SocketUser=root
+   | SocketGroup=racksail-edge
+   | SocketMode=0660
+   | 
+   | [Install]
+   | WantedBy=sockets.target
+   --- /etc/systemd/system/racksail-panel.service (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail panel
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | Requires=racksail-panel.socket
+   | After=network-online.target racksail-agent.service racksail-panel.socket
+   | Wants=network-online.target racksail-agent.service
+   | 
+   | [Service]
+   | Type=exec
+   | ExecStart=/usr/local/bin/racksail panel
+   | User=racksail
+   | Group=racksail
+   | Slice=racksail.slice
+   | CPUWeight=500
+   | IOWeight=500
+   | MemoryLow=64M
+   | Restart=on-failure
+   | RestartSec=2s
+   | StateDirectory=racksail
+   | StateDirectoryMode=0750
+   | CacheDirectory=racksail
+   | CacheDirectoryMode=0750
+   | ReadWritePaths=/var/lib/racksail
+   | ImportCredential=racksail-secrets-key
+   | CapabilityBoundingSet=
+   | LimitNOFILE=65536
+   | NoNewPrivileges=yes
+   | ProtectSystem=strict
+   | ProtectHome=yes
+   | PrivateTmp=yes
+   | PrivateDevices=yes
+   | ProtectKernelTunables=yes
+   | ProtectKernelModules=yes
+   | ProtectKernelLogs=yes
+   | ProtectControlGroups=yes
+   | ProtectClock=yes
+   | ProtectHostname=yes
+   | ProtectProc=invisible
+   | ProcSubset=pid
+   | RestrictSUIDSGID=yes
+   | RestrictNamespaces=yes
+   | RestrictRealtime=yes
+   | RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+   | LockPersonality=yes
+   | MemoryDenyWriteExecute=yes
+   | RemoveIPC=yes
+   | KeyringMode=private
+   | UMask=0027
+   | SystemCallArchitectures=native
+   | SystemCallFilter=@system-service
+   | SystemCallFilter=~@privileged @resources
+   | SystemCallErrorNumber=EPERM
+   | 
+   | [Install]
+   | WantedBy=multi-user.target
+   --- /etc/systemd/system/racksail-edge.socket (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail edge admin socket
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | 
+   | [Socket]
+   | ListenStream=/run/racksail/edge.sock
+   | SocketUser=root
+   | SocketGroup=racksail
+   | SocketMode=0660
+   | 
+   | [Install]
+   | WantedBy=sockets.target
+   --- /etc/systemd/system/racksail-edge.service (0644)
+   | # Managed by Racksail. Changes made here are overwritten.
+   | 
+   | [Unit]
+   | Description=Racksail edge
+   | Documentation=https://github.com/vilanobeachflorida/racksail
+   | Requires=racksail-edge.socket
+   | After=network-online.target racksail-edge.socket
+   | Wants=network-online.target
+   | 
+   | [Service]
+   | Type=notify
+   | ExecStart=/usr/local/bin/racksail edge
+   | User=racksail-edge
+   | Group=racksail-edge
+   | Slice=racksail.slice
+   | CPUWeight=500
+   | IOWeight=500
+   | MemoryLow=32M
+   | Restart=on-failure
+   | RestartSec=2s
+   | AmbientCapabilities=CAP_NET_BIND_SERVICE
+   | CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+   | StateDirectory=racksail-edge
+   | StateDirectoryMode=0750
+   | Environment=XDG_DATA_HOME=/var/lib/racksail-edge
+   | LimitNOFILE=1048576
+   | NoNewPrivileges=yes
+   | ProtectSystem=strict
+   | ProtectHome=yes
+   | PrivateTmp=yes
+   | PrivateDevices=yes
+   | ProtectKernelTunables=yes
+   | ProtectKernelModules=yes
+   | ProtectKernelLogs=yes
+   | ProtectControlGroups=yes
+   | ProtectClock=yes
+   | ProtectHostname=yes
+   | ProtectProc=invisible
+   | ProcSubset=pid
+   | RestrictSUIDSGID=yes
+   | RestrictNamespaces=yes
+   | RestrictRealtime=yes
+   | RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+   | LockPersonality=yes
+   | MemoryDenyWriteExecute=yes
+   | RemoveIPC=yes
+   | KeyringMode=private
+   | UMask=0027
+   | SystemCallArchitectures=native
+   | SystemCallFilter=@system-service
+   | SystemCallFilter=~@privileged @resources
+   | SystemCallErrorNumber=EPERM
+   | 
+   | [Install]
+   | WantedBy=multi-user.target
+   --- /etc/default/locale (0644)
+   | LANG=en_US.UTF-8
+   --- /etc/default/keyboard (0644)
+   | XKBMODEL="pc105"
+   | XKBLAYOUT="us"
+   | XKBVARIANT=""
+   | XKBOPTIONS=""
+   | BACKSPACE="guess"
+   --- /var/lib/racksail/bootstrap.json (0600)
+   | {"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]}
+6. Set up Racksail and the admin's account
+   SetUpInstalledSystem {"binary":"/usr/local/bin/racksail","source":"/usr/local/bin/racksail","admin":{"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]},"handover":"/var/lib/racksail/bootstrap.json","enable":["systemd-networkd.service","systemd-resolved.service","systemd-timesyncd.service","ssh.service","racksail-agent.service","racksail-panel.socket","racksail-panel.service","racksail-edge.socket"]}
+7. Install the bootloader
+   InstallBootloader {"arch":"amd64","esps":["/dev/vda2","/dev/vdb2"],"biosDisks":["/dev/vda","/dev/vdb"],"uefi":true}
+8. Unmount the new system
+   ReleaseInstallTarget {}
