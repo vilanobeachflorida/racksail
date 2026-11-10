@@ -292,6 +292,24 @@
    | XKBVARIANT=""
    | XKBOPTIONS=""
    | BACKSPACE="guess"
+   --- /etc/update-motd.d/50-racksail (0755)
+   | #!/bin/sh
+   | # Racksail's part of the message SSH logins show: the panel's address, the
+   | # services and anything that needs attention. pam_motd runs it at every
+   | # login, so it stays quiet when racksail isn't there.
+   | command -v racksail >/dev/null 2>&1 || exit 0
+   | exec racksail motd 2>/dev/null
+   --- /etc/systemd/system/getty@tty1.service.d/racksail-console.conf (0644)
+   | # The server's own screen shows Racksail's status instead of a login
+   | # prompt; Alt+F2 switches to one.
+   | [Service]
+   | ExecStart=
+   | ExecStart=-/usr/local/bin/racksail console
+   | StandardInput=tty
+   | StandardOutput=tty
+   | StandardError=journal
+   | Environment=TERM=linux LANG=C.UTF-8
+   | RestartSec=1
    --- /var/lib/racksail/bootstrap.json (0600)
    | {"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]}
 6. Set up Racksail and the admin's account

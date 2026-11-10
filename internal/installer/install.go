@@ -12,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 // Suite is the Debian release Racksail installs.
@@ -297,6 +298,10 @@ func systemFiles(a *Answers) ([]agent.TargetFile, error) {
 		kb := fmt.Sprintf("XKBMODEL=\"pc105\"\nXKBLAYOUT=%q\nXKBVARIANT=%q\nXKBOPTIONS=\"\"\nBACKSPACE=\"guess\"\n", layout, variant)
 		files = append(files, agent.TargetFile{Path: "/etc/default/keyboard", Content: []byte(kb), Mode: 0o644})
 	}
+	// The server's screen and SSH logins show Racksail's status.
+	files = append(files,
+		agent.TargetFile{Path: motd.Path, Content: motd.Script, Mode: 0o755},
+		agent.TargetFile{Path: motd.ConsoleDropInPath, Content: motd.ConsoleDropIn(InstalledBinary), Mode: 0o644})
 	if step, ok, err := AdminHandover(a); err != nil {
 		return nil, err
 	} else if ok {
