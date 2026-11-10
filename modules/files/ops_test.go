@@ -76,6 +76,26 @@ func TestFilesAsTheAccountsUser(t *testing.T) {
 	if err := b.Files.Remove(ctx, root+"/secret.key"); err != nil {
 		t.Fatal(err)
 	}
+	// Nor anything in a folder of root's the account's user may not enter,
+	// whatever the file's own permissions.
+	if err := b.Files.Mkdir(ctx, root+"/kept", 0o700, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.WriteFile(ctx, root+"/kept/open.txt", []byte("root's"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read.Call(ctx, e.Agent, ReadInput{PathInput: e.at("kept/open.txt")}, agent.CallOptions{}); !ErrFileDenied.Is(err) {
+		t.Errorf("reading in a folder the account may not enter = %v", err)
+	}
+	if _, err := List.Call(ctx, e.Agent, e.at("kept"), agent.CallOptions{}); !ErrFileDenied.Is(err) {
+		t.Errorf("listing a folder the account may not enter = %v", err)
+	}
+	if _, err := Move.Call(ctx, e.Agent, MoveInput{accountInput: accountInput{Account: e.slug}, From: "kept/open.txt", To: "taken.txt"}, agent.CallOptions{}); !ErrFileDenied.Is(err) {
+		t.Errorf("moving out of a folder the account may not enter = %v", err)
+	}
+	if err := b.Files.RemoveAll(ctx, root+"/kept"); err != nil {
+		t.Fatal(err)
+	}
 
 	// A link to elsewhere is shown, never followed.
 	if err := b.Files.Symlink(ctx, "/etc", root+"/etc"); err != nil {
@@ -232,20 +252,30 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// snapshot puts a snapshot of the accounts' area on the simulated server,
+// holding a file of the account, and returns it.
+func (e *testEnv) snapshot(t *testing.T, label, rel, content string) string {
+	t.Helper()
+	b := e.Machine.Backend()
+	snap := path.Join(agent.SnapshotDir, label, agent.SnapshotOf("/srv/racksail"))
+	var dirs []string
+	for d := path.Join(snap, "accounts", e.slug); d != "/"; d = path.Dir(d) {
+		dirs = append([]string{d}, dirs...)
+	}
+	for _, d := range dirs {
+		_ = b.Files.Mkdir(ctx, d, 0o755, system.Owner{})
+	}
+	if err := b.Files.WriteFile(ctx, path.Join(snap, "accounts", e.slug, rel), []byte(content), 0o644, system.Owner{User: e.slug, Group: e.slug}); err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
 // A file is compared with how a snapshot of the accounts' area has it,
 // and a snapshot of anything else is never read.
 func TestVersions(t *testing.T) {
 	e := newEnv(t)
-	e.put(t, "notes.txt", "old\n")
-	b := e.Machine.Backend()
-	snap := path.Join(agent.SnapshotDir, "chg_snap", agent.SnapshotOf("/srv/racksail"))
-	copyTo := path.Join(snap, "accounts", e.slug, "notes.txt")
-	for _, d := range []string{agent.SnapshotDir, path.Dir(snap), snap, path.Join(snap, "accounts"), path.Join(snap, "accounts", e.slug)} {
-		_ = b.Files.Mkdir(ctx, d, 0o755, system.Owner{})
-	}
-	if err := b.Files.WriteFile(ctx, copyTo, []byte("old\n"), 0o644, system.Owner{User: e.slug, Group: e.slug}); err != nil {
-		t.Fatal(err)
-	}
+	snap := e.snapshot(t, "chg_snap", "notes.txt", "old\n")
 	e.put(t, "notes.txt", "new\n")
 	versions, err := Versions.Call(ctx, e.Agent, e.at("notes.txt"), agent.CallOptions{})
 	if err != nil || len(versions.Versions) != 1 || versions.Versions[0].ID != snap {

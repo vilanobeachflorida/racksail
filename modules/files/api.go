@@ -250,6 +250,11 @@ func (m *Module) registerBrowse(a huma.API) {
 			if err != nil {
 				return nil, err
 			}
+			if in.Version != "" {
+				if _, err := m.version(ctx, f, p, in.Version); err != nil {
+					return nil, err
+				}
+			}
 			out, err := m.readText(ctx, f, p, in.Version)
 			if err != nil {
 				return nil, err
@@ -327,6 +332,11 @@ func (m *Module) registerBrowse(a huma.API) {
 		if err != nil {
 			return nil, err
 		}
+		if in.Version != "" {
+			if _, err := m.version(ctx, f, p, in.Version); err != nil {
+				return nil, err
+			}
+		}
 		// The first piece is read before the answer starts, so what can't be
 		// read is an error rather than a cut-off download.
 		first, err := Read.Call(ctx, f.svc.Agent, ReadInput{PathInput: f.path(p), Version: in.Version}, agent.CallOptions{})
@@ -339,7 +349,24 @@ func (m *Module) registerBrowse(a huma.API) {
 	})
 }
 
-// readText reads a file for the editor.
+// version finds a snapshot of a file among those files.Versions lists:
+// the one asked for, or the latest when id is empty. A file is only ever
+// read from a snapshot the listing offers.
+func (m *Module) version(ctx context.Context, f fileOp, p, id string) (Version, error) {
+	versions, err := Versions.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+	if err != nil {
+		return Version{}, err
+	}
+	for _, v := range versions.Versions {
+		if id == "" || v.ID == id {
+			return v, nil
+		}
+	}
+	return Version{}, ErrVersion.New("path", p)
+}
+
+// readText reads a file for the editor, as it is or, when version names
+// one the listing offered, as a snapshot has it.
 func (m *Module) readText(ctx context.Context, f fileOp, p, version string) (FileText, error) {
 	entry, err := Stat.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
 	if err != nil && version == "" {
@@ -371,19 +398,9 @@ func (m *Module) readText(ctx context.Context, f fileOp, p, version string) (Fil
 
 // diff compares a file with a snapshot of it.
 func (m *Module) diff(ctx context.Context, f fileOp, p, version string) (Diff, error) {
-	versions, err := Versions.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{})
+	v, err := m.version(ctx, f, p, version)
 	if err != nil {
 		return Diff{}, err
-	}
-	var v Version
-	for _, x := range versions.Versions {
-		if version == "" || x.ID == version {
-			v = x
-			break
-		}
-	}
-	if v.ID == "" {
-		return Diff{}, ErrVersion.New("path", p)
 	}
 	out := Diff{Path: p, Version: v.ID, Taken: v.Taken, Hunks: []DiffHunk{}}
 	before, err := m.readText(ctx, f, p, v.ID)

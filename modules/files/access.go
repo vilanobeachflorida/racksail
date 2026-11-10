@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -114,13 +115,38 @@ func (a accountFS) may(info system.FileInfo, want fs.FileMode) bool {
 	return bits&want == want
 }
 
-// stat describes a path within the account, refusing links.
+// stat describes a path within the account, refusing links and paths
+// that pass through a folder the account's user may not enter.
 func (a accountFS) stat(ctx context.Context, rel string) (system.FileInfo, error) {
 	info, err := a.files.Stat(ctx, a.abs(rel))
 	if err != nil {
 		return info, fileErr(rel, err)
 	}
-	return info, nil
+	return info, a.reach(ctx, a.files, a.root, rel)
+}
+
+// reach checks that the account's user may enter every folder on the way
+// to a path, from the account's folder down to the path's own folder: the
+// kernel lets a user who isn't root reach nothing in a folder without
+// search permission on it, whatever the path's own permission bits say.
+// files and dir are where the account's folder is, as it is or as a
+// snapshot has it.
+func (a accountFS) reach(ctx context.Context, files system.Files, dir, rel string) error {
+	if rel == "" {
+		return nil
+	}
+	for d := parentOf(rel); ; d = parentOf(d) {
+		info, err := files.Stat(ctx, path.Join(dir, d))
+		if err != nil {
+			return fileErr(rel, err)
+		}
+		if !info.IsDir() || !a.may(info, accessExecute) {
+			return ErrFileDenied.New("action", "read", "path", shown(rel))
+		}
+		if d == "" {
+			return nil
+		}
+	}
 }
 
 // readable checks that the account's user may read a path.
@@ -251,16 +277,41 @@ func (a accountFS) entryOf(rel string, info system.FileInfo) Entry {
 	return e
 }
 
-// versionPattern is a snapshot's directory: a label's directory in
-// /.snapshots/racksail on the system disk or below a data disk's mount,
-// and a snapshot of one subvolume in it.
+// versionPattern is what a snapshot's directory looks like: a label's
+// directory in .snapshots/racksail, on the system disk or at a data
+// disk's mount point, and a snapshot of one subvolume in it. Where it may
+// be is checked against the account's snapshot roots.
 var versionPattern = regexp.MustCompile(`^(/[A-Za-z0-9_.-]+)*/\.snapshots/racksail/[a-z][a-z0-9_]{0,63}/[A-Za-z0-9_.-]{1,200}-[0-9a-f]{8}$`)
+
+// snapshotRoots returns where snapshots that may hold the account's files
+// are kept, as SnapshotPaths takes them: /.snapshots/racksail for the
+// system disk, and .snapshots/racksail at the mount point of any other
+// filesystem the account's directory is on.
+func (a accountFS) snapshotRoots(ctx context.Context, env *agent.Env) []string {
+	roots := []string{agent.SnapshotDir}
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil {
+		return roots
+	}
+	for _, m := range mounts {
+		if m.Target == "/" || path.Clean(m.Target) != m.Target || !(a.root == m.Target || strings.HasPrefix(a.root, m.Target+"/")) {
+			continue
+		}
+		if root := path.Join(m.Target, ".snapshots", "racksail"); !slices.Contains(roots, root) {
+			roots = append(roots, root)
+		}
+	}
+	return roots
+}
 
 // sourceOf returns the subvolume a snapshot of the account's files was
 // taken of: the account's directory or one above it whose snapshot has the
-// snapshot's name. ok is false for a snapshot of anything else.
-func (a accountFS) sourceOf(version string) (string, bool) {
-	if !versionPattern.MatchString(version) || path.Clean(version) != version {
+// snapshot's name. ok is false for anything that isn't a snapshot of one of
+// them in a label's directory of one of the roots: not one of another
+// path, nor one anywhere else that only looks like it, such as a folder an
+// account made in its own files.
+func (a accountFS) sourceOf(roots []string, version string) (string, bool) {
+	if !versionPattern.MatchString(version) || path.Clean(version) != version || !slices.Contains(roots, path.Dir(path.Dir(version))) {
 		return "", false
 	}
 	name := path.Base(version)
@@ -275,9 +326,12 @@ func (a accountFS) sourceOf(version string) (string, bool) {
 }
 
 // inVersion returns a view of the account's directory as a snapshot has
-// it, and where the directory is in it.
-func (a accountFS) inVersion(env *agent.Env, version string) (system.Files, string, error) {
-	src, ok := a.sourceOf(version)
+// it, and where the directory is in it. The view resolves every directory
+// from / on one at a time without following a symbolic link, the
+// snapshot's own and those above it included, so no link anywhere on the
+// way can take a read the agent does as root out of the snapshot.
+func (a accountFS) inVersion(env *agent.Env, roots []string, version string) (system.Files, string, error) {
+	src, ok := a.sourceOf(roots, version)
 	if !ok {
 		return nil, "", fmt.Errorf("%s isn't a snapshot of %s's files: %w", version, a.slug, system.ErrInvalid)
 	}
@@ -286,5 +340,5 @@ func (a accountFS) inVersion(env *agent.Env, version string) (system.Files, stri
 	if rel != "" {
 		dir = path.Join(version, rel)
 	}
-	return env.System.Files.Beneath(dir), dir, nil
+	return env.System.Files.Beneath("/").Beneath(dir), dir, nil
 }

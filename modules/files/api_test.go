@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // An account's people work with its files through the API: those who may
@@ -109,6 +113,55 @@ func TestFileManagerAPI(t *testing.T) {
 	stranger.Grants[0].Scope = other
 	if code := call(t, http.MethodGet, e.apiServer(t, stranger).URL+"/api/v1/files/accounts/"+string(e.scope.ID)+"/entries", nil, nil); code != http.StatusNotFound {
 		t.Errorf("another account's owner = %d", code)
+	}
+}
+
+// A file is compared with the snapshots the listing offers, and read and
+// downloaded from them, but from no other directory, whatever it is called.
+func TestVersionsAPI(t *testing.T) {
+	e := newEnv(t)
+	snap := e.snapshot(t, "chg_before", "notes.txt", "one\ntwo\n")
+	e.put(t, "notes.txt", "one\nthree\n")
+	base := e.apiServer(t, e.owner()).URL + "/api/v1/files/accounts/" + string(e.scope.ID)
+
+	var versions VersionList
+	if code := call(t, http.MethodGet, base+"/versions?path=notes.txt", nil, &versions); code != http.StatusOK || len(versions.Versions) != 1 || versions.Versions[0].ID != snap {
+		t.Fatalf("versions = %d %+v", code, versions)
+	}
+	var diff Diff
+	if code := call(t, http.MethodGet, base+"/diff?path=notes.txt", nil, &diff); code != http.StatusOK || diff.Version != snap || diff.Added != 1 || diff.Removed != 1 {
+		t.Errorf("diff = %d %+v", code, diff)
+	}
+	var text FileText
+	if code := call(t, http.MethodGet, base+"/content?path=notes.txt&version="+url.QueryEscape(snap), nil, &text); code != http.StatusOK || text.Content != "one\ntwo\n" || text.Writable {
+		t.Errorf("the snapshot's text = %d %+v", code, text)
+	}
+	resp, err := http.Get(base + "/download?path=notes.txt&version=" + url.QueryEscape(snap))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(got) != "one\ntwo\n" {
+		t.Errorf("the snapshot's download = %d %q", resp.StatusCode, got)
+	}
+
+	// The account makes a folder named like a snapshot in its own files;
+	// one the listing doesn't offer is never read, nor compared with.
+	planted := path.Join(".snapshots/racksail/chg_before", agent.SnapshotOf(system.AccountDir(e.slug)))
+	e.mkdir(t, planted)
+	e.put(t, planted+"/notes.txt", "planted\n")
+	unlisted := path.Join(system.AccountDir(e.slug), planted)
+	for _, u := range []string{"/content", "/download", "/diff"} {
+		resp, err := http.Get(base + u + "?path=notes.txt&version=" + url.QueryEscape(unlisted))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound || strings.Contains(string(got), "planted") {
+			t.Errorf("%s from a folder that isn't listed = %d %s", u, resp.StatusCode, got)
+		}
 	}
 }
 

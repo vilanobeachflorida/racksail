@@ -498,17 +498,9 @@ var Versions = agent.Register(agent.Def[PathInput, VersionList]{
 		if err != nil {
 			return out, err
 		}
-		var roots []string
-		roots = append(roots, agent.SnapshotDir)
-		if mounts, err := env.System.Mounts.List(ctx); err == nil {
-			for _, m := range mounts {
-				if m.Target != "/" && (a.root == m.Target || strings.HasPrefix(a.root, m.Target+"/")) {
-					roots = append(roots, path.Join(m.Target, ".snapshots", "racksail"))
-				}
-			}
-		}
+		roots := a.snapshotRoots(ctx, env)
 		for _, root := range roots {
-			labels, err := env.System.Files.ReadDir(ctx, root)
+			labels, err := env.System.Files.Beneath("/").Beneath(root).ReadDir(ctx, root)
 			if err != nil {
 				continue
 			}
@@ -517,11 +509,9 @@ var Versions = agent.Register(agent.Def[PathInput, VersionList]{
 					continue
 				}
 				for src := a.root; ; src = path.Dir(src) {
-					snap := path.Join(l.Path, agent.SnapshotOf(src))
-					if versionPattern.MatchString(snap) {
-						if v, ok := a.versionIn(ctx, env, snap, in.Path, l.ModTime); ok {
-							out.Versions = append(out.Versions, v)
-						}
+					snap := path.Join(root, path.Base(l.Path), agent.SnapshotOf(src))
+					if v, ok := a.versionIn(ctx, env, roots, snap, in.Path, l.ModTime); ok {
+						out.Versions = append(out.Versions, v)
 					}
 					if src == "/" {
 						break
@@ -537,14 +527,15 @@ var Versions = agent.Register(agent.Def[PathInput, VersionList]{
 	},
 })
 
-// versionIn describes a file as a snapshot holds it.
-func (a accountFS) versionIn(ctx context.Context, env *agent.Env, snap, rel string, taken time.Time) (Version, bool) {
-	files, dir, err := a.inVersion(env, snap)
+// versionIn describes a file as a snapshot holds it, when the account's
+// user could read it there.
+func (a accountFS) versionIn(ctx context.Context, env *agent.Env, roots []string, snap, rel string, taken time.Time) (Version, bool) {
+	files, dir, err := a.inVersion(env, roots, snap)
 	if err != nil {
 		return Version{}, false
 	}
 	info, err := files.Stat(ctx, path.Join(dir, rel))
-	if err != nil || !info.Mode.IsRegular() {
+	if err != nil || !info.Mode.IsRegular() || !a.may(info, accessRead) || a.reach(ctx, files, dir, rel) != nil {
 		return Version{}, false
 	}
 	return Version{ID: snap, Taken: taken.UTC(), Size: info.Size, ModTime: info.ModTime.UTC()}, true

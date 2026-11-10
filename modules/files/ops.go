@@ -162,7 +162,7 @@ var Read = agent.Register(agent.Def[ReadInput, FileContent]{
 		}
 		files, dir := a.files, a.root
 		if in.Version != "" {
-			if files, dir, err = a.inVersion(env, in.Version); err != nil {
+			if files, dir, err = a.inVersion(env, a.snapshotRoots(ctx, env), in.Version); err != nil {
 				return FileContent{}, err
 			}
 		}
@@ -176,6 +176,9 @@ var Read = agent.Register(agent.Def[ReadInput, FileContent]{
 		}
 		if !info.Mode.IsRegular() {
 			return FileContent{}, ErrNotFile.New("path", in.Path)
+		}
+		if err := a.reach(ctx, files, dir, in.Path); err != nil {
+			return FileContent{}, err
 		}
 		if !a.may(info, accessRead) {
 			return FileContent{}, ErrFileDenied.New("action", "read", "path", in.Path)
