@@ -9,10 +9,13 @@ import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import type { Warning } from "./api";
 import monitoring from "./index";
-import catalog from "./messages/en.json";
+import catalogEntry from "./messages/en.json";
+import catalogRest from "./messages/rest/en.json";
 import { alignChart } from "./parts";
 import screenCatalog from "./screens/messages/en.json";
 import { alertReasonText, botName, checkProblemText, warningText } from "./texts";
+
+const catalog = { ...catalogEntry, ...catalogRest };
 
 const messages = { ...shellMessages, ...catalog };
 
