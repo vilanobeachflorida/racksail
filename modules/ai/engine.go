@@ -120,10 +120,25 @@ type engine struct {
 	mu      sync.Mutex
 	streams map[store.ID]*convStream
 	turns   map[store.ID]context.CancelFunc
+	// redactors keep each conversation's placeholders, so a secret has
+	// the same one in every answer of it.
+	redactors map[store.ID]*redactor
 }
 
 func newEngine(m *Module) *engine {
-	return &engine{m: m, streams: map[store.ID]*convStream{}, turns: map[store.ID]context.CancelFunc{}}
+	return &engine{m: m, streams: map[store.ID]*convStream{}, turns: map[store.ID]context.CancelFunc{}, redactors: map[store.ID]*redactor{}}
+}
+
+// redactorOf is a conversation's redactor.
+func (e *engine) redactorOf(conv store.ID) *redactor {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.redactors[conv]
+	if r == nil {
+		r = newRedactor()
+		e.redactors[conv] = r
+	}
+	return r
 }
 
 func (e *engine) streamOf(conv store.ID) *convStream {
@@ -173,12 +188,35 @@ func (e *engine) stopAll() {
 	}
 }
 
-// forget drops a deleted conversation's stream.
+// forget drops a deleted conversation's stream and placeholders.
 func (e *engine) forget(conv store.ID) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if _, running := e.turns[conv]; !running {
 		delete(e.streams, conv)
+		delete(e.redactors, conv)
+	}
+}
+
+// prune forgets the conversations that are gone, such as those the
+// retention expired, so their streams don't stay in memory for as long as
+// the panel runs.
+func (e *engine) prune(exists func(store.ID) bool) {
+	e.mu.Lock()
+	ids := make([]store.ID, 0, len(e.streams)+len(e.redactors))
+	for id := range e.streams {
+		ids = append(ids, id)
+	}
+	for id := range e.redactors {
+		if _, ok := e.streams[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
+	e.mu.Unlock()
+	for _, id := range ids {
+		if !exists(id) {
+			e.forget(id)
+		}
 	}
 }
 
@@ -268,7 +306,7 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 		fail(err)
 		return
 	}
-	red := newRedactor()
+	red := e.redactorOf(t.conv.ID)
 	all := permittedTools(ctx, svc.Authorizer, t.person, e.cat.Tools(e.apiDoc()))
 	groups := pageGroups(t.page, svc)
 	fit := budgetFor(t.model)

@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -294,5 +295,9 @@ func (m *Module) expire(ctx context.Context) {
 		if svc := m.services(); svc != nil && svc.Log != nil {
 			svc.Log.Info("deleted old assistant conversations", "count", n)
 		}
+		m.chat.prune(func(id store.ID) bool {
+			_, err := m.records().Conversation(ctx, id)
+			return !errors.Is(err, errNoConversation)
+		})
 	}
 }

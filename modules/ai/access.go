@@ -365,7 +365,7 @@ func (m *Module) chatterFor(ctx context.Context, r resolvedModel) (Chatter, erro
 	case TypeGemini:
 		return &gemini{name: r.Provider, baseURL: r.BaseURL, apiKey: key, client: client}, nil
 	}
-	return &openAI{name: r.Provider, baseURL: r.BaseURL, apiKey: key, client: client, usageOption: true}, nil
+	return &openAI{name: r.Provider, baseURL: r.BaseURL, apiKey: key, client: client, usageOption: true, completionTokens: officialOpenAI(r.BaseURL)}, nil
 }
 
 // localTimeout bounds how long the local service may take to start and

@@ -695,7 +695,7 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 		}
 		var args map[string]json.RawMessage
 		_ = json.Unmarshal(argumentsOrEmpty(call.Arguments), &args)
-		out := m.chat.dispatchResult(assistant, tool, args, false, newRedactor(), func(tr ToolResult, text string, cards ...Card) callOutcome {
+		out := m.chat.dispatchResult(assistant, tool, args, false, m.chat.redactorOf(c.ID), func(tr ToolResult, text string, cards ...Card) callOutcome {
 			tr.CallID, tr.Name = call.ID, call.Name
 			return callOutcome{message: Message{Role: RoleTool, Tool: &tr, Text: text, Cards: cards, Created: m.clock()}}
 		})

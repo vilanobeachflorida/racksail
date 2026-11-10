@@ -128,7 +128,7 @@ func (m *Module) Hints() []modules.Hint {
 		{Kind: Model.Name(), Action: "speed_test", Description: "Measures how many tokens a second a downloaded model reads and writes on this server.",
 			Examples: []string{"Test how fast the local model is"}},
 		{Kind: Local.Name(), Description: "The local model service: which downloaded model it answers with, and its memory and CPU caps. It starts " +
-			"when asked something, stops when idle and runs at the lowest priority.", Examples: []string{"Switch the local model to Llama 3.2 3B", "Cap the local model at 6 GB of memory"}},
+			"when asked something, stops when idle and runs at the lowest priority.", Examples: []string{"Switch the local model to Qwen3 8B", "Cap the local model at 6 GB of memory"}},
 		{Kind: Access.Name(), Description: "What one account's people may do with the assistant: the providers they may use, local models only, " +
 			"and a monthly token budget beside their hosting plan's.", Examples: []string{"Let the account acme use only local models", "Give acme a budget of 2 million tokens a month"}},
 	}

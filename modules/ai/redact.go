@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Secrets never reach a model: whatever looks like one is replaced with a
@@ -37,14 +38,18 @@ var secretPatterns = []*regexp.Regexp{
 var secretFields = regexp.MustCompile(`(?i)^(password|passwd|secret|token|apikey|api_key|privatekey|private_key|accesskey|secretaccesskey|clientsecret|passphrase|key)$|password|secret|token$|privatekey`)
 
 // redactor replaces secrets with numbered placeholders, the same secret
-// with the same placeholder throughout a conversation.
+// with the same placeholder for as long as the redactor is kept: the
+// engine keeps one for each conversation while the panel runs.
 type redactor struct {
+	mu   sync.Mutex
 	seen map[string]string
 }
 
 func newRedactor() *redactor { return &redactor{seen: map[string]string{}} }
 
 func (r *redactor) placeholder(secret string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if p, ok := r.seen[secret]; ok {
 		return p
 	}

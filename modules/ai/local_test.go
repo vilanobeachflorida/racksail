@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -134,5 +135,30 @@ func TestConcurrentDownloadsTakeTurns(t *testing.T) {
 	}
 	if !verified(ctx, e.Machine.Backend().Files, in.Path, in.SHA256, in.Size) {
 		t.Error("the file isn't verified")
+	}
+}
+
+// A conversation keeps its placeholders from answer to answer, and what
+// the engine keeps of conversations that are gone is dropped.
+func TestEngineKeepsPlaceholdersAndForgetsWhatIsGone(t *testing.T) {
+	e := New().chat
+	e.streamOf("aiconv_a").publish(StreamEvent{Type: "delta", Text: "Hello"})
+	e.streamOf("aiconv_b").publish(StreamEvent{Type: "delta", Text: "Hello"})
+	first := e.redactorOf("aiconv_a").Text("PASSWORD=hunter2hunter2 and TOKEN=abcdefabcdef")
+	again := e.redactorOf("aiconv_a").Text("TOKEN=abcdefabcdef")
+	if !strings.Contains(first, "[secret-2]") || !strings.Contains(again, "[secret-2]") {
+		t.Errorf("the placeholders changed between answers: %q, then %q", first, again)
+	}
+	if other := e.redactorOf("aiconv_b").Text("TOKEN=abcdefabcdef"); !strings.Contains(other, "[secret-1]") {
+		t.Errorf("another conversation shares placeholders: %q", other)
+	}
+	e.prune(func(id store.ID) bool { return id == "aiconv_b" })
+	e.mu.Lock()
+	_, streamA := e.streams["aiconv_a"]
+	_, redA := e.redactors["aiconv_a"]
+	_, streamB := e.streams["aiconv_b"]
+	e.mu.Unlock()
+	if streamA || redA || !streamB {
+		t.Errorf("after pruning: a's stream %v and placeholders %v, b's stream %v", streamA, redA, streamB)
 	}
 }

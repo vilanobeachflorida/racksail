@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -256,12 +257,16 @@ func validateProvider(s ProviderSpec) error {
 }
 
 func validateModel(s ModelSpec) error {
+	var fields []i18n.FieldError
 	u, err := url.Parse(s.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return ErrModelURL.New("url", s.URL)
+		fields = append(fields, i18n.Field("spec.url", ErrModelURL, "url", s.URL))
 	}
 	if s.SizeBytes <= 0 {
-		return ErrModelURL.New("url", s.URL)
+		fields = append(fields, i18n.Field("spec.sizeBytes", ErrModelSize))
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
 	}
 	return nil
 }

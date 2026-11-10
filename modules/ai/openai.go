@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +22,23 @@ type openAI struct {
 	// usageOption asks for the usage in the stream, which not every
 	// compatible server takes.
 	usageOption bool
+	// completionTokens limits the answer with max_completion_tokens, as
+	// OpenAI's own API wants.
+	completionTokens bool
+}
+
+// openAIHosts are where OpenAI's own API answers.
+var openAIHosts = []string{"api.openai.com"}
+
+// officialOpenAI reports whether an endpoint is OpenAI's own API, or
+// Azure's, which follows it.
+func officialOpenAI(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return slices.Contains(openAIHosts, host) || strings.HasSuffix(host, ".openai.azure.com")
 }
 
 type oaMessage struct {
@@ -89,10 +108,16 @@ func (o *openAI) Chat(ctx context.Context, req ChatRequest, onText func(string))
 		msgs = append(msgs, om)
 	}
 	body := map[string]any{
-		"model":      req.Model,
-		"messages":   msgs,
-		"stream":     true,
-		"max_tokens": maxTokens(req),
+		"model":    req.Model,
+		"messages": msgs,
+		"stream":   true,
+	}
+	// OpenAI's own API takes max_completion_tokens, which its reasoning
+	// models need; the servers that speak its protocol take max_tokens.
+	if o.completionTokens {
+		body["max_completion_tokens"] = maxTokens(req)
+	} else {
+		body["max_tokens"] = maxTokens(req)
 	}
 	if o.usageOption {
 		body["stream_options"] = map[string]any{"include_usage": true}

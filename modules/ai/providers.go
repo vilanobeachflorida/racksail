@@ -36,6 +36,9 @@ type ToolCall struct {
 	ID        string          `json:"id" doc:"The call's ID, which its result answers"`
 	Name      string          `json:"name" doc:"The tool"`
 	Arguments json.RawMessage `json:"arguments" doc:"What the tool was given, as JSON"`
+	// Signature is what the provider asks to have sent back with the call
+	// in later requests: Gemini's thought signature.
+	Signature string `json:"signature,omitempty" doc:"What the provider asks to be sent back with the call in later requests"`
 }
 
 // ToolSpec is a tool as a model is offered it.

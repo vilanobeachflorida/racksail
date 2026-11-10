@@ -328,8 +328,9 @@ type ServiceSpec struct {
 	// empty.
 	UMask string
 	// Background runs the service only when the CPU and the disks have
-	// nothing else to do: the lowest nice value and the idle CPU and I/O
-	// scheduling classes, for work that must never slow anything down.
+	// nothing else to do: the highest nice value, which is the lowest
+	// priority, and the idle CPU and I/O scheduling classes, for work that
+	// must never slow anything down.
 	Background bool
 	Limits     ResourceLimits
 	Sandbox    *Sandbox

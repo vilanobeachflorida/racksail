@@ -20,6 +20,9 @@ type gmPart struct {
 	Text             string      `json:"text,omitempty"`
 	FunctionCall     *gmCall     `json:"functionCall,omitempty"`
 	FunctionResponse *gmResponse `json:"functionResponse,omitempty"`
+	// ThoughtSignature comes with a thinking model's function calls, and
+	// has to go back with them for the model to carry on its reasoning.
+	ThoughtSignature string `json:"thoughtSignature,omitempty"`
 }
 
 type gmCall struct {
@@ -73,7 +76,7 @@ func geminiContents(msgs []ChatMessage) []gmContent {
 			}
 			for _, c := range m.ToolCalls {
 				names[c.ID] = c.Name
-				add("model", gmPart{FunctionCall: &gmCall{Name: c.Name, Args: argumentsOrEmpty(c.Arguments)}})
+				add("model", gmPart{FunctionCall: &gmCall{Name: c.Name, Args: argumentsOrEmpty(c.Arguments)}, ThoughtSignature: c.Signature})
 			}
 		case RoleTool:
 			name := m.Name
@@ -196,7 +199,8 @@ func (g *gemini) Chat(ctx context.Context, req ChatRequest, onText func(string))
 					if id == "" {
 						id = callID(len(res.ToolCalls))
 					}
-					res.ToolCalls = append(res.ToolCalls, ToolCall{ID: id, Name: p.FunctionCall.Name, Arguments: argumentsOrEmpty(p.FunctionCall.Args)})
+					res.ToolCalls = append(res.ToolCalls, ToolCall{ID: id, Name: p.FunctionCall.Name, Arguments: argumentsOrEmpty(p.FunctionCall.Args),
+						Signature: p.ThoughtSignature})
 				}
 			}
 			if cand.FinishReason != "" {

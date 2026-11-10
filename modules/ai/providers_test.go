@@ -182,3 +182,54 @@ func TestReadSSEJoinsDataLines(t *testing.T) {
 		t.Fatalf("events = %+v, %v", got, err)
 	}
 }
+
+// Gemini's thought signatures come back with the function calls they came
+// with, as thinking models need.
+func TestGeminiSendsThoughtSignaturesBack(t *testing.T) {
+	var sent []any
+	srv := sseServer(t, func(r *http.Request, body map[string]any) {
+		sent = body["contents"].([]any)
+	},
+		`data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"getWebSite","args":{"id":"site_1"}},"thoughtSignature":"sig-1"}]},"finishReason":"STOP"}]}`,
+	)
+	g := &gemini{name: "gemini", baseURL: srv.URL, apiKey: "gkey", client: srv.Client()}
+	res, err := g.Chat(context.Background(), chatRequest(), nil)
+	if err != nil || len(res.ToolCalls) != 1 || res.ToolCalls[0].Signature != "sig-1" {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+	req := chatRequest()
+	req.Messages[1].ToolCalls[0].Signature = "sig-0"
+	if _, err := g.Chat(context.Background(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	model := sent[1].(map[string]any)["parts"].([]any)[0].(map[string]any)
+	if model["thoughtSignature"] != "sig-0" || model["functionCall"] == nil {
+		t.Errorf("the call went back as %v", model)
+	}
+}
+
+// OpenAI's own API gets max_completion_tokens, which its reasoning models
+// need; other servers speaking its protocol get max_tokens.
+func TestOpenAITokenLimitField(t *testing.T) {
+	var body map[string]any
+	srv := sseServer(t, func(r *http.Request, b map[string]any) { body = b }, `data: [DONE]`)
+	for _, c := range []struct {
+		official bool
+		field    string
+	}{{true, "max_completion_tokens"}, {false, "max_tokens"}} {
+		o := &openAI{name: "openai", baseURL: srv.URL + "/v1", client: srv.Client(), completionTokens: c.official}
+		if _, err := o.Chat(context.Background(), chatRequest(), nil); err != nil {
+			t.Fatal(err)
+		}
+		other := map[string]string{"max_tokens": "max_completion_tokens", "max_completion_tokens": "max_tokens"}[c.field]
+		if body[c.field] == nil || body[other] != nil {
+			t.Errorf("official %v: the body has %v", c.official, body)
+		}
+	}
+	for endpoint, want := range map[string]bool{"https://api.openai.com/v1": true, "https://acme.openai.azure.com/openai": true,
+		"https://openrouter.ai/api/v1": false, "http://127.0.0.1:11434/v1": false} {
+		if officialOpenAI(endpoint) != want {
+			t.Errorf("officialOpenAI(%s) = %v", endpoint, !want)
+		}
+	}
+}
