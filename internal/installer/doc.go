@@ -8,7 +8,26 @@
 //
 // Converting an existing Debian 13 install runs ConvertSteps through the
 // agent: system users, directories, the configuration file and Racksail's
-// own systemd units, rendered by Units. Installing onto empty disks also
-// partitions them, creates the Btrfs subvolume layout, bootstraps Debian with
-// mmdebstrap and installs the bootloader, from the installer image.
+// own systemd units, rendered by Units.
+//
+// Installing onto empty disks runs from the installer image (OnImage).
+// PlanLayout turns the chosen disks into GPT partitions (a BIOS boot
+// partition on amd64, an EFI system partition and the root) and one Btrfs
+// filesystem with the subvolume layout of system.SystemSubvolumes;
+// InstallSteps plans the rest: bootstrapping Debian with mmdebstrap from the
+// first mirror that answers, writing the new system's files, users and
+// units, and installing GRUB. The steps are the agent's local operations,
+// which only reach below system.InstallTarget, and RunSteps carries them out
+// in the installer's own process. A reinstall that keeps data reuses the
+// partitions and keeps the data subvolumes; Existing says what the disks
+// hold before anything is erased.
+//
+// FindAnswers looks for an unattended install's answers on a volume labelled
+// RACKSAIL or at the URL of the racksail.answers kernel parameter, and
+// ExportLog leaves a failed install's log on a USB stick. SimulatedImage
+// carries out the same installs on a simulated machine.
+//
+// GatherStatus reads what the server's console and its SSH login message
+// show: the panel's addresses, with QRCode for the console, and whether
+// Racksail's services run.
 package installer

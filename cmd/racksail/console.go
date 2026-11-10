@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,22 +24,34 @@ func statusBackend(cmd *cobra.Command, simulated bool) (*system.Backend, error) 
 	return linux.New(cmd.Context())
 }
 
-func gatherStatus(cmd *cobra.Command, configPath string, simulated bool) (installer.ConsoleStatus, error) {
+// consoleStatus is the status screen's content: the login message's, and
+// the panel's one-time setup code while it has no admin, which only the
+// server's own screen shows.
+type consoleStatus struct {
+	installer.ConsoleStatus
+	SetupCode string
+}
+
+func gatherStatus(cmd *cobra.Command, configPath string, simulated bool) (consoleStatus, error) {
 	cfg, err := loadConfig(configPath)
 	if err != nil {
-		return installer.ConsoleStatus{}, err
+		return consoleStatus{}, err
 	}
 	b, err := statusBackend(cmd, simulated)
 	if err != nil {
-		return installer.ConsoleStatus{}, err
+		return consoleStatus{}, err
 	}
-	return installer.GatherStatus(cmd.Context(), b, updates.Build().Version, cfg.Panel.Listen), nil
+	s := consoleStatus{ConsoleStatus: installer.GatherStatus(cmd.Context(), b, updates.Build().Version, cfg.Panel.Listen)}
+	if code, err := b.Files.ReadFile(cmd.Context(), filepath.Join(cfg.Paths.State, setupCodeFile), 256); err == nil {
+		s.SetupCode = strings.TrimSpace(string(code))
+	}
+	return s, nil
 }
 
 // consoleScreen draws the status screen: the QR code of the panel's first
 // address beside nothing else, so it stays large enough to scan, then the
 // status as the login message shows it.
-func consoleScreen(s installer.ConsoleStatus) string {
+func consoleScreen(s consoleStatus) string {
 	var b strings.Builder
 	b.WriteString("Racksail\n\n")
 	if len(s.PanelURLs) > 0 {
@@ -47,6 +60,9 @@ func consoleScreen(s installer.ConsoleStatus) string {
 			b.WriteString(code)
 			b.WriteString("\n")
 		}
+	}
+	if s.SetupCode != "" {
+		fmt.Fprintf(&b, "The panel has no admin yet. Create the first one there with this one-time setup code:\n\n    %s\n\n", s.SetupCode)
 	}
 	b.WriteString(s.Render())
 	b.WriteString("\nThis screen updates on its own. Press Alt+F2 for a login prompt.\n")
