@@ -378,53 +378,75 @@ func (s *Session) Readers(ctx context.Context, paths ...string) ([]Reader, error
 		}
 	}
 	out := make([]Reader, len(paths))
+	var roots []int
 	for i, r := range resolved {
 		out[i] = readerOf(r, info)
-		// What is root's all the way may hold directories others own or
-		// may change, below it.
 		if out[i].As == "" && out[i].Shared == "" {
-			if out[i], err = s.treeReader(ctx, out[i]); err != nil {
-				return nil, err
-			}
+			roots = append(roots, i)
+		}
+	}
+	// What is root's all the way may hold directories others own or may
+	// change, below it; one find looks below a hundred.
+	for start := 0; start < len(roots); start += readBatch {
+		if err := s.treeReaders(ctx, out, roots[start:min(start+readBatch, len(roots))]); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// treeReader works out who reads a path whose way is root's alone: root,
-// unless directories below it are another user's, or others may change
-// them, who could then swap one for a link while the copy reads them and
-// have root read wherever it led.
-func (s *Session) treeReader(ctx context.Context, rd Reader) (Reader, error) {
-	argv := []string{programFind, rd.Path, "-mindepth", "1", "-type", "d",
+// treeReaders works out who reads the paths of rds at idx, whose ways are
+// root's alone: root, unless directories below one are another user's, or
+// others may change them, who could then swap one for a link while the
+// copy reads it and have root read wherever it led. Output that fills
+// what is kept of it may have been cut short, so the paths are looked at
+// again in halves, and a path alone with that much below it is left to
+// people to choose who reads it.
+func (s *Session) treeReaders(ctx context.Context, rds []Reader, idx []int) error {
+	argv := []string{programFind}
+	for _, i := range idx {
+		argv = append(argv, rds[i].Path)
+	}
+	argv = append(argv, "-mindepth", "1", "-type", "d",
 		"(", "!", "-uid", "0", "-o", "-perm", "-0020", "!", "-gid", "0", "-o", "-perm", "-0002", ")",
-		"-printf", `%u %g %m %p\n`}
+		"-printf", `%u %g %m %p\n`)
 	res, err := Run.Call(ctx, s.client, RunInput{Conn: s.conn, Argv: argv, MaxOutput: defaultOutput}, s.opts())
 	if err != nil {
-		return rd, err
+		return err
 	}
-	// find exits with 1 when the path isn't there, or a directory below
-	// it couldn't be read, and prints the rest.
+	// find exits with 1 when a path isn't there, or a directory below one
+	// couldn't be read, and prints the rest.
 	if res.ExitCode > 1 {
-		return rd, &ExitError{Argv: argv[:1], Code: res.ExitCode, Stderr: res.Stderr}
+		return &ExitError{Argv: argv[:1], Code: res.ExitCode, Stderr: res.Stderr}
 	}
 	if len(res.Stdout) >= defaultOutput {
-		// Too many to list may hold anyone's.
-		rd.Shared = rd.Path
-		return rd, nil
+		if len(idx) == 1 {
+			rds[idx[0]].Shared = rds[idx[0]].Path
+			return nil
+		}
+		half := len(idx) / 2
+		if err := s.treeReaders(ctx, rds, idx[:half]); err != nil {
+			return err
+		}
+		return s.treeReaders(ctx, rds, idx[half:])
 	}
-	return treeOf(rd, res.Stdout), nil
+	for _, i := range idx {
+		rds[i] = treeOf(rds[i], res.Stdout)
+	}
+	return nil
 }
 
 // treeOf reads what find printed of the directories below a path that
-// others than root own or may change, as '%u %g %m %p' lines: one user
-// who owns or may change them all reads the path, and anyone else among
-// them, or everyone, leaves no one to read it as. A group that may change
-// one counts as the user of its name, whose own group it usually is.
+// others than root own or may change, as '%u %g %m %p' lines, of which
+// those below other paths are left out: one user who owns or may change
+// them all reads the path, and anyone else among them, or everyone,
+// leaves no one to read it as. A group that may change one counts as the
+// user of its name, whose own group it usually is.
 func treeOf(rd Reader, out []byte) Reader {
+	below := strings.TrimSuffix(rd.Path, "/") + "/"
 	for line := range strings.SplitSeq(string(out), "\n") {
 		f := strings.SplitN(line, " ", 4)
-		if len(f) != 4 {
+		if len(f) != 4 || !strings.HasPrefix(f[3], below) {
 			continue
 		}
 		mode, err := strconv.ParseInt(f[2], 8, 32)

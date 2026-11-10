@@ -402,6 +402,7 @@ func TestTreeOf(t *testing.T) {
 		"www-data www-data 755 /p/a\nbob bob 755 /p/b\n":                            {Path: "/p", Shared: "/p/b"},
 		"root root 9x9 /p/odd\n":                                                    {Path: "/p", Shared: "/p/odd"},
 		"short line\n":                                                              {Path: "/p"},
+		"bob bob 755 /q/b\nbob bob 755 /pp/b\nroot root 777 /p\n":                   {Path: "/p"},
 	} {
 		if got := treeOf(Reader{Path: "/p"}, []byte(out)); got != want {
 			t.Errorf("%q = %+v, want %+v", out, got, want)
