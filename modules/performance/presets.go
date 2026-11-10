@@ -303,10 +303,13 @@ func (m *Module) applyPreset(ctx context.Context, c *hooks.Context) error {
 				return err
 			}
 			title := "Apply the " + appTitle(spec.App) + " preset to " + s.name()
-			cmp := comparisonFor(s.res, profile, title, SourcePreset, "", made, nil)
+			cmp := comparisonFor(s.res, profile, title, SourcePreset, "", map[string]string{"app": spec.App, "site": s.name()}, made, nil)
 			if spec.Rollback != "" {
 				cmp.Rollback = spec.Rollback
 			}
+			// A hook's changes don't pass through the comparison's own
+			// hooks, so the preset records who made it here.
+			cmp.MadeBy = makerOf(c.Actor)
 			if ch.Op == changeset.OpCreate {
 				cmp.Resources = []store.ID{ch.ID}
 			}

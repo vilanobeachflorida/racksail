@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -111,9 +112,12 @@ func (r *comparisonReconciler) Apply(ctx context.Context, obj *comparisonObj, pl
 		st.Started, st.Ends, st.Verdict = &now, &ends, VerdictMeasuring
 	}
 	switch {
-	case obj.Spec.RolledBack != nil && st.RolledBackAt == nil:
-		st.RolledBackAt = &now
-	case obj.Spec.RolledBack == nil && st.RolledBackAt != nil:
+	case obj.Spec.RolledBack != nil:
+		if st.RolledBackAt == nil {
+			st.RolledBackAt = &now
+		}
+		st.RolledBackBy = obj.Spec.RolledBack.By
+	case st.RolledBackAt != nil:
 		// The rollback was undone, which put the change back.
 		st.RolledBackAt, st.RolledBackBy = nil, ""
 	}
@@ -143,7 +147,7 @@ func (r *comparisonReconciler) PlanAction(ctx context.Context, req reconcile.Act
 				return reconcile.ActionPlan{}, i18n.ErrBadRequest.Wrap(err, "reason", err.Error())
 			}
 		}
-		spec.RolledBack = &RolledBack{Reason: strings.TrimSpace(in.Reason)}
+		spec.RolledBack = &RolledBack{Reason: strings.TrimSpace(in.Reason), By: rollerOf(ctx)}
 	case "keep":
 		switch {
 		case obj.Status.Decided == nil:
@@ -160,6 +164,16 @@ func (r *comparisonReconciler) PlanAction(ctx context.Context, req reconcile.Act
 		return reconcile.ActionPlan{}, err
 	}
 	return reconcile.ActionPlan{Spec: raw}, nil
+}
+
+// rollerOf names who rolls a change back: the person, or Racksail when it
+// does so on its own.
+func rollerOf(ctx context.Context) string {
+	a, ok := auth.ActorFrom(ctx)
+	if !ok || a.Type == auth.ActorSystem {
+		return "Racksail"
+	}
+	return a.Name
 }
 
 // ApplyAction implements reconcile.ActionApplier: rolling back answers

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
@@ -94,6 +95,42 @@ func (f *fakeEdge) answered(owner store.ID, entries ...edge.AccessEntry) {
 	f.entries[owner] = append(f.entries[owner], entries...)
 }
 
+// directory is the panel's users, as the tests add them.
+type directory struct {
+	mu    sync.Mutex
+	users map[store.ID]auth.DirectoryUser
+}
+
+func (d *directory) User(_ context.Context, id store.ID) (auth.DirectoryUser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	u, ok := d.users[id]
+	if !ok {
+		return auth.DirectoryUser{}, store.ErrNotFound.New("what", string(id))
+	}
+	return u, nil
+}
+
+func (d *directory) Members(context.Context, store.ID) ([]auth.DirectoryUser, error) { return nil, nil }
+
+func (d *directory) SSHKeys(context.Context, store.ID) ([]auth.SSHKey, error) { return nil, nil }
+
+// add makes a user of an actor that acts as one, with its grants.
+func (d *directory) add(a *auth.Actor) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.users[a.ID] = auth.DirectoryUser{ID: a.ID, Username: a.Name, Name: a.Name, Grants: a.Grants}
+}
+
+// disable turns a user off.
+func (d *directory) disable(id store.ID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	u := d.users[id]
+	u.Disabled = true
+	d.users[id] = u
+}
+
 // env is a panel with the performance module on, web hosting and the
 // databases module standing in, and the hosting module's plans and the
 // backups module's snapshots as fakes.
@@ -105,8 +142,11 @@ type env struct {
 	snaps *capabilitiestest.Snapshots
 	edge  *fakeEdge
 	clock *testClock
+	users *directory
 	scope store.Scope
 	slug  string
+	// owner is the test account's owner.
+	owner *auth.Actor
 }
 
 // testClock is the module's clock, which the tests move.
@@ -157,8 +197,12 @@ func newEnv(t *testing.T) *env {
 	)
 	fe := &fakeEdge{Table: edge.NewTable(), entries: map[store.ID][]edge.AccessEntry{}}
 	e.Services.Edge = fe
-	te := &env{Env: e, m: m, db: db, plans: plans, snaps: snaps, edge: fe, clock: clock}
+	users := &directory{users: map[store.ID]auth.DirectoryUser{}}
+	e.Services.Identity = users
+	users.add(e.Admin)
+	te := &env{Env: e, m: m, db: db, plans: plans, snaps: snaps, edge: fe, clock: clock, users: users}
 	te.scope, te.slug = te.account(t)
+	te.owner = te.ownerOf(te.scope, "owner")
 	e.TurnOn(t, "web")
 	e.TurnOn(t, "databases")
 	e.TurnOn(t, "hosting")
@@ -188,6 +232,14 @@ func (e *env) account(t *testing.T) (store.Scope, string) {
 		t.Fatal(err)
 	}
 	return scope, spec.Slug
+}
+
+// ownerOf makes a user who owns an account.
+func (e *env) ownerOf(scope store.Scope, name string) *auth.Actor {
+	a := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: name, Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: scope}}}
+	e.users.add(a)
+	return a
 }
 
 // limitAccount sets what the test account's processes may use.

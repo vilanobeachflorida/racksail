@@ -9,6 +9,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -40,14 +41,19 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		modify(ObjectCache.Name(), "create", m.applyObjectCache),
 		modify(ObjectCache.Name(), "update", m.applyObjectCache),
 		modify(ObjectCache.Name(), "delete", m.removeObjectCache),
+		modify(Comparison.Name(), "create", m.recordMaker),
 		modify(Comparison.Name(), "roll_back", m.addRollback),
 		{
 			Point: hooks.KindPoint(ObjectCache.Name(), "create", changeset.StageValidate), Kind: hooks.Validate, Owner: owner,
 			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Performance", OnValidate: m.checkObjectCachePlan,
 		},
 		{
-			Point: hooks.KindPoint(Comparison.Name(), "roll_back", changeset.StageApplied), Kind: hooks.Observe, Owner: owner,
-			Label: "Performance", OnObserve: m.rolledBack,
+			Point: hooks.KindPoint(Comparison.Name(), "create", changeset.StageValidate), Kind: hooks.Validate, Owner: owner, Security: true,
+			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Performance", OnValidate: m.checkMaker,
+		},
+		{
+			Point: hooks.KindPoint(Comparison.Name(), "update", changeset.StageValidate), Kind: hooks.Validate, Owner: owner, Security: true,
+			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Performance", OnValidate: checkOutcomeUpdate,
 		},
 	}
 	if svc == nil || svc.Kinds == nil {
@@ -95,33 +101,29 @@ func (m *Module) addRollback(ctx context.Context, c *hooks.Context) error {
 	return capabilities.Contribute(c.ChangeSet, added)
 }
 
-// rolledBack records who rolled a change back: Racksail on its own, or the
-// person who did.
-func (m *Module) rolledBack(ctx context.Context, c *hooks.Context) {
-	by := "Racksail"
-	if c.Actor != nil && c.Actor.Type != auth.ActorSystem {
-		by = c.Actor.Name
+// checkOutcomeUpdate is the validate hook of a comparison's update: only
+// its roll_back and keep actions say a change was rolled back or kept, and
+// who did it. An update may only take that back, as undoing the action
+// does.
+func checkOutcomeUpdate(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Kind != Comparison.Name() || ch.Op != changeset.OpUpdate {
+		return nil
 	}
-	for _, i := range c.Changes {
-		ch := c.ChangeSet.Changes[i]
-		if ch.Kind != Comparison.Name() {
-			continue
-		}
-		if err := m.updateStatus(ctx, ch.ID, func(r *store.Resource) error {
-			obj, err := Comparison.Decode(r)
-			if err != nil {
-				return err
-			}
-			obj.Status.RolledBackBy, obj.Status.Waiting = by, false
-			if obj.Status.RolledBackAt == nil {
-				now := m.now()
-				obj.Status.RolledBackAt = &now
-			}
-			return encodeStatus(r, obj.Status)
-		}); err != nil {
-			m.log().Warn("recording who rolled a change back", "comparison", ch.ID, "error", err)
-		}
+	var before, after ComparisonSpec
+	if err := json.Unmarshal(ch.Before, &before); err != nil {
+		return err
 	}
+	if err := json.Unmarshal(ch.After, &after); err != nil {
+		return err
+	}
+	if after.RolledBack != nil && (before.RolledBack == nil || *after.RolledBack != *before.RolledBack) {
+		return i18n.Invalid(i18n.Field("spec.rolledBack", i18n.ErrBadValue, "reason", "roll the change back with its roll_back action"))
+	}
+	if after.Kept && !before.Kept {
+		return i18n.Invalid(i18n.Field("spec.kept", i18n.ErrBadValue, "reason", "keep the change with its keep action"))
+	}
+	return nil
 }
 
 // siteDefaults is the modify hook of a site's create: a PHP site that

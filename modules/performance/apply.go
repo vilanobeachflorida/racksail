@@ -234,10 +234,11 @@ func (p *patcher) changes() ([]changeset.Change, error) {
 }
 
 // comparisonFor starts the comparison of a change to a target, with the
-// window, tolerance and rollback the target's profile asks for.
-func comparisonFor(target *store.Resource, profile *ProfileSpec, title, source, rule string, changes []FieldChange, metrics []string) ComparisonSpec {
+// window, tolerance and rollback the target's profile asks for. params are
+// what the title names, for the panel to say it in other languages.
+func comparisonFor(target *store.Resource, profile *ProfileSpec, title, source, rule string, params map[string]string, changes []FieldChange, metrics []string) ComparisonSpec {
 	c := ComparisonSpec{
-		Target: target.ID, Title: truncateText(title, 200), Source: source, Rule: rule, Changes: changes,
+		Target: target.ID, Title: truncateText(title, 200), Source: source, Rule: rule, Params: maps.Clone(params), Changes: changes,
 		Metrics: metrics,
 	}
 	if len(c.Metrics) == 0 {
@@ -340,7 +341,7 @@ func suggestionRequest(ctx context.Context, rd store.Reader, s Suggestion, sourc
 	if len(changes) == 0 {
 		return changeset.Request{}, ErrNothingToApply.New()
 	}
-	cmp := comparisonFor(target, profile, s.Title, source, s.Rule, made, s.Metrics)
+	cmp := comparisonFor(target, profile, s.Title, source, s.Rule, s.Params, made, s.Metrics)
 	cmp.Resources = resources
 	changes = append(changes, changeset.Change{
 		Op: changeset.OpCreate, Kind: Comparison.Name(), ID: store.NewID(Comparison.Info().Prefix), Scope: target.Scope, Spec: mustJSON(cmp),
@@ -417,7 +418,7 @@ func pageCacheRequest(ctx context.Context, rd store.Reader, siteID store.ID) (ch
 		return changeset.Request{}, err
 	}
 	title := "Turn on the page cache of " + s.name()
-	cmp := comparisonFor(s.res, profile, title, SourceOneClick, "page-cache", made, []string{mTimeP95, mEdgeOffload, mPageHitRate})
+	cmp := comparisonFor(s.res, profile, title, SourceOneClick, "page-cache", map[string]string{"site": s.name()}, made, []string{mTimeP95, mEdgeOffload, mPageHitRate})
 	changes = append(changes, changeset.Change{
 		Op: changeset.OpCreate, Kind: Comparison.Name(), ID: store.NewID(Comparison.Info().Prefix), Scope: s.res.Scope, Spec: mustJSON(cmp),
 	})
@@ -445,7 +446,7 @@ func objectCacheRequest(ctx context.Context, rd store.Reader, siteID store.ID, e
 	}
 	id := store.NewID(ObjectCache.Info().Prefix)
 	title := "Give " + s.name() + " an object cache"
-	cmp := comparisonFor(s.res, profile, title, SourceOneClick, "object-cache", nil, []string{mTimeP95, mTimeP50})
+	cmp := comparisonFor(s.res, profile, title, SourceOneClick, "object-cache", map[string]string{"site": s.name()}, nil, []string{mTimeP95, mTimeP50})
 	cmp.Resources = []store.ID{id}
 	return changeset.Request{Title: title, Changes: []changeset.Change{
 		{Op: changeset.OpCreate, Kind: ObjectCache.Name(), ID: id, Scope: s.res.Scope, Spec: mustJSON(ObjectCacheSpec{Site: siteID, Engine: engine, MemoryMB: memoryMB})},
@@ -484,7 +485,9 @@ func imagesRequest(ctx context.Context, rd store.Reader, siteID store.ID, spec I
 
 // rollBack works out what rolling a change back does: the settings that
 // still hold the change's values go back to what they were, and what the
-// change made goes, with what that put on the target.
+// change made goes, with what that put on the target. What it removes is
+// only ever the target's own object cache or app preset; anything else a
+// comparison names is left alone.
 func rollBack(ctx context.Context, rd store.Reader, caps *capabilities.Registry, cmp *comparisonObj) ([]changeset.Change, RollBackOutput, error) {
 	var out RollBackOutput
 	p := newPatcher(rd)
@@ -498,7 +501,7 @@ func rollBack(ctx context.Context, rd store.Reader, caps *capabilities.Registry,
 		if err != nil {
 			return nil, out, err
 		}
-		if r.Deleted() {
+		if r.Deleted() || !removable(r, cmp) {
 			continue
 		}
 		switch r.Kind {
@@ -514,9 +517,7 @@ func rollBack(ctx context.Context, rd store.Reader, caps *capabilities.Registry,
 			removals = append(removals, changeset.Change{Op: changeset.OpDelete, Kind: r.Kind, ID: r.ID})
 			removals = append(removals, changes...)
 			for _, path := range paths {
-				if obj.Spec.Site == cmp.Spec.Target {
-					restored[path] = true
-				}
+				restored[path] = true
 			}
 		case Preset.Name():
 			obj, err := Preset.Decode(r)
@@ -529,12 +530,8 @@ func rollBack(ctx context.Context, rd store.Reader, caps *capabilities.Registry,
 			}
 			removals = append(removals, changeset.Change{Op: changeset.OpDelete, Kind: r.Kind, ID: r.ID})
 			for _, path := range paths {
-				if obj.Spec.Site == cmp.Spec.Target {
-					restored[path] = true
-				}
+				restored[path] = true
 			}
-		default:
-			removals = append(removals, changeset.Change{Op: changeset.OpDelete, Kind: r.Kind, ID: r.ID})
 		}
 		out.Removed = append(out.Removed, id)
 	}

@@ -27,4 +27,6 @@ var (
 	ErrToolFailed       = i18n.Define("performance.tool_failed", http.StatusBadGateway, "{tool} didn't finish: {reason}.")
 	ErrEdgeNotLocal     = i18n.Define("performance.edge_not_local", http.StatusConflict, "The edge serves HTTPS on {address} only, which capacity tests can't reach from this server. Let it listen on every address, or on the loopback address too.")
 	ErrNotWorse         = i18n.Define("performance.not_worse", http.StatusConflict, "Only a change that measured worse waits for you to keep it.")
+	ErrNotMaker         = i18n.Define("performance.not_maker", http.StatusUnprocessableEntity, "Racksail records who made a change from the change itself, so it can't name someone else.")
+	ErrNotRemovable     = i18n.Define("performance.not_removable", http.StatusUnprocessableEntity, "{what} isn't an object cache or an app preset of {target}, the only things rolling a change of it back removes.")
 )

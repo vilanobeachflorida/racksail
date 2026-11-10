@@ -177,9 +177,21 @@ type FieldChange struct {
 	After  json.RawMessage `json:"after,omitempty" doc:"Its value after the change; left out when the change unsets it"`
 }
 
-// RolledBack says a change was rolled back, and why.
+// RolledBack says a change was rolled back, why, and by whom.
 type RolledBack struct {
 	Reason string `json:"reason,omitempty" maxLength:"300" doc:"Why the change was rolled back"`
+	// By is who rolled it back, which the roll_back action records.
+	By string `json:"by,omitempty" maxLength:"200" doc:"Who rolled it back: Racksail on its own, or the person who did"`
+}
+
+// Maker is who made a change that a comparison measures.
+type Maker struct {
+	Type string   `json:"type" enum:"user,token,automation,addon,assistant,system" doc:"What made the change: a person, an API token, an automation, an add-on, the assistant or Racksail itself"`
+	ID   store.ID `json:"id,omitempty" doc:"The user, token, automation or add-on; empty for Racksail itself"`
+	Name string   `json:"name,omitempty" doc:"Its name, as it was then"`
+	// User is the person responsible, whose access a rollback Racksail
+	// makes on its own has.
+	User store.ID `json:"user,omitempty" doc:"The person responsible for the change, whose access a rollback Racksail makes on its own has"`
 }
 
 // ComparisonSpec is a change to a site or database server measured before
@@ -189,11 +201,20 @@ type ComparisonSpec struct {
 	Title  string   `json:"title" minLength:"1" maxLength:"200" doc:"What changed, in a few words" example:"Raise PHP workers from 5 to 8"`
 	Source string   `json:"source" enum:"suggestion,preset,autotune,one-click,manual" doc:"What made the change: a suggestion someone applied, an app preset, auto-tune, a one-click change or a person"`
 	// Rule is the rule whose suggestion the change applies.
-	Rule    string        `json:"rule,omitempty" maxLength:"64" doc:"The rule whose suggestion the change applies"`
-	Changes []FieldChange `json:"changes,omitempty" maxItems:"30" doc:"The settings the change set on the target, with what they were"`
+	Rule string `json:"rule,omitempty" maxLength:"64" doc:"The rule whose suggestion the change applies"`
+	// Params are the values the title names, so the panel says it in the
+	// person's language: the rule's for a suggestion, the app and the site
+	// for a preset.
+	Params  map[string]string `json:"params,omitempty" doc:"The values the title names, which the panel says it in other languages with"`
+	Changes []FieldChange     `json:"changes,omitempty" maxItems:"30" doc:"The settings the change set on the target, with what they were"`
 	// Resources were made by the change, such as an object cache, which
-	// rolling it back removes.
-	Resources []store.ID `json:"resources,omitempty" maxItems:"10" doc:"What the change made, such as an object cache, which rolling it back removes"`
+	// rolling it back removes. Only the target's own object cache and app
+	// preset are taken.
+	Resources []store.ID `json:"resources,omitempty" maxItems:"10" doc:"What the change made, which rolling it back removes: the target's own object cache or app preset"`
+	// MadeBy is who made the change, which the module records from the
+	// change set; a rollback it makes on its own has no more access than
+	// they have.
+	MadeBy *Maker `json:"madeBy,omitempty" doc:"Who made the change; Racksail fills it in from the change set, and a rollback it makes on its own has no more access than they have now"`
 	// Metrics are compared; those of the target's kind when left out.
 	Metrics          []string `json:"metrics,omitempty" maxItems:"10" doc:"The measurements compared; those of the target's kind when left out"`
 	WindowMinutes    int      `json:"windowMinutes,omitempty" minimum:"0" maximum:"10080" doc:"How long the change is measured before it is compared, in minutes; 60 when left out"`
@@ -312,7 +333,7 @@ var Comparison = store.Define[ComparisonSpec, ComparisonStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.title"}, {Field: "spec.target", Format: "link"}, {Field: "status.verdict", Format: "badge"}, {Field: "status.ends", Format: "date"}},
 		Fields: map[string]store.FieldHint{
 			"target": {Widget: "resource", CreateOnly: true}, "changes": {CreateOnly: true}, "resources": {Advanced: true},
-			"rolledBack": {Advanced: true}, "kept": {Advanced: true},
+			"rolledBack": {Advanced: true}, "kept": {Advanced: true}, "madeBy": {Advanced: true}, "params": {Advanced: true},
 		},
 	},
 })

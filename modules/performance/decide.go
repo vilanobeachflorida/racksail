@@ -105,7 +105,9 @@ func worstOf(results []MetricResult) (MetricResult, bool) {
 
 // decideComparisons decides each comparison whose window ended, and rolls
 // back on its own a change that made things worse unless its rollback is
-// left to a person.
+// left to a person. The rollback acts for whoever made the change, with
+// the access they have now; when that isn't known, or isn't enough, the
+// change waits for a person too.
 func (m *Module) decideComparisons(ctx context.Context, w *world, now time.Time) {
 	svc := m.services()
 	data := m.store()
@@ -120,7 +122,12 @@ func (m *Module) decideComparisons(ctx context.Context, w *world, now time.Time)
 			continue
 		}
 		results, verdict := compare(series, c.Spec, *st.Started, *st.Ends)
-		waiting := verdict == VerdictWorse && !c.Spec.automatic() && !c.Spec.Kept
+		worse := verdict == VerdictWorse && !c.Spec.Kept
+		var actor *auth.Actor
+		if worse && c.Spec.automatic() {
+			actor = m.rollbackActor(ctx, c)
+		}
+		waiting := worse && actor == nil
 		if err := m.updateStatus(ctx, c.ID, func(r *store.Resource) error {
 			obj, err := Comparison.Decode(r)
 			if err != nil {
@@ -141,7 +148,7 @@ func (m *Module) decideComparisons(ctx context.Context, w *world, now time.Time)
 			Type: EventComparisonDecided, Severity: severity, Subject: c.ID, Kind: Comparison.Name(), Scope: c.Scope,
 			Message: fmt.Sprintf("%s measured %s.", c.Spec.Title, verdict),
 		}, ComparisonDecided{Target: c.Spec.Target, Title: c.Spec.Title, Verdict: verdict, Waiting: waiting})
-		if verdict != VerdictWorse || !c.Spec.automatic() || c.Spec.Kept {
+		if actor == nil {
 			continue
 		}
 		reason := "It made things worse."
@@ -149,11 +156,31 @@ func (m *Module) decideComparisons(ctx context.Context, w *world, now time.Time)
 			reason = fmt.Sprintf("It made %s worse by %s%%.", metricTitle(r.Metric), ftoa(math.Abs(r.ChangePercent)))
 		}
 		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{
-			Actor: auth.System("performance"), Title: "Roll back: " + c.Spec.Title,
+			Actor: actor, Title: "Roll back: " + c.Spec.Title,
 			Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Comparison.Name(), ID: c.ID, Action: "roll_back", Input: mustJSON(RollBackInput{Reason: reason})}},
 		}); err != nil {
+			// Whoever made the change can't roll it back any more, or
+			// something else stopped it: a person decides.
 			m.log().Warn("rolling back a change that made things worse", "comparison", c.ID, "error", err)
+			m.waitForPerson(ctx, c.ID)
 		}
+	}
+}
+
+// waitForPerson leaves a change that measured worse to a person.
+func (m *Module) waitForPerson(ctx context.Context, id store.ID) {
+	if err := m.updateStatus(ctx, id, func(r *store.Resource) error {
+		obj, err := Comparison.Decode(r)
+		if err != nil {
+			return err
+		}
+		if obj.Spec.RolledBack != nil || obj.Spec.Kept {
+			return nil
+		}
+		obj.Status.Waiting = true
+		return encodeStatus(r, obj.Status)
+	}); err != nil {
+		m.log().Warn("leaving a change that made things worse to a person", "comparison", id, "error", err)
 	}
 }
 
@@ -212,7 +239,8 @@ func (m *Module) autoTune(ctx context.Context, w *world, now time.Time) {
 				m.log().Warn("auto-tuning", "target", target, "rule", s.Rule, "error", err)
 				continue
 			}
-			req.Actor, req.Title = auth.System("performance auto-tune"), "Auto-tune: "+s.Title
+			// Auto-tune changes nothing beyond the target's own scope.
+			req.Actor, req.Title = withinScope(auth.System("performance auto-tune"), s.Scope), "Auto-tune: "+s.Title
 			cs, err := svc.Pipeline.Submit(ctx, req)
 			if err != nil {
 				m.log().Warn("auto-tuning", "target", target, "rule", s.Rule, "error", err)

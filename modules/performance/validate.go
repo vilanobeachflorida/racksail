@@ -3,6 +3,7 @@ package performance
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -166,6 +167,8 @@ func validateComparison(ctx context.Context, obj, old *comparisonObj) error {
 		f.immutable("spec.rule", o.Rule != s.Rule)
 		f.immutable("spec.changes", !sameValue(mustJSON(o.Changes), mustJSON(s.Changes)))
 		f.immutable("spec.resources", !slices.Equal(o.Resources, s.Resources))
+		f.immutable("spec.madeBy", !sameMaker(o.MadeBy, s.MadeBy))
+		f.immutable("spec.params", !maps.Equal(o.Params, s.Params))
 		// What a rollback says can't be rewritten; undoing the rollback,
 		// which puts the change back, clears it.
 		f.immutable("spec.rolledBack", o.RolledBack != nil && s.RolledBack != nil && *s.RolledBack != *o.RolledBack)
@@ -177,8 +180,49 @@ func validateComparison(ctx context.Context, obj, old *comparisonObj) error {
 		// The target may be gone since; the record of what changed stays.
 		return nil
 	}
-	_, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer)
-	return err
+	if _, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer); err != nil {
+		return err
+	}
+	return checkResources(ctx, obj)
+}
+
+// checkResources holds what a comparison removes when its change is
+// rolled back to what a change of the module makes for its target: the
+// target's own object cache or app preset, in the comparison's scope.
+// Rolling back has no more access than whoever made the change, and even
+// so a comparison names nothing else.
+func checkResources(ctx context.Context, obj *comparisonObj) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var f fieldErrors
+	for i, id := range obj.Spec.Resources {
+		path := fmt.Sprintf("spec.resources[%d]", i)
+		r, err := rd.Get(ctx, id)
+		switch {
+		case store.ErrNotFound.Is(err) || err == nil && r.Deleted():
+			f = append(f, i18n.Field(path, store.ErrNotFound, "what", string(id)))
+		case err != nil:
+			return err
+		case !removable(r, obj):
+			f = append(f, ErrNotRemovable.New("what", string(id), "target", string(obj.Spec.Target)).At(path))
+		}
+	}
+	return f.err()
+}
+
+// removable says rolling back a comparison's change may remove a resource
+// it lists: an object cache or an app preset of the comparison's target,
+// in the comparison's own scope.
+func removable(r *store.Resource, cmp *comparisonObj) bool {
+	if r.Scope != cmp.Scope || r.Kind != ObjectCache.Name() && r.Kind != Preset.Name() {
+		return false
+	}
+	var spec struct {
+		Site store.ID `json:"site"`
+	}
+	return decodeJSON(r.Spec, &spec) == nil && spec.Site != "" && spec.Site == cmp.Spec.Target
 }
 
 func validateCapacityTest(ctx context.Context, obj, old *capacityObj) error {
