@@ -395,3 +395,33 @@ func Explain(err error) string {
 	}
 	return title + " didn't work. Try again; if it fails the same way, export the log to a USB stick and look at the last lines."
 }
+
+// PinUplink settles which port a static address or a VLAN goes on when the
+// answers name none: the first Ethernet port with a carrier, else the first
+// one, matched by its MAC address. Matching every port instead would give
+// each port of a multi-port server the same address and gateway.
+func PinUplink(a *Answers, ifaces []system.Interface) error {
+	n := &a.Network
+	if n.Interface != "" || (n.Mode != "static" && n.VLAN == 0) {
+		return nil
+	}
+	var first *system.Interface
+	for i := range ifaces {
+		ifc := &ifaces[i]
+		if ifc.Type != "ether" || ifc.MAC == "" || ifc.Master != "" {
+			continue
+		}
+		if ifc.Carrier {
+			n.Interface = strings.ToLower(ifc.MAC)
+			return nil
+		}
+		if first == nil {
+			first = ifc
+		}
+	}
+	if first == nil {
+		return errors.New("this server has no Ethernet port for the network answer; name one in network.interface")
+	}
+	n.Interface = strings.ToLower(first.MAC)
+	return nil
+}

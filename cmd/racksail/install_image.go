@@ -143,6 +143,13 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	if a.Mode == installer.ModeRestore {
 		return errors.New("the restore mode restores through the panel's backups, so install with mode: install and restore from Backups once the panel is up")
 	}
+	ifaces, err := b.Network.Interfaces(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	if err := installer.PinUplink(a, ifaces); err != nil {
+		return fail(err)
+	}
 	if err := installer.ImportGitHubKeys(ctx, b.Packages, a); err != nil {
 		return fail(err)
 	}
