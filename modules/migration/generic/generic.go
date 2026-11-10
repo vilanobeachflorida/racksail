@@ -134,9 +134,13 @@ func (im *Importer) Discover(ctx context.Context) (*source.Discovery, error) {
 	sizes := map[string]int64{}
 	php := map[string]bool{}
 	public := map[string]bool{}
+	owners := map[string]string{}
 	if len(dirs) > 0 {
 		if res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, dirs...)...); err == nil {
 			sizes = source.ParseDu(res.Stdout)
+		}
+		if res, err := im.s.Run(ctx, append([]string{"/usr/bin/stat", "-c", "%U %n", "--"}, dirs...)...); err == nil {
+			owners = ParseOwners(res.Stdout)
 		}
 		res, err := im.s.Run(ctx, slices.Concat([]string{"/usr/bin/find"}, dirs, []string{"-maxdepth", "2", "-type", "f", "-name", "*.php", "-print0"})...)
 		if err == nil {
@@ -153,7 +157,7 @@ func (im *Importer) Discover(ctx context.Context) (*source.Discovery, error) {
 		}
 	}
 	for _, d := range dirs {
-		f := source.FoundDirectory{Path: d, SizeBytes: sizes[d], Domain: GuessDomain(d), Runtime: "static"}
+		f := source.FoundDirectory{Path: d, SizeBytes: sizes[d], Domain: GuessDomain(d), Runtime: "static", Owner: owners[d]}
 		if php[d] {
 			f.Runtime = "php"
 		}
@@ -177,6 +181,54 @@ func (im *Importer) Discover(ctx context.Context) (*source.Discovery, error) {
 		}
 	}
 	return out, nil
+}
+
+// ParseOwners reads what stat -c '%U %n' printed: each path's owner, by
+// the path.
+func ParseOwners(out []byte) map[string]string {
+	owners := map[string]string{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		user, p, ok := strings.Cut(line, " ")
+		if ok && user != "" && user != "UNKNOWN" && path.IsAbs(p) {
+			owners[p] = user
+		}
+	}
+	return owners
+}
+
+// readers works out who each mapped site's files are read as, by its
+// path, for the sites whose mapping names no one.
+func (im *Importer) readers(ctx context.Context, sites []source.SiteMapping) (map[string]remote.Reader, error) {
+	var paths []string
+	for _, s := range sites {
+		if s.User == "" {
+			paths = append(paths, path.Clean(s.Path))
+		}
+	}
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+	out := map[string]remote.Reader{}
+	if len(paths) == 0 {
+		return out, nil
+	}
+	rs, err := im.s.Readers(ctx, paths...)
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range paths {
+		out[p] = rs[i]
+	}
+	return out, nil
+}
+
+// reader is who a mapped site's files are read as, and from where: the
+// user its mapping names, from where it is mapped, or the one the source's
+// directories say, from where the path led then.
+func reader(s source.SiteMapping, readers map[string]remote.Reader) remote.Reader {
+	if s.User != "" {
+		return remote.Reader{Path: path.Clean(s.Path), As: s.User}
+	}
+	return readers[path.Clean(s.Path)]
 }
 
 func (im *Importer) mysqlEngine(ctx context.Context) string {
@@ -304,18 +356,36 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 			}
 		}
 	}
+	readers, err := im.readers(ctx, m.Sites)
+	if err != nil {
+		return nil, err
+	}
+	login := im.s.User()
 	for _, s := range m.Sites {
 		runtime := s.Runtime
 		if runtime == "" {
 			runtime = "php"
 		}
+		domain := strings.ToLower(s.Domain)
+		key := source.Key(capabilities.ItemSite, domain)
+		// Each site's files are read as the user who could change what is
+		// on the way to them, so a link made later leads nowhere that user
+		// couldn't read anyway.
+		rd := reader(s, readers)
+		switch {
+		case rd.Shared != "":
+			warn("", "%s doesn't come over: %s on the old server can be changed by users other than root, so its files aren't read there as root. Choose the user they're read as on the mapping screen.", domain, rd.Shared)
+			continue
+		case rd.As != "" && rd.As != login && login != "root":
+			warn(key, "%s's files are read as %s on the old server, and the migration signs in as %s, so they don't come over: sign in as root or as %s, or choose %s as the user they're read as on the mapping screen.",
+				domain, rd.As, login, rd.As, login)
+		}
 		version := s.RuntimeVersion
 		if version == "" && runtime == "php" {
 			version = php
 		}
-		domain := strings.ToLower(s.Domain)
 		it := capabilities.ArchiveItem{
-			Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, domain), Title: domain,
+			Type: capabilities.ItemSite, Key: key, Title: domain,
 			Site: &capabilities.SiteItem{Domain: domain, Aliases: s.Aliases, Root: s.Root, Runtime: runtime, RuntimeVersion: version},
 			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar, SizeBytes: sizes[s.Path]}},
 		}
@@ -327,8 +397,9 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		if files := found[path.Join(s.Path, s.Root)]; len(files) > 0 {
 			res := htaccess.Translate(files)
 			// Password files come over from the site's own directory, which
-			// people mapped; those elsewhere they set by hand.
-			res.Home = s.Path
+			// people mapped, read as its files are; those elsewhere they
+			// set by hand.
+			res.Home, res.User = s.Path, rd.As
 			im.htaccess[it.Key] = res
 			// The plan says where the site runs, and what a Node, Python or
 			// Ruby site, which doesn't read them, leaves out.
@@ -433,23 +504,45 @@ func privileges(cols []string) []string {
 	return out
 }
 
-// Transfers implements hooks.Importer: sites' files with rsync, databases
-// with mysqldump or pg_dump, and mailboxes from the IMAP server.
+// Transfers implements hooks.Importer: sites' files with rsync, read as
+// the user who owns them, databases with mysqldump or pg_dump, and
+// mailboxes from the IMAP server.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	ep := im.env.Settings.Endpoint()
 	m := im.env.Mapping
 	if m == nil {
 		m = &source.Mapping{}
 	}
+	var mapped []source.SiteMapping
+	for _, it := range items {
+		if it.Type != capabilities.ItemSite {
+			continue
+		}
+		if i := slices.IndexFunc(m.Sites, func(s source.SiteMapping) bool { return strings.ToLower(s.Domain) == it.Site.Domain }); i >= 0 {
+			mapped = append(mapped, m.Sites[i])
+		}
+	}
+	readers, err := im.readers(ctx, mapped)
+	if err != nil {
+		return nil, err
+	}
 	var out []hooks.ImportTransfer
 	for _, it := range items {
 		switch it.Type {
 		case capabilities.ItemSite:
-			for _, s := range m.Sites {
-				if strings.ToLower(s.Domain) == it.Site.Domain {
-					out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferRsync, SSH: ep, Path: path.Clean(s.Path), Exclude: s.Exclude})
-					break
+			for _, s := range mapped {
+				if strings.ToLower(s.Domain) != it.Site.Domain {
+					continue
 				}
+				// The copy reads as the user who could change what is on
+				// the way, from where the path led, so a link made since
+				// leads nowhere that user couldn't read.
+				rd := reader(s, readers)
+				if rd.Shared != "" {
+					return nil, source.ErrSharedDirectory.New("dir", rd.Shared, "item", it.Site.Domain)
+				}
+				out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferRsync, SSH: ep, Path: rd.Path, Exclude: s.Exclude, As: rd.As})
+				break
 			}
 		case capabilities.ItemDatabase:
 			cmd := []string{dumpBin, "--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob", "--default-character-set=utf8mb4", "--no-tablespaces", it.Database.Name}

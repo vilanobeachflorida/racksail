@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -146,8 +147,28 @@ func TestRemoteCommandRoundTrip(t *testing.T) {
 
 func TestParsers(t *testing.T) {
 	stats := ParseRsyncStats([]byte("\nNumber of files: 1,234 (reg: 1,000, dir: 234)\nNumber of regular files transferred: 12\nTotal file size: 5,678,901 bytes\nTotal transferred file size: 1,024 bytes\nLiteral data: 1,024 bytes\n"))
-	if stats != (PullStats{Files: 1234, Transferred: 12, Bytes: 5678901, Sent: 1024}) {
+	if !reflect.DeepEqual(stats, PullStats{Files: 1234, Transferred: 12, Bytes: 5678901, Sent: 1024}) {
 		t.Errorf("stats = %+v", stats)
+	}
+	// What a copy read as an account's user couldn't read is counted, and
+	// the directory itself unreadable counts nothing, as the copy failed.
+	denied := []byte(`rsync: [sender] send_files failed to open "/home/acme/public_html/.user.ini": Permission denied (13)
+rsync: [sender] opendir "/home/acme/public_html/backups" failed: Permission denied (13)
+rsync: [sender] send_files failed to open "/home/acme/public_html/gone.txt": No such file or directory (2)
+rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1338) [sender=3.2.7]
+`)
+	if n, skipped := ParseUnreadable(denied, "/home/acme/public_html"); n != 2 ||
+		!slices.Equal(skipped, []string{"/home/acme/public_html/.user.ini", "/home/acme/public_html/backups"}) {
+		t.Errorf("unreadable = %d %q", n, skipped)
+	}
+	for _, top := range []string{
+		`rsync: [sender] opendir "/home/acme/public_html/." failed: Permission denied (13)`,
+		`rsync: [sender] change_dir "/home/acme/public_html" failed: Permission denied (13)`,
+		`rsync: [sender] link_stat "/home/acme/public_html/" failed: Permission denied (13)`,
+	} {
+		if n, _ := ParseUnreadable([]byte(string(denied)+top+"\n"), "/home/acme/public_html/"); n != 0 {
+			t.Errorf("with %q, %d files were unreadable rather than the copy failing", top, n)
+		}
 	}
 	key, fp := HostKeyFor("a seed")
 	keys := ParseKeyscan([]byte("# old.example.com:22 SSH-2.0-OpenSSH_9.2\n203.0.113.7 " + key + "\nnot a key line\n203.0.113.7 ssh-rsa AAAA!!\n"))
@@ -312,6 +333,55 @@ func FuzzParseGrepFiles(f *testing.F) {
 		for p := range ParseGrepFiles(data, []string{a, b}) {
 			if p != a && p != b {
 				t.Fatalf("lines of %q, which wasn't asked for", p)
+			}
+		}
+	})
+}
+
+// A path is read as the first user other than root who owns a directory on
+// the way, who could have it lead anywhere they read; a directory of root's
+// that others may change, or an owner without a name, leaves no one to
+// read it as.
+func TestReaderOf(t *testing.T) {
+	info := ParseStat([]byte(strings.Join([]string{
+		"0 755 root /", "0 755 root /home", "1000 711 acme /home/acme", "0 755 root /home/acme/public_html",
+		"0 1777 root /tmp", "1001 700 bob /tmp/bob", "0 755 root /var", "0 777 root /var/www", "0 755 root /var/www/site",
+		"0 755 root /srv", "1002 755 UNKNOWN /srv/gone", "0 775 root /srv/team", "0 644 root /srv/file",
+		"0 666 root /srv/open", "0 755 root /srv/my site",
+		"x 755 root /bad", "0 9z root /bad2", "0 755  /bad3", "0 755 root",
+	}, "\n")))
+	for _, bad := range []string{"/bad", "/bad2", "/bad3"} {
+		if _, ok := info[bad]; ok {
+			t.Errorf("%s read", bad)
+		}
+	}
+	for p, want := range map[string]Reader{
+		"/home/acme/public_html": {Path: "/home/acme/public_html", As: "acme"},
+		"/tmp/bob/x":             {Path: "/tmp/bob/x", As: "bob"},
+		"/var/www/site":          {Path: "/var/www/site", Shared: "/var/www"},
+		"/srv/gone/x":            {Path: "/srv/gone/x", Shared: "/srv/gone"},
+		"/srv/team":              {Path: "/srv/team", Shared: "/srv/team"},
+		"/srv/file":              {Path: "/srv/file"},
+		"/srv/open":              {Path: "/srv/open", Shared: "/srv/open"},
+		"/srv/my site":           {Path: "/srv/my site"},
+		"/srv/none/x":            {Path: "/srv/none/x"},
+		"/srv/a\nb":              {Path: "/srv/a\nb", Shared: "/srv/a\nb"},
+	} {
+		if got := readerOf(p, info); got != want {
+			t.Errorf("%q = %+v, want %+v", p, got, want)
+		}
+	}
+	if got := ancestry("/home/acme/x/"); !slices.Equal(got, []string{"/", "/home", "/home/acme", "/home/acme/x"}) {
+		t.Errorf("ancestry = %q", got)
+	}
+}
+
+func FuzzParseStat(f *testing.F) {
+	f.Add([]byte("0 755 root /\n1000 711 acme /home/acme\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		for p, l := range ParseStat(data) {
+			if p == "" || l.uid < 0 || l.user == "" || strings.Contains(p, "\n") {
+				t.Fatalf("%q read as %+v", p, l)
 			}
 		}
 	})

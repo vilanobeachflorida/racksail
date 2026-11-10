@@ -53,6 +53,14 @@ type SimSource struct {
 	// Links are its symbolic links, by their absolute paths, to what each
 	// points at; reads follow them as the source's own programs would.
 	Links map[string]string
+	// Owners say who owns its files, by path: an entry is that path's and
+	// what is below it, unless one below says otherwise, and root owns
+	// what no entry names.
+	Owners map[string]string
+	// Modes are paths' permissions, in octal such as 750, each for that
+	// path alone: 755 for a directory and 644 for a file with none. A
+	// user other than root reads what they allow it, as runuser does.
+	Modes map[string]string
 	// Exec answers the programs the simulation doesn't know itself, such
 	// as database clients and dumps; handled is false for others.
 	Exec func(argv []string, stdin []byte) (out SimOutput, handled bool)
@@ -123,6 +131,101 @@ func (s *SimSource) resolve(p string) string {
 		}
 	}
 	return p
+}
+
+// owner is who owns a path, which is resolved already.
+func (s *SimSource) owner(p string) string {
+	best, user := "", "root"
+	for k, v := range s.Owners {
+		if (p == k || strings.HasPrefix(p, strings.TrimSuffix(k, "/")+"/")) && len(k) > len(best) {
+			best, user = k, v
+		}
+	}
+	return user
+}
+
+// uid is the number of a user of the source: 0 for root, and from 1000 in
+// the order of their names for the others.
+func (s *SimSource) uid(user string) int {
+	if user == "root" {
+		return 0
+	}
+	var names []string
+	for _, v := range s.Owners {
+		if v != "root" && !slices.Contains(names, v) {
+			names = append(names, v)
+		}
+	}
+	slices.Sort(names)
+	return 1000 + slices.Index(names, user)
+}
+
+// mode is a resolved path's permissions, with the set-ID and sticky bits.
+func (s *SimSource) mode(p string, dir bool) int64 {
+	if m, ok := s.Modes[p]; ok {
+		if n, err := strconv.ParseInt(m, 8, 32); err == nil {
+			return n
+		}
+	}
+	if dir {
+		return 0o755
+	}
+	return 0o644
+}
+
+// isDir reports whether a resolved path is a directory of the source.
+func (s *SimSource) isDir(p string) bool {
+	if s.Files == nil {
+		return false
+	}
+	rel := strings.TrimPrefix(path.Clean(p), "/")
+	if rel == "" {
+		rel = "."
+	}
+	info, err := fs.Stat(s.Files, rel)
+	return err == nil && info.IsDir()
+}
+
+// exists reports whether a resolved path is a file or directory of the
+// source.
+func (s *SimSource) exists(p string) bool {
+	if s.isDir(p) {
+		return true
+	}
+	_, err := s.readFile(p)
+	return err == nil
+}
+
+// allows reports whether user may do what bits ask of a resolved path:
+// the owner's bits for its owner, the others' for anyone else.
+func (s *SimSource) allows(user, p string, dir bool, bits int64) bool {
+	m := s.mode(p, dir)
+	if s.owner(p) == user {
+		return m&(bits<<6) == bits<<6
+	}
+	return m&bits == bits
+}
+
+// readable reports whether user reads p on the source, links followed:
+// root reads anything, and anyone else needs to search every directory on
+// the way and read p, and search it too when it is a directory.
+func (s *SimSource) readable(user, p string) bool {
+	if user == "" || user == "root" {
+		return true
+	}
+	r := s.resolve(p)
+	for dir := path.Dir(r); ; dir = path.Dir(dir) {
+		if !s.allows(user, dir, true, 0o1) {
+			return false
+		}
+		if dir == "/" {
+			break
+		}
+	}
+	if s.isDir(r) {
+		return s.allows(user, r, true, 0o5)
+	}
+	return s.allows(user, r, false, 0o4)
 }
 
 func (s *SimSource) readFile(p string) ([]byte, error) {
@@ -377,8 +480,58 @@ func (s *SimSource) run(argv []string, stdin []byte) SimOutput {
 		return SimOutput{Stdout: []byte(s.Hostname + "\n")}
 	case "readlink":
 		return s.readlink(args)
+	case "stat":
+		return s.stat(args)
 	}
 	return SimOutput{Code: 127, Stderr: []byte("sh: " + argv[0] + ": command not found\n")}
+}
+
+// stat answers stat -c with a format of %u, %U, %a, %F and %n, for each
+// path the line the format makes, as stat prints them: about the path
+// itself, a link rather than what it leads to.
+func (s *SimSource) stat(args []string) SimOutput {
+	var out SimOutput
+	format := ""
+	i := 0
+	for ; i < len(args) && args[i] != "--"; i++ {
+		switch a := args[i]; {
+		case a == "-c" && i+1 < len(args):
+			i++
+			format = args[i]
+		case strings.HasPrefix(a, "--format="):
+			format = strings.TrimPrefix(a, "--format=")
+		default:
+			return SimOutput{Code: 1, Stderr: []byte("stat: unexpected argument " + a + "\n")}
+		}
+	}
+	if i < len(args) {
+		i++
+	}
+	if format == "" {
+		return SimOutput{Code: 1, Stderr: []byte("stat: the simulation answers stat -c alone\n")}
+	}
+	for _, p := range args[i:] {
+		full := "/"
+		if c := path.Clean("/" + p); c != "/" {
+			full = path.Join(s.resolve(path.Dir(c)), path.Base(c))
+		}
+		owner, typ, mode := s.owner(full), "directory", int64(0)
+		switch _, link := s.Links[full]; {
+		case link:
+			typ, mode = "symbolic link", 0o777
+		case s.isDir(full):
+			mode = s.mode(full, true)
+		case s.exists(full):
+			typ, mode = "regular file", s.mode(full, false)
+		default:
+			out.Stderr = append(out.Stderr, "stat: cannot statx '"+p+"': No such file or directory\n"...)
+			out.Code = 1
+			continue
+		}
+		line := strings.NewReplacer("%u", strconv.Itoa(s.uid(owner)), "%U", owner, "%a", strconv.FormatInt(mode, 8), "%F", typ, "%n", p).Replace(format)
+		out.Stdout = append(out.Stdout, line+"\n"...)
+	}
+	return out
 }
 
 // readlink prints where paths lead, as readlink -m does, each ended with
@@ -677,17 +830,15 @@ func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 	if !ok {
 		return out, nil
 	}
-	if as != "" {
-		if c.user != "root" {
-			return fail(12, "runuser: may not be used by non-root users"), nil
-		}
-		// An account's user reads its own home and nothing that is only
-		// root's or another account's.
-		if r := source.resolve(src); !strings.HasPrefix(r, "/home/"+as+"/") {
-			return fail(23, "rsync: [sender] send_files failed to open %q: Permission denied (13)", src), nil
-		}
+	if as != "" && c.user != "root" {
+		return fail(12, "runuser: may not be used by non-root users"), nil
 	}
-	stats, err := source.copyTo(ctx, m.Backend().Files, src, dest, excludes)
+	// What the user rsync reads as can't read stays behind, as on a real
+	// server: a file asked for alone fails the copy.
+	if !strings.HasSuffix(src, "/") && !source.readable(as, src) {
+		return fail(23, "rsync: [sender] send_files failed to open \"%s\": Permission denied (13)", src), nil
+	}
+	stats, denied, err := source.copyTo(ctx, m.Backend().Files, as, src, dest, excludes)
 	if err != nil {
 		return fail(23, "rsync: %v", err), nil
 	}
@@ -696,7 +847,15 @@ func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 	fmt.Fprintf(&b, "Number of regular files transferred: %d\n", stats.Transferred)
 	fmt.Fprintf(&b, "Total file size: %d bytes\n", stats.Bytes)
 	fmt.Fprintf(&b, "Total transferred file size: %d bytes\n", stats.Sent)
-	return system.Output{Stdout: []byte(b.String())}, nil
+	res := system.Output{Stdout: []byte(b.String())}
+	if len(denied) > 0 {
+		res.ExitCode = 23
+		for _, d := range denied {
+			res.Stderr = append(res.Stderr, d+"\n"...)
+		}
+		res.Stderr = append(res.Stderr, "rsync error: some files/attrs were not transferred (see previous errors) (code 23)\n"...)
+	}
+	return res, nil
 }
 
 type copyStats struct {
@@ -718,26 +877,31 @@ func excluded(rel string, patterns []string) bool {
 }
 
 // copyTo mirrors src, a directory's contents when it ends with a slash,
-// into dest on the machine, owned by User.
-func (s *SimSource) copyTo(ctx context.Context, files system.Files, src, dest string, excludes []string) (copyStats, error) {
-	var st copyStats
+// into dest on the machine, owned by User, read on the source as as: what
+// that user can't read stays behind, and denied says what rsync would
+// have said of each.
+func (s *SimSource) copyTo(ctx context.Context, files system.Files, as, src, dest string, excludes []string) (st copyStats, denied []string, err error) {
 	owner := system.Owner{User: User}
 	directory := strings.HasSuffix(src, "/")
+	given := strings.TrimSuffix(src, "/")
 	src, dest = s.resolve(src), path.Clean(dest)
+	if directory && !s.readable(as, src) {
+		return st, []string{"rsync: [sender] opendir \"" + given + "/.\" failed: Permission denied (13)"}, nil
+	}
 	if !directory {
 		data, err := s.readFile(src)
 		if err != nil {
-			return st, fmt.Errorf("link_stat %q failed: No such file or directory", src)
+			return st, nil, fmt.Errorf("link_stat %q failed: No such file or directory", src)
 		}
 		st.Files, st.Bytes = 1, int64(len(data))
 		old, err := files.ReadFile(ctx, dest, int64(len(data))+1)
 		if err != nil || !bytes.Equal(old, data) {
 			if err := files.WriteFile(ctx, dest, data, 0o600, owner); err != nil {
-				return st, err
+				return st, nil, err
 			}
 			st.Transferred, st.Sent = 1, int64(len(data))
 		}
-		return st, nil
+		return st, nil, nil
 	}
 	ensureDir := func(p string) error {
 		if info, err := files.Stat(ctx, p); err == nil && info.IsDir() {
@@ -746,10 +910,10 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, src, dest st
 		return files.Mkdir(ctx, p, 0o755, owner)
 	}
 	if err := ensureDir(dest); err != nil {
-		return st, err
+		return st, nil, err
 	}
 	keep := map[string]bool{}
-	err := s.walk(src, func(p string, d fs.DirEntry, depth int) error {
+	err = s.walk(src, func(p string, d fs.DirEntry, depth int) error {
 		if depth == 0 {
 			return nil
 		}
@@ -758,6 +922,14 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, src, dest st
 			if d.IsDir() {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if !s.readable(as, p) {
+			if d.IsDir() {
+				denied = append(denied, "rsync: [sender] opendir \""+given+"/"+rel+"\" failed: Permission denied (13)")
+				return fs.SkipDir
+			}
+			denied = append(denied, "rsync: [sender] send_files failed to open \""+given+"/"+rel+"\": Permission denied (13)")
 			return nil
 		}
 		target := dest + "/" + rel
@@ -785,7 +957,11 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, src, dest st
 		return files.WriteFile(ctx, target, data, info.Mode().Perm()&0o777, owner)
 	})
 	if err != nil {
-		return st, err
+		return st, nil, err
+	}
+	// rsync deletes nothing after a file it couldn't read.
+	if len(denied) > 0 {
+		return st, denied, nil
 	}
 	// What the source no longer has goes, as --delete does.
 	var prune func(dir string) error
@@ -810,7 +986,7 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, src, dest st
 		}
 		return nil
 	}
-	return st, prune(dest)
+	return st, nil, prune(dest)
 }
 
 // unquoteMbsync reads a value mbsyncQuote wrote.

@@ -37,6 +37,10 @@ type SimFixture struct {
 	// Certificates are certificates among its files, with their keys,
 	// made when the source is loaded, so no key is kept anywhere.
 	Certificates []SimCertificateFile `json:"certificates,omitempty"`
+	// Owners and Modes say who owns its files and what they allow
+	// others, as SimSource's do.
+	Owners map[string]string `json:"owners,omitempty"`
+	Modes  map[string]string `json:"modes,omitempty"`
 }
 
 // SimCertificateFile is a certificate a simulated source keeps, and its
@@ -117,7 +121,7 @@ func LoadSimSource(fixture fs.FS, queries map[string]string) (*SimSource, SimFix
 	key, _ := HostKeyFor(info.HostKeySeed)
 	src := &SimSource{
 		HostKeys: []string{key}, Passwords: info.Passwords, Hostname: info.Hostname, Files: files, Mail: info.Mail,
-		TLSNames: info.TLSNames,
+		TLSNames: info.TLSNames, Owners: info.Owners, Modes: info.Modes,
 	}
 	if len(info.Mail) > 0 {
 		src.Certificate = SimCertificate(info.HostKeySeed, info.TLSNames)

@@ -282,6 +282,13 @@ func TestRemoteImporter(t *testing.T) {
 		"a host key with a line break":   func(t *ImportTransfer) { t.SSH.HostKey = testHostKey + "\n" },
 		"a port below the first":         func(t *ImportTransfer) { t.SSH.Port = -5 },
 		"a path that is an rsync option": func(t *ImportTransfer) { t.Path = "/home/acme\n--rsh=touch /tmp/x" },
+		// The user a copy reads as reaches the source's shell in rsync's
+		// remote command.
+		"a reader that is an option":  func(t *ImportTransfer) { t.As = "-u" },
+		"a reader with a shell in it": func(t *ImportTransfer) { t.As = "acme;sh" },
+		"a dump read as another user": func(t *ImportTransfer) {
+			t.Method, t.Path, t.Command, t.As = TransferDump, "", []string{"/usr/bin/mysqldump", "db"}, "acme"
+		},
 		"data of another type": func(t *ImportTransfer) {
 			t.Method, t.SSH, t.Path, t.IMAP = TransferIMAP, nil, "", &IMAPEndpoint{Host: "mail.example.com", Username: "jo@example.com"}
 		},
@@ -322,6 +329,7 @@ func TestImportTransferValidate(t *testing.T) {
 		{Item: "site:a", Data: "files", Method: TransferArchive, Archive: "acme-backup", Path: "cpmove-acme/homedir/public_html"},
 		{Item: "share:media", Data: "files", Method: TransferMounted, Path: "disk1/media", Exclude: []string{".Trash-*"}},
 		{Item: "share:media", Data: "files", Method: TransferAdopt, Path: "user/media"},
+		{Item: "site:c", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/c.user/public_html", As: "c.user"},
 	}
 	for _, tr := range good {
 		if err := tr.Validate(); err != nil {
@@ -373,6 +381,10 @@ func TestImportTransferValidate(t *testing.T) {
 		"data named with a path":          {Item: "site:a", Data: "../files", Method: TransferArchive, Path: "x"},
 		"a download past the last port":   {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com:99999/x"}},
 		"a prefix with a tab":             {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com/x", Header: "Authorization", Prefix: "whm\troot:", Secret: "token"}},
+		"a reader that is an option":      {Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a", As: "-u"},
+		"a reader with a space":           {Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a", As: "a -- sh"},
+		"a dump read as a user":           {Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh, Command: []string{"/usr/bin/mysqldump", "a"}, As: "a"},
+		"an archive read as a user":       {Item: "site:a", Data: "files", Method: TransferArchive, Path: "x", As: "a"},
 	} {
 		if err := tr.Validate(); err == nil {
 			t.Errorf("%s passed", name)

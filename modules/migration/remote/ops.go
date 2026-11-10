@@ -658,9 +658,11 @@ type PullInput struct {
 	// BandwidthKiB caps the copy, in KiB a second.
 	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most the copy takes, in KiB a second; no cap when left out"`
 	// As has rsync read on the source as another user, with runuser, so
-	// the copy brings nothing that user couldn't read there, such as an
-	// account's own file named by something the account wrote. Only a
-	// source signed in to as root runs it.
+	// the copy brings nothing that user couldn't read there, whatever
+	// links it made on the way: an account's site, or its own file named
+	// by something the account wrote. Only a source signed in to as root
+	// runs it. A directory's files that user can't read stay behind, and
+	// the copy says how many.
 	As string `json:"as,omitempty" doc:"The user on the source the copy reads as; the user signed in as when left out" example:"acme"`
 }
 
@@ -675,8 +677,8 @@ func (in PullInput) Validate() error {
 	if in.BandwidthKiB < 0 {
 		return errors.New("the bandwidth cap is negative")
 	}
-	if in.As != "" && (!userPattern.MatchString(in.As) || in.Conn.User != "root" || in.Directory) {
-		return fmt.Errorf("a file is read as %q only on a source signed in to as root", in.As)
+	if in.As != "" && (!userPattern.MatchString(in.As) || in.Conn.User != "root") {
+		return fmt.Errorf("a copy reads as %q only on a source signed in to as root", in.As)
 	}
 	if len(in.Exclude) > 256 {
 		return errors.New("a copy leaves out at most 256 patterns")
@@ -695,7 +697,8 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 	Summary: "Copy files from a source",
 	Description: "Copies a directory or file from a server a migration imports from into the migration's staging directory with " +
 		"rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. " +
-		"Copying again only brings what changed.",
+		"On a source signed in to as root, it can read there as another user, such as the account whose files they are, " +
+		"so the copy brings nothing that user couldn't read. Copying again only brings what changed.",
 	Sensitive: true,
 	Effects: func(in PullInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "copy", Target: in.Dest, Source: in.Source}}
@@ -724,19 +727,66 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
 		})
 		code, err := exitOf(out, err)
+		stats := ParseRsyncStats(out.Stdout)
 		switch {
 		case err != nil:
 			return PullStats{}, err
 		case code == unreachable:
 			return PullStats{}, reachError(out.Stderr)
+		// 23 is files rsync couldn't read: a directory read as another
+		// user leaves behind those that user can't read, and the rest
+		// came over, unless the directory itself couldn't be read.
+		case code == partialCopy && in.As != "" && in.Directory:
+			unreadable, skipped := ParseUnreadable(out.Stderr, in.Source)
+			if unreadable == 0 {
+				return PullStats{}, fmt.Errorf("copying %s as %s failed (rsync %d): %s", in.Source, in.As, code, trimStderr(out.Stderr))
+			}
+			stats.Unreadable, stats.Skipped = unreadable, skipped
 		// 24 is files that went away while they were copied, which a
 		// live server has.
 		case code != 0 && code != 24:
 			return PullStats{}, fmt.Errorf("copying %s failed (rsync %d): %s", in.Source, code, trimStderr(out.Stderr))
 		}
-		return ParseRsyncStats(out.Stdout), nil
+		return stats, nil
 	},
 })
+
+// partialCopy is the status rsync exits with when it couldn't read some
+// of what it copies.
+const partialCopy = 23
+
+// maxSkipped is how many of the files a copy couldn't read it names.
+const maxSkipped = 20
+
+// ParseUnreadable reads what rsync said of the files it couldn't read
+// under src: how many, and the first of them. Whatever it says of src
+// itself means the copy read nothing, which counts none, so the copy
+// fails rather than keeping what an earlier copy brought as if it were
+// current.
+func ParseUnreadable(stderr []byte, src string) (int64, []string) {
+	src = strings.TrimSuffix(src, "/")
+	var n int64
+	var skipped []string
+	for line := range strings.SplitSeq(string(stderr), "\n") {
+		if !strings.Contains(line, "Permission denied (13)") {
+			continue
+		}
+		_, quoted, ok := strings.Cut(line, `"`)
+		p, _, closed := strings.Cut(quoted, `"`)
+		if !ok || !closed {
+			continue
+		}
+		p = strings.TrimSuffix(strings.TrimSuffix(p, "/."), "/")
+		if p == src || p == "." || p == "" {
+			return 0, nil
+		}
+		n++
+		if len(skipped) < maxSkipped {
+			skipped = append(skipped, strings.ToValidUTF8(p, "?"))
+		}
+	}
+	return n, skipped
+}
 
 // DumpInput keeps what a dump command on a source prints.
 type DumpInput struct {

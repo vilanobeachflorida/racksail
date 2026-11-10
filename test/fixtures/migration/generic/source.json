@@ -11,5 +11,13 @@
       "maildir": "/var/mail/imap/jo"
     }
   },
-  "tlsNames": ["mail.example.org"]
+  "tlsNames": ["mail.example.org"],
+  "owners": {
+    "/var/www/example.org": "deploy",
+    "/var/www/example.org/storage": "www-data",
+    "/var/mail/imap": "vmail"
+  },
+  "modes": {
+    "/var/www/example.org/storage": "770"
+  }
 }

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -286,6 +288,137 @@ func (s *Session) Resolve(ctx context.Context, paths ...string) ([]string, error
 	return resolved, nil
 }
 
+// programStat runs on the source, as readlink does.
+const programStat = "/usr/bin/stat"
+
+// Reader is who a path of the source is read as, so that a copy brings
+// nothing more than that user reads there: the owner of the first
+// directory on the way that isn't root's, who can replace what is below it
+// with a link to anything they read; or the user signed in as, when the
+// path and every directory on the way is root's, which only root changes.
+type Reader struct {
+	// Path is where the path led, links followed, when it was read: the
+	// copy reads it rather than the path, since a link on the way may be
+	// another user's, who could have it lead elsewhere later.
+	Path string
+	// As is the user it is read as; the user signed in as when empty.
+	As string
+	// Shared is a directory of root's on the way, or the path itself,
+	// that others may change, or one whose owner has no name, which
+	// leaves no one user to read the path as.
+	Shared string
+}
+
+// statLine is what stat -c '%u %a %U %n' printed of a path.
+type statLine struct {
+	uid  int
+	mode int64
+	user string
+}
+
+// Readers works out who each path is read as, from where it leads now
+// and who owns each directory on the way.
+func (s *Session) Readers(ctx context.Context, paths ...string) ([]Reader, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	resolved, err := s.Resolve(ctx, paths...)
+	if err != nil {
+		return nil, err
+	}
+	var all []string
+	for _, r := range resolved {
+		all = append(all, ancestry(r)...)
+	}
+	slices.Sort(all)
+	all = slices.Compact(all)
+	info := map[string]statLine{}
+	for start := 0; start < len(all); start += 200 {
+		batch := all[start:min(start+200, len(all))]
+		// stat exits with 1 when a path isn't there, and prints the rest.
+		res, err := s.Run(ctx, append([]string{programStat, "-c", "%u %a %U %n", "--"}, batch...)...)
+		if err != nil {
+			return nil, err
+		}
+		if res.ExitCode > 1 {
+			return nil, &ExitError{Argv: []string{programStat}, Code: res.ExitCode, Stderr: res.Stderr}
+		}
+		for p, l := range ParseStat(res.Stdout) {
+			info[p] = l
+		}
+	}
+	out := make([]Reader, len(paths))
+	for i, r := range resolved {
+		out[i] = readerOf(r, info)
+	}
+	return out, nil
+}
+
+// readerOf walks from the root down to p.
+func readerOf(p string, info map[string]statLine) Reader {
+	rd := Reader{Path: p}
+	for _, dir := range ancestry(p) {
+		st, ok := info[dir]
+		switch {
+		case strings.ContainsAny(dir, "\n\r"):
+			// stat's lines can't say who owns it.
+			rd.Shared = dir
+			return rd
+		case !ok:
+			// Nothing is there yet, so the copy finds nothing either.
+			return rd
+		case st.uid != 0 && (st.user == "UNKNOWN" || !userPattern.MatchString(st.user)):
+			rd.Shared = dir
+			return rd
+		case st.uid != 0:
+			rd.As = st.user
+			return rd
+		// Root's, and writable by others, who could replace what is in it:
+		// unless it is sticky, as /tmp is, where only an entry's owner
+		// removes it. The path's own counts too, as what the copy walks.
+		case st.mode&0o022 != 0 && st.mode&0o1000 == 0:
+			rd.Shared = dir
+			return rd
+		}
+	}
+	return rd
+}
+
+// ancestry is every directory from the root down to p, p included.
+func ancestry(p string) []string {
+	p = path.Clean("/" + p)
+	out := []string{"/"}
+	for i := 1; i < len(p); i++ {
+		if p[i] == '/' {
+			out = append(out, p[:i])
+		}
+	}
+	if p != "/" {
+		out = append(out, p)
+	}
+	return out
+}
+
+// ParseStat reads what stat -c '%u %a %U %n' printed, by path. Lines it
+// can't read are left out, as are paths with line breaks, which a line
+// can't hold.
+func ParseStat(out []byte) map[string]statLine {
+	res := map[string]statLine{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		f := strings.SplitN(line, " ", 4)
+		if len(f) != 4 || f[3] == "" {
+			continue
+		}
+		uid, err := strconv.Atoi(f[0])
+		mode, merr := strconv.ParseInt(f[1], 8, 32)
+		if err != nil || merr != nil || uid < 0 || f[2] == "" {
+			continue
+		}
+		res[f[3]] = statLine{uid: uid, mode: mode, user: f[2]}
+	}
+	return res
+}
+
 // PullFile copies one file from the source into the migration's staging
 // directory, read as the user as names on the source when it isn't empty.
 func (s *Session) PullFile(ctx context.Context, as, src, dest string, bandwidthKiB int) (PullStats, error) {
@@ -293,9 +426,10 @@ func (s *Session) PullFile(ctx context.Context, as, src, dest string, bandwidthK
 }
 
 // Pull copies a directory's contents or a file from the source into the
-// migration's staging directory.
-func (s *Session) Pull(ctx context.Context, src, dest string, directory bool, exclude []string, bandwidthKiB int) (PullStats, error) {
-	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, Directory: directory, Exclude: exclude, BandwidthKiB: bandwidthKiB}, s.opts())
+// migration's staging directory, read as the user as names on the source
+// when it isn't empty, which the session signs in to as root.
+func (s *Session) Pull(ctx context.Context, as, src, dest string, directory bool, exclude []string, bandwidthKiB int) (PullStats, error) {
+	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, Directory: directory, Exclude: exclude, BandwidthKiB: bandwidthKiB, As: as}, s.opts())
 }
 
 // Dump keeps the output of a dump command on the source in dest, at no

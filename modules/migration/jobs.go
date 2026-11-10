@@ -275,9 +275,17 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 				if isPasswordData(t.Data) {
 					stats, err = pullPasswordFile(ctx, s, mig, t, dest)
 				} else {
-					stats, err = s.Pull(ctx, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+					var as string
+					if as, err = readAs(s, t, it.Title); err == nil {
+						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+					}
 				}
 				st.SizeBytes, st.Files, st.Copied = stats.Bytes, stats.Files, stats.Transferred
+				st.ReadAs, st.Unreadable = t.As, stats.Unreadable
+				if stats.Unreadable > 0 {
+					rep.Log(slog.LevelWarn, "files the copy couldn't read stayed behind", "item", t.Item, "data", t.Data, "as", t.As,
+						"files", stats.Unreadable, "first", stats.Skipped)
+				}
 			}
 		case hooks.TransferDump:
 			var s *remote.Session
@@ -308,6 +316,26 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 		out = append(out, st)
 	}
 	return out, failed
+}
+
+// ErrReadAs says a copy reads as a user of the source that the migration
+// doesn't sign in as, and can't read as, signing in as another than root.
+var ErrReadAs = i18n.Define("migration.read_as", http.StatusUnprocessableEntity,
+	"{item} is read as {user} on the old server, so that it brings nothing {user} couldn't read there, and the migration signs in as {login}. Sign in as root, or as {user}.")
+
+// readAs is the user a copy reads as through runuser: none when the
+// session signs in as the transfer's user already, and an error when it
+// signs in as another user than root, which can't read as anyone else.
+// Reading as the login instead could bring what the transfer's user had a
+// link lead to, of the login's.
+func readAs(s *remote.Session, t hooks.ImportTransfer, title string) (string, error) {
+	switch {
+	case t.As == "" || t.As == s.User():
+		return "", nil
+	case s.User() == "root":
+		return t.As, nil
+	}
+	return "", ErrReadAs.New("item", title, "user", t.As, "login", s.User())
 }
 
 // pullMail copies a mailbox from an IMAP server into dest.
@@ -545,7 +573,7 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		if transfers, err = o.importer.Transfers(ctx, data); err != nil {
 			return nil, 0, err
 		}
-		transfers = append(transfers, passwordTransfers(mig, data)...)
+		transfers = append(transfers, passwordTransfers(mig, data, transfers)...)
 	}
 	sizes := map[string]int64{}
 	for _, it := range data {

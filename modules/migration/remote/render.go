@@ -190,12 +190,18 @@ func rsyncArgs(p PullSpec) []string {
 	return append(args, "--", p.User+"@"+rsyncHost(p.Addr)+":"+src, dest)
 }
 
-// PullStats is what rsync's --stats said of a copy.
+// PullStats is what rsync's --stats said of a copy, and what it couldn't
+// read.
 type PullStats struct {
 	Files       int64 `json:"files" doc:"Files the source has"`
 	Transferred int64 `json:"transferred" doc:"Files copied this time"`
 	Bytes       int64 `json:"bytes" doc:"What the files take, in bytes"`
 	Sent        int64 `json:"sent" doc:"Bytes copied this time"`
+	// Unreadable counts the files of a directory read as another user
+	// that the user can't read, which stayed behind; Skipped names the
+	// first of them.
+	Unreadable int64    `json:"unreadable,omitempty" doc:"Files the user the copy read as couldn't read, which stayed behind"`
+	Skipped    []string `json:"skipped,omitempty" doc:"The first of the files that stayed behind"`
 }
 
 // rsyncStatLines are the lines of rsync's --stats that PullStats keeps.

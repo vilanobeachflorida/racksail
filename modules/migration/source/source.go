@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"sort"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
@@ -211,6 +213,12 @@ type SiteMapping struct {
 	// Databases are names of the mapping's databases the site uses.
 	Databases []string `json:"databases,omitempty" maxItems:"10" doc:"The databases of the mapping the site uses, by name"`
 	Exclude   []string `json:"exclude,omitempty" maxItems:"100" doc:"Patterns of what isn't copied, such as caches"`
+	// User is who the site's files are read as on the source, so the copy
+	// brings nothing that user couldn't read there. When it is left out,
+	// they are read as the owner of the first directory on the way that
+	// isn't root's, who could have what is below lead elsewhere, or as the
+	// user signed in as when root owns everything on the way.
+	User string `json:"user,omitempty" pattern:"^[A-Za-z_][A-Za-z0-9_.-]{0,31}$" doc:"The user on the source its files are read as, so the copy brings nothing that user couldn't read there; the owner of its directory when left out" example:"www-data"`
 }
 
 // DatabaseMapping brings a database over.
@@ -239,6 +247,7 @@ type FoundDirectory struct {
 	SizeBytes int64  `json:"sizeBytes,omitempty" doc:"What its files take, in bytes"`
 	// Domain is a guess from its name, which people correct.
 	Domain  string `json:"domain,omitempty" doc:"The domain its name suggests"`
+	Owner   string `json:"owner,omitempty" doc:"Who owns it on the source"`
 	Root    string `json:"root,omitempty" doc:"The document root it seems to have, within it"`
 	Runtime string `json:"runtime,omitempty" doc:"What seems to run it"`
 }
@@ -249,6 +258,12 @@ type FoundDatabase struct {
 	Name      string `json:"name" doc:"Its name"`
 	SizeBytes int64  `json:"sizeBytes,omitempty" doc:"What it takes, in bytes"`
 }
+
+// ErrSharedDirectory says no one user reads a path of the source: a
+// directory of root's on the way that others may change, which a copy read
+// as root would follow wherever they had it lead.
+var ErrSharedDirectory = i18n.Define("migration.shared_directory", http.StatusUnprocessableEntity,
+	"{dir} on the old server can be changed by users other than root, so {item} isn't read there as root: choose the user its files are read as on the mapping screen.")
 
 // Key returns an item's key: its type and the name that tells it apart,
 // such as site:example.com.

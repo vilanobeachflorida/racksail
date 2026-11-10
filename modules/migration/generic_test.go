@@ -58,6 +58,9 @@ func TestMigrationFromAnyServer(t *testing.T) {
 	if !slices.Equal(dirs, want) {
 		t.Errorf("directories = %q", dirs)
 	}
+	if len(disc.Directories) == 3 && (disc.Directories[1].Owner != "deploy" || disc.Directories[0].Owner != "root") {
+		t.Errorf("owners = %+v", disc.Directories)
+	}
 	if len(disc.Databases) != 2 || disc.Databases[0].Engine != "mariadb" || disc.Databases[1].Name != "shop" {
 		t.Errorf("databases = %+v", disc.Databases)
 	}
@@ -103,6 +106,18 @@ func TestMigrationFromAnyServer(t *testing.T) {
 		if tr.Error != "" {
 			t.Errorf("%s %s: %s", tr.Item, tr.Data, tr.Error)
 		}
+		// example.org is deploy's, which can't read the storage that is
+		// www-data's alone, so that stays behind; the blog is root's.
+		switch tr.Item {
+		case "site:example.org":
+			if tr.ReadAs != "deploy" || tr.Unreadable != 1 {
+				t.Errorf("example.org was read as %q, %d unreadable", tr.ReadAs, tr.Unreadable)
+			}
+		case "site:blog.example.org":
+			if tr.ReadAs != "" || tr.Unreadable != 0 {
+				t.Errorf("the blog was read as %q, %d unreadable", tr.ReadAs, tr.Unreadable)
+			}
+		}
 	}
 	site := stagedPath(t, mig, "site:example.org", "files")
 	if !f.exists(t, site+"/public/index.php") || f.exists(t, site+"/storage/logs/laravel.log") {
@@ -122,6 +137,47 @@ func TestMigrationFromAnyServer(t *testing.T) {
 	mig = f.get(t, id)
 	if len(mig.Status.Imports) != 1 || mig.Status.Imports[0].State != "loaded" || mig.Status.Imports[0].Accounts["example"] == "" {
 		t.Fatalf("imports = %+v", mig.Status.Imports)
+	}
+}
+
+// A site whose way leads through a directory of root's that others may
+// change isn't read as root, who would read wherever they had it lead,
+// until people choose who reads it.
+func TestSharedDirectoryNotReadAsRoot(t *testing.T) {
+	const addr = "192.0.2.121"
+	f := newFlowOf(t, addr, fixtures.Generic(), generic.Queries)
+	f.src.Sim.Modes["/var/www"] = "777"
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Old web server", Source: generic.Name, Settings: source.Settings{
+		SSH: &source.SSHSettings{Host: addr, User: "root", HostKey: f.src.Fingerprint},
+	}, Mapping: &source.Mapping{Account: "example", Sites: []source.SiteMapping{
+		{Path: "/var/www/blog.example.org", Domain: "blog.example.org", Runtime: "static"},
+	}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.ssh.password": f.src.Info.Passwords["root"]},
+	}}})
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if acc := mig.Status.Inventory.Accounts; len(acc) != 1 || find(acc[0].Items, "site:blog.example.org") != nil {
+		t.Fatalf("inventory = %+v", mig.Status.Inventory)
+	}
+	if mig.Status.Plan == nil || !slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool {
+		return strings.Contains(w.Message, "blog.example.org doesn't come over: /var/www on the old server")
+	}) {
+		t.Errorf("the plan doesn't say why the blog stays: %+v", mig.Status.Plan)
+	}
+
+	mig.Spec.Mapping.Sites[0].User = "www-data"
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if len(mig.Status.Transfers) != 1 || mig.Status.Transfers[0].ReadAs != "www-data" || mig.Status.Transfers[0].Error != "" {
+		t.Fatalf("transfers = %+v", mig.Status.Transfers)
+	}
+	if !f.exists(t, stagedPath(t, mig, "site:blog.example.org", "files")+"/index.html") {
+		t.Error("the blog's files weren't copied as www-data")
 	}
 }
 

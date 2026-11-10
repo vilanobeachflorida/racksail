@@ -150,8 +150,10 @@ type site struct {
 	dir, root string
 	exclude   []string
 	// outside says dir isn't within the account's home on the source, as
-	// written or once links are followed, so the site comes over without
-	// its files.
+	// written or once links are followed when it was read, so the plan
+	// says the site comes over without its files. The copy doesn't rely
+	// on it, since the account can change its links any time after: it
+	// reads as the account's own user.
 	outside bool
 }
 
@@ -186,8 +188,8 @@ type server struct {
 	certs                     map[string][]byte
 	configs                   map[string][]byte
 	htaccess                  map[string][]htaccess.File
-	// resolved is where the homes and sites' directories lead on the
-	// source, links followed.
+	// resolved is where the homes and sites' directories led on the
+	// source when it was read, links followed.
 	resolved map[string]string
 	sizes    map[string]int64
 	phpRoots map[string]bool
@@ -360,9 +362,11 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 }
 
 // resolveSites follows the links on the way to each site's directory and
-// its account's home on the source, since a directory an account can
-// replace with a link would otherwise have the copy, which reads as root,
-// bring what the link leads to.
+// its account's home on the source, so the plan leaves out the files of a
+// site whose directory leads out of its account's home. That is what the
+// source said when it was read, and the account can replace a directory
+// with a link any time after; what keeps a copy to the account's own files
+// is that it reads them as the account's own user (Transfers).
 func (im *Importer) resolveSites(ctx context.Context, srv *server) error {
 	var paths []string
 	for _, s := range srv.sites() {
@@ -563,7 +567,7 @@ func (srv *server) sites() []site {
 }
 
 // confined reports whether dir is within home on the source, as written
-// and where links lead, once the links were followed.
+// and where links led when they were followed.
 func (srv *server) confined(dir, home string) bool {
 	if !within(dir, home) {
 		return false
@@ -965,7 +969,13 @@ func (srv *server) ftpItems(a account, items *[]capabilities.ArchiveItem, keep k
 }
 
 // Transfers implements hooks.Importer: sites' files and mailboxes with
-// rsync, databases with mysqldump and certificates as their files.
+// rsync, databases with mysqldump and certificates as their files. A
+// site's files are read as its account's own user, which owns them and
+// every directory on the way below its home: the source is read as root,
+// and an account that replaced one of those with a link to something only
+// root reads, at any time, would otherwise find it among its files here.
+// What the account's user can't read in its own site stays behind, and
+// the copy says so.
 func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
 	srv, err := im.read(ctx, false)
 	if err != nil {
@@ -988,7 +998,8 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 			if !ok || s.outside {
 				continue
 			}
-			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferRsync, SSH: ep, Path: s.dir, Exclude: s.exclude, SizeBytes: sizeOf(it, "files")})
+			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferRsync, SSH: ep, Path: s.dir, Exclude: s.exclude,
+				SizeBytes: sizeOf(it, "files"), As: s.user})
 		case capabilities.ItemDatabase:
 			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "dump", Method: hooks.TransferDump, SSH: ep, SizeBytes: sizeOf(it, "dump"),
 				Command: []string{dumpBin, "--single-transaction", "--quick", "--routines", "--triggers", "--events", "--hex-blob",

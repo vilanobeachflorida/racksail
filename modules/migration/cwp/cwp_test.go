@@ -10,6 +10,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote/remotetest"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -191,8 +192,11 @@ func TestTransfersAndSecrets(t *testing.T) {
 	for _, tr := range ts {
 		byItem[tr.Item] = tr
 	}
-	if tr := byItem["site:example.com"]; tr.Path != "/home/acme/public_html" || !slices.Equal(tr.Exclude, []string{"/shop/"}) {
+	if tr := byItem["site:example.com"]; tr.Path != "/home/acme/public_html" || !slices.Equal(tr.Exclude, []string{"/shop/"}) || tr.As != "acme" {
 		t.Errorf("example.com's transfer = %+v", tr)
+	}
+	if tr := byItem["mailbox:jo@example.com"]; tr.As != "" {
+		t.Errorf("jo's mail is read as %q rather than as root, as the mail server keeps it", tr.As)
 	}
 	if tr := byItem["database:acme_wp"]; tr.Method != hooks.TransferDump || tr.Command[len(tr.Command)-1] != "acme_wp" {
 		t.Errorf("acme_wp's transfer = %+v", tr)
@@ -222,6 +226,62 @@ func TestTransfersAndSecrets(t *testing.T) {
 	}
 	if k := got["certificate:example.com key"]; !strings.Contains(k, "PRIVATE KEY") {
 		t.Errorf("the certificate's key = %q", k)
+	}
+}
+
+// An account that has its site's directory lead to root's files after the
+// source was read, between the transfers and the copy, finds nothing of
+// them among its files: the copy reads as the account's own user.
+func TestLinkMadeAfterTransfers(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.12", fixtures.CWP(), Queries)
+	id := store.ID("mig_01h455vb4pex5vsknk084sn03a")
+	settings := source.Settings{SSH: &source.SSHSettings{Host: "192.0.2.12", User: "root", HostKey: src.Fingerprint, Password: string(id) + "/ssh.password"}}
+	s := env.Dial(t, src, id)
+	imp := &Importer{env: source.Env{Migration: id, Settings: settings, Session: s}, s: s}
+	inv, err := imp.Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, err := imp.Transfers(ctx, inv.Accounts[0].Items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var site hooks.ImportTransfer
+	for _, tr := range ts {
+		if tr.Item == "site:example.com" {
+			site = tr
+		}
+	}
+	if site.Path != "/home/acme/public_html" || site.As != "acme" {
+		t.Fatalf("the site's transfer = %+v", site)
+	}
+	// acme replaces public_html with a link to root's home, which a copy
+	// read as root would follow.
+	src.Sim.Links = map[string]string{"/home/acme/public_html": "/root"}
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dest := remote.StagingDir(id) + "/acme/site/files"
+	if _, err := s.Pull(ctx, site.As, site.Path, dest, true, site.Exclude, 0); err == nil {
+		t.Error("the copy of a site leading to root's home worked")
+	}
+	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
+		t.Fatal("root's MySQL password came over among acme's files")
+	}
+	// So does a subdomain's directory acme replaces on the way.
+	src.Sim.Links = map[string]string{"/home/acme/public_html/shop": "/root"}
+	if _, err := s.Pull(ctx, site.As, "/home/acme/public_html/shop", dest, true, nil, 0); err == nil {
+		t.Error("the copy of a subdomain leading to root's home worked")
+	}
+	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
+		t.Fatal("root's MySQL password came over among acme's files")
 	}
 }
 

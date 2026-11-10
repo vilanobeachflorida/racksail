@@ -129,7 +129,7 @@ func TestPullFileAs(t *testing.T) {
 	ctx := context.Background()
 	env := remotetest.New(t)
 	src := remotetest.Serve(t, "192.0.2.152", fixtures.CWP(), cwp.Queries)
-	src.Sim.Links = map[string]string{"/home/acme/linked": "/etc", "/home/acme/up": "../bluebird"}
+	src.Sim.Links = map[string]string{"/home/acme/linked": "/root", "/home/acme/up": "../bluebird"}
 	files := env.Machine.Backend().Files
 	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
 		if _, err := files.Stat(ctx, dir); err != nil {
@@ -140,8 +140,8 @@ func TestPullFileAs(t *testing.T) {
 	}
 	id := store.ID("mig_01h455vb4pex5vsknk084sn02q")
 	s := env.Dial(t, src, id)
-	got, err := s.Resolve(ctx, "/home/acme", "/home/acme/private/shop.htpasswd", "/home/acme/linked/hostname", "/home/acme/up/x", "/home/acme/missing/y")
-	want := []string{"/home/acme", "/home/acme/private/shop.htpasswd", "/etc/hostname", "/home/bluebird/x", "/home/acme/missing/y"}
+	got, err := s.Resolve(ctx, "/home/acme", "/home/acme/private/shop.htpasswd", "/home/acme/linked/.my.cnf", "/home/acme/up/x", "/home/acme/missing/y")
+	want := []string{"/home/acme", "/home/acme/private/shop.htpasswd", "/root/.my.cnf", "/home/bluebird/x", "/home/acme/missing/y"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("resolved %q, %v", got, err)
 	}
@@ -152,20 +152,102 @@ func TestPullFileAs(t *testing.T) {
 	if data, err := files.ReadFile(ctx, dest, 1<<20); err != nil || !strings.HasPrefix(string(data), "staff:") {
 		t.Errorf("the copy holds %q, %v", data, err)
 	}
-	for _, p := range []string{"/home/acme/linked/hostname", "/home/bluebird/public_html/index.html"} {
+	for _, p := range []string{"/home/acme/linked/.my.cnf", "/home/bluebird/public_html/index.html"} {
 		if _, err := s.PullFile(ctx, "acme", p, dest, 0); err == nil || !strings.Contains(err.Error(), "Permission denied") {
 			t.Errorf("acme read %s: %v", p, err)
 		}
 	}
+	root := remote.Conn{Addr: src.Addr, User: "root", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"}
 	for _, in := range []remote.PullInput{
-		{Source: "/home/acme/x", Dest: dest, As: "-u"},
-		{Source: "/home/acme/x", Dest: dest, As: "acme root"},
-		{Source: "/home/acme/x/", Dest: dest, As: "acme", Directory: true},
+		{Conn: root, Source: "/home/acme/x", Dest: dest, As: "-u"},
+		{Conn: root, Source: "/home/acme/x", Dest: dest, As: "acme root"},
+		{Conn: root, Source: "/home/acme/x/", Dest: dest, As: "acme", Directory: true},
+		// Only root reads as another user.
+		{Conn: remote.Conn{Addr: src.Addr, User: "admin", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"},
+			Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true},
 	} {
-		in.Conn = remote.Conn{Addr: src.Addr, User: "root", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"}
 		if err := in.Validate(); err == nil {
 			t.Errorf("%+v was valid", in)
 		}
+	}
+	if err := (remote.PullInput{Conn: root, Source: "/home/acme/public_html", Dest: dest, As: "acme", Directory: true}).Validate(); err != nil {
+		t.Errorf("a directory read as its account's user: %v", err)
+	}
+}
+
+// A directory read as an account's user brings what that user reads, and
+// leaves the rest behind, saying so; when the account had the directory
+// lead elsewhere, to what only root reads, nothing of it comes over, and
+// what an earlier copy brought stays as it was.
+func TestPullDirectoryAs(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.153", fixtures.CWP(), cwp.Queries)
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	id := store.ID("mig_01h455vb4pex5vsknk084sn02r")
+	s := env.Dial(t, src, id)
+	dest := remote.StagingDir(id) + "/acme/site/files"
+	// A file of root's in the account's site, as a backup root made there.
+	src.Sim.Owners["/home/acme/public_html/wp-cron.php"] = "root"
+	src.Sim.Modes["/home/acme/public_html/wp-cron.php"] = "600"
+	stats, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Unreadable != 1 || !slices.Equal(stats.Skipped, []string{"/home/acme/public_html/wp-cron.php"}) || stats.Transferred == 0 {
+		t.Errorf("stats = %+v", stats)
+	}
+	if _, err := files.Stat(ctx, dest+"/wp-config.php"); err != nil {
+		t.Errorf("acme's own file didn't come over: %v", err)
+	}
+	if _, err := files.Stat(ctx, dest+"/wp-cron.php"); err == nil {
+		t.Error("root's file came over")
+	}
+	// Read as root, everything comes over.
+	if stats, err := s.Pull(ctx, "", "/home/acme/public_html", dest, true, nil, 0); err != nil || stats.Unreadable != 0 {
+		t.Errorf("as root: %+v, %v", stats, err)
+	}
+	src.Sim.Links = map[string]string{"/home/acme/public_html": "/root"}
+	if _, err := s.Pull(ctx, "acme", "/home/acme/public_html", dest, true, nil, 0); err == nil || !strings.Contains(err.Error(), "Permission denied") {
+		t.Errorf("acme's site leading to root's directory: %v", err)
+	}
+	if _, err := files.Stat(ctx, dest+"/.my.cnf"); err == nil {
+		t.Error("root's file came over")
+	}
+	if _, err := files.Stat(ctx, dest+"/wp-config.php"); err != nil {
+		t.Errorf("the earlier copy went: %v", err)
+	}
+}
+
+// Readers follows links to where they lead and finds who owns the way
+// there, on the source itself.
+func TestReaders(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.154", fixtures.CWP(), cwp.Queries)
+	s := env.Dial(t, src, store.ID("mig_01h455vb4pex5vsknk084sn02r"))
+	src.Sim.Links = map[string]string{"/var/www/acme": "/home/acme/public_html"}
+	src.Sim.Modes["/var/spool"] = "777"
+	got, err := s.Readers(ctx, "/var/www/acme", "/home/acme/public_html/.htpasswd", "/etc/hostname", "/var/spool/cron", "/nowhere/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []remote.Reader{
+		{Path: "/home/acme/public_html", As: "acme"},
+		{Path: "/home/acme/public_html/.htpasswd", As: "acme"},
+		{Path: "/etc/hostname"},
+		{Path: "/var/spool/cron", Shared: "/var/spool"},
+		{Path: "/nowhere/x"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("readers = %+v", got)
 	}
 }
 

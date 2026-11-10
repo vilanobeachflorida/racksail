@@ -20,6 +20,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/modules/migration/htaccess"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
 // A password-protected directory reads its users from the file its
@@ -135,21 +136,34 @@ func addPasswordData(inv *hooks.ImportInventory, reports map[string]htaccess.Res
 }
 
 // passwordTransfers copy the password files of the sites among items from
-// the source, over SSH.
-func passwordTransfers(mig *store.Object[MigrationSpec, MigrationStatus], items []capabilities.ArchiveItem) []hooks.ImportTransfer {
+// the source, over SSH, read as the user the site's files are read as, of
+// those the importer's transfers copy, or as the account's own user the
+// source named.
+func passwordTransfers(mig *store.Object[MigrationSpec, MigrationStatus], items []capabilities.ArchiveItem, sites []hooks.ImportTransfer) []hooks.ImportTransfer {
 	ep := mig.Spec.Settings.Endpoint()
 	if ep == nil {
 		return nil
+	}
+	readers := map[string]string{}
+	for _, t := range sites {
+		if t.Data == "files" && t.Method == hooks.TransferRsync {
+			readers[t.Item] = t.As
+		}
 	}
 	var out []hooks.ImportTransfer
 	for _, it := range items {
 		if it.Type != capabilities.ItemSite {
 			continue
 		}
-		copied, _ := sitePasswordFiles(mig.Status.Htaccess[it.Key])
+		rep := mig.Status.Htaccess[it.Key]
+		as, ok := readers[it.Key]
+		if !ok || as == "" {
+			as = rep.User
+		}
+		copied, _ := sitePasswordFiles(rep)
 		for n, p := range copied {
 			if _, ok := it.DataNamed(passwordDataName(n)); ok {
-				out = append(out, hooks.ImportTransfer{Item: it.Key, Data: passwordDataName(n), Method: hooks.TransferRsync, SSH: ep, Path: p})
+				out = append(out, hooks.ImportTransfer{Item: it.Key, Data: passwordDataName(n), Method: hooks.TransferRsync, SSH: ep, Path: p, As: as})
 			}
 		}
 	}
@@ -163,8 +177,9 @@ var ErrPasswordFileOutside = i18n.Define("migration.password_file_outside", http
 
 // pullPasswordFile copies a site's password file from the source: one
 // within where the source says the account's files are, once every link
-// on the way is followed, read as the account's own user when the source
-// names it and the migration signs in as root.
+// on the way is followed, read as the user the site's files are read as,
+// so a link the account makes after that check still brings nothing that
+// user couldn't read.
 func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[MigrationSpec, MigrationStatus], t hooks.ImportTransfer, dest string) (remote.PullStats, error) {
 	rep := mig.Status.Htaccess[t.Item]
 	copied, _ := sitePasswordFiles(rep)
@@ -178,11 +193,24 @@ func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[
 	if resolved[1] != resolved[0]+strings.TrimPrefix(t.Path, rep.Home) {
 		return remote.PullStats{}, ErrPasswordFileOutside.New("file", t.Path, "home", rep.Home)
 	}
-	as := ""
-	if rep.User != "" && rep.User != s.User() && s.User() == "root" {
-		as = rep.User
+	as, err := readAs(s, t, t.Path)
+	if err != nil {
+		return remote.PullStats{}, err
 	}
-	return s.PullFile(ctx, as, t.Path, dest, mig.Spec.BandwidthKiB)
+	src := t.Path
+	if t.As == "" && s.User() == "root" {
+		// Read as root only what is root's all the way, from where it
+		// leads, and otherwise as the user who could change it.
+		rs, err := s.Readers(ctx, t.Path)
+		if err != nil {
+			return remote.PullStats{}, err
+		}
+		if rs[0].Shared != "" {
+			return remote.PullStats{}, source.ErrSharedDirectory.New("dir", rs[0].Shared, "item", t.Path)
+		}
+		as, src = rs[0].As, rs[0].Path
+	}
+	return s.PullFile(ctx, as, src, dest, mig.Spec.BandwidthKiB)
 }
 
 // placePasswordFiles puts the password files of an import's sites in

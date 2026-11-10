@@ -246,6 +246,15 @@ func TestMigrationFromCWP(t *testing.T) {
 		if tr.Error != "" {
 			t.Errorf("%s %s: %s", tr.Item, tr.Data, tr.Error)
 		}
+		// Sites' files, and their password files, are read as their
+		// accounts' own users, and the rest as root.
+		want := ""
+		if strings.HasPrefix(tr.Item, "site:") {
+			want = tr.Account
+		}
+		if tr.ReadAs != want {
+			t.Errorf("%s %s was read as %q", tr.Item, tr.Data, tr.ReadAs)
+		}
 	}
 	site := stagedPath(t, mig, "site:example.com", "files")
 	if !f.exists(t, site+"/index.php") || !f.exists(t, site+"/.htaccess") || f.exists(t, site+"/shop") {

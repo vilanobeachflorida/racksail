@@ -220,6 +220,11 @@ type TransferState struct {
 	Copied    int64     `json:"copied,omitempty" doc:"How many were copied the last time"`
 	SyncedAt  time.Time `json:"syncedAt,omitzero" doc:"When it was last copied"`
 	Error     string    `json:"error,omitempty" doc:"Why the last copy failed"`
+	// ReadAs is the user on the source the copy read as, such as the
+	// account whose files they are, and Unreadable counts the files that
+	// user couldn't read, which stayed behind.
+	ReadAs     string `json:"readAs,omitempty" doc:"The user on the source the copy read as, so it brought nothing that user couldn't read"`
+	Unreadable int64  `json:"unreadable,omitempty" doc:"How many files that user couldn't read, which stayed behind"`
 }
 
 // ImportRecord is a change set that imported accounts.
