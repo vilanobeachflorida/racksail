@@ -1,12 +1,97 @@
-import { ShieldCheck } from "lucide-react";
-import { messageIds } from "@/lib/messages";
+import { FileCheck, Plus, ShieldAlert, ShieldCheck } from "lucide-react";
 import { defineRest } from "../types";
-import type entry from "./messages/en.json";
-import type messages from "./messages/rest/en.json";
+import { m } from "./ids";
 
-const m = messageIds<typeof entry & typeof messages>();
+const go =
+  (to: string) =>
+  ({ navigate }: { navigate: (to: string) => void }) =>
+    navigate(to);
 
 export default defineRest({
   description: m("security.description"),
   icon: ShieldCheck,
+  commands: [
+    {
+      id: "findings",
+      label: m("security.command.findings"),
+      icon: ShieldAlert,
+      keywords: ["malware", "web shell", "virus", "clamav", "infected", "hacked"],
+      permission: "security.finding.read",
+      run: go("/security/findings"),
+    },
+    {
+      id: "scan",
+      label: m("security.command.scan"),
+      icon: Plus,
+      keywords: ["scan", "malware", "antivirus", "web shell", "clamav", "schedule"],
+      permission: "security.scan.create",
+      run: go("/security/scans/new"),
+    },
+    {
+      id: "quarantine",
+      label: m("security.command.quarantine"),
+      icon: ShieldCheck,
+      keywords: ["quarantine", "restore", "infected files"],
+      permission: "security.quarantine.read",
+      run: go("/security/quarantine"),
+    },
+    {
+      id: "integrity",
+      label: m("security.command.integrity"),
+      icon: FileCheck,
+      keywords: ["integrity", "tripwire", "aide", "system files", "baseline", "changed files"],
+      permission: "security.integrity.read",
+      run: go("/security/changes"),
+    },
+  ],
+  inbox: [
+    {
+      codes: ["web_shell_found", "malware_found"],
+      actions: () => [
+        {
+          id: "findings",
+          label: m("security.inbox.findings"),
+          icon: ShieldAlert,
+          permission: "security.finding.read",
+          run: go("/security/findings"),
+        },
+      ],
+    },
+    {
+      codes: ["scan_failed"],
+      actions: () => [{ id: "open", label: m("security.inbox.open"), run: go("/security") }],
+    },
+    {
+      codes: ["integrity_changed"],
+      actions: () => [
+        {
+          id: "changes",
+          label: m("security.inbox.changes"),
+          icon: FileCheck,
+          permission: "security.integrity.read",
+          run: go("/security/changes"),
+        },
+      ],
+    },
+    {
+      codes: ["signatures_outdated"],
+      actions: () => [{ id: "open", label: m("security.inbox.open"), run: go("/security") }],
+    },
+  ],
+  assistantHints: [
+    {
+      id: "scans",
+      kind: "security.scan",
+      description: m("security.hint.scan"),
+      examples: [m("security.hint.scan.example")],
+      permission: "security.scan.read",
+    },
+    {
+      id: "integrity",
+      kind: "security.integrity",
+      description: m("security.hint.integrity"),
+      examples: [m("security.hint.integrity.example")],
+      permission: "security.integrity.read",
+    },
+  ],
 });

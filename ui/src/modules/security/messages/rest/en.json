@@ -1,3 +1,24 @@
 {
-  "security.description": "Malware and web-shell scanning, and system file integrity."
+  "security.description": "Web-shell and malware scans of accounts' files with quarantine, deploys checked for known shells, and system file integrity.",
+  "security.command.findings": "See what security scans found",
+  "security.command.scan": "Add a security scan",
+  "security.command.quarantine": "Open the quarantine",
+  "security.command.integrity": "See which system files changed",
+  "security.inbox.web_shell_found": "A web shell was found in {path}",
+  "security.inbox.web_shell_found.message": "{rule}. Quarantine the file, or mark it as safe if you know it is.",
+  "security.inbox.malware_found": "Malware was found in {path}",
+  "security.inbox.malware_found.message": "{rule}. Quarantine the file, or mark it as safe if you know it is.",
+  "security.inbox.scan_failed": "The scan {scan} failed",
+  "security.inbox.scan_failed.message": "{reason}",
+  "security.inbox.integrity_changed": "{count, plural, one {# system file differs} other {# system files differ}} from the baseline",
+  "security.inbox.integrity_changed.message": "{changed} changed, {added} appeared and {removed} went. Accept them if you expect them, as after an upgrade.",
+  "security.inbox.signatures_outdated": "ClamAV's malware signatures are {days} days old",
+  "security.inbox.signatures_outdated.message": "The signature updater may not reach ClamAV's mirrors. Check for new signatures now, or look at its log.",
+  "security.inbox.findings": "See the findings",
+  "security.inbox.open": "Open security scanning",
+  "security.inbox.changes": "See what changed",
+  "security.hint.scan": "Scans of accounts' files for PHP web shells and, with ClamAV, malware, on a schedule and as files are uploaded.",
+  "security.hint.scan.example": "Scan every account for web shells each night.",
+  "security.hint.integrity": "System files watched against a baseline of their hashes, permissions and owners.",
+  "security.hint.integrity.example": "Which system files changed since the baseline?"
 }
