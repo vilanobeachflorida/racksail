@@ -87983,7 +87983,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description What the change would do, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -87992,7 +87992,16 @@ export interface operations {
                     "application/json": components["schemas"]["Result"];
                 };
             };
-            /** @description Error */
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Result"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -88088,7 +88097,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description What the change would do, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -88097,7 +88106,16 @@ export interface operations {
                     "application/json": components["schemas"]["SecurityQuarantinedFile"];
                 };
             };
-            /** @description Error */
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -88130,7 +88148,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description What the change would do, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -88139,7 +88157,16 @@ export interface operations {
                     "application/json": components["schemas"]["SecurityFinding"];
                 };
             };
-            /** @description Error */
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityFinding"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -88592,7 +88619,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description What the change would do, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -88601,7 +88628,16 @@ export interface operations {
                     "application/json": components["schemas"]["SecurityQuarantinedFile"];
                 };
             };
-            /** @description Error */
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -88634,7 +88670,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description What the change would do, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -88643,7 +88679,16 @@ export interface operations {
                     "application/json": components["schemas"]["SecurityQuarantinedFile"];
                 };
             };
-            /** @description Error */
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

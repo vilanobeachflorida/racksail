@@ -35,7 +35,7 @@ The signatures are checked for several times a day (**signature checks a day**, 
 
 ## Findings
 
-Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](/modules/home/) of those who may see the account's files. A finding is about one file: found again, it stays one finding with the time it was last seen.
+Each file a scan found something in is a finding, on **Security scanning → Findings** and in the [attention inbox](../home/) of those who may see the account's files. A finding is about one file: found again, it stays one finding with the time it was last seen.
 
 - **Quarantine** moves the file out of the account's files. A file that changed since it was found is left alone.
 - **It's safe** marks the finding as ignored: scans leave the file alone until its contents change.
@@ -52,7 +52,7 @@ Quarantined files are deleted for good after **quarantine days** (90 by default)
 
 ## Deploys
 
-While **block deploys** is on, as it is by default, a deploy of a [site](/modules/web/) is checked before anything goes live: an uploaded archive, or the live files of the site it copies from, as pushing staging does. A file a critical or high rule matches stops the deploy, and the deploy's change says which file and which rule. Remove the file and deploy again.
+While **block deploys** is on, as it is by default, a deploy of a [site](../web/) is checked before anything goes live: an uploaded archive, or the live files of the site it copies from, as pushing staging does. A file a critical or high rule matches stops the deploy, and the deploy's change says which file and which rule. Remove the file and deploy again.
 
 A deploy from Git can only be read once it is checked out, so its new release is scanned as soon as it is live, by each scan that scans uploads and reads the account's files. When the files can't be read in time, as when the agent is away, the deploy goes ahead and the next scan reads them.
 

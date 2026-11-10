@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -96,14 +97,32 @@ type signaturesInput struct {
 	api.KeyedParams
 }
 
-type findingOutput struct{ Body Finding }
+type findingOutput struct {
+	Status int
+	Body   Finding
+}
 type findingListOutput struct{ Body FindingList }
-type quarantinedOutput struct{ Body QuarantinedFile }
+type quarantinedOutput struct {
+	Status int
+	Body   QuarantinedFile
+}
 type quarantineListOutput struct{ Body QuarantineList }
 type runListOutput struct{ Body RunList }
 type integrityOutput struct{ Body IntegrityReport }
 type enginesOutput struct{ Body Engines }
-type signaturesOutput struct{ Body agent.Result }
+type signaturesOutput struct {
+	Status int
+	Body   agent.Result
+}
+
+// answer is a change's status: 200 for a dry run's preview, 202 once it
+// is done.
+func answer(dryRun bool) int {
+	if dryRun {
+		return http.StatusOK
+	}
+	return http.StatusAccepted
+}
 
 // reader answers whether the signed-in actor holds a permission where
 // records belong, asking the authorizer once per owner.
@@ -141,6 +160,18 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		info := api.Info{Kind: Scan.Name(), Operation: operation, Permission: string(perm), Risk: risk}
 		if risk != store.RiskRead {
 			info.DryRun = true
+			// A change answers what it would do with 200 for a dry run,
+			// and what it did with 202.
+			var body reflect.Type
+			switch id {
+			case "setSecurityFindingState":
+				body = reflect.TypeFor[Finding]()
+			case "updateSecuritySignatures":
+				body = reflect.TypeFor[agent.Result]()
+			default:
+				body = reflect.TypeFor[QuarantinedFile]()
+			}
+			o.Responses = api.ChangeResponses(a, body, "What the change would do, for a dry run", "What it did")
 		}
 		if method == http.MethodDelete {
 			info.Destructive = true
@@ -198,7 +229,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			return api.Keyed(ctx, "setSecurityFindingState", in.KeyedParams, func() (*findingOutput, error) {
 				if in.DryRun {
 					f.State = in.Body.State
-					return &findingOutput{Body: f}, nil
+					return &findingOutput{Status: answer(in.DryRun), Body: f}, nil
 				}
 				actor, _ := api.Actor(ctx)
 				f.State, f.By = in.Body.State, actor.String()
@@ -207,7 +238,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				}
 				m.audit(ctx, svc, "security.finding."+in.Body.State, f.Scope, f.Path+" marked "+in.Body.State, nil)
 				m.refreshScan(ctx, f.Scan)
-				return &findingOutput{Body: f}, nil
+				return &findingOutput{Status: answer(in.DryRun), Body: f}, nil
 			})
 		})
 
@@ -224,7 +255,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			}
 			return api.Keyed(ctx, "quarantineSecurityFinding", in.KeyedParams, func() (*quarantinedOutput, error) {
 				if in.DryRun {
-					return &quarantinedOutput{Body: QuarantinedFile{Account: f.Account, Scope: f.Scope, Path: f.Path, Size: f.Size, SHA256: f.SHA256, Reason: f.Title, Finding: f.ID}}, nil
+					return &quarantinedOutput{Status: answer(true), Body: QuarantinedFile{Account: f.Account, Scope: f.Scope, Path: f.Path, Size: f.Size, SHA256: f.SHA256, Reason: f.Title, Finding: f.ID}}, nil
 				}
 				actor, _ := api.Actor(ctx)
 				qf, err := m.quarantine(ctx, &f, actor.String())
@@ -233,7 +264,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 					return nil, err
 				}
 				m.refreshScan(ctx, f.Scan)
-				return &quarantinedOutput{Body: qf}, nil
+				return &quarantinedOutput{Status: answer(in.DryRun), Body: qf}, nil
 			})
 		})
 
@@ -289,7 +320,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 					return nil, ErrRestoreTaken.New("path", dest)
 				}
 				if in.DryRun || err != nil {
-					return &quarantinedOutput{Body: qf}, err
+					return &quarantinedOutput{Status: answer(in.DryRun), Body: qf}, err
 				}
 				m.audit(ctx, svc, "security.file.restore", qf.Scope, "Put "+qf.Path+" back at "+dest, nil)
 				_ = m.records().remove(ctx, recQuarantine, qf.ID)
@@ -303,7 +334,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				}
 				qf.Path = dest
 				m.publish(ctx, events.Event{Type: EventReleased, Severity: events.SeverityNotice, Scope: qf.Scope, Actor: actor, Message: "Put " + dest + " back from quarantine"}, qf)
-				return &quarantinedOutput{Body: qf}, nil
+				return &quarantinedOutput{Status: answer(in.DryRun), Body: qf}, nil
 			})
 		})
 
@@ -316,7 +347,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			}
 			return api.Keyed(ctx, "deleteSecurityQuarantined", in.KeyedParams, func() (*quarantinedOutput, error) {
 				if in.DryRun {
-					return &quarantinedOutput{Body: qf}, nil
+					return &quarantinedOutput{Status: answer(in.DryRun), Body: qf}, nil
 				}
 				actor, _ := api.Actor(ctx)
 				err := m.purge(ctx, qf, actor.String())
@@ -324,7 +355,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				if err != nil {
 					return nil, err
 				}
-				return &quarantinedOutput{Body: qf}, nil
+				return &quarantinedOutput{Status: answer(in.DryRun), Body: qf}, nil
 			})
 		})
 
@@ -423,7 +454,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				if err != nil {
 					return nil, err
 				}
-				return &signaturesOutput{Body: res}, nil
+				return &signaturesOutput{Status: answer(in.DryRun), Body: res}, nil
 			})
 		})
 }
