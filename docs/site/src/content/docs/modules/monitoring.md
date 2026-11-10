@@ -62,7 +62,7 @@ Every site's requests, bandwidth, status codes and response times are recorded f
 
 **Turn on visitor analytics** on the tab also counts who visits:
 
-- **Visitors**, each counted once a day, by a hash of their address and browser with a salt that is random, never leaves the panel and is thrown away after its day. Nobody can be followed from one day to the next, and the analytics keep no address; only the access logs have them, for as long as they are kept.
+- **Visitors**, each counted once a day, by a hash of their address and browser with a random salt of the day. The salt is kept on this server alone, outside the panel's database and so out of every backup, and is thrown away the day after, once the day's last lines are counted: nobody can be followed from one day to the next, not even from a backup, and the analytics keep no address; only the access logs have them, for as long as they are kept.
 - **Pages** looked at, which leaves out style sheets, images and other files.
 - **Referrers**: the sites visitors came from.
 - **Countries**, from the regional internet registries' lists of which addresses are held in which country.

@@ -262,7 +262,7 @@ func (m *Module) forget(ctx context.Context) error {
 func (m *Module) clear(ctx context.Context, ds *dataStore) error {
 	err := ds.db.Write(ctx, func(tx *sql.Tx) error {
 		for _, table := range []string{
-			"monitoring_salts", "monitoring_visitors", "monitoring_site_hours", "monitoring_site_days", "monitoring_geo",
+			"monitoring_visitors", "monitoring_site_hours", "monitoring_site_days", "monitoring_geo",
 			"monitoring_updates", "monitoring_vulns", "monitoring_warnings", "monitoring_alerts",
 		} {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table); err != nil {
@@ -272,7 +272,7 @@ func (m *Module) clear(ctx context.Context, ds *dataStore) error {
 		return nil
 	})
 	m.geo.Store(nil)
-	return errors.Join(err, ds.metrics.Clear(ctx), m.archive(ds).Clear())
+	return errors.Join(err, ds.metrics.Clear(ctx), m.archive(ds).Clear(), m.ingest.clearSalts(ds.dir))
 }
 
 // watchStore has the journals' settings written again when accounts come

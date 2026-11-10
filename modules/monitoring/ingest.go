@@ -3,7 +3,6 @@ package monitoring
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/binary"
@@ -227,6 +226,9 @@ type ingester struct {
 	minutes map[minuteKey]*minuteAcc
 	salts   map[string][]byte
 	stats   ingestStats
+
+	// saltMu has one salt made for a day at a time.
+	saltMu sync.Mutex
 }
 
 // ingestStats are how reading the access logs goes.
@@ -416,31 +418,35 @@ func (in *ingester) site(ctx context.Context, reader edge.AccessLogReader, ds *d
 	if len(fresh) == 0 {
 		return nil
 	}
-	if err := in.m.archive(ds).Append(st.ID, fresh); err != nil {
-		return err
-	}
-	in.count(st, fresh, now)
 	rawCursor, err := json.Marshal(cur.advance(fresh, prints, maxCursorEntries))
 	if err != nil {
 		return err
 	}
 	counting := s.analyticsOn() && st.Analytics != nil
 	var geo *geoDB
+	var salts map[string][]byte
 	if counting {
 		geo = in.m.countries(ctx, ds)
+		if salts, err = in.daySalts(ds.dir, fresh); err != nil {
+			return err
+		}
 	}
 	err = ds.db.Write(ctx, func(tx *sql.Tx) error {
-		if err := in.analyze(ctx, tx, s, st, geo, fresh, counting); err != nil {
+		if err := in.analyze(ctx, tx, s, st, geo, salts, fresh, counting); err != nil {
 			return err
 		}
 		return writeCursor(ctx, tx, name, string(rawCursor))
 	})
-	if err == nil {
-		in.mu.Lock()
-		in.stats.Entries += int64(len(fresh))
-		in.mu.Unlock()
+	if err != nil {
+		// The cursor stays where it was and the next round reads these
+		// entries again, so they are counted and archived only now, once.
+		return err
 	}
-	return err
+	in.count(st, fresh, now)
+	in.mu.Lock()
+	in.stats.Entries += int64(len(fresh))
+	in.mu.Unlock()
+	return in.m.archive(ds).Append(st.ID, fresh)
 }
 
 // count adds entries to their minutes' errors and response times.
@@ -525,7 +531,7 @@ const (
 
 // analyze adds entries to a site's traffic, and with counting to its
 // visitor analytics, in the transaction that moves its cursor on.
-func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st site, geo *geoDB, entries []edge.AccessEntry, counting bool) error {
+func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st site, geo *geoDB, salts map[string][]byte, entries []edge.AccessEntry, counting bool) error {
 	hours := map[int64]*hourAcc{}
 	dims := map[dimKey]*dimAcc{}
 	dim := func(day, d, key string) *dimAcc {
@@ -608,9 +614,9 @@ func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st si
 			}
 			dim(day, DimPage, path).Hits++
 		}
-		salt, err := in.salt(ctx, tx, day)
-		if err != nil {
-			return err
+		salt, ok := salts[day]
+		if !ok {
+			return fmt.Errorf("there is no salt for %s", day)
 		}
 		visitor := visitorHash(salt, st.ID, e.IP, e.UserAgent)
 		if known[day] == nil {
@@ -683,32 +689,6 @@ func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st si
 	return nil
 }
 
-// salt returns a day's salt, making it the first time it is needed.
-func (in *ingester) salt(ctx context.Context, tx *sql.Tx, day string) ([]byte, error) {
-	in.mu.Lock()
-	salt, ok := in.salts[day]
-	in.mu.Unlock()
-	if ok {
-		return salt, nil
-	}
-	err := tx.QueryRowContext(ctx, `SELECT salt FROM monitoring_salts WHERE day = ?`, day).Scan(&salt)
-	if errors.Is(err, sql.ErrNoRows) {
-		salt = make([]byte, 32)
-		if _, err := rand.Read(salt); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO monitoring_salts (day, salt) VALUES (?, ?)`, day, salt); err != nil {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, err
-	}
-	in.mu.Lock()
-	in.salts[day] = salt
-	in.mu.Unlock()
-	return salt, nil
-}
-
 // visitorHash stands for a visitor of a site on one day: the day's salt
 // makes it useless the day after, and nothing else of the visitor is kept.
 func visitorHash(salt []byte, siteID store.ID, ip, ua string) int64 {
@@ -732,9 +712,6 @@ func (m *Module) pruneAnalytics(ctx context.Context, ds *dataStore, now time.Tim
 		if _, err := tx.ExecContext(ctx, `DELETE FROM monitoring_visitors WHERE day < ?`, yesterday); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM monitoring_salts WHERE day < ?`, yesterday); err != nil {
-			return err
-		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM monitoring_site_hours WHERE hour < ?`, now.Add(-r.Hours).Unix()); err != nil {
 			return err
 		}
@@ -745,16 +722,7 @@ func (m *Module) pruneAnalytics(ctx context.Context, ds *dataStore, now time.Tim
 		}
 		return nil
 	})
-	if err == nil {
-		m.ingest.mu.Lock()
-		for day := range m.ingest.salts {
-			if day < yesterday {
-				delete(m.ingest.salts, day)
-			}
-		}
-		m.ingest.mu.Unlock()
-	}
-	return err
+	return errors.Join(err, m.ingest.pruneSalts(ds.dir, yesterday))
 }
 
 // forgetSite drops everything kept of a site that was deleted: its

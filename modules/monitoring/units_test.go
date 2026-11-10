@@ -960,3 +960,113 @@ func TestAccessLogsAreCountedOnce(t *testing.T) {
 		t.Errorf("the cursor = %s", raw)
 	}
 }
+
+// A round whose write fails leaves nothing behind: the next one reads the
+// same entries again, and counts and archives them once.
+func TestAFailedRoundIsReadAgain(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	shop := e.site(t, "shop", "shop.example.com")
+	at := e.clock().Add(10 * time.Second)
+	for i := range 3 {
+		e.edge.served(shop.ID, entry(at.Add(time.Duration(i)*time.Second), "203.0.113.5", fmt.Sprintf("/%d", i), 502, firefox))
+	}
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fail := func(on bool) {
+		t.Helper()
+		q := `DROP TRIGGER monitoring_test_fail`
+		if on {
+			q = `CREATE TRIGGER monitoring_test_fail BEFORE INSERT ON monitoring_cursors WHEN NEW.name LIKE 'access:%'
+				BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`
+		}
+		if err := ds.db.Write(ctx, func(tx *sql.Tx) error { _, err := tx.ExecContext(ctx, q); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail(true)
+	if err := e.m.ingest.round(ctx, e.advance(time.Minute)); err == nil {
+		t.Fatal("a round whose write failed went well")
+	}
+	if got, _ := e.m.archive(ds).Search(shop.ID, AccessQuery{Limit: 100}); len(got) != 0 {
+		t.Errorf("a failed round archived %d entries", len(got))
+	}
+	e.m.ingest.mu.Lock()
+	counted := len(e.m.ingest.minutes)
+	e.m.ingest.mu.Unlock()
+	if counted != 0 {
+		t.Errorf("a failed round counted %d minutes", counted)
+	}
+
+	fail(false)
+	e.minutes(t, 2)
+	if got, err := e.m.archive(ds).Search(shop.ID, AccessQuery{Limit: 100}); err != nil || len(got) != 3 {
+		t.Errorf("archived %d entries, %v", len(got), err)
+	}
+	errs, err := ds.metrics.Recent(ctx, seriesKey{Name: MetricErrors, Target: string(shop.ID)}, start)
+	var sum float64
+	for _, v := range errs {
+		sum += v
+	}
+	if err != nil || sum != 3 {
+		t.Errorf("server errors = %v, %v", errs, err)
+	}
+}
+
+// A day's salt is a file only the panel reads, out of the database that
+// backups of the server copy: it is kept across restarts and goes after
+// its day.
+func TestSaltsStayOnTheServer(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	shop := e.site(t, "shop", "shop.example.com")
+	e.MustApply(t, e.analyticsRequest(t, shop.ID))
+	e.edge.served(shop.ID, entry(e.clock().Add(10*time.Second), "203.0.113.5", "/", 200, firefox))
+	e.minutes(t, 1)
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := start.Format(time.DateOnly)
+	p := filepath.Join(ds.dir, saltsDir, day)
+	info, err := os.Stat(p)
+	if err != nil || info.Size() != saltBytes || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the day's salt = %v, %v", info, err)
+	}
+	var tables int
+	if err := ds.db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name = 'monitoring_salts'`).Scan(&tables); err != nil || tables != 0 {
+		t.Errorf("the database keeps salts: %d, %v", tables, err)
+	}
+
+	// After a restart the day's visitors are told apart by the same salt.
+	salt, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := newIngester(e.m).salt(ds.dir, day); err != nil || !bytes.Equal(got, salt) {
+		t.Errorf("after a restart the salt = %x, %v", got, err)
+	}
+	// A damaged one is made anew rather than stopping the count.
+	if err := os.WriteFile(p, []byte("short"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := newIngester(e.m).salt(ds.dir, day); err != nil || len(got) != saltBytes || bytes.Equal(got, salt) {
+		t.Errorf("a damaged salt became %x, %v", got, err)
+	}
+
+	// Two days on, the day is over and its salt gone.
+	if err := e.m.pruneAnalytics(ctx, ds, start.AddDate(0, 0, 2), e.m.settings(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Errorf("the salt of a day that is over is still there: %v", err)
+	}
+	e.m.ingest.mu.Lock()
+	cached := len(e.m.ingest.salts)
+	e.m.ingest.mu.Unlock()
+	if cached != 0 {
+		t.Errorf("%d salts of days that are over are still in memory", cached)
+	}
+}
