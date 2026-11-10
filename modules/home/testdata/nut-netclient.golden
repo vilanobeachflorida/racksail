@@ -28,7 +28,7 @@ NOTIFYFLAG NOCOMM SYSLOG+EXEC
 
 ### upssched.conf
 # Managed by Racksail. Changes made here are overwritten.
-CMDSCRIPT "/usr/bin/racksail ups-event"
+CMDSCRIPT "/usr/local/bin/racksail ups-event"
 PIPEFN /run/nut/upssched.pipe
 LOCKFN /run/nut/upssched.lock
 

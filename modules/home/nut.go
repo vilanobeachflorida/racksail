@@ -89,10 +89,17 @@ type NUTConfig struct {
 var (
 	// nutShutdownCommand is what upsmon runs to power the server off.
 	nutShutdownCommand = []string{"/sbin/shutdown", "-h", "+0"}
-	// nutEventCommand receives every UPS event and timer, with the UPS's
-	// name and the event as its argument, so the panel can raise alerts.
-	nutEventCommand = []string{"/usr/bin/racksail", "ups-event"}
+	// racksailPrograms are where the racksail binary may be: where its
+	// Debian package puts it, and where install.sh and the installer do.
+	// upssched hands every event to the one the server has, through a
+	// shell, so it is only ever one of these.
+	racksailPrograms = []string{"/usr/bin/racksail", "/usr/local/bin/racksail"}
 )
+
+// nutEventCommand is the racksail command upssched hands every UPS event
+// and timer, with the UPS's name and the event as its argument, so the
+// panel can raise alerts.
+const nutEventCommand = "ups-event"
 
 // nutUser is who upsmon signs in to upsd on this server as.
 const nutUser = "racksail"
@@ -146,9 +153,10 @@ const (
 // nutFiles are every file Racksail writes, in the order they are written.
 var nutFiles = []string{nutConf, upsConf, upsdConf, upsdUsers, upsmonConf, upsschedConf}
 
-// Render returns NUT's configuration files by their name under /etc/nut.
-// Files a mode doesn't use are left out.
-func (c NUTConfig) Render() (map[string][]byte, error) {
+// Render returns NUT's configuration files by their name under /etc/nut,
+// with upssched handing events to the racksail binary at program, one of
+// racksailPrograms. Files a mode doesn't use are left out.
+func (c NUTConfig) Render(program string) (map[string][]byte, error) {
 	if err := c.check(); err != nil {
 		return nil, err
 	}
@@ -157,8 +165,11 @@ func (c NUTConfig) Render() (map[string][]byte, error) {
 	if mode == NUTNone {
 		return files, nil
 	}
+	if !slices.Contains(racksailPrograms, program) {
+		return nil, fmt.Errorf("upssched can't hand events to %q, which isn't where the racksail binary is installed", program)
+	}
 	files[upsmonConf] = c.upsmon()
-	files[upsschedConf] = c.upssched()
+	files[upsschedConf] = c.upssched(program)
 	if mode != NUTNetClient {
 		files[upsConf] = c.upsConf()
 		files[upsdConf] = c.upsdConf()
@@ -323,10 +334,10 @@ func (c NUTConfig) upsmon() []byte {
 	return b.Bytes()
 }
 
-func (c NUTConfig) upssched() []byte {
+func (c NUTConfig) upssched(program string) []byte {
 	var b bytes.Buffer
 	b.WriteString(nutHeader)
-	fmt.Fprintf(&b, "CMDSCRIPT %s\n", nutQuote(strings.Join(nutEventCommand, " ")))
+	fmt.Fprintf(&b, "CMDSCRIPT %s\n", nutQuote(program+" "+nutEventCommand))
 	b.WriteString("PIPEFN /run/nut/upssched.pipe\nLOCKFN /run/nut/upssched.lock\n")
 	for _, m := range c.monitored() {
 		b.WriteString("\n")

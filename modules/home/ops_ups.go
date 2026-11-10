@@ -51,10 +51,11 @@ func (in NUTInput) Validate() error {
 	return in.Config.check()
 }
 
-// nutWrites are the files of a configuration. They hold passwords, so
-// only root and NUT's group read them.
-func nutWrites(c NUTConfig) ([]fileWrite, error) {
-	files, err := c.Render()
+// nutWrites are the files of a configuration, with upssched handing
+// events to the racksail binary at program. They hold passwords, so only
+// root and NUT's group read them.
+func nutWrites(c NUTConfig, program string) ([]fileWrite, error) {
+	files, err := c.Render(program)
 	if err != nil {
 		return nil, err
 	}
@@ -67,13 +68,29 @@ func nutWrites(c NUTConfig) ([]fileWrite, error) {
 	return out, nil
 }
 
+// racksailProgram finds the racksail binary on the server: where its
+// package or where install.sh put it, which never both have one.
+func racksailProgram(ctx context.Context, files system.Files) (string, error) {
+	for _, p := range racksailPrograms {
+		info, err := files.Stat(ctx, p)
+		if err == nil && info.Mode.IsRegular() {
+			return p, nil
+		}
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("the racksail binary isn't at %s: %w", strings.Join(racksailPrograms, " or "), system.ErrNotFound)
+}
+
 // ConfigureNUT writes NUT's configuration and restarts what reads what
 // changed.
 var ConfigureNUT = agent.Register(agent.Def[NUTInput, agent.Result]{
 	Name:    "home.ConfigureNUT",
 	Summary: "Configure Network UPS Tools",
 	Description: "Renders NUT's configuration for the UPSes this server watches into /etc/nut, readable only by root and NUT's group since it holds passwords, " +
-		"with upssched handing every event to racksail ups-event and shutting the server down where asked. Drivers, upsd and upsmon are restarted only when what they read changed.",
+		"with upssched handing every event to racksail ups-event, run from wherever the racksail binary is installed, and shutting the server down where asked. " +
+		"Drivers, upsd and upsmon are restarted only when what they read changed.",
 	Sensitive: true,
 	Effects: func(in NUTInput) []system.Effect {
 		out := []system.Effect{{Type: system.EffectFile, Action: "write", Target: nutDir}}
@@ -84,7 +101,11 @@ var ConfigureNUT = agent.Register(agent.Def[NUTInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in NUTInput) (agent.Result, error) {
 		files := env.System.Files
-		writes, err := nutWrites(in.Config)
+		program, err := racksailProgram(ctx, files)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		writes, err := nutWrites(in.Config, program)
 		if err != nil {
 			return agent.Result{}, err
 		}

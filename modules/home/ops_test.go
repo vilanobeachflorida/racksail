@@ -133,6 +133,43 @@ func TestConfigureNUT(t *testing.T) {
 	}
 }
 
+// On a server install.sh set up, the racksail binary is in /usr/local/bin,
+// and upssched hands events to it there; with no binary anywhere, nothing
+// is written that would hand them to nothing.
+func TestConfigureNUTFindsRacksail(t *testing.T) {
+	ctx := context.Background()
+	mc := newMachine(t)
+	mc.install(t, "nut")
+	files := mc.m.Backend().Files
+	for _, dir := range []string{"/usr/local", "/usr/local/bin"} {
+		if _, err := files.Stat(ctx, dir); errors.Is(err, system.ErrNotFound) {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := files.Rename(ctx, "/usr/bin/racksail", "/usr/local/bin/racksail"); err != nil {
+		t.Fatal(err)
+	}
+	mc.step(t, false, ConfigureNUT.Step(NUTInput{Config: rackUPS()}))
+	if sched := mc.read(t, nutDir+"/"+upsschedConf); !strings.Contains(sched, `CMDSCRIPT "/usr/local/bin/racksail ups-event"`) {
+		t.Errorf("upssched.conf:\n%s", sched)
+	}
+
+	if err := files.Remove(ctx, "/usr/local/bin/racksail"); err != nil {
+		t.Fatal(err)
+	}
+	c := rackUPS()
+	c.Password = "changed"
+	_, err := agent.Execute(ctx, mc.c, []agent.Step{ConfigureNUT.Step(NUTInput{Config: c})}, agent.CallOptions{}, nil)
+	if !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("configuring NUT without the racksail binary: %v", err)
+	}
+	if users := mc.read(t, nutDir+"/"+upsdUsers); strings.Contains(users, "changed") {
+		t.Errorf("upsd.users was written without the racksail binary:\n%s", users)
+	}
+}
+
 // upsc reads a UPS's status, and a UPS NUT doesn't know is reported as
 // unreachable rather than as a failure.
 func TestReadUPS(t *testing.T) {

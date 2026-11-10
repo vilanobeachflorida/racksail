@@ -27,7 +27,7 @@ func TestNUTGolden(t *testing.T) {
 	if c.Mode() != NUTStandalone {
 		t.Errorf("mode = %s", c.Mode())
 	}
-	files, err := c.Render()
+	files, err := c.Render(racksailPrograms[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,13 +43,14 @@ func TestNUTGolden(t *testing.T) {
 	if server.Mode() != NUTNetServer {
 		t.Errorf("mode = %s", server.Mode())
 	}
-	files, err = server.Render()
+	files, err = server.Render(racksailPrograms[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "nut-netserver.golden", joinedFiles(files))
 
-	// Only another machine's UPS, which powers this server.
+	// Only another machine's UPS, which powers this server, on a server
+	// install.sh set up.
 	client := NUTConfig{
 		Remote:   []RemoteUPS{{Name: "synology", RemoteName: "ups", Host: "192.168.1.10", Port: 3493, User: "monuser", Password: "secret", Powers: true, ShutdownAfter: 120}},
 		Password: "local",
@@ -57,7 +58,7 @@ func TestNUTGolden(t *testing.T) {
 	if client.Mode() != NUTNetClient {
 		t.Errorf("mode = %s", client.Mode())
 	}
-	files, err = client.Render()
+	files, err = client.Render("/usr/local/bin/racksail")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func TestNUTGolden(t *testing.T) {
 	}
 	golden(t, "nut-netclient.golden", joinedFiles(files))
 
-	files, err = NUTConfig{}.Render()
+	files, err = NUTConfig{}.Render(racksailPrograms[0])
 	if err != nil || string(files[nutConf]) != nutHeader+"MODE=none\n" || len(files) != 1 {
 		t.Errorf("no UPS renders %v, %v", files, err)
 	}
@@ -80,7 +81,7 @@ func TestNUTGolden(t *testing.T) {
 func TestNUTPowerValues(t *testing.T) {
 	c := rackUPS()
 	c.UPS = append(c.UPS, UPSDevice{Name: "lab", Driver: "usbhid-ups", Port: "auto"})
-	files, err := c.Render()
+	files, err := c.Render(racksailPrograms[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestNUTPowerValues(t *testing.T) {
 		t.Errorf("ups.conf turns off the wrong outlets:\n%s", files[upsConf])
 	}
 	c.UPS[0].Powers = false
-	files, _ = c.Render()
+	files, _ = c.Render(racksailPrograms[0])
 	if mon := string(files[upsmonConf]); !strings.Contains(mon, "MINSUPPLIES 0\n") || strings.Contains(mon, "START-TIMER") {
 		t.Errorf("a server no UPS powers:\n%s", mon)
 	}
@@ -129,7 +130,7 @@ func TestNUTHostPort(t *testing.T) {
 func TestNUTShareUsers(t *testing.T) {
 	c := rackUPS()
 	c.UPS[0].SharePassword = "for-the-nas"
-	files, err := c.Render()
+	files, err := c.Render(racksailPrograms[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func TestNUTShareUsers(t *testing.T) {
 func TestNUTListen(t *testing.T) {
 	c := rackUPS()
 	c.Listen = []netip.Addr{netip.MustParseAddr("192.168.1.2"), netip.MustParseAddr("::1"), netip.MustParseAddr("192.168.1.2")}
-	files, err := c.Render()
+	files, err := c.Render(racksailPrograms[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestNUTListen(t *testing.T) {
 		t.Errorf("upsd.conf:\n%s", got)
 	}
 	c.Listen = []netip.Addr{netip.IPv4Unspecified(), netip.MustParseAddr("192.168.1.2")}
-	files, _ = c.Render()
+	files, _ = c.Render(racksailPrograms[0])
 	if got := string(files[upsdConf]); got != nutHeader+"LISTEN ::1 3493\nLISTEN 0.0.0.0 3493\n" {
 		t.Errorf("upsd.conf with the IPv4 wildcard:\n%s", got)
 	}
@@ -188,8 +189,27 @@ func TestNUTRejects(t *testing.T) {
 		c := rackUPS()
 		c.UPS = append([]UPSDevice(nil), c.UPS...)
 		change(&c)
-		if _, err := c.Render(); err == nil {
+		if _, err := c.Render(racksailPrograms[0]); err == nil {
 			t.Errorf("%s: rendered", name)
+		}
+	}
+}
+
+// upssched runs its CMDSCRIPT through a shell as NUT's user, so it is
+// only ever the racksail binary where its package or install.sh put it.
+func TestNUTEventProgram(t *testing.T) {
+	for _, program := range racksailPrograms {
+		files, err := rackUPS().Render(program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "CMDSCRIPT \"" + program + " ups-event\"\n"; !strings.Contains(string(files[upsschedConf]), want) {
+			t.Errorf("upssched.conf lacks %q:\n%s", want, files[upsschedConf])
+		}
+	}
+	for _, bad := range []string{"", "racksail", "/usr/bin/racksail; reboot", "/tmp/racksail", "/opt/racksail/racksail"} {
+		if _, err := rackUPS().Render(bad); err == nil {
+			t.Errorf("rendered with upssched handing events to %q", bad)
 		}
 	}
 }

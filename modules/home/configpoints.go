@@ -352,7 +352,8 @@ func fromNUTDoc(doc map[string]any, offered NUTConfig) (NUTConfig, error) {
 }
 
 // checkNUTDoc renders a document with stand-ins for the passwords it never
-// carries, so a patch NUT wouldn't read is thrown away.
+// carries, and for the racksail binary the agent finds, so a patch NUT
+// wouldn't read is thrown away.
 func checkNUTDoc(ctx context.Context, doc map[string]any) error {
 	ups, err := readNUTList(doc, "ups")
 	if err != nil {
@@ -377,7 +378,7 @@ func checkNUTDoc(ctx context.Context, doc map[string]any) error {
 			Powers: r.powers, ShutdownAfter: r.shutdownAfter,
 		})
 	}
-	_, err = c.Render()
+	_, err = c.Render(racksailPrograms[0])
 	return err
 }
 

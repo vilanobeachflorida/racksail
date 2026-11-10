@@ -42406,7 +42406,7 @@
     },
     "/v1/ops/home.ConfigureNUT": {
       "post": {
-        "description": "Renders NUT's configuration for the UPSes this server watches into /etc/nut, readable only by root and NUT's group since it holds passwords, with upssched handing every event to racksail ups-event and shutting the server down where asked. Drivers, upsd and upsmon are restarted only when what they read changed.",
+        "description": "Renders NUT's configuration for the UPSes this server watches into /etc/nut, readable only by root and NUT's group since it holds passwords, with upssched handing every event to racksail ups-event, run from wherever the racksail binary is installed, and shutting the server down where asked. Drivers, upsd and upsmon are restarted only when what they read changed.",
         "operationId": "home.ConfigureNUT",
         "parameters": [
           {
