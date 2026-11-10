@@ -58,10 +58,20 @@ func TestLlamaUnits(t *testing.T) {
 	}
 	golden(t, "llama-units.golden", b.Bytes())
 	app := string(units[llamaUnits[2]])
-	for _, want := range []string{"Nice=19", "IOSchedulingClass=idle", "CPUSchedulingPolicy=idle", "MemoryMax=", "CPUQuota=", "NoNewPrivileges=yes"} {
+	for _, want := range []string{"Nice=19", "IOSchedulingClass=idle", "CPUSchedulingPolicy=idle", "MemoryMax=", "CPUQuota=", "NoNewPrivileges=yes",
+		"--host " + llamaUpstream, "--no-slots", "RuntimeDirectory=" + llamaRun, "UMask=0077", "SocketBindDeny=any"} {
 		if !strings.Contains(app, want) {
 			t.Errorf("the service lacks %s:\n%s", want, app)
 		}
+	}
+	// No address on the server reaches the model.
+	for _, unwanted := range []string{"--port", "127.0.0.1", "SocketBindAllow"} {
+		if strings.Contains(app, unwanted) {
+			t.Errorf("the service has %s:\n%s", unwanted, app)
+		}
+	}
+	if proxy := string(units[llamaUnits[1]]); !strings.Contains(proxy, "--upstream "+llamaUpstream) || !strings.Contains(proxy, "BindPaths=/run/"+llamaRun) {
+		t.Errorf("the proxy doesn't reach the service's socket:\n%s", proxy)
 	}
 }
 

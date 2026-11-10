@@ -35,7 +35,13 @@ const (
 	llamaBase   = "racksail-ai-llama"
 	llamaUser   = "racksail-ai"
 	llamaSocket = "/run/racksail-ai/llama.sock"
-	llamaPort   = 7390
+	// llamaRun is the runtime directory llama.cpp's server listens in,
+	// which only the service's user may enter, and llamaUpstream the
+	// socket there: no address on the server reaches the model, so sites
+	// and other users can't use it around the panel's authorization,
+	// plans and budgets.
+	llamaRun      = "racksail-ai-llama"
+	llamaUpstream = "/run/" + llamaRun + "/server.sock"
 	// panelGroup may connect to the socket: the panel's own.
 	panelGroup     = "racksail"
 	racksailBinary = "/usr/bin/racksail"
@@ -124,17 +130,22 @@ func settingsFor(spec LocalSpec, model ModelSpec, facts system.MachineFacts) ser
 }
 
 // llamaUnitFiles renders the service's units: the socket the panel
-// connects to, the wake proxy, and llama.cpp's server listening on the
-// loopback, sandboxed as its own user, reading only its release and the
-// models, capped and at the lowest CPU and disk priority.
+// connects to, the wake proxy, and llama.cpp's server listening on a Unix
+// socket only its own user reaches, with no network port, no slot
+// endpoints and no web page, sandboxed as its own user, reading only its
+// release and the models, capped and at the lowest CPU and disk priority.
 func llamaUnitFiles(s serviceSettings) (map[string][]byte, error) {
 	dir := llamaDir()
 	app := system.ServiceSpec{
 		Description: "llama.cpp serving the assistant's local model",
-		ExecStart: []string{dir + "/llama-server", "--model", s.ModelPath, "--host", "127.0.0.1", "--port", strconv.Itoa(llamaPort),
-			"--ctx-size", strconv.Itoa(s.ContextLength), "--threads", strconv.Itoa(s.Threads), "--parallel", "1", "--no-webui"},
+		// A host ending in .sock makes llama.cpp's server listen on that
+		// Unix socket rather than a port.
+		ExecStart: []string{dir + "/llama-server", "--model", s.ModelPath, "--host", llamaUpstream,
+			"--ctx-size", strconv.Itoa(s.ContextLength), "--threads", strconv.Itoa(s.Threads), "--parallel", "1", "--no-webui", "--no-slots"},
 		Environment:      map[string]string{"LD_LIBRARY_PATH": dir},
 		WorkingDirectory: dir,
+		RuntimeDirectory: llamaRun,
+		UMask:            "0077",
 		Restart:          "on-failure",
 		RestartDelay:     5 * time.Second,
 		SyslogIdentifier: llamaBase,
@@ -143,15 +154,15 @@ func llamaUnitFiles(s serviceSettings) (map[string][]byte, error) {
 			MemoryHighBytes: s.MemoryMax - s.MemoryMax/10, MemoryMaxBytes: s.MemoryMax, MemorySwapMaxBytes: 0,
 			CPUQuotaPercent: s.CPUPercent, CPUWeight: 1, IOWeight: 1, TasksMax: 256,
 		},
+		// The sandbox denies binding any network port.
 		Sandbox: &system.Sandbox{
 			User: llamaUser, Group: llamaUser,
 			BindReadOnlyPaths: []string{dir, modelDir},
-			SocketBindAllow:   []string{"tcp:" + strconv.Itoa(llamaPort)},
 		},
 	}
 	return system.WakeSpec{
 		Name: llamaBase, Description: app.Description, Socket: llamaSocket, SocketGroup: panelGroup,
-		Upstream: "127.0.0.1:" + strconv.Itoa(llamaPort), IdleTimeout: s.Idle, StartTimeout: 2 * time.Minute,
+		Upstream: llamaUpstream, IdleTimeout: s.Idle, StartTimeout: 2 * time.Minute,
 		Binary: racksailBinary, App: app,
 	}.Units()
 }

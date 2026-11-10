@@ -11,8 +11,10 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -55,10 +57,14 @@ type ModelProgress struct {
 	Done  bool  `json:"done" doc:"Whether the whole file is there and verified"`
 }
 
-// SpeedInput is a speed test to run.
+// SpeedInput is a speed test to run, within the local service's caps.
 type SpeedInput struct {
 	Path    string `json:"path" doc:"The model's file"`
 	Threads int    `json:"threads" doc:"How many threads the test computes with"`
+	// MemoryMax and CPUPercent are the service's caps, which the test
+	// keeps to as well.
+	MemoryMax  int64 `json:"memoryMax" doc:"The most memory the test may use, in bytes, as the service may"`
+	CPUPercent int   `json:"cpuPercent" doc:"The CPU time the test may use, in percent of one core, as the service may"`
 }
 
 // Validate implements agent.Validator.
@@ -66,7 +72,44 @@ func (in SpeedInput) Validate() error {
 	if in.Threads < 1 || in.Threads > 256 {
 		return fmt.Errorf("threads %d: %w", in.Threads, system.ErrInvalid)
 	}
+	if in.MemoryMax < 1<<20 {
+		return fmt.Errorf("memory cap %d: %w", in.MemoryMax, system.ErrInvalid)
+	}
+	if in.CPUPercent < 1 || in.CPUPercent > 100*1024 {
+		return fmt.Errorf("CPU cap %d%%: %w", in.CPUPercent, system.ErrInvalid)
+	}
 	return checkModelPath(in.Path)
+}
+
+// ServiceInput is the local model service's units.
+type ServiceInput struct {
+	Units []ServiceUnit `json:"units" doc:"The units, in the order they are installed"`
+	// Stop are the units stopped when any unit changed.
+	Stop []string `json:"stop,omitempty" doc:"The units stopped when any unit changed, so the next question starts them with the new settings"`
+}
+
+// ServiceUnit is one unit file.
+type ServiceUnit struct {
+	Name    string `json:"name" doc:"The unit's name"`
+	Content []byte `json:"content" doc:"The unit file"`
+}
+
+// Validate implements agent.Validator.
+func (in ServiceInput) Validate() error {
+	if len(in.Units) == 0 {
+		return fmt.Errorf("no units: %w", system.ErrInvalid)
+	}
+	for _, u := range in.Units {
+		if err := (agent.EnsureUnitInput{Name: u.Name, Content: u.Content}).Validate(); err != nil {
+			return err
+		}
+	}
+	for _, name := range in.Stop {
+		if !slices.ContainsFunc(in.Units, func(u ServiceUnit) bool { return u.Name == name }) {
+			return fmt.Errorf("unit %q to stop isn't one of the service's: %w", name, system.ErrInvalid)
+		}
+	}
+	return nil
 }
 
 func checkModelPath(p string) error {
@@ -98,6 +141,43 @@ func downloadEffect(in DownloadInput) system.Effect {
 	}
 }
 
+// downloads holds a lock for each model file being downloaded: the
+// model's own reconcile and the local service's both make sure a file is
+// there, and the second to come waits for the first rather than adding to
+// the same part file at once, then finds the file verified.
+var downloads = &pathLocks{held: map[string]chan struct{}{}}
+
+type pathLocks struct {
+	mu   sync.Mutex
+	held map[string]chan struct{}
+}
+
+// lock waits until no one else holds p, then holds it until unlock is
+// called.
+func (l *pathLocks) lock(ctx context.Context, p string) (unlock func(), err error) {
+	for {
+		l.mu.Lock()
+		wait, busy := l.held[p]
+		if !busy {
+			done := make(chan struct{})
+			l.held[p] = done
+			l.mu.Unlock()
+			return func() {
+				l.mu.Lock()
+				delete(l.held, p)
+				l.mu.Unlock()
+				close(done)
+			}, nil
+		}
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait:
+		}
+	}
+}
+
 // DownloadModel downloads a model file where it doesn't exist yet,
 // picking up where an earlier download stopped, and checks it against its
 // checksum before it takes the file's place.
@@ -118,6 +198,14 @@ var DownloadModel = agent.Register(agent.Def[DownloadInput, agent.Result]{
 		effect := downloadEffect(in)
 		if env.Check {
 			return agent.Changed(effect), nil
+		}
+		unlock, err := downloads.lock(ctx, in.Path)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		defer unlock()
+		if verified(ctx, files, in.Path, in.SHA256, in.Size) {
+			return agent.Unchanged(), nil
 		}
 		requester, ok := env.System.Packages.(system.Requester)
 		if !ok {
@@ -344,30 +432,110 @@ type benchResult struct {
 	AvgTS   float64 `json:"avg_ts"`
 }
 
+// benchUnit starts the names of the transient units speed tests run in.
+const benchUnit = "racksail-ai-llama-bench"
+
+// benchCommand is systemd-run running llama.cpp's benchmark as a unit of
+// its own: as the local service's user, within the service's memory and
+// CPU caps, and at the lowest CPU and disk priority, so a test on a busy
+// server waits for what the sites leave over as the service does.
+func benchCommand(in SpeedInput, unit string) system.Command {
+	dir := llamaDir()
+	args := []string{"--quiet", "--wait", "--pipe", "--collect", "--unit=" + unit,
+		"--description=Speed test of a local model for the assistant",
+		"--uid=" + llamaUser, "--gid=" + llamaUser,
+		"--property=Nice=19", "--property=CPUSchedulingPolicy=idle", "--property=IOSchedulingClass=idle",
+		"--property=CPUWeight=1", "--property=IOWeight=1",
+		"--property=CPUQuota=" + strconv.Itoa(in.CPUPercent) + "%",
+		"--property=MemoryMax=" + strconv.FormatInt(in.MemoryMax, 10), "--property=MemorySwapMax=0",
+		"--property=NoNewPrivileges=yes", "--property=PrivateTmp=yes", "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+		"--setenv=LD_LIBRARY_PATH=" + dir, "--working-directory=" + dir,
+		"--", dir + "/llama-bench", "-m", in.Path, "-p", "128", "-n", "64", "-r", "2", "-t", strconv.Itoa(in.Threads), "-o", "json"}
+	return system.Command{Path: systemdRun, Args: args, Timeout: 10 * time.Minute, MaxOutput: 1 << 20}
+}
+
+const systemdRun = "/usr/bin/systemd-run"
+
 // SpeedTest runs llama.cpp's benchmark with a model: it reads a short
 // prompt and writes a short answer, and says how fast it did each.
 var SpeedTest = agent.Register(agent.Def[SpeedInput, SpeedResult]{
 	Name:    "ai.SpeedTest",
 	Summary: "Measure how fast a model answers",
-	Description: "Runs llama.cpp's benchmark with the model as the local service's user, reading a 128-token prompt and writing 64 tokens, " +
-		"and answers with the tokens a second of each.",
+	Description: "Runs llama.cpp's benchmark with the model as the local service's user, within the service's memory and CPU caps and at " +
+		"the lowest CPU and disk priority, reading a 128-token prompt and writing 64 tokens, and answers with the tokens a second of each.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *agent.Env, in SpeedInput) (SpeedResult, error) {
 		if _, err := env.System.Files.Stat(ctx, in.Path); err != nil {
 			return SpeedResult{}, err
 		}
-		out, err := env.System.Exec.Run(ctx, system.Command{
-			Path: llamaDir() + "/llama-bench",
-			Args: []string{"-m", in.Path, "-p", "128", "-n", "64", "-r", "2", "-t", strconv.Itoa(in.Threads), "-o", "json"},
-			Env:  []string{"LD_LIBRARY_PATH=" + llamaDir()},
-			User: llamaUser, Timeout: 10 * time.Minute, MaxOutput: 1 << 20,
-		})
+		unit := benchUnit + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		out, err := env.System.Exec.Run(ctx, benchCommand(in, unit))
 		if err != nil {
 			return SpeedResult{}, fmt.Errorf("llama-bench: %s: %w", firstLine(out.Stderr), err)
 		}
 		return parseBench(out.Stdout, in.Threads)
 	},
 })
+
+// EnsureService installs the local model service's units and stops the
+// running service only when one of them changed: a model or settings
+// switched take over at the next question, and a resync that finds
+// everything as it was leaves an answer being written alone.
+var EnsureService = agent.Register(agent.Def[ServiceInput, agent.Result]{
+	Name:    "ai.EnsureService",
+	Summary: "Install the local model service",
+	Description: "Installs or updates the local model service's systemd units, then stops the units named, when they run and any unit " +
+		"changed, so the next question starts them with the new model and settings. Nothing happens when every unit is as asked.",
+	Effects: func(in ServiceInput) []system.Effect {
+		out := make([]system.Effect, 0, len(in.Units))
+		for _, u := range in.Units {
+			out = append(out, system.Effect{Type: system.EffectService, Action: "install", Target: u.Name})
+		}
+		return out
+	},
+	Run: func(ctx context.Context, env *agent.Env, in ServiceInput) (agent.Result, error) {
+		var res agent.Result
+		for _, u := range in.Units {
+			r, err := invoke[agent.Result](ctx, env, agent.EnsureUnit, agent.EnsureUnitInput{Name: u.Name, Content: u.Content})
+			if err != nil {
+				return res, err
+			}
+			if r.Changed {
+				res.Changed = true
+				res.Effects = append(res.Effects, r.Effects...)
+			}
+		}
+		if !res.Changed {
+			return res, nil
+		}
+		for _, name := range in.Stop {
+			st, err := env.System.Units.Status(ctx, name)
+			if err != nil || !st.Active() {
+				continue
+			}
+			r, err := invoke[agent.Result](ctx, env, agent.StopUnit, agent.UnitInput{Name: name})
+			if err != nil {
+				return res, err
+			}
+			res.Effects = append(res.Effects, r.Effects...)
+		}
+		return res, nil
+	},
+})
+
+// invoke runs another agent operation from within one.
+func invoke[Out any](ctx context.Context, env *agent.Env, op agent.Entry, in any) (Out, error) {
+	var out Out
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return out, err
+	}
+	res, err := op.Invoke(ctx, env, raw)
+	if err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(res, &out)
+}
 
 func parseBench(out []byte, threads int) (SpeedResult, error) {
 	var results []benchResult

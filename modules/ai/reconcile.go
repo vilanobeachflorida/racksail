@@ -78,18 +78,25 @@ func (r *modelReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 	if !obj.Status.Verified {
 		return reconcile.ActionPlan{}, ErrModelNotReady.New("model", titleOf(obj.Spec))
 	}
-	threads := 1
-	if local, err := singleLocal(ctx, req.Read); err == nil && local != nil {
-		threads = settingsFor(local.Spec, obj.Spec, req.Facts).Threads
-	} else {
-		threads = settingsFor(LocalSpec{}, obj.Spec, req.Facts).Threads
-	}
+	in := speedInput(ctx, req, obj.Spec)
 	// The benchmark runs when the change is applied, in ApplyAction, which
 	// keeps what it measured; a preview runs nothing.
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: []system.Effect{{
 		Type: system.EffectService, Action: "run", Target: llamaDir() + "/llama-bench",
-		Detail: fmt.Sprintf("%s with %d threads", modelPath(obj.Spec.Name), threads),
+		Detail: fmt.Sprintf("%s with %d threads, within %d%% CPU and %d MB at the lowest priority", modelPath(obj.Spec.Name), in.Threads,
+			in.CPUPercent, in.MemoryMax>>20),
 	}}}}, nil
+}
+
+// speedInput is a model's speed test with the local service's settings
+// and caps, or the ones the service would have for the model.
+func speedInput(ctx context.Context, req reconcile.ActionRequest, model ModelSpec) SpeedInput {
+	spec := LocalSpec{}
+	if local, err := singleLocal(ctx, req.Read); err == nil && local != nil {
+		spec = local.Spec
+	}
+	s := settingsFor(spec, model, req.Facts)
+	return SpeedInput{Path: modelPath(model.Name), Threads: s.Threads, MemoryMax: s.MemoryMax, CPUPercent: s.CPUPercent}
 }
 
 // ApplyAction implements reconcile.ActionApplier: it runs the speed test
@@ -103,11 +110,7 @@ func (r *modelReconciler) ApplyAction(ctx context.Context, req reconcile.ActionR
 	if err != nil {
 		return nil, err
 	}
-	threads := settingsFor(LocalSpec{}, obj.Spec, req.Facts).Threads
-	if local, err := singleLocal(ctx, req.Read); err == nil && local != nil {
-		threads = settingsFor(local.Spec, obj.Spec, req.Facts).Threads
-	}
-	res, err := SpeedTest.Call(ctx, svc.Agent, SpeedInput{Path: modelPath(obj.Spec.Name), Threads: threads}, agent.CallOptions{})
+	res, err := SpeedTest.Call(ctx, svc.Agent, speedInput(ctx, req, obj.Spec), agent.CallOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -176,16 +179,17 @@ func (r *localReconciler) Plan(ctx context.Context, obj *store.Object[LocalSpec,
 			URL: model.Spec.URL, SHA256: model.Spec.SHA256, Size: model.Spec.SizeBytes, Path: modelPath(model.Spec.Name),
 		}),
 	)
+	service := ServiceInput{Stop: []string{llamaUnits[1], llamaUnits[2]}}
 	for _, name := range llamaUnits {
-		steps = append(steps, agent.EnsureUnit.Step(agent.EnsureUnitInput{Name: name, Content: units[name]}))
+		service.Units = append(service.Units, ServiceUnit{Name: name, Content: units[name]})
 	}
 	socket := llamaUnits[0]
 	steps = append(steps,
+		// A model or settings switched while the service ran take over once
+		// it stops, which it does only when a unit changed.
+		EnsureService.Titled("Install the local model service", service),
 		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{socket}}),
 		agent.StartUnit.Titled("Listen for the assistant's questions", agent.UnitInput{Name: socket}),
-		// A model switched while the service ran takes over once the old
-		// one stops; stopping it now makes the next question start the new.
-		agent.StopUnit.Titled("Let the service start again with its settings", agent.UnitInput{Name: llamaUnits[2]}),
 	)
 	return reconcile.Plan{Steps: steps, Checks: []reconcile.HealthCheck{{Name: "The local model service listens", Type: reconcile.CheckUnit, Target: socket}}}, nil
 }

@@ -130,9 +130,22 @@ func TestModelDownloadResumesAndVerifies(t *testing.T) {
 	if _, err := agent.EnsureUser.Call(ctx, e.Agent, agent.EnsureUserInput{Name: llamaUser, System: true, Locked: true, Home: "/nonexistent"}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	speed, err := SpeedTest.Call(ctx, e.Agent, SpeedInput{Path: in.Path, Threads: 4}, agent.CallOptions{})
+	speed, err := SpeedTest.Call(ctx, e.Agent, SpeedInput{Path: in.Path, Threads: 4, MemoryMax: 2 << 30, CPUPercent: 400}, agent.CallOptions{})
 	if err != nil || speed.TokensPerSecond <= 0 || speed.PromptPerSecond <= speed.TokensPerSecond {
 		t.Errorf("speed = %+v, %v", speed, err)
+	}
+	// The benchmark ran as a unit of its own, within the service's caps and
+	// at the lowest priority.
+	cmd := benchCommand(SpeedInput{Path: in.Path, Threads: 4, MemoryMax: 2 << 30, CPUPercent: 400}, benchUnit+"-1")
+	args := strings.Join(cmd.Args, " ")
+	for _, want := range []string{"--uid=" + llamaUser, "--property=Nice=19", "--property=CPUSchedulingPolicy=idle", "--property=IOSchedulingClass=idle",
+		"--property=CPUQuota=400%", "--property=MemoryMax=2147483648", "--property=MemorySwapMax=0", "--pipe", "--wait"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("the speed test runs without %s: %s", want, args)
+		}
+	}
+	if _, err := SpeedTest.Call(ctx, e.Agent, SpeedInput{Path: in.Path, Threads: 4}, agent.CallOptions{}); err == nil {
+		t.Error("a speed test without the service's caps ran")
 	}
 	if _, err := RemoveModel.Call(ctx, e.Agent, ModelFile{Path: in.Path}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)

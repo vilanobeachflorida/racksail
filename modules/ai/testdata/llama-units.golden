@@ -8,7 +8,7 @@ After=racksail-ai-llama.service racksail-ai-llama.socket
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/racksail wake-proxy --upstream 127.0.0.1:7390 --idle-timeout 600s --start-timeout 120s
+ExecStart=/usr/bin/racksail wake-proxy --upstream /run/racksail-ai-llama/server.sock --idle-timeout 600s --start-timeout 120s
 User=racksail-ai
 Group=racksail-ai
 ProtectSystem=strict
@@ -31,6 +31,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+BindPaths=/run/racksail-ai-llama
 SocketBindDeny=any
 
 # racksail-ai-llama.service
@@ -42,12 +43,15 @@ StopWhenUnneeded=yes
 
 [Service]
 Type=exec
-ExecStart=/opt/racksail/runtimes/llama-cpp/b12078/llama-server --model /var/lib/racksail/ai/models/qwen3-4b.gguf --host 127.0.0.1 --port 7390 --ctx-size 8192 --threads 4 --parallel 1 --no-webui
+ExecStart=/opt/racksail/runtimes/llama-cpp/b12078/llama-server --model /var/lib/racksail/ai/models/qwen3-4b.gguf --host /run/racksail-ai-llama/server.sock --ctx-size 8192 --threads 4 --parallel 1 --no-webui --no-slots
+RuntimeDirectory=racksail-ai-llama
+RuntimeDirectoryMode=0750
 WorkingDirectory=/opt/racksail/runtimes/llama-cpp/b12078
 Environment="LD_LIBRARY_PATH=/opt/racksail/runtimes/llama-cpp/b12078"
 Restart=on-failure
 RestartSec=5s
 SyslogIdentifier=racksail-ai-llama
+UMask=0077
 Nice=19
 CPUSchedulingPolicy=idle
 IOSchedulingClass=idle
@@ -82,7 +86,6 @@ MemoryDenyWriteExecute=yes
 BindReadOnlyPaths=/opt/racksail/runtimes/llama-cpp/b12078
 BindReadOnlyPaths=/var/lib/racksail/ai/models
 SocketBindDeny=any
-SocketBindAllow=tcp:7390
 
 # racksail-ai-llama.socket
 # Managed by Racksail. Changes made here are overwritten.

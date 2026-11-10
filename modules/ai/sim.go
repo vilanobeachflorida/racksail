@@ -14,6 +14,10 @@ import (
 // so the speed test runs in development and in tests.
 func init() {
 	sim.RegisterProgram(llamaDir()+"/llama-bench", simBench)
+	// systemd-run passes on what the benchmark writes, with --pipe.
+	sim.RegisterTransient(benchUnit+"-", func(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+		return simBench(ctx, m, system.Command{Path: u.Command[0], Args: u.Command[1:]})
+	})
 }
 
 func simBench(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
