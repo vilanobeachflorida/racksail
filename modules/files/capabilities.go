@@ -14,6 +14,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -341,18 +342,25 @@ func (a *accountFiles) Chmod(ctx context.Context, acct store.ID, name string, mo
 }
 
 // archive is the module's part of the portable account archive: SFTP
-// users, which FTP users of other panels also become.
+// users, which FTP users of other panels also become, and the account's
+// shell access. With SSH on, the shell's login travels as a user who
+// reaches the account's files, which is what other panels make of it;
+// Racksail makes the shell again of the resource it came from.
 type archive struct{ m *Module }
 
-func (a *archive) Kinds() []string { return []string{kindSFTPUser} }
+func (a *archive) Kinds() []string { return []string{kindSFTPUser, kindShell} }
 
 func (a *archive) Types() []capabilities.ItemType {
 	return []capabilities.ItemType{capabilities.ItemSFTPUser}
 }
 
 // Export keeps an SFTP user as an item: its sign-in name, its folder and
-// keys, and its password or the hash it came with.
+// keys, and its password or the hash it came with. The shell is the
+// archive's resource, and with SSH on an item too.
 func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
+	if r.Kind == kindShell {
+		return a.exportShell(ctx, rd, r)
+	}
 	obj, err := SFTPUser.Decode(r)
 	if err != nil {
 		return capabilities.ArchiveExport{}, err
@@ -378,6 +386,25 @@ func (a *archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 		}
 	}
 	return out, nil
+}
+
+// exportShell keeps the shell's SSH sign-ins as an item of the user who
+// reaches the account's files that way, with the further keys; the keys
+// of the people listed are theirs, which stay with them.
+func (a *archive) exportShell(ctx context.Context, rd store.Reader, r *store.Resource) (capabilities.ArchiveExport, error) {
+	obj, err := Shell.Decode(r)
+	if err != nil || !obj.Spec.SSH {
+		return capabilities.ArchiveExport{}, err
+	}
+	slug, err := slugOf(ctx, rd, obj.Scope)
+	if err != nil {
+		return capabilities.ArchiveExport{}, err
+	}
+	login := loginOf(slug, shellLoginName)
+	return capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{{
+		Type: capabilities.ItemSFTPUser, Key: "shell:" + login, Title: login, Resource: obj.ID,
+		SFTPUser: &capabilities.SFTPUserItem{Username: login, SSHKeys: keyLines(obj.Spec.Keys)},
+	}}}, nil
 }
 
 // schemeOf is how Dovecot names the scheme of a crypt(3) hash, which the
@@ -455,14 +482,24 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			taken[obj.Spec.Name] = true
 		}
 	}
-	keysAllowed := true
+	keysAllowed, shellAllowed := true, true
 	if plans, err := capabilities.Plans.Get(a.m.caps()); err == nil {
 		if p, has, err := plans.Plan(ctx, rd, req.Scope.ID); err == nil && has {
-			keysAllowed = p.Has(capabilities.FeatureSSHKeys)
+			keysAllowed, shellAllowed = p.Has(capabilities.FeatureSSHKeys), p.Shell
 		}
 	}
+	shellDone := false
 	for _, it := range req.Items {
 		if it.Type != capabilities.ItemSFTPUser || it.SFTPUser == nil {
+			continue
+		}
+		if res, ok := req.Resources[it.Resource]; ok && res.Kind == kindShell {
+			if !shellDone {
+				shellDone = true
+				if err := a.importShell(ctx, rd, req, res, it.Key, shellAllowed, keysAllowed, &plan); err != nil {
+					return capabilities.ArchivePlan{}, err
+				}
+			}
 			continue
 		}
 		u := it.SFTPUser
@@ -512,7 +549,98 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 		plan.Changes = append(plan.Changes, change)
 		plan.IDs[it.Key] = id
 	}
+	// Shell access without SSH has no item, so the archive's resource is
+	// all there is of it.
+	if !shellDone {
+		var ids []store.ID
+		for id, res := range req.Resources {
+			if res.Kind == kindShell {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		if len(ids) > 0 {
+			key := "shell:" + loginOf(slug, shellLoginName)
+			if err := a.importShell(ctx, rd, req, req.Resources[ids[0]], key, shellAllowed, keysAllowed, &plan); err != nil {
+				return capabilities.ArchivePlan{}, err
+			}
+		}
+	}
 	return plan, nil
+}
+
+// How many further keys and people a shell lists at most, and how long a
+// key's name is, as ShellSpec and SSHKey describe them.
+const (
+	maxShellKeys   = 50
+	maxShellPeople = 100
+	maxKeyName     = 64
+)
+
+// importShell makes the account's shell access again as the archive's
+// resource has it, within what the account's plan includes: none without
+// shell access, and no SSH sign-ins without SSH keys, though the further
+// keys stay for when it does. People listed come along when they are
+// users of this panel, as after a restore on the server it was made on,
+// and keys that wouldn't sign in are left out. key is what the shell is
+// reported by when it is left out.
+func (a *archive) importShell(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport, res capabilities.ArchivedResource, key string, shellAllowed, keysAllowed bool, plan *capabilities.ArchivePlan) error {
+	page, err := rd.List(ctx, store.Query{Kind: kindShell, Scope: &req.Scope, Limit: 10})
+	if err != nil {
+		return err
+	}
+	for _, r := range page.Items {
+		if !r.Deleted() {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: key, Reason: "the account has shell access already"})
+			return nil
+		}
+	}
+	if !shellAllowed {
+		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: key, Reason: "the account's plan doesn't include shell access"})
+		return nil
+	}
+	obj, err := Shell.Decode(&store.Resource{Meta: store.Meta{Kind: kindShell}, Spec: res.Spec})
+	if err != nil {
+		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: key, Reason: "its settings can't be read: " + err.Error()})
+		return nil
+	}
+	spec := obj.Spec
+	spec.SSH = spec.SSH && keysAllowed
+	var keys []SSHKey
+	seen := map[string]bool{}
+	for _, k := range cleanKeys(spec.Keys) {
+		fp, err := keyFingerprint(k.PublicKey)
+		if err != nil || seen[fp] || len(keys) == maxShellKeys {
+			continue
+		}
+		seen[fp] = true
+		if name := []rune(k.Name); len(name) > maxKeyName {
+			k.Name = strings.TrimSpace(string(name[:maxKeyName]))
+		}
+		if k.Name == "" {
+			k.Name = fmt.Sprintf("Key %d", len(keys)+1)
+		}
+		keys = append(keys, k)
+	}
+	spec.Keys = keys
+	var people []store.ID
+	for _, id := range spec.People {
+		if len(people) == maxShellPeople || slices.Contains(people, id) {
+			continue
+		}
+		if u, err := identity.UserKind.Get(ctx, rd, id); err == nil && !u.Deleted() {
+			people = append(people, id)
+		}
+	}
+	spec.People = people
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	id := store.NewID(Shell.Info().Prefix)
+	plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, ID: id, Scope: req.Scope, Spec: raw})
+	plan.IDs[key] = id
+	return nil
 }
 
 // sourceName names where an import comes from, in a description.

@@ -5,7 +5,7 @@ description: "The file manager and editor, SFTP users, SSH access, SSH keys and 
 
 The Files and terminal module works with an account's files in the browser, gives people SFTP access to one folder of them, and opens a shell in the account's sandbox, in the panel's terminal and over SSH. Find it under **Files** in the panel, on an account's screen, which gets **Files**, **SSH keys** and **Terminal log** tabs, and on a site's, whose **Files** tab opens in the site's folder.
 
-Everything the module does to an account's files, it does as the account's own user. What that user may not read, the file manager doesn't open or download, and what it may not change, the file manager doesn't change, even for an admin. Paths stay inside the account's folder: the file manager refuses names with `..` and doesn't follow links, so nothing leads it out of the account's files.
+Everything the module does to an account's files, it does as the account's own user. What that user may not read, the file manager doesn't open or download, nor anything in a folder that user may not open, and what it may not change, the file manager doesn't change, even for an admin. Paths stay inside the account's folder: the file manager refuses names with `..` and doesn't follow links, so nothing leads it out of the account's files.
 
 ## The file manager
 
@@ -30,7 +30,7 @@ The editor saves only over the version you opened. When someone or something els
 
 ### Comparing with a snapshot
 
-**Compare with a snapshot** shows how a file differs from its copy in a snapshot, the latest one or one you pick: the lines added and removed, stretch by stretch. The snapshots are the Btrfs snapshots Racksail takes of the account's files, such as before risky changes and for [backups](../backups/), so a server whose accounts aren't on Btrfs has none to compare with. A file that isn't there any more shows what the snapshot has of it.
+**Compare with a snapshot** shows how a file differs from its copy in a snapshot, the latest one or one you pick: the lines added and removed, stretch by stretch. The snapshots are the Btrfs snapshots Racksail takes of the account's files, such as before risky changes and for [backups](../backups/), so a server whose accounts aren't on Btrfs has none to compare with. Only the account's own snapshots are read, and in them too only what the account's user could read. A file that isn't there any more shows what the snapshot has of it.
 
 ### The trash
 
@@ -118,4 +118,4 @@ SFTP users and shell access are resources of the kinds `files.sftp_user` and `fi
 - One system hook point lets add-ons change a login's SSH settings: `system.sshd.config`, with `maxSessions`, `maxAuthTries`, `clientAliveInterval`, `clientAliveCountMax`, `unusedConnectionTimeout` and `logLevel`. Patches can't change a login's name, account or kind, or make a read-only user writable.
 - The module publishes `files.terminal.opened`, `files.terminal.closed` and the events of its kinds and their actions, which webhooks and automations can follow.
 - Health checks say when the SSH server isn't running or won't take its settings while accounts have logins, and when an SFTP user or a shell failed to be set up. Each account's shell and the SSH server are monitored too.
-- Backups include SFTP users, and an account's portable archive carries them, with their password hashes, to another Racksail server.
+- Backups include SFTP users and shell access, and an account's portable archive carries them to another Racksail server: SFTP users with their password hashes, and shell access with its further keys and the people listed, those who are users of the new server's panel too. Shell access comes back on a plan that includes it, without SSH sign-in on a plan without SSH keys, and never over shell access the account already has. With SSH sign-in, the archive also lists the shell's login as an SFTP user, which is what other panels make of it. Without SSH sign-in, shell access comes back along with the account's SFTP users; for an account with none, turn it on again under **Files → SSH keys**.

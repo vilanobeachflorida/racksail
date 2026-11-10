@@ -9,6 +9,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -353,6 +354,137 @@ func TestArchive(t *testing.T) {
 	e.apply(t, plan.Changes...)
 	if e.Machine.PasswordHash(e.slug+"-designer2") != "$1$abcdefgh$k8rJRbQUq5I1zKtxSa9ID." {
 		t.Error("the imported hash isn't the login's")
+	}
+}
+
+// Shell access goes into the portable archive: always as the archive's
+// resource, which Racksail makes again within what the new account's plan
+// includes, and with SSH as the user its sign-ins are, which is what other
+// panels make of it.
+func TestShellArchive(t *testing.T) {
+	e := newEnv(t)
+	a := &archive{m: e.mod}
+	ada := e.person(t, "ada", auth.RoleOwner, testKey)
+	gone := store.NewID(identity.UserKind.Info().Prefix)
+	cs := e.apply(t, changeset.Change{Op: changeset.OpCreate, Kind: kindShell, Scope: e.scope, Spec: modulestest.JSON(t, ShellSpec{
+		SSH: true, People: []store.ID{ada, gone}, Keys: []SSHKey{{Name: "deploy", PublicKey: otherKey}},
+	})})
+	r, err := e.Store.Get(ctx, cs.Changes[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp, err := a.Export(ctx, e.Store, r, "/srv/racksail/archive")
+	login := e.slug + "-shell"
+	if err != nil || len(exp.Items) != 1 || len(exp.Secrets) != 0 || len(exp.Contents) != 0 {
+		t.Fatalf("export = %+v, %v", exp, err)
+	}
+	item := exp.Items[0]
+	if item.Type != capabilities.ItemSFTPUser || item.Key != "shell:"+login || item.Resource != r.ID ||
+		item.SFTPUser.Username != login || item.SFTPUser.Home != "" || !slices.Equal(item.SFTPUser.SSHKeys, []string{otherKey}) {
+		t.Errorf("item = %+v %+v", item, item.SFTPUser)
+	}
+	if err := item.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	// Without SSH nothing signs in, so there is no user to describe.
+	off := *r
+	off.Spec = modulestest.JSON(t, ShellSpec{Keys: []SSHKey{{Name: "deploy", PublicKey: otherKey}}})
+	if exp, err := a.Export(ctx, e.Store, &off, "/srv/racksail/archive"); err != nil || len(exp.Items) != 0 {
+		t.Errorf("export without SSH = %+v, %v", exp, err)
+	}
+
+	archived := map[store.ID]capabilities.ArchivedResource{r.ID: {Kind: kindShell, ID: r.ID, Spec: r.Spec}}
+	racksail := capabilities.ArchiveSource{Product: capabilities.ProductRacksail, Hostname: "old.example.com"}
+	shellOf := func(t *testing.T, plan capabilities.ArchivePlan) ShellSpec {
+		t.Helper()
+		var spec ShellSpec
+		for _, ch := range plan.Changes {
+			if ch.Kind == kindShell {
+				decode(t, ch.Spec, &spec)
+				return spec
+			}
+		}
+		t.Fatalf("no shell in %+v", plan)
+		return spec
+	}
+
+	// Another account on a plan with shell access and SSH keys gets the
+	// shell back as it was, with the people who are users here, and the
+	// item makes no SFTP user of its own.
+	scope, slug := e.account(t)
+	e.plans.Put(scope.ID, capabilities.AccountPlan{ID: "plan_pro", Name: "Pro", Shell: true, Features: []string{capabilities.FeatureSSHKeys}})
+	req := capabilities.ArchiveImport{Scope: scope, Source: racksail, Items: exp.Items, Resources: archived}
+	plan, err := a.Import(ctx, e.Store, req)
+	if err != nil || len(plan.Changes) != 1 || len(plan.Skipped) != 0 {
+		t.Fatalf("import = %+v, %v", plan, err)
+	}
+	if spec := shellOf(t, plan); !spec.SSH || !slices.Equal(spec.People, []store.ID{ada}) || len(spec.Keys) != 1 || spec.Keys[0] != (SSHKey{Name: "deploy", PublicKey: otherKey}) {
+		t.Errorf("imported = %+v", spec)
+	}
+	if plan.IDs["shell:"+login] != plan.Changes[0].ID || plan.Changes[0].Scope != scope {
+		t.Errorf("ids = %v", plan.IDs)
+	}
+	e.apply(t, plan.Changes...)
+	if keys := e.file(t, system.SSHKeysFile(slug+"-shell")); !strings.Contains(keys, "AIOkYMg5") {
+		t.Errorf("the imported shell's keys = %s", keys)
+	}
+	// Once it has shell access, importing again leaves it as it is.
+	if plan, err := a.Import(ctx, e.Store, req); err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || !strings.Contains(plan.Skipped[0].Reason, "already") {
+		t.Errorf("importing again = %+v, %v", plan, err)
+	}
+
+	// A plan without shell access leaves it out, and one without SSH keys
+	// takes the shell without SSH sign-ins, keeping its keys for later.
+	scope, _ = e.account(t)
+	e.plans.Put(scope.ID, capabilities.AccountPlan{ID: "plan_basic", Name: "Basic", Features: []string{capabilities.FeatureSSHKeys}})
+	req.Scope = scope
+	if plan, err := a.Import(ctx, e.Store, req); err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || plan.Skipped[0].Key != "shell:"+login || !strings.Contains(plan.Skipped[0].Reason, "shell access") {
+		t.Errorf("import on a plan without shell access = %+v, %v", plan, err)
+	}
+	e.plans.Put(scope.ID, capabilities.AccountPlan{ID: "plan_shell", Name: "Shell", Shell: true})
+	plan, err = a.Import(ctx, e.Store, req)
+	if err != nil || len(plan.Changes) != 1 {
+		t.Fatalf("import on a plan without SSH keys = %+v, %v", plan, err)
+	}
+	if spec := shellOf(t, plan); spec.SSH || len(spec.Keys) != 1 {
+		t.Errorf("imported without SSH keys = %+v", spec)
+	}
+	e.apply(t, plan.Changes...)
+
+	// Shell access without SSH comes back with the account's SFTP users,
+	// with only the keys that sign in.
+	scope, _ = e.account(t)
+	archived[r.ID] = capabilities.ArchivedResource{Kind: kindShell, ID: r.ID, Spec: modulestest.JSON(t, ShellSpec{
+		Keys: []SSHKey{{Name: "", PublicKey: testKey}, {Name: "again", PublicKey: testKey}, {Name: "broken", PublicKey: "ssh-ed25519 nope"}, {Name: strings.Repeat("k", 80), PublicKey: otherKey}},
+	})}
+	plan, err = a.Import(ctx, e.Store, capabilities.ArchiveImport{Scope: scope, Source: racksail, Resources: archived, Items: []capabilities.ArchiveItem{{
+		Type: capabilities.ItemSFTPUser, Key: "sftp_user:old-designer", Title: "old-designer",
+		SFTPUser: &capabilities.SFTPUserItem{Username: "old-designer", Home: "uploads"},
+	}}})
+	if err != nil || len(plan.Changes) != 2 || plan.Changes[0].Kind != kindSFTPUser {
+		t.Fatalf("import without SSH = %+v, %v", plan, err)
+	}
+	spec := shellOf(t, plan)
+	if spec.SSH || len(spec.Keys) != 2 || spec.Keys[0] != (SSHKey{Name: "Key 1", PublicKey: testKey}) || spec.Keys[1].Name != strings.Repeat("k", 64) {
+		t.Errorf("imported without SSH = %+v", spec)
+	}
+	e.apply(t, plan.Changes...)
+	// A shell's settings that can't be read leave it out.
+	scope, _ = e.account(t)
+	archived[r.ID] = capabilities.ArchivedResource{Kind: kindShell, ID: r.ID, Spec: json.RawMessage(`{"ssh":"yes"}`)}
+	if plan, err := a.Import(ctx, e.Store, capabilities.ArchiveImport{Scope: scope, Source: racksail, Resources: archived, Items: exp.Items}); err != nil ||
+		len(plan.Changes) != 0 || len(plan.Skipped) != 1 || !strings.Contains(plan.Skipped[0].Reason, "can't be read") {
+		t.Errorf("unreadable settings = %+v, %v", plan, err)
+	}
+	// Without its resource, as from another panel, the item is an SFTP user.
+	plan, err = a.Import(ctx, e.Store, capabilities.ArchiveImport{Scope: scope, Source: racksail, Items: exp.Items})
+	if err != nil || len(plan.Changes) != 1 || plan.Changes[0].Kind != kindSFTPUser {
+		t.Fatalf("import without the resource = %+v, %v", plan, err)
+	}
+	var user SFTPUserSpec
+	decode(t, plan.Changes[0].Spec, &user)
+	if user.Name == shellLoginName || user.Directory != "" || len(user.SSHKeys) != 1 {
+		t.Errorf("imported as an SFTP user = %+v", user)
 	}
 }
 
