@@ -36,7 +36,7 @@ function renderInline(text: string, key: string): ReactNode[] {
     const k = `${key}.${start}`;
     if (match[1]) {
       out.push(
-        <code key={k} className="rounded bg-muted px-1 font-mono text-[0.9em]">
+        <code key={k} className="rounded bg-muted px-1 font-mono text-xs" translate="no">
           {token.slice(1, -1)}
         </code>,
       );
