@@ -23047,8 +23047,12 @@ export interface components {
             };
         };
         PerformanceMaker: {
+            /** @description The accounts the API token that made the change was narrowed to */
+            accounts?: string[] | null;
             /** @description The user, token, automation or add-on; empty for Racksail itself */
             id?: string;
+            /** @description The permissions the API token that made the change was narrowed to */
+            limit?: string[] | null;
             /** @description Its name, as it was then */
             name?: string;
             /**

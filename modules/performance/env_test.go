@@ -95,10 +95,37 @@ func (f *fakeEdge) answered(owner store.ID, entries ...edge.AccessEntry) {
 	f.entries[owner] = append(f.entries[owner], entries...)
 }
 
-// directory is the panel's users, as the tests add them.
+// directory is the panel's users, as the tests add them, and the API
+// tokens they revoked.
 type directory struct {
-	mu    sync.Mutex
-	users map[store.ID]auth.DirectoryUser
+	mu      sync.Mutex
+	users   map[store.ID]auth.DirectoryUser
+	revoked map[store.ID]bool
+}
+
+// SignedIn says an API token still works: not revoked, and its person
+// neither gone nor turned off.
+func (d *directory) SignedIn(_ context.Context, a *auth.Actor) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if a == nil {
+		return false
+	}
+	u, ok := d.users[a.Person()]
+	if !ok || u.Disabled {
+		return false
+	}
+	return a.Type != auth.ActorToken || !d.revoked[a.ID]
+}
+
+// revoke revokes an API token.
+func (d *directory) revoke(id store.ID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.revoked == nil {
+		d.revoked = map[store.ID]bool{}
+	}
+	d.revoked[id] = true
 }
 
 func (d *directory) User(_ context.Context, id store.ID) (auth.DirectoryUser, error) {

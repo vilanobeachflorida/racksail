@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -76,7 +75,7 @@ func (m *Module) cacheMemoryOf(ctx context.Context, spec ObjectCacheSpec) int {
 // cache's memory, and tells the site where the cache is, recording what
 // the site had before.
 func (m *Module) applyObjectCache(ctx context.Context, c *hooks.Context) error {
-	if !m.on() {
+	if !m.onFor(c.ChangeSet) {
 		return nil
 	}
 	rd, ok := store.ReaderFrom(ctx)
@@ -365,9 +364,5 @@ func (m *Module) releaseCacheServers(ctx context.Context, w *world) error {
 		}
 		changes = append(changes, deletes...)
 	}
-	if len(changes) == 0 {
-		return nil
-	}
-	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("performance"), Title: "Remove the servers of object caches that are gone", Changes: changes})
-	return err
+	return m.submitWithin(ctx, "performance", "Remove the servers of object caches that are gone", changes)
 }

@@ -17,17 +17,19 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
-// Every app preset the module ships, which the catalog's tuning presets
-// are too, applies to web hosting's own sites, whose rules the edge checks:
-// its page cache included, as it is without a plan that holds it back.
-func TestShippedPresetsApplyToWebSites(t *testing.T) {
+// webEnv is a panel with web hosting itself, the module, and stand-ins for
+// the rest, and an account set up on the server; it returns the module and
+// the account's scope and slug.
+func webEnv(t *testing.T) (*modulestest.Env, *Module, store.Scope, string) {
+	t.Helper()
 	ctx := context.Background()
+	m := New()
 	e := modulestest.New(t, modulestest.Options{},
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())),
 		modulestest.StandIn("databases", capabilities.Databases.Provide(capabilitiestest.NewDatabases())),
 		modulestest.StandIn("hosting", capabilities.Plans.Provide(capabilitiestest.NewPlans())),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(capabilitiestest.NewSnapshots())),
-		web.New(), New())
+		web.New(), m)
 	for _, id := range []string{"network", "web", "databases", "hosting", "backups", moduleID} {
 		e.TurnOn(t, id)
 	}
@@ -47,6 +49,15 @@ func TestShippedPresetsApplyToWebSites(t *testing.T) {
 	if _, err := agent.Execute(ctx, e.Agent, steps, agent.CallOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
+	return e, m, scope, acct.Slug
+}
+
+// Every app preset the module ships, which the catalog's tuning presets
+// are too, applies to web hosting's own sites, whose rules the edge checks:
+// its page cache included, as it is without a plan that holds it back.
+func TestShippedPresetsApplyToWebSites(t *testing.T) {
+	ctx := context.Background()
+	e, _, scope, _ := webEnv(t)
 
 	presets, err := shippedPresets()
 	if err != nil {

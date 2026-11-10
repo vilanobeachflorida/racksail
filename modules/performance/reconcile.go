@@ -401,6 +401,10 @@ func (r *objectCacheReconciler) Apply(ctx context.Context, obj *objectCacheObj, 
 	}
 	conn, err := provider.Connection(ctx, svc.Store, obj.Spec.Server)
 	if err != nil {
+		// The site can't be told where a server it can't reach is; the
+		// next reconcile looks again.
+		e := i18n.From(err)
+		st.Phase, st.Message, st.Code, st.Socket = store.PhaseDegraded, e.Message, e.Code, ""
 		return st, nil
 	}
 	st.Socket = conn.Socket

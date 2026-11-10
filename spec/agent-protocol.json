@@ -8321,6 +8321,54 @@
         ],
         "type": "object"
       },
+      "PerformanceAccessRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "description": "The processor time it took, in percent",
+            "format": "double",
+            "type": "number"
+          },
+          "durationMs": {
+            "description": "How long PHP took, in milliseconds",
+            "format": "double",
+            "type": "number"
+          },
+          "finished": {
+            "description": "When it finished",
+            "format": "date-time",
+            "type": "string"
+          },
+          "memoryMB": {
+            "description": "The most memory it used, in MiB",
+            "format": "double",
+            "type": "number"
+          },
+          "method": {
+            "description": "Its method",
+            "type": "string"
+          },
+          "path": {
+            "description": "The page asked for, without its query",
+            "type": "string"
+          },
+          "status": {
+            "description": "The status PHP answered with",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "finished",
+          "durationMs",
+          "memoryMB",
+          "cpu",
+          "status",
+          "method",
+          "path"
+        ],
+        "type": "object"
+      },
       "PerformanceDatabaseInput": {
         "additionalProperties": false,
         "properties": {
@@ -8792,9 +8840,60 @@
         ],
         "type": "object"
       },
+      "PerformancePHPAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "cpuAvg": {
+            "description": "The processor time the requests took on average, in percent",
+            "format": "double",
+            "type": "number"
+          },
+          "memoryP95MB": {
+            "description": "The 95th percentile of the most memory each request used, in MiB",
+            "format": "double",
+            "type": "number"
+          },
+          "next": {
+            "description": "Where in the log the next reading starts, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "description": "The requests the log held, leaving out Racksail's own",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slow": {
+            "description": "The requests slower than the slow request line, the slowest first",
+            "items": {
+              "$ref": "#/components/schemas/PerformanceAccessRequest"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slowRequests": {
+            "description": "How many of them were slower than the slow request line",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "next",
+          "requests",
+          "slowRequests"
+        ],
+        "type": "object"
+      },
       "PerformancePHPInput": {
         "additionalProperties": false,
         "properties": {
+          "accessFrom": {
+            "description": "Where in the pool's access log the last reading stopped, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
           "account": {
             "description": "The slug of the site's account, whose user the pool runs as",
             "type": "string"
@@ -8802,6 +8901,11 @@
           "site": {
             "description": "The site's name within its account",
             "type": "string"
+          },
+          "slowMs": {
+            "description": "When a request in the pool's access log counts as slow, in milliseconds; 1000 when left out",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -8813,6 +8917,14 @@
       "PerformancePHPReading": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/PerformancePHPAccess",
+            "description": "What the pool's access log held since the last reading, when the pool writes one"
+          },
+          "accessError": {
+            "description": "Why the pool's access log couldn't be read",
+            "type": "string"
+          },
           "opcache": {
             "$ref": "#/components/schemas/PerformanceOPcacheStatus",
             "description": "What the OPcache said, when the pool answered for it"

@@ -3,6 +3,8 @@ package performance
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -255,4 +257,235 @@ func TestOwnersChangeRolledBackForThem(t *testing.T) {
 		return
 	}
 	t.Error("no rollback change set")
+}
+
+// A change an API token made is rolled back with no more than the token
+// may do: its person's grants narrowed to the token's permissions and
+// accounts, and only while the token still works. What an automation, an
+// add-on or the assistant made waits for a person, since a comparison
+// can't tell how far their access reaches.
+func TestRollbackHasNoMoreThanTheTokensAccess(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	other, _, _ := otherAccount(t, e)
+	ops := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "ops", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	e.users.add(ops)
+	token := func(limit []string, accounts ...store.ID) *Maker {
+		return &Maker{Type: string(auth.ActorToken), ID: store.NewID("tok"), Name: "deploy", User: ops.ID, Limit: limit, Accounts: accounts}
+	}
+	revoked := token(nil)
+	e.users.revoke(revoked.ID)
+	cases := []struct {
+		name   string
+		by     *Maker
+		rolled bool
+	}{
+		{"a token that may change sites in the account", token([]string{"web.*", "performance.*"}, e.scope.ID), true},
+		{"a token with the person's access", token(nil), true},
+		{"a token that may only measure", token([]string{"performance.*"}), false},
+		{"a token for another account", token(nil, other.ID), false},
+		{"a revoked token", revoked, false},
+		{"the assistant", &Maker{Type: string(auth.ActorAssistant), ID: "conv_1", Name: "assistant", User: ops.ID}, false},
+		{"an automation", &Maker{Type: string(auth.ActorAutomation), ID: "auto_1", Name: "nightly", User: ops.ID}, false},
+		{"an add-on", &Maker{Type: string(auth.ActorAddon), ID: "addon_1", Name: "tuner"}, false},
+		{"Racksail for someone", &Maker{Type: string(auth.ActorSystem), Name: "performance", User: ops.ID}, false},
+	}
+	ids := make([]store.ID, len(cases))
+	sites := make([]store.ID, len(cases))
+	for i, c := range cases {
+		s := e.site(t, fmt.Sprintf("shop%d", i), map[string]any{"php": map[string]any{"workers": 6}})
+		sites[i] = s.ID
+		ids[i] = plant(t, e, e.scope, ComparisonSpec{Target: s.ID, Title: "Raise PHP workers", Source: SourceManual, MadeBy: c.by,
+			Changes: []FieldChange{{Path: "php.workers", Before: json.RawMessage("4"), After: json.RawMessage("6")}}, Metrics: []string{mTimeP95}})
+	}
+	e.round(t)
+
+	for i, c := range cases {
+		cmp, err := Comparison.Get(ctx, e.Store, ids[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		workers := phpWorkers(t, e, sites[i])
+		switch {
+		case c.rolled && (cmp.Spec.RolledBack == nil || cmp.Status.Waiting || workers != 4):
+			t.Errorf("%s: not rolled back: %+v %+v, %d workers", c.name, cmp.Spec.RolledBack, cmp.Status, workers)
+		case !c.rolled && (cmp.Spec.RolledBack != nil || !cmp.Status.Waiting || workers != 6):
+			t.Errorf("%s: rolled back without the access: %+v %+v, %d workers", c.name, cmp.Spec.RolledBack, cmp.Status, workers)
+		}
+	}
+
+	// The rollback acted for the token's person, narrowed as the token was.
+	list, _, err := e.Pipeline.List(ctx, changeset.ListQuery{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, cs := range list {
+		if cs.Title != "Roll back: Raise PHP workers" || cs.Actor == nil || len(cs.Actor.Accounts) == 0 {
+			continue
+		}
+		found = true
+		if cs.Actor.Type != auth.ActorSystem || cs.Actor.User != ops.ID || !slices.Equal(cs.Actor.Limit, []string{"web.*", "performance.*"}) {
+			t.Errorf("rolled back as %+v", cs.Actor)
+		}
+		for _, g := range cs.Actor.Grants {
+			if g.Role != auth.RoleOwner || g.Scope != e.scope {
+				t.Errorf("rolled back with %+v", g)
+			}
+		}
+	}
+	if !found {
+		t.Error("no rollback narrowed to the token's account")
+	}
+}
+
+// Only someone who may change a site records a change of its settings,
+// whose rollback puts back what it says the site had: a token that may
+// only measure can record a comparison, but not one of settings. What a
+// token makes is recorded with what the token was narrowed to, which
+// nobody leaves out, then or later.
+func TestOnlyWhoMayChangeATargetRecordsItsChange(t *testing.T) {
+	e := newEnv(t)
+	s := e.site(t, "shop", map[string]any{"php": map[string]any{"workers": 6}})
+	tokenOf := func(limit ...string) *auth.Actor {
+		return &auth.Actor{Type: auth.ActorToken, ID: store.NewID("tok"), Name: "deploy", User: e.owner.ID, Source: auth.SourceAPI,
+			Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: e.scope, Limit: limit}}, Limit: limit, Accounts: []store.ID{e.scope.ID}}
+	}
+	changes := []FieldChange{{Path: "php.workers", Before: json.RawMessage("4"), After: json.RawMessage("6")}}
+
+	measures := tokenOf("performance.*")
+	_, err := e.Submit(t, changeset.Request{Actor: measures, Changes: []changeset.Change{
+		comparisonCreate(t, e.scope, ComparisonSpec{Target: s.ID, Title: "Raise PHP workers", Source: SourceManual, Changes: changes}),
+	}})
+	refusedWith(t, err, ErrNotChangeable.Code)
+	e.MustApply(t, changeset.Request{Actor: measures, Changes: []changeset.Change{
+		comparisonCreate(t, e.scope, ComparisonSpec{Target: s.ID, Title: "A deploy", Source: SourceManual}),
+	}})
+
+	// The token can't say it made the change without its narrowing.
+	changer := tokenOf("web.*", "performance.*")
+	_, err = e.Submit(t, changeset.Request{Actor: changer, Changes: []changeset.Change{
+		comparisonCreate(t, e.scope, ComparisonSpec{Target: s.ID, Title: "Raise PHP workers", Source: SourceManual, Changes: changes,
+			MadeBy: &Maker{Type: string(auth.ActorToken), ID: changer.ID, Name: changer.Name, User: e.owner.ID}}),
+	}})
+	refusedWith(t, err, ErrNotMaker.Code)
+	e.MustApply(t, changeset.Request{Actor: changer, Changes: []changeset.Change{
+		comparisonCreate(t, e.scope, ComparisonSpec{Target: s.ID, Title: "Raise PHP workers", Source: SourceManual, Changes: changes}),
+	}})
+	var made *comparisonObj
+	for _, c := range e.comparisonsOf(t, s.ID) {
+		if c.Spec.Title == "Raise PHP workers" {
+			made = c
+		}
+	}
+	if made == nil || made.Spec.MadeBy == nil {
+		t.Fatalf("comparison: %+v", made)
+	}
+	if by := made.Spec.MadeBy; by.ID != changer.ID || by.User != e.owner.ID || !slices.Equal(by.Limit, changer.Limit) || !slices.Equal(by.Accounts, changer.Accounts) {
+		t.Errorf("made by %+v", by)
+	}
+	spec := made.Spec
+	spec.MadeBy = &Maker{Type: string(auth.ActorToken), ID: changer.ID, Name: changer.Name, User: e.owner.ID}
+	_, err = e.Submit(t, changeset.Request{Actor: e.owner, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Comparison.Name(), ID: made.ID, Spec: modulestest.JSON(t, spec)}}})
+	refusedWith(t, err, i18n.ErrImmutable.Code)
+}
+
+// Seeing a site isn't seeing its performance: the suggestions of every
+// target the actor may see leave out the accounts where they may see sites
+// but not performance, and with nothing else to show, are refused.
+func TestSuggestionsLeaveOutTargetsWhosePerformanceIsHidden(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	other, theirSite, _ := otherAccount(t, e)
+	mine := e.site(t, "mine", nil)
+	sitesOnly := auth.Grant{Role: auth.RoleOwner, Scope: other, Limit: []string{"web.*"}}
+	both := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "both", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: e.scope}, sitesOnly}}
+	got, err := e.m.readableTargets(auth.WithActor(ctx, both), e.Services, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got, mine.ID) || slices.Contains(got, theirSite) {
+		t.Errorf("targets %v; want %s and not %s", got, mine.ID, theirSite)
+	}
+	got, err = e.m.readableTargets(auth.WithActor(ctx, both), e.Services, "", other.ID, kindSite)
+	refusedWith(t, err, i18n.ErrForbidden.Code)
+	if len(got) != 0 {
+		t.Errorf("their targets: %v", got)
+	}
+
+	theirs := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "theirs", Source: auth.SourceUI, Grants: []auth.Grant{sitesOnly}}
+	_, err = e.m.readableTargets(auth.WithActor(ctx, theirs), e.Services, "", "", "")
+	refusedWith(t, err, i18n.ErrForbidden.Code)
+	_, err = e.m.readableTargets(auth.WithActor(ctx, theirs), e.Services, theirSite, "", "")
+	refusedWith(t, err, i18n.ErrForbidden.Code)
+}
+
+// What Racksail does on its own with an account's resources, removing
+// what it kept of deleted targets and running scheduled image
+// optimizations, it does as that account's owner, in a change set of the
+// account's own: never with the whole server's access.
+func TestRacksailActsWithinEachAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	other, theirSite, theirCache := otherAccount(t, e)
+	mine := e.site(t, "mine", nil)
+	for _, p := range []struct {
+		scope store.Scope
+		site  store.ID
+	}{{e.scope, mine.ID}, {other, theirSite}} {
+		e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Profile.Name(), Scope: p.scope,
+			Spec: modulestest.JSON(t, ProfileSpec{Target: p.site})}}})
+	}
+	// Deleted while the module is off, so a round finds what is left.
+	e.TurnOff(t, moduleID)
+	for _, id := range []store.ID{mine.ID, theirSite} {
+		e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: kindSite, ID: id}}})
+	}
+	e.TurnOn(t, moduleID)
+	photos := e.site(t, "photos", map[string]any{"framework": "wordpress"})
+	e.uploads(t, "photos", "a.jpg")
+	req, err := imagesRequest(ctx, e.Store, photos.ID, ImageOptimizationSpec{Schedule: "daily"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, req)
+	e.clock.Add(25 * time.Hour)
+	e.round(t)
+
+	for _, id := range []store.ID{mine.ID, theirSite} {
+		if left, err := listIndexed(ctx, e.Store, Profile, "target", string(id)); err != nil || len(left) != 0 {
+			t.Errorf("the profile of %s is left: %v, %v", id, left, err)
+		}
+	}
+	if r, err := e.Store.Get(ctx, theirCache); err == nil && !r.Deleted() {
+		t.Error("the object cache of their deleted site is left")
+	}
+	list, _, err := e.Pipeline.List(ctx, changeset.ListQuery{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as := map[string][]store.Scope{}
+	for _, cs := range list {
+		if cs.Actor == nil || cs.Actor.Type != auth.ActorSystem || cs.Title == "" {
+			continue
+		}
+		switch cs.Title {
+		case "Remove what performance kept of what was deleted", "Optimize images on schedule":
+		default:
+			continue
+		}
+		if len(cs.Actor.Grants) != 1 || cs.Actor.Grants[0].Role != auth.RoleOwner {
+			t.Errorf("%s as %+v", cs.Title, cs.Actor.Grants)
+			continue
+		}
+		as[cs.Title] = append(as[cs.Title], cs.Actor.Grants[0].Scope)
+	}
+	if got := as["Remove what performance kept of what was deleted"]; len(got) != 2 || !slices.Contains(got, e.scope) || !slices.Contains(got, other) {
+		t.Errorf("leftovers removed as the owners of %v", got)
+	}
+	if got := as["Optimize images on schedule"]; len(got) != 1 || got[0] != e.scope {
+		t.Errorf("images optimized on schedule as the owners of %v", got)
+	}
 }

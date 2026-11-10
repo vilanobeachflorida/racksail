@@ -195,6 +195,72 @@ func TestParsePoolAndOPcache(t *testing.T) {
 	}
 }
 
+// A pool's access log is read as accessFormat writes it: when a request
+// finished, how long PHP took, its memory in KiB and processor time, its
+// status, method and page, whose query is left out. Numbers a request's
+// locale wrote with a comma are read too; anything else isn't a request.
+func TestParseAccessLine(t *testing.T) {
+	r, ok := parseAccessLine("2026-11-09T22:58:29-0500 2534.120 81920 47.50 200 POST /checkout?token=secret&step=2")
+	want := AccessRequest{Finished: time.Date(2026, 11, 10, 3, 58, 29, 0, time.UTC), DurationMS: 2534.12, MemoryMB: 80, CPU: 47.5, Status: 200, Method: "POST", Path: "/checkout"}
+	if !ok || r != want {
+		t.Errorf("parsed %+v, %v; want %+v", r, ok, want)
+	}
+	if r, ok := parseAccessLine("2026-11-09T22:58:29+0100 12,5 2048 3,25 404 GET /missing page"); !ok || r.DurationMS != 12.5 || r.CPU != 3.25 || r.Path != "/missing page" || r.Status != 404 {
+		t.Errorf("with commas: %+v, %v", r, ok)
+	}
+	if r, ok := parseAccessLine("2026-11-09T22:58:29+0000 1.000 2048 0.00 - GET -"); !ok || r.Status != 0 || r.Path != "-" {
+		t.Errorf("without a status or a page: %+v, %v", r, ok)
+	}
+	for _, bad := range []string{
+		"",
+		"2026-11-09T22:58:29-0500 12.0 2048 3.2 200 GET",
+		"09/Nov/2026:22:58:29 -0500 12.0 2048 3.2 200 GET /",
+		"2026-11-09T22:58:29-0500 slow 2048 3.2 200 GET /",
+		"2026-11-09T22:58:29-0500 12.0 -1 3.2 200 GET /",
+	} {
+		if r, ok := parseAccessLine(bad); ok {
+			t.Errorf("%q was read as %+v", bad, r)
+		}
+	}
+}
+
+// A reading of the access log counts the site's requests, leaving out
+// Racksail's own, samples what they used from all of them, and keeps the
+// slow ones, the slowest first and no more than it may.
+func TestSummarizeAccess(t *testing.T) {
+	var log strings.Builder
+	at := "2026-11-09T22:58:29+0000"
+	fmt.Fprintf(&log, "%s 3.000 4096 1.00 200 GET %s\n", at, statusPath)
+	fmt.Fprintf(&log, "%s 3.000 4096 1.00 200 GET /%s\n", at, statusScriptName)
+	for i := range 19 {
+		fmt.Fprintf(&log, "%s 120.000 %d 10.00 200 GET /fast\n", at, (20+i)<<10)
+	}
+	fmt.Fprintf(&log, "%s 1500.000 102400 50.00 200 GET /report\n", at)
+	fmt.Fprintf(&log, "%s 2500.000 51200 30.00 500 POST /checkout?x=1\n", at)
+	fmt.Fprintf(&log, "not a request\n")
+	out := &PHPAccess{}
+	summarizeAccess(out, []byte(log.String()), 1000)
+	if out.Requests != 21 || out.SlowRequests != 2 || len(out.Slow) != 2 {
+		t.Fatalf("summary: %+v", out)
+	}
+	if out.Slow[0].Path != "/checkout" || out.Slow[1].Path != "/report" {
+		t.Errorf("slow requests out of order: %+v", out.Slow)
+	}
+	if out.MemoryP95MB != 50 || out.CPUAvg != 12.86 {
+		t.Errorf("memory %v and processor time %v", out.MemoryP95MB, out.CPUAvg)
+	}
+
+	log.Reset()
+	for i := range maxAccessSlow + 10 {
+		fmt.Fprintf(&log, "%s %d.000 4096 1.00 200 GET /slow\n", at, 2000+i)
+	}
+	out = &PHPAccess{}
+	summarizeAccess(out, []byte(log.String()), 1000)
+	if out.SlowRequests != maxAccessSlow+10 || len(out.Slow) != maxAccessSlow || out.Slow[0].DurationMS != float64(2000+maxAccessSlow+9) {
+		t.Errorf("a log with more slow requests than a reading keeps: %d, %d, %v", out.SlowRequests, len(out.Slow), out.Slow[0])
+	}
+}
+
 // A reading of a pool is what changed since the last one: requests and
 // saturation are counted from the counters, and a pool that started again
 // counts from nothing.

@@ -192,6 +192,10 @@ type Maker struct {
 	// User is the person responsible, whose access a rollback Racksail
 	// makes on its own has.
 	User store.ID `json:"user,omitempty" doc:"The person responsible for the change, whose access a rollback Racksail makes on its own has"`
+	// Limit and Accounts are what an API token that made the change was
+	// narrowed to, which narrow its rollback the same way.
+	Limit    []string   `json:"limit,omitempty" doc:"The permissions the API token that made the change was narrowed to"`
+	Accounts []store.ID `json:"accounts,omitempty" doc:"The accounts the API token that made the change was narrowed to"`
 }
 
 // ComparisonSpec is a change to a site or database server measured before

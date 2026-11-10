@@ -38,6 +38,8 @@ type collectorState struct {
 	Counters map[string]float64 `json:"counters,omitempty"`
 	Started  string             `json:"started,omitempty"`
 	Edge     time.Time          `json:"edge,omitzero"`
+	// PHPLog is where the last reading of a site's PHP access log stopped.
+	PHPLog int64 `json:"phpLog,omitempty"`
 }
 
 // Findings are what the latest round found of a target beyond its sample.

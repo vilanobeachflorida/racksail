@@ -22,11 +22,12 @@ import (
 // What the module's sources do on a simulated server, which runs no PHP,
 // databases or load generator of its own: a site's pool answers its status
 // page and the OPcache's script as PHP-FPM would for a site its settings
-// describe, the engines' administration clients answer with statistics of
-// a server whose unit runs, oha answers as a site would under load, and the
-// image tools make images smaller. What they answer follows from what the
-// machine runs and how long it has run, so measuring works end to end in
-// development and in tests.
+// describe, and writes the requests it answered to its access log, the
+// engines' administration clients answer with statistics of a server whose
+// unit runs, oha answers as a site would under load, and the image tools
+// make images smaller. What they answer follows from what the machine runs
+// and how long it has run, so measuring works end to end in development
+// and in tests.
 
 func init() {
 	sim.RegisterFastCGI(sitesRunDir+"/*/status.sock", simPoolStatus)
@@ -42,6 +43,7 @@ func init() {
 	sim.RegisterProgram(progMemcachedCLI, simMemcachedTool)
 	sim.RegisterProgram(ohaPath(ohaVersion), simOha)
 	sim.RegisterTransient(imageUnitPrefix, simImageTool)
+	sim.RegisterProgram(progTruncate, simTruncate)
 }
 
 // vendorUpstreamNames are the runtime directories MySQL's and Percona's
@@ -105,6 +107,9 @@ type simPool struct {
 	started time.Time
 	workers int
 	ini     map[string]string
+	// accessLog is where the pool writes the requests it answered, when
+	// its settings say.
+	accessLog string
 }
 
 // simPoolOf finds the pool behind a socket of a site's runtime directory,
@@ -121,6 +126,9 @@ func simPoolOf(ctx context.Context, m *sim.Machine, socket string) (simPool, boo
 		conf := simIni(simFile(ctx, m, match[1]))
 		if n, err := strconv.Atoi(conf["pm.max_children"]); err == nil && n > 0 {
 			p.workers = n
+		}
+		if log := conf["access.log"]; path.IsAbs(log) {
+			p.accessLog = log
 		}
 		p.ini = simIni(simFile(ctx, m, path.Join(path.Dir(match[1]), "php.ini")))
 	}
@@ -142,6 +150,7 @@ func simPoolStatus(ctx context.Context, m *sim.Machine, req system.FastCGIReques
 	if req.Params["SCRIPT_NAME"] != statusPath {
 		return system.FastCGIResponse{Status: 404, Body: []byte("File not found.\n")}, nil
 	}
+	simAccess(ctx, m, p)
 	seed := simSeed(p.stem)
 	accepted := int64(p.uptime() * p.rps())
 	active := min(int64(seed%3)+1, int64(p.workers))
@@ -166,6 +175,70 @@ func simPoolStatus(ctx context.Context, m *sim.Machine, req system.FastCGIReques
 		return system.FastCGIResponse{}, err
 	}
 	return system.FastCGIResponse{Status: 200, Headers: map[string]string{"Content-Type": "application/json"}, Body: body}, nil
+}
+
+// simAccessMax is the most requests a simulated pool writes to its access
+// log at a time, and simAccessPages the pages its requests ask for.
+const simAccessMax = 120
+
+var simAccessPages = []string{"/", "/shop", "/blog/hello-world", "/search?q=chairs", "/cart", "/wp-admin/admin-ajax.php"}
+
+// simAccess writes to a simulated pool's access log, as PHP-FPM does with
+// accessFormat, the requests it answered since the log was last written: a
+// minute's worth for a new log. A request in forty is slow.
+func simAccess(ctx context.Context, m *sim.Machine, p simPool) {
+	if p.accessLog == "" {
+		return
+	}
+	files := m.Backend().Files
+	now := time.Now()
+	account, _, _ := strings.Cut(p.stem, "-")
+	owner := system.Owner{User: account, Group: account}
+	since := now.Add(-time.Minute)
+	var log []byte
+	if info, err := files.Stat(ctx, p.accessLog); err == nil {
+		since, owner = info.ModTime, system.Owner{User: info.Owner, Group: info.Group}
+		if log, err = files.ReadFile(ctx, p.accessLog, 8<<20); err != nil {
+			return
+		}
+	}
+	n := min(int(now.Sub(since).Seconds()*p.rps()), simAccessMax)
+	if n <= 0 {
+		return
+	}
+	step := now.Sub(since) / time.Duration(n)
+	for i := range n {
+		at := since.Add(step * time.Duration(i+1))
+		seed := simSeed(p.stem + at.Format(time.RFC3339Nano))
+		ms := float64(40+seed%180) + float64(seed%1000)/1000
+		if seed%40 == 0 {
+			ms += 1200 + float64(seed%2000)
+		}
+		page := simAccessPages[seed%uint32(len(simAccessPages))]
+		log = fmt.Appendf(log, "%s %.3f %d %.2f 200 GET %s\n", at.Format(accessTimeLayout), ms, 24<<10+seed%(40<<10), float64(5+seed%30), page)
+	}
+	_ = files.WriteFile(ctx, p.accessLog, log, 0o640, owner)
+}
+
+// simTruncate empties a file where it is, as truncate --size=0 does for a
+// user who may write to it, the file's owner.
+func simTruncate(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	if len(cmd.Args) == 0 {
+		return system.Output{ExitCode: 1, Stderr: []byte("truncate: missing file operand\n")}, nil
+	}
+	name := cmd.Args[len(cmd.Args)-1]
+	files := m.Backend().Files
+	info, err := files.Stat(ctx, name)
+	switch {
+	case err != nil:
+		return system.Output{ExitCode: 1, Stderr: []byte("truncate: cannot open '" + name + "' for writing: No such file or directory\n")}, nil
+	case cmd.User != "" && info.Owner != cmd.User:
+		return system.Output{ExitCode: 1, Stderr: []byte("truncate: cannot open '" + name + "' for writing: Permission denied\n")}, nil
+	}
+	if err := files.WriteFile(ctx, name, nil, info.Perm(), system.Owner{User: info.Owner, Group: info.Group}); err != nil {
+		return system.Output{}, err
+	}
+	return system.Output{}, nil
 }
 
 // simOPcacheScript runs the OPcache's script in a site's pool.

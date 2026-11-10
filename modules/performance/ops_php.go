@@ -6,8 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"path"
 	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -52,6 +58,28 @@ if (is_array($config) && isset($config['directives'])) {
 echo json_encode(array('status' => $status ? $status : null, 'directives' => $directives));
 `)
 
+// The pool's access log, which PHP-FPM writes a line to as each request
+// finishes, in the site's logs beside PHP's errors: when it finished, how
+// long PHP took in milliseconds, the most memory it used in KiB, the
+// processor time it took in percent, its status, its method and the page
+// asked for. The module has web hosting give every PHP site's pool one
+// while the module is on; PHP-FPM's slow log, which traces the worker
+// that runs late, is no use in the sandbox sites run in.
+const (
+	accessLogName    = "php-access.log"
+	accessFormat     = `%{%Y-%m-%dT%H:%M:%S%z}T %{milli}d %{kilo}M %{total}C %s %m %{REQUEST_URI}e`
+	accessTimeLayout = "2006-01-02T15:04:05-0700"
+	// accessReadMax is the most of a log one reading takes, its newest
+	// part, and accessKeepMax how big a log grows before a reading empties
+	// it.
+	accessReadMax = 4 << 20
+	accessKeepMax = 1 << 20
+	// maxAccessSlow is the most slow requests one reading returns, the
+	// slowest.
+	maxAccessSlow = 200
+	progTruncate  = "/usr/bin/truncate"
+)
+
 var (
 	slugPattern     = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
 	siteNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
@@ -61,6 +89,10 @@ var (
 type PHPInput struct {
 	Account string `json:"account" doc:"The slug of the site's account, whose user the pool runs as"`
 	Site    string `json:"site" doc:"The site's name within its account"`
+	// AccessFrom is where the last reading of the pool's access log
+	// stopped, and SlowMS when a request in it counts as slow.
+	AccessFrom int64 `json:"accessFrom,omitempty" doc:"Where in the pool's access log the last reading stopped, in bytes"`
+	SlowMS     int   `json:"slowMs,omitempty" doc:"When a request in the pool's access log counts as slow, in milliseconds; 1000 when left out"`
 }
 
 // Validate implements agent.Input.
@@ -71,10 +103,15 @@ func (in PHPInput) Validate() error {
 	if !siteNamePattern.MatchString(in.Site) {
 		return fmt.Errorf("site %q: %w", in.Site, system.ErrInvalid)
 	}
+	if in.AccessFrom < 0 || in.SlowMS < 0 || in.SlowMS > 3_600_000 {
+		return fmt.Errorf("access log position or slow request line out of range: %w", system.ErrInvalid)
+	}
 	return nil
 }
 
 func (in PHPInput) runDir() string { return path.Join(sitesRunDir, in.Account+"-"+in.Site) }
+
+func (in PHPInput) slowMS() int { return orDefault(in.SlowMS, defaultSlowRequestMS) }
 
 // PoolProcess is one PHP-FPM worker, as the status page lists it.
 type PoolProcess struct {
@@ -148,6 +185,38 @@ type PHPReading struct {
 	OPcache *OPcacheStatus `json:"opcache,omitempty" doc:"What the OPcache said, when the pool answered for it"`
 	// OPcacheError says why the OPcache couldn't be read.
 	OPcacheError string `json:"opcacheError,omitempty" doc:"Why the OPcache couldn't be read"`
+	// Access is what the pool's access log held since the last reading,
+	// when the pool writes one, and AccessError why it couldn't be read.
+	Access      *PHPAccess `json:"access,omitempty" doc:"What the pool's access log held since the last reading, when the pool writes one"`
+	AccessError string     `json:"accessError,omitempty" doc:"Why the pool's access log couldn't be read"`
+}
+
+// PHPAccess is what a pool's access log held since the last reading.
+type PHPAccess struct {
+	// Next is where the next reading starts: past the last whole line, or
+	// the start of the log once this reading emptied it.
+	Next     int64 `json:"next" doc:"Where in the log the next reading starts, in bytes"`
+	Requests int64 `json:"requests" doc:"The requests the log held, leaving out Racksail's own"`
+	// SlowRequests counts those slower than the line asked for.
+	SlowRequests int64 `json:"slowRequests" doc:"How many of them were slower than the slow request line"`
+	// MemoryP95MB and CPUAvg are what those requests used.
+	MemoryP95MB float64 `json:"memoryP95MB,omitempty" doc:"The 95th percentile of the most memory each request used, in MiB"`
+	CPUAvg      float64 `json:"cpuAvg,omitempty" doc:"The processor time the requests took on average, in percent"`
+	// Slow are the requests slower than the line, the slowest first.
+	Slow []AccessRequest `json:"slow,omitempty" doc:"The requests slower than the slow request line, the slowest first"`
+}
+
+// AccessRequest is one request a pool's access log holds.
+type AccessRequest struct {
+	Finished   time.Time `json:"finished" doc:"When it finished"`
+	DurationMS float64   `json:"durationMs" doc:"How long PHP took, in milliseconds"`
+	MemoryMB   float64   `json:"memoryMB" doc:"The most memory it used, in MiB"`
+	CPU        float64   `json:"cpu" doc:"The processor time it took, in percent"`
+	Status     int       `json:"status" doc:"The status PHP answered with"`
+	Method     string    `json:"method" doc:"Its method"`
+	// Path leaves out the query, which can carry what isn't Racksail's to
+	// keep.
+	Path string `json:"path" doc:"The page asked for, without its query"`
 }
 
 // ReadPHP reads a PHP site's pool: PHP-FPM's status page and the OPcache's
@@ -184,6 +253,11 @@ var ReadPHP = agent.Register(agent.Def[PHPInput, PHPReading]{
 		if env.Check {
 			return out, nil
 		}
+		access, err := readAccessLog(ctx, env, in)
+		out.Access = access
+		if err != nil {
+			out.AccessError = err.Error()
+		}
 		if err := ensureStatusScript(ctx, env); err != nil {
 			return out, err
 		}
@@ -211,6 +285,159 @@ var ReadPHP = agent.Register(agent.Def[PHPInput, PHPReading]{
 		return out, nil
 	},
 })
+
+// readAccessLog reads what a pool's access log gained since the last
+// reading stopped. A log shorter than that was emptied since, and is read
+// from its start; one that isn't there yet, before web hosting gives the
+// pool one, is nil. Once the log holds more than accessKeepMax it is
+// emptied, which loses only what PHP-FPM writes between the reading and
+// that.
+func readAccessLog(ctx context.Context, env *agent.Env, in PHPInput) (*PHPAccess, error) {
+	dir := siteDirOf(in.Account, in.Site)
+	files := env.System.Files.Beneath(dir)
+	name := path.Join(dir, "logs", accessLogName)
+	info, err := files.Stat(ctx, name)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode.IsRegular() {
+		return nil, fmt.Errorf("%s isn't a file: %w", accessLogName, system.ErrInvalid)
+	}
+	from := in.AccessFrom
+	if from > info.Size {
+		from = 0
+	}
+	out := &PHPAccess{Next: from}
+	if info.Size > from {
+		lines, next, err := readLines(ctx, files, name, from)
+		if err != nil {
+			return nil, err
+		}
+		out.Next = next
+		summarizeAccess(out, lines, in.slowMS())
+	}
+	if out.Next > accessKeepMax {
+		if err := emptyAccessLog(ctx, env, in.Account, name); err != nil {
+			return out, err
+		}
+		out.Next = 0
+	}
+	return out, nil
+}
+
+// readLines reads the whole lines a log holds from an offset at the start
+// of one, at most its newest accessReadMax, and returns where the next
+// reading starts: past the last whole line, as PHP-FPM may be writing the
+// next.
+func readLines(ctx context.Context, files system.Files, name string, from int64) ([]byte, int64, error) {
+	r, err := files.OpenRandom(ctx, name)
+	if err != nil {
+		return nil, from, err
+	}
+	defer r.Close()
+	start := max(from, r.Size()-accessReadMax)
+	buf := make([]byte, max(r.Size()-start, 0))
+	n, err := r.ReadAt(buf, start)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, from, err
+	}
+	buf = buf[:n]
+	if start > from {
+		// What the reading skipped ends in the middle of a line.
+		i := bytes.IndexByte(buf, '\n')
+		if i < 0 {
+			return nil, from, nil
+		}
+		buf, start = buf[i+1:], start+int64(i+1)
+	}
+	end := bytes.LastIndexByte(buf, '\n')
+	if end < 0 {
+		return nil, start, nil
+	}
+	return buf[:end+1], start + int64(end+1), nil
+}
+
+// summarizeAccess adds the requests of a log's lines to what a reading
+// found, leaving out Racksail's own: the status page and the OPcache's
+// script.
+func summarizeAccess(out *PHPAccess, lines []byte, slowMS int) {
+	var memory []float64
+	var cpu float64
+	for line := range strings.SplitSeq(string(lines), "\n") {
+		r, ok := parseAccessLine(line)
+		if !ok || r.Path == statusPath || r.Path == "/"+statusScriptName {
+			continue
+		}
+		out.Requests++
+		memory = append(memory, r.MemoryMB)
+		cpu += r.CPU
+		if r.DurationMS > float64(slowMS) {
+			out.SlowRequests++
+			out.Slow = append(out.Slow, r)
+		}
+	}
+	if out.Requests == 0 {
+		return
+	}
+	out.MemoryP95MB = round(percentile(memory, 95))
+	out.CPUAvg = round(cpu / float64(out.Requests))
+	slices.SortStableFunc(out.Slow, func(a, b AccessRequest) int {
+		switch {
+		case a.DurationMS > b.DurationMS:
+			return -1
+		case a.DurationMS < b.DurationMS:
+			return 1
+		}
+		return 0
+	})
+	if len(out.Slow) > maxAccessSlow {
+		out.Slow = out.Slow[:maxAccessSlow]
+	}
+}
+
+// parseAccessLine reads one line of a pool's access log, as accessFormat
+// writes it, leaving the query out of the page asked for.
+func parseAccessLine(line string) (AccessRequest, bool) {
+	f := strings.SplitN(line, " ", 7)
+	if len(f) != 7 {
+		return AccessRequest{}, false
+	}
+	at, err := time.Parse(accessTimeLayout, f[0])
+	if err != nil {
+		return AccessRequest{}, false
+	}
+	ms, okMS := accessNumber(f[1])
+	kb, okKB := accessNumber(f[2])
+	cpu, okCPU := accessNumber(f[3])
+	if !okMS || !okKB || !okCPU {
+		return AccessRequest{}, false
+	}
+	status, _ := strconv.Atoi(f[4])
+	page, _, _ := strings.Cut(f[6], "?")
+	return AccessRequest{
+		Finished: at.UTC(), DurationMS: round(ms), MemoryMB: round(kb / 1024), CPU: round(cpu), Status: status, Method: f[5], Path: page,
+	}, true
+}
+
+// accessNumber reads a number PHP-FPM wrote, whatever decimal separator
+// the locale a request left behind gave it.
+func accessNumber(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64)
+	return v, err == nil && v >= 0 && !math.IsInf(v, 0)
+}
+
+// emptyAccessLog empties a pool's access log where it is, as the site's own
+// user: PHP-FPM goes on appending to the file it opened, which a new file
+// in its place wouldn't be.
+func emptyAccessLog(ctx context.Context, env *agent.Env, account, name string) error {
+	_, err := env.System.Exec.Run(ctx, system.Command{
+		Path: progTruncate, Args: []string{"--no-create", "--size=0", "--", name}, User: account, Timeout: time.Minute,
+	})
+	return err
+}
 
 // ensureStatusScript writes the OPcache's script when it isn't there as it
 // should be.

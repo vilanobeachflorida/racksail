@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -384,20 +385,7 @@ func TestImagesOptimized(t *testing.T) {
 	ctx := context.Background()
 	s := e.site(t, "photos", map[string]any{"framework": "wordpress"})
 	files := e.Machine.Backend().Files
-	owner := system.Owner{User: e.slug, Group: e.slug}
-	uploads := path.Join(siteDirOf(e.slug, "photos"), "files", "wp-content", "uploads")
-	dir := siteDirOf(e.slug, "photos")
-	for _, d := range []string{path.Dir(dir), dir, path.Join(dir, "files"), path.Join(dir, "files", "wp-content"), uploads} {
-		if err := files.Mkdir(ctx, d, 0o750, owner); err != nil && !strings.Contains(err.Error(), "exist") {
-			t.Fatal(err)
-		}
-	}
-	image := make([]byte, 60<<10)
-	for _, name := range []string{"a.jpg", "b.png", "notes.txt"} {
-		if err := files.WriteFile(ctx, path.Join(uploads, name), image, 0o644, owner); err != nil {
-			t.Fatal(err)
-		}
-	}
+	uploads := e.uploads(t, "photos", "a.jpg", "b.png", "notes.txt")
 	req, err := imagesRequest(ctx, e.Store, s.ID, ImageOptimizationSpec{WebP: true, Schedule: "weekly"})
 	if err != nil {
 		t.Fatal(err)
@@ -632,5 +620,101 @@ func TestMeasuringServers(t *testing.T) {
 		if _, ok := latest.Values[mConnections]; !ok {
 			t.Errorf("%s: %v", id, latest.Values)
 		}
+	}
+}
+
+// The module's hooks act in a change set that turns the module on, which
+// the core lets the module's own resources in with: a preset given with it
+// applies and is measured, and a site created with it gets the measured
+// defaults. A site created while the module is off gets web hosting's.
+func TestHooksActInTheChangeSetThatTurnsTheModuleOn(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	d := e.m.currentDefaults(ctx)
+	s := e.site(t, "shop", map[string]any{"framework": "wordpress", "php": map[string]any{"memoryLimitMB": 256, "workers": 4}})
+	e.TurnOff(t, moduleID)
+	if off := e.site(t, "quiet", nil); off.Spec.PHP.Workers != 0 || off.Spec.PHP.OPcache.MemoryMB != 0 {
+		t.Errorf("a site created while the module is off got %+v", off.Spec.PHP)
+	}
+
+	req, err := e.Manager.TurnOnRequest(ctx, moduleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preset, fresh := store.NewID(Preset.Info().Prefix), store.NewID("site")
+	req.Changes = append(req.Changes,
+		changeset.Change{Op: changeset.OpCreate, Kind: Preset.Name(), ID: preset, Scope: e.scope,
+			Spec: modulestest.JSON(t, PresetSpec{Site: s.ID, App: "wordpress", PHP: PresetPHP{MemoryLimitMB: 512}})},
+		changeset.Change{Op: changeset.OpCreate, Kind: kindSite, ID: fresh, Scope: e.scope,
+			Spec: modulestest.JSON(t, map[string]any{"name": "fresh", "stack": "php"})},
+	)
+	e.MustApply(t, req)
+	if got := valueAt(siteDoc(t, e, s.ID), "php.memoryLimitMB"); got != "512" {
+		t.Errorf("the preset gave the shop %s MiB", got)
+	}
+	if cmps := e.comparisonsOf(t, s.ID); len(cmps) != 1 || !slices.Contains(cmps[0].Spec.Resources, preset) {
+		t.Errorf("comparisons: %+v", cmps)
+	}
+	if got := e.getSite(t, fresh).Spec.PHP; got.Workers != d.Workers || got.OPcache.MemoryMB != d.OPcacheMB {
+		t.Errorf("a site created with the module got %+v; want %d workers and %d MiB", got, d.Workers, d.OPcacheMB)
+	}
+}
+
+// uploads gives a WordPress site's uploads folder files as its account's
+// user wrote them, and returns the folder.
+func (e *env) uploads(t *testing.T, site string, names ...string) string {
+	t.Helper()
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	owner := system.Owner{User: e.slug, Group: e.slug}
+	dir := siteDirOf(e.slug, site)
+	uploads := path.Join(dir, "files", "wp-content", "uploads")
+	for _, d := range []string{path.Dir(dir), dir, path.Join(dir, "files"), path.Join(dir, "files", "wp-content"), uploads} {
+		if err := files.Mkdir(ctx, d, 0o750, owner); err != nil && !strings.Contains(err.Error(), "exist") {
+			t.Fatal(err)
+		}
+	}
+	image := make([]byte, 60<<10)
+	for _, name := range names {
+		if err := files.WriteFile(ctx, path.Join(uploads, name), image, 0o644, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return uploads
+}
+
+// noSteps runs the steps of a plan that has none.
+type noSteps struct{}
+
+func (noSteps) Run(context.Context, []agent.Step) ([]agent.StepResult, error) { return nil, nil }
+
+// An object cache whose server can't be reached says why, and stops
+// telling its site where a server that is gone was.
+func TestObjectCacheSaysWhenItsServerIsGone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(t, "app", map[string]any{"framework": "laravel"})
+	req, err := objectCacheRequest(ctx, e.Store, s.ID, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, req)
+	caches, err := listIndexed(ctx, e.Store, ObjectCache, "site", string(s.ID))
+	if err != nil || len(caches) != 1 {
+		t.Fatalf("caches: %v, %v", caches, err)
+	}
+	c := caches[0]
+	rec := &objectCacheReconciler{m: e.m}
+	st, err := rec.Apply(ctx, c, reconcile.Plan{}, noSteps{})
+	if err != nil || st.Phase != store.PhaseReady || st.Socket != "127.0.0.1:6379" {
+		t.Fatalf("with its server: %+v, %v", st, err)
+	}
+	c.Status = st
+	if _, err := e.db.Release(ctx, e.Store, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	st, err = rec.Apply(ctx, c, reconcile.Plan{}, noSteps{})
+	if err != nil || st.Phase != store.PhaseDegraded || st.Socket != "" || st.Code != store.ErrNotFound.Code || st.Message == "" {
+		t.Errorf("without its server: %+v, %v", st, err)
 	}
 }

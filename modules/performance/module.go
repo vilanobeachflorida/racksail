@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -114,6 +115,32 @@ func (m *Module) store() dataStore {
 func (m *Module) on() bool {
 	svc := m.services()
 	return svc != nil && svc.Modules != nil && svc.Modules.State(moduleID).IsOn()
+}
+
+// onFor says whether the module is on for a change set's hooks: on now,
+// unless the change set turns it off, or turned on by the change set
+// itself, which the core lets the module's own resources in with.
+func (m *Module) onFor(cs *changeset.ChangeSet) bool {
+	svc := m.services()
+	if svc == nil || svc.Modules == nil {
+		return false
+	}
+	on := svc.Modules.State(moduleID).IsOn()
+	rid, ok := svc.Modules.Resource(moduleID)
+	if !ok || cs == nil {
+		return on
+	}
+	for i := range cs.Changes {
+		ch := &cs.Changes[i]
+		if ch.ID != rid || ch.Op == changeset.OpDelete {
+			continue
+		}
+		var spec modules.ModuleSpec
+		if json.Unmarshal(ch.After, &spec) == nil {
+			on = spec.Enabled
+		}
+	}
+	return on
 }
 
 // Kinds implements modules.KindProvider.

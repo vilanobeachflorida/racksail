@@ -201,14 +201,8 @@ func (w *world) serverWorkers(id store.ID) int {
 // Round measures every site and database server once, evaluates the
 // rules, decides the comparisons whose windows ended, lets auto-tune act,
 // runs the image optimizations that are due and drops what is too old to
-// keep. The module runs it every few minutes; measuring a target now does
-// a round for that target alone.
+// keep. The module runs it every few minutes.
 func (m *Module) Round(ctx context.Context) error {
-	return m.round(ctx, "")
-}
-
-// round does a round, of every target or only of one.
-func (m *Module) round(ctx context.Context, only store.ID) error {
 	svc := m.services()
 	if svc == nil || svc.Store == nil || svc.Agent == nil || !m.on() {
 		return nil
@@ -217,29 +211,14 @@ func (m *Module) round(ctx context.Context, only store.ID) error {
 	defer m.rounds.Unlock()
 	now := m.now()
 	settings := m.settings(ctx)
-	data := m.store()
-	w, err := m.readWorld(ctx, svc.Store)
+	w, defaults, err := m.prepare(ctx, now)
 	if err != nil {
 		m.stats.record(now, err, 0)
 		return err
 	}
-	facts, err := m.machine(ctx)
-	if err != nil {
-		m.stats.record(now, err, 0)
-		return fmt.Errorf("reading the server's facts: %w", err)
-	}
-	m.setFacts(facts)
-	defaults := measureDefaults(facts, w.workload(func(id store.ID) Series {
-		s, _ := data.Series(ctx, id, now.Add(-24*time.Hour))
-		return s
-	}))
-	m.setDefaults(defaults)
 	failed := 0
 	var firstErr error
 	for _, s := range w.sites {
-		if only != "" && s.res.ID != only {
-			continue
-		}
 		if err := m.measureSite(ctx, w, s, settings, defaults, now); err != nil {
 			failed++
 			firstErr = cmp(firstErr, err)
@@ -247,36 +226,80 @@ func (m *Module) round(ctx context.Context, only store.ID) error {
 		}
 	}
 	for _, s := range w.servers {
-		if only != "" && s.res.ID != only {
-			continue
-		}
 		if err := m.measureServer(ctx, w, s, defaults, now); err != nil {
 			failed++
 			firstErr = cmp(firstErr, err)
 			m.log().Warn("measuring a database server", "server", s.res.ID, "error", err)
 		}
 	}
-	if only == "" {
-		m.updateCaches(ctx, w, now)
-		m.decideComparisons(ctx, w, now)
-		m.autoTune(ctx, w, now)
-		m.runDueImages(ctx, w, now)
-		if err := m.tidy(ctx, w, settings, now); err != nil {
-			m.log().Warn("dropping old measurements", "error", err)
-		}
-		if err := m.releaseCacheServers(ctx, w); err != nil {
-			m.log().Warn("removing the servers of object caches that are gone", "error", err)
-		}
+	m.updateCaches(ctx, w, now)
+	m.decideComparisons(ctx, w, now)
+	m.autoTune(ctx, w, now)
+	m.runDueImages(ctx, w, now)
+	if err := m.tidy(ctx, w, settings, now); err != nil {
+		m.log().Warn("dropping old measurements", "error", err)
+	}
+	if err := m.releaseCacheServers(ctx, w); err != nil {
+		m.log().Warn("removing the servers of object caches that are gone", "error", err)
 	}
 	// A round in which every target failed failed as a whole; one that
 	// measured some is a round that worked.
-	targets := len(w.sites) + len(w.servers)
 	var roundErr error
-	if failed > 0 && failed == targets {
+	if failed > 0 && failed == len(w.sites)+len(w.servers) {
 		roundErr = firstErr
 	}
 	m.stats.record(now, roundErr, failed)
 	return roundErr
+}
+
+// measureNow measures one site or database server now, for whoever asked,
+// and runs the rules again on what it found. Its own failure is the
+// answer. It isn't one of the collection loop's rounds, whose counts and
+// health stay as the rounds left them.
+func (m *Module) measureNow(ctx context.Context, id store.ID) error {
+	svc := m.services()
+	if svc == nil || svc.Store == nil || svc.Agent == nil || !m.on() {
+		return i18n.ErrUnavailable.New("what", "Performance")
+	}
+	m.rounds.Lock()
+	defer m.rounds.Unlock()
+	now := m.now()
+	w, defaults, err := m.prepare(ctx, now)
+	if err != nil {
+		return err
+	}
+	for _, s := range w.sites {
+		if s.res.ID == id {
+			return m.measureSite(ctx, w, s, m.settings(ctx), defaults, now)
+		}
+	}
+	for _, s := range w.servers {
+		if s.res.ID == id {
+			return m.measureServer(ctx, w, s, defaults, now)
+		}
+	}
+	return store.ErrNotFound.New("what", string(id))
+}
+
+// prepare reads what measuring starts from: the store, the server's facts
+// and the defaults they measure to.
+func (m *Module) prepare(ctx context.Context, now time.Time) (*world, Defaults, error) {
+	w, err := m.readWorld(ctx, m.services().Store)
+	if err != nil {
+		return nil, Defaults{}, err
+	}
+	facts, err := m.machine(ctx)
+	if err != nil {
+		return nil, Defaults{}, fmt.Errorf("reading the server's facts: %w", err)
+	}
+	m.setFacts(facts)
+	data := m.store()
+	defaults := measureDefaults(facts, w.workload(func(id store.ID) Series {
+		s, _ := data.Series(ctx, id, now.Add(-24*time.Hour))
+		return s
+	}))
+	m.setDefaults(defaults)
+	return w, defaults, nil
 }
 
 func cmp(first, err error) error {
@@ -288,7 +311,7 @@ func cmp(first, err error) error {
 
 // newState starts the state of a target after a reading.
 func newState(prev collectorState, at time.Time) collectorState {
-	return collectorState{At: at, Counters: map[string]float64{}, Started: prev.Started, Edge: prev.Edge}
+	return collectorState{At: at, Counters: map[string]float64{}, Started: prev.Started, Edge: prev.Edge, PHPLog: prev.PHPLog}
 }
 
 // counterDelta is how much a counter grew since the last reading, false
@@ -321,12 +344,14 @@ func (m *Module) measureSite(ctx context.Context, w *world, s *site, settings Se
 	var readErr error
 	phpRequests := -1.0
 	var phpSlow []RequestDigest
+	var access *PHPAccess
 	elapsed := now.Sub(prev.At)
 	if prev.At.IsZero() || elapsed <= 0 || elapsed > 24*time.Hour {
 		elapsed = settings.interval()
 	}
 	if s.php() && s.account != "" && !s.suspended() {
-		reading, err := ReadPHP.Call(ctx, m.services().Agent, PHPInput{Account: s.account, Site: s.spec.Name}, agent.CallOptions{Owner: s.res.ID})
+		in := PHPInput{Account: s.account, Site: s.spec.Name, AccessFrom: prev.PHPLog, SlowMS: slowMS}
+		reading, err := ReadPHP.Call(ctx, m.services().Agent, in, agent.CallOptions{Owner: s.res.ID})
 		switch {
 		case err != nil:
 			readErr, state = err, stateFailed
@@ -338,9 +363,23 @@ func (m *Module) measureSite(ctx context.Context, w *world, s *site, settings Se
 				state = statePartial
 			}
 		}
+		if reading.AccessError != "" {
+			m.log().Warn("reading a site's PHP access log", "site", s.res.ID, "error", reading.AccessError)
+		}
+		// What the log held happened whether or not PHP runs now.
+		if access = reading.Access; access != nil {
+			phpRequests = recordAccess(&sample, &st, access, phpRequests, elapsed)
+		}
 	}
 	logged := m.recordEdge(ctx, &sample, &st, prev, s, slowMS, phpRequests, now)
-	sample.Slow = withPHPSlow(sample.Slow, phpSlow, logged)
+	if access != nil {
+		// PHP's own log holds every request it answered, once, with how
+		// long PHP took and what it used.
+		sample.Slow = accessDigests(access.Slow)
+		sample.Values[mSlow] = float64(access.SlowRequests)
+	} else {
+		sample.Slow = withPHPSlow(sample.Slow, phpSlow, logged)
+	}
 	if len(sample.Values) == 0 && readErr == nil && state == stateMeasured {
 		state = stateAsleep
 	}
@@ -435,10 +474,43 @@ func recordPHP(sample *Sample, st *collectorState, prev collectorState, r PHPRea
 	return requests, mergeDigests(slow)
 }
 
-// withPHPSlow adds what PHP-FPM said of a round's slow requests to what
-// the edge logged of them. The edge logs every request the site answers,
-// so PHP-FPM's workers only add the memory their last requests used;
-// without the edge's log, those last requests are all there is to go on.
+// recordAccess adds what a site's PHP access log held since the last
+// reading to the sample: what PHP's requests used, from every one of them
+// rather than the workers' last, and how many there were when the status
+// page didn't say. It returns the requests PHP answered, as recordEdge
+// takes them.
+func recordAccess(sample *Sample, st *collectorState, a *PHPAccess, requests float64, elapsed time.Duration) float64 {
+	st.PHPLog = a.Next
+	if a.Requests == 0 {
+		return requests
+	}
+	v := sample.Values
+	v[mMemoryP95] = a.MemoryP95MB
+	v[mCPUAvg] = a.CPUAvg
+	if requests < 0 {
+		requests = float64(a.Requests)
+		v[mRequests] = requests
+		v[mRPM] = round(requests / elapsed.Minutes())
+	}
+	return requests
+}
+
+// accessDigests are the slow requests of a site's PHP access log, by page.
+func accessDigests(slow []AccessRequest) []RequestDigest {
+	var out []RequestDigest
+	for _, r := range slow {
+		if d, ok := slowDigest(r.Method, r.Path, r.DurationMS, r.MemoryMB, r.Finished); ok {
+			out = append(out, d)
+		}
+	}
+	return mergeDigests(out)
+}
+
+// withPHPSlow adds what PHP-FPM's workers said of a round's slow requests
+// to what the edge logged of them, for a site whose pool has no access log
+// yet. The edge logs every request the site answers, so the workers only
+// add the memory their last requests used; without the edge's log, those
+// last requests are all there is to go on.
 func withPHPSlow(logged, php []RequestDigest, edgeLogged bool) []RequestDigest {
 	if !edgeLogged {
 		return mergeDigests(logged, php)

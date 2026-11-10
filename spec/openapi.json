@@ -26100,9 +26100,29 @@
       "PerformanceMaker": {
         "additionalProperties": false,
         "properties": {
+          "accounts": {
+            "description": "The accounts the API token that made the change was narrowed to",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "id": {
             "description": "The user, token, automation or add-on; empty for Racksail itself",
             "type": "string"
+          },
+          "limit": {
+            "description": "The permissions the API token that made the change was narrowed to",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "name": {
             "description": "Its name, as it was then",
@@ -88025,7 +88045,7 @@
         ],
         "x-racksail-kind": "performance.profile",
         "x-racksail-operation": "suggestions",
-        "x-racksail-permission": "web.site.read",
+        "x-racksail-permission": "performance.profile.read",
         "x-racksail-risk": "read"
       }
     },

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -19,8 +18,9 @@ import (
 // preview shows it and one undo takes it back: a preset its site's
 // settings, an object cache its server and the site's settings, a rollback
 // the target's settings. New sites and database servers get the measured
-// defaults, and what the module keeps of a site or a server goes once it
-// is deleted.
+// defaults, what the module keeps of a site or a server goes once it is
+// deleted, and PHP sites' pools write the access log slow requests are
+// read from.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
 	modify := func(kind, op string, fn func(context.Context, *hooks.Context) error) hooks.Registration {
@@ -56,6 +56,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Performance", OnValidate: checkOutcomeUpdate,
 		},
 	}
+	regs = append(regs, m.poolHooks(svc)...)
 	if svc == nil || svc.Kinds == nil {
 		return regs
 	}
@@ -133,7 +134,7 @@ func checkOutcomeUpdate(ctx context.Context, c *hooks.Context) error {
 // as auto-tune and presets give it. The module's manualDefaults setting
 // leaves them to web hosting.
 func (m *Module) siteDefaults(ctx context.Context, c *hooks.Context) error {
-	if !m.on() || m.settings(ctx).ManualDefaults {
+	if !m.onFor(c.ChangeSet) || m.settings(ctx).ManualDefaults {
 		return nil
 	}
 	d := m.currentDefaults(ctx)
@@ -214,7 +215,7 @@ func siteShare(ctx context.Context, rd store.Reader, s *site, d Defaults) (worke
 // defaults. An object cache's server, which the databases module sizes
 // itself, says its memory and is left alone.
 func (m *Module) serverDefaults(ctx context.Context, c *hooks.Context) error {
-	if !m.on() {
+	if !m.onFor(c.ChangeSet) {
 		return nil
 	}
 	d := m.currentDefaults(ctx)
@@ -268,7 +269,7 @@ func (m *Module) serverDefaults(ctx context.Context, c *hooks.Context) error {
 // soon as the delete is applied. A round removes what is left of targets
 // that are gone, should this one not get to it.
 func (m *Module) targetDeleted(ctx context.Context, c *hooks.Context) {
-	if !m.on() {
+	if !m.onFor(c.ChangeSet) {
 		return
 	}
 	gone := map[store.ID]bool{}
@@ -283,9 +284,10 @@ func (m *Module) targetDeleted(ctx context.Context, c *hooks.Context) {
 	}
 }
 
-// removeLeftovers removes, in one change set, the module's resources about
-// targets that are gone: profiles, presets, comparisons, capacity tests,
-// image optimizations and object caches with their servers.
+// removeLeftovers removes, in a change set for each scope, the module's
+// resources about targets that are gone: profiles, presets, comparisons,
+// capacity tests, image optimizations and object caches with their
+// servers.
 func (m *Module) removeLeftovers(ctx context.Context, gone map[store.ID]bool) error {
 	svc := m.services()
 	if svc == nil || len(gone) == 0 {
@@ -350,9 +352,5 @@ func (m *Module) removeLeftovers(ctx context.Context, gone map[store.ID]bool) er
 			add(ObjectCache.Name(), c.ID)
 		}
 	}
-	if len(changes) == 0 {
-		return nil
-	}
-	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("performance"), Title: "Remove what performance kept of what was deleted", Changes: changes})
-	return err
+	return m.submitWithin(ctx, "performance", "Remove what performance kept of what was deleted", changes)
 }

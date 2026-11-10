@@ -3,15 +3,22 @@ package performance
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // saturated are a site's measurements while every PHP worker is busy and
@@ -272,5 +279,178 @@ func TestWorseChangesSaidByKind(t *testing.T) {
 				t.Errorf("%+v: no %s", c.spec, k)
 			}
 		}
+	}
+}
+
+// Measuring one target now answers with that target's own failure, and
+// isn't one of the collection loop's rounds: their counts and the health
+// they give stay as the rounds left them.
+func TestMeasuringNowAnswersForItsTargetAlone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	shop := e.site(t, "shop", nil)
+	blog := e.site(t, "blog", nil)
+	e.runPHP(t, shop, 5, 128)
+	e.runPHP(t, blog, 5, 128)
+	e.round(t)
+	rounds, failures, targetFailures, last, lastOK, lastErr := e.m.stats.snapshot()
+
+	e.clock.Add(time.Minute)
+	e.Machine.FailNext("probe.fastcgi", path.Join(sitesRunDir, e.slug+"-shop", "status.sock"), errors.New("the pool hung up"))
+	if err := e.m.measureNow(ctx, shop.ID); err == nil || !strings.Contains(err.Error(), "hung up") {
+		t.Fatalf("measuring the shop answered %v", err)
+	}
+	if f := e.findings(t, shop.ID); f.State != stateFailed || !f.At.Equal(e.clock.Now()) {
+		t.Errorf("the shop's findings: %+v", f)
+	}
+	if err := e.m.measureNow(ctx, blog.ID); err != nil {
+		t.Errorf("measuring the blog: %v", err)
+	}
+	if f := e.findings(t, blog.ID); f.State == stateFailed || !f.At.Equal(e.clock.Now()) {
+		t.Errorf("the blog's findings: %+v", f)
+	}
+	r, f, tf, l, ok, le := e.m.stats.snapshot()
+	if r != rounds || f != failures || tf != targetFailures || !l.Equal(last) || !ok.Equal(lastOK) || le != lastErr {
+		t.Errorf("the rounds' counts went from %d, %d, %d, %v, %v, %q to %d, %d, %d, %v, %v, %q",
+			rounds, failures, targetFailures, last, lastOK, lastErr, r, f, tf, l, ok, le)
+	}
+	if err := e.m.measureNow(ctx, store.NewID("site")); !store.ErrNotFound.Is(err) {
+		t.Errorf("measuring a site that isn't there: %v", err)
+	}
+}
+
+// accessLog writes a site's PHP access log as its pool would, and returns
+// where it is.
+func (e *env) accessLog(t *testing.T, site, content string) string {
+	t.Helper()
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	owner := system.Owner{User: e.slug, Group: e.slug}
+	dir := siteDirOf(e.slug, site)
+	for _, d := range []string{path.Dir(dir), dir, path.Join(dir, "logs")} {
+		if err := files.Mkdir(ctx, d, 0o750, owner); err != nil && !strings.Contains(err.Error(), "exist") {
+			t.Fatal(err)
+		}
+	}
+	name := path.Join(dir, "logs", accessLogName)
+	if err := files.WriteFile(ctx, name, []byte(content), 0o640, owner); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// accessLine is a request as a pool's access log has it.
+func accessLine(at time.Time, ms float64, memoryMB int, method, page string) string {
+	return fmt.Sprintf("%s %.3f %d 12.00 200 %s %s\n", at.Format(accessTimeLayout), ms, memoryMB<<10, method, page)
+}
+
+// A pool's access log is read from where the last reading stopped, a line
+// PHP-FPM is still writing once it is whole, and from its start once it
+// is shorter than that. A log past what it may hold is emptied where it
+// is, as the site's own user; a link in its place is never followed.
+func TestAccessLogReadOnceAndKeptSmall(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(t, "shop", nil)
+	e.runPHP(t, s, 5, 128)
+	at := e.clock.Now()
+	read := func(from int64) PHPReading {
+		t.Helper()
+		r, err := ReadPHP.Call(ctx, e.Services.Agent, PHPInput{Account: e.slug, Site: "shop", AccessFrom: from, SlowMS: 1000}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	whole := accessLine(at, 120, 30, "GET", "/") + accessLine(at, 2500, 80, "POST", "/checkout?card=4111") + accessLine(at, 90, 20, "GET", "/about")
+	partial := accessLine(at, 1800, 60, "GET", "/report")
+	name := e.accessLog(t, "shop", whole+partial[:20])
+	r := read(0)
+	if a := r.Access; a == nil || a.Requests != 3 || a.SlowRequests != 1 || a.Next != int64(len(whole)) || a.Slow[0].Path != "/checkout" || a.Slow[0].MemoryMB != 80 {
+		t.Fatalf("the first reading: %+v, %q", a, r.AccessError)
+	}
+	if a := read(int64(len(whole))).Access; a == nil || a.Requests != 0 || a.Next != int64(len(whole)) {
+		t.Fatalf("a reading while a line is being written: %+v", a)
+	}
+	e.accessLog(t, "shop", whole+partial)
+	if a := read(int64(len(whole))).Access; a == nil || a.Requests != 1 || a.SlowRequests != 1 || a.Slow[0].Path != "/report" || a.Next != int64(len(whole+partial)) {
+		t.Fatalf("the line once written: %+v", a)
+	}
+	// Emptied since: read from the start.
+	e.accessLog(t, "shop", partial)
+	if a := read(int64(len(whole + partial))).Access; a == nil || a.Requests != 1 || a.Next != int64(len(partial)) {
+		t.Fatalf("a log emptied since: %+v", a)
+	}
+
+	var big strings.Builder
+	for big.Len() <= accessKeepMax {
+		big.WriteString(accessLine(at, 100, 30, "GET", "/"))
+	}
+	e.accessLog(t, "shop", big.String())
+	if a := read(0).Access; a == nil || a.Next != 0 || a.Requests != int64(big.Len()/len(accessLine(at, 100, 30, "GET", "/"))) {
+		t.Fatalf("a log past what it may hold: %+v", a)
+	}
+	files := e.Machine.Backend().Files
+	if info, err := files.Stat(ctx, name); err != nil || info.Size != 0 || info.Owner != e.slug {
+		t.Errorf("the log after it was emptied: %+v, %v", info, err)
+	}
+	if !slices.ContainsFunc(e.Machine.Calls(), func(c sim.Call) bool { return c.Area == "exec" && strings.Contains(c.Target, progTruncate) }) {
+		t.Errorf("the log wasn't emptied with %s: %+v", progTruncate, e.Machine.Calls())
+	}
+
+	if err := files.Remove(ctx, name); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "/etc/shadow", name); err != nil {
+		t.Fatal(err)
+	}
+	if r := read(0); r.Access != nil || r.AccessError == "" {
+		t.Errorf("a link in the log's place: %+v, %q", r.Access, r.AccessError)
+	}
+}
+
+// A PHP site's slow requests come from its pool's access log once it has
+// one: each once, with how long PHP took and the memory it used, and not
+// again from what the edge logged of them. What PHP's requests used is
+// sampled from all of them.
+func TestSlowRequestsFromPHPsAccessLog(t *testing.T) {
+	e := newEnv(t)
+	s := e.site(t, "shop", nil)
+	e.runPHP(t, s, 5, 128)
+	at := e.clock.Now()
+	e.accessLog(t, "shop", accessLine(at, 120, 30, "GET", "/")+accessLine(at, 2500, 80, "POST", "/checkout")+accessLine(at, 90, 40, "GET", "/about"))
+	e.edge.answered(s.ID, edge.AccessEntry{Time: at, Method: "POST", Path: "/checkout", Status: 200, DurationMS: 2600})
+	e.round(t)
+	checkout := func() RequestDigest {
+		t.Helper()
+		for _, d := range e.findings(t, s.ID).SlowRequests {
+			if d.Path == "/checkout" {
+				return d
+			}
+		}
+		return RequestDigest{}
+	}
+	if d := checkout(); d.Count != 1 || d.MaxMS != 2500 || d.MemoryMB != 80 {
+		t.Fatalf("the slow checkout: %+v", d)
+	}
+	series, err := e.m.store().Series(context.Background(), s.ID, at.Add(-time.Minute))
+	if err != nil || len(series) == 0 {
+		t.Fatalf("samples: %v, %v", series, err)
+	}
+	if v := series[len(series)-1].Values; v[mMemoryP95] != 76 || v[mSlow] != 1 {
+		t.Errorf("the sample: %v", v)
+	}
+
+	e.clock.Add(5 * time.Minute)
+	e.round(t)
+	if d := checkout(); d.Count != 1 {
+		t.Fatalf("the same request counted again: %+v", d)
+	}
+	log := accessLine(at, 120, 30, "GET", "/") + accessLine(at, 2500, 80, "POST", "/checkout") + accessLine(at, 90, 40, "GET", "/about")
+	e.accessLog(t, "shop", log+accessLine(e.clock.Now(), 3000, 90, "POST", "/checkout"))
+	e.clock.Add(5 * time.Minute)
+	e.round(t)
+	if d := checkout(); d.Count != 2 || d.MaxMS != 3000 || d.MemoryMB != 90 {
+		t.Fatalf("another slow checkout: %+v", d)
 	}
 }

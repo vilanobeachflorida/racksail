@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -193,10 +194,47 @@ func validateComparison(ctx context.Context, obj, old *comparisonObj) error {
 		// The target may be gone since; the record of what changed stays.
 		return nil
 	}
-	if _, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer); err != nil {
+	r, err := targetOf(ctx, s.Target, obj.Scope, "spec.target", kindSite, kindServer)
+	if err != nil {
 		return err
 	}
+	// Rolling the change back puts back what the comparison says the
+	// target had, so only someone who may change the target records it.
+	if r != nil && len(s.Changes) > 0 && !mayChange(ctx, r) {
+		return i18n.Invalid(ErrNotChangeable.New("target", targetName(r)).At("spec.changes"))
+	}
 	return checkResources(ctx, obj)
+}
+
+// mayChange says the actor behind a change may change a resource's
+// settings. What Racksail checks with no actor, it does on its own.
+func mayChange(ctx context.Context, r *store.Resource) bool {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return true
+	}
+	az, ok := auth.AuthorizerFrom(ctx)
+	if !ok {
+		return true
+	}
+	return az.Authorize(ctx, actor, auth.KindPermission(r.Kind, "update"), auth.Target{Scope: r.Scope, Object: r.ID}) == nil
+}
+
+// targetName is how messages name a site or a database server.
+func targetName(r *store.Resource) string {
+	if r.Kind == kindSite {
+		s := &site{res: r}
+		if decodeJSON(r.Spec, &s.spec) == nil && s.name() != "" {
+			return s.name()
+		}
+	}
+	var spec struct {
+		Name string `json:"name"`
+	}
+	if decodeJSON(r.Spec, &spec) == nil && spec.Name != "" {
+		return spec.Name
+	}
+	return string(r.ID)
 }
 
 // checkResources holds what a comparison removes when its change is

@@ -18,5 +18,6 @@
   "error.performance.edge_not_local": "The edge serves HTTPS on {address} only, which capacity tests can't reach from this server. Let it listen on every address, or on the loopback address too.",
   "error.performance.not_worse": "Only a change that measured worse waits for you to keep it.",
   "error.performance.not_maker": "Racksail records who made a change from the change itself, so it can't name someone else.",
-  "error.performance.not_removable": "{what} isn't an object cache or an app preset of {target}, the only things rolling a change of it back removes."
+  "error.performance.not_removable": "{what} isn't an object cache or an app preset of {target}, the only things rolling a change of it back removes.",
+  "error.performance.not_changeable": "Only someone who may change {target} can record a change of its settings."
 }

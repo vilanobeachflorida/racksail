@@ -274,7 +274,7 @@ func (m *Module) runDueImages(ctx context.Context, w *world, now time.Time) {
 			continue
 		}
 		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{
-			Actor: auth.System("performance"), Title: "Optimize images on schedule",
+			Actor: withinScope(auth.System("performance"), img.Scope), Title: "Optimize images on schedule",
 			Changes: []changeset.Change{{Op: changeset.OpAction, Kind: ImageOptimization.Name(), ID: img.ID, Action: "run"}},
 		}); err != nil {
 			m.log().Warn("optimizing images on schedule", "images", img.ID, "error", err)

@@ -145,7 +145,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		Description: "The suggestions the rules make for the sites and database servers you may see, the most pressing first, each with the " +
 			"measurements it rests on, what applying it is expected to do and the settings it changes. Apply one with applyPerformanceSuggestion.",
 	}
-	api.Describe(&op, api.Info{Kind: Profile.Name(), Operation: "suggestions", Permission: string(auth.KindPermission(kindSite, "read")), Risk: store.RiskRead})
+	api.Describe(&op, api.Info{Kind: Profile.Name(), Operation: "suggestions", Permission: string(profileRead), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *suggestionsInput) (*suggestionsOutput, error) {
 		targets, err := m.readableTargets(ctx, svc, in.Target, in.Account, in.Kind)
 		if err != nil {
@@ -246,7 +246,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				return nil, i18n.ErrUnavailable.New("what", "Performance")
 			}
 			if !in.DryRun {
-				if err := m.round(ctx, in.ID); err != nil {
+				if err := m.measureNow(ctx, t.res().ID); err != nil {
 					return nil, err
 				}
 			}
@@ -404,9 +404,10 @@ func (m *Module) readableSite(ctx context.Context, svc *modules.Services, id sto
 	return t.site, nil
 }
 
-// readableTargets lists the sites and database servers the actor may read,
-// of one account or all of them, or the one named. With no grant that
-// reaches any, the answer is the authorizer's refusal.
+// readableTargets lists the sites and database servers the actor may read
+// and see the performance of, of one account or all of them, or the one
+// named. With no grant that reaches any, the answer is the authorizer's
+// refusal.
 func (m *Module) readableTargets(ctx context.Context, svc *modules.Services, only, acct store.ID, kind string) ([]store.ID, error) {
 	if only != "" {
 		t, err := m.readableTarget(ctx, svc, only)
@@ -415,8 +416,23 @@ func (m *Module) readableTargets(ctx context.Context, svc *modules.Services, onl
 		}
 		return []store.ID{t.res().ID}, nil
 	}
+	// Seeing a site isn't seeing its performance, which each scope grants
+	// on its own. Leaving a target out refuses nothing, so only a list left
+	// with none is refused, and recorded as such.
+	perm := auth.KindPermission(Profile.Name(), "read")
+	actor, _ := auth.ActorFrom(ctx)
+	profiles := map[store.Scope]bool{}
+	mayProfile := func(scope store.Scope) bool {
+		ok, seen := profiles[scope]
+		if !seen {
+			ok = actor != nil && svc.Authorizer != nil && svc.Authorizer.Authorize(ctx, actor, perm, auth.Target{Scope: scope}) == nil
+			profiles[scope] = ok
+		}
+		return ok
+	}
 	var out []store.ID
 	var refusal error
+	var hidden *store.Scope
 	listed := false
 	for _, k := range []string{kindSite, kindServer} {
 		if kind != "" && kind != k {
@@ -441,7 +457,14 @@ func (m *Module) readableTargets(ctx context.Context, svc *modules.Services, onl
 			}
 			listed = true
 			for _, r := range page.Items {
-				if !r.Deleted() {
+				switch {
+				case r.Deleted():
+				case !mayProfile(r.Scope):
+					if hidden == nil {
+						scope := r.Scope
+						hidden = &scope
+					}
+				default:
 					out = append(out, r.ID)
 				}
 			}
@@ -453,6 +476,9 @@ func (m *Module) readableTargets(ctx context.Context, svc *modules.Services, onl
 	}
 	if !listed && refusal != nil {
 		return nil, refusal
+	}
+	if len(out) == 0 && hidden != nil {
+		return nil, api.Authorize(ctx, svc.Authorizer, perm, auth.Target{Scope: *hidden})
 	}
 	return out, nil
 }

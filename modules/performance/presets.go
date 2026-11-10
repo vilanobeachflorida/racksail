@@ -212,7 +212,7 @@ func accountPHPSites(ctx context.Context, rd store.Reader, scope store.Scope) (i
 // the site what the preset asks for within its account, records what the
 // site had before in the preset, and measures the change.
 func (m *Module) applyPreset(ctx context.Context, c *hooks.Context) error {
-	if !m.on() {
+	if !m.onFor(c.ChangeSet) {
 		return nil
 	}
 	rd, ok := store.ReaderFrom(ctx)
