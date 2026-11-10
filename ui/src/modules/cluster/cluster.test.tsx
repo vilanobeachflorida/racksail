@@ -7,7 +7,8 @@ import appScreens from "@/app/screens/messages/en.json";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell } from "@/test/render";
-import { share } from "./api";
+import { changeSet } from "@/test/resources";
+import { sameRelease, share } from "./api";
 import cluster from "./index";
 import messagesEntry from "./messages/en.json";
 import errorMessages from "./messages/errors/en.json";
@@ -240,6 +241,25 @@ describe("the servers list", () => {
   it("says how servers join when there are none", async () => {
     show("/cluster/servers", { "GET /api/v1/cluster/servers": () => json({ items: [] }) });
     expect(await screen.findByText("No other servers yet")).toBeInTheDocument();
+  });
+
+  it("upgrades the servers behind the panel's release through the preview", async () => {
+    const { sent } = show("/cluster/servers", {
+      [`POST /api/v1/cluster/servers/${web2.id}/actions/upgrade`]: () =>
+        json(changeSet({ id: "chg_upgrade", title: "Upgrade web2" })),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /Upgrade 1 server in turn/ }));
+    await waitFor(() => {
+      const found = sent.find(
+        (r) =>
+          r.method === "POST" && r.path === `/api/v1/cluster/servers/${web2.id}/actions/upgrade`,
+      );
+      expect(found).toBeDefined();
+    });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(sameRelease("v1.5.0", "1.5.0")).toBe(true);
+    expect(sameRelease("v1.4.0", "v1.5.0")).toBe(false);
+    expect(sameRelease(undefined, "v1.5.0")).toBe(false);
   });
 });
 

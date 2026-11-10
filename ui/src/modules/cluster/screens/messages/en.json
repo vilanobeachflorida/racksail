@@ -2,6 +2,7 @@
   "cluster.servers.title": "Servers",
   "cluster.servers.description": "The servers joined to this panel, whether each answers, the Racksail release it runs and how much room it has left.",
   "cluster.servers.add": "Add a server",
+  "cluster.servers.upgradeAll": "Upgrade {count, plural, one {# server} other {# servers}} in turn",
   "cluster.servers.failed": "The cluster's servers couldn't be loaded.",
   "cluster.servers.empty": "No other servers yet",
   "cluster.servers.emptyHelp": "Add a server to get a one-time token and the command that joins it. Its agent then connects out to this panel, so it needs no open management port.",

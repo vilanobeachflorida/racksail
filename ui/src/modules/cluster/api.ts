@@ -118,3 +118,11 @@ export function share(free: number | undefined, total: number | undefined): numb
   }
   return Math.max(0, Math.min(1, free / total));
 }
+
+/** Whether a server runs the panel's own release; false while either isn't known. */
+export function sameRelease(server: string | undefined, panel: string | undefined): boolean {
+  if (!server || !panel) {
+    return !panel;
+  }
+  return server.replace(/^v/, "") === panel.replace(/^v/, "");
+}

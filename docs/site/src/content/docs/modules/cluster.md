@@ -54,6 +54,8 @@ Each server's release is checked against the panel's. Upgrade the panel first, t
 
 **Upgrade** on a server's screen installs the panel's own release there: the server's agent downloads the binary for its architecture, checks it against the release's signed manifest, takes snapshots of the system first and puts the old binary back by itself if the new one doesn't come back healthy. The panel waits up to five minutes for the agent to reconnect on the new release. A panel running a development build can't upgrade servers, since only a published release can be installed.
 
+For a rolling upgrade, **Upgrade servers in turn** on the servers list upgrades every joined server that doesn't run the panel's release, in one change set: one server at a time, each back on the new release before the next starts, stopping at the first that doesn't come back.
+
 ## What it doesn't do yet
 
 Moving accounts between servers, warm standby pairs with failover and failback, a standby panel and DNS secondaries on every DNS server are planned for this module and not available yet. Virtual machines already move between servers with the [Virtual machines](../vms/) module.

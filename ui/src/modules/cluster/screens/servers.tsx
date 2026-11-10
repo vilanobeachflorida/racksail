@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { Plus, Server as ServerIcon } from "lucide-react";
+import { ArrowUpCircle, Plus, Server as ServerIcon } from "lucide-react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
+import { useResourceChanges } from "@/app/screens/resources/actions";
 import { PhaseBadge, When } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
@@ -17,7 +18,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
-import { share, useHub, useServers } from "../api";
+import { asResource, sameRelease, share, useHub, useServers } from "../api";
 import { m } from "../m";
 import { ClusterScreen, OnlineBadge, SkewBadge } from "../parts";
 
@@ -86,8 +87,17 @@ function Servers() {
   const t = intl.formatMessage;
   const format = useFormat();
   const allowed = usePermission();
-  const { servers, isPending, isError, error, refetch } = useServers();
+  const { kind, servers, isPending, isError, error, refetch } = useServers();
+  const hub = useHub();
+  const changes = useResourceChanges();
   const live = servers.filter((s) => !s.deletedAt);
+  // A rolling upgrade is one change set upgrading the servers in turn: the
+  // panel waits for each to come back on its release before the next, and
+  // stops at the first that doesn't.
+  const outdated = live.filter(
+    (s) => s.status?.joinedAt && !sameRelease(s.status.version, hub.data?.version),
+  );
+  const upgrade = kind?.actions?.find((a) => a.name === "upgrade");
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -95,15 +105,29 @@ function Servers() {
           <h1 className="font-semibold text-2xl">{t(m("cluster.servers.title"))}</h1>
           <p className="text-muted-foreground text-sm">{t(m("cluster.servers.description"))}</p>
         </div>
-        {allowed("cluster.server.join") ? (
-          <Button asChild>
-            <Link to="/cluster/servers/new">
-              <Plus aria-hidden="true" />
-              {t(m("cluster.servers.add"))}
-            </Link>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {kind && upgrade && outdated.length > 0 && allowed("cluster.server.upgrade") ? (
+            <Button
+              variant="outline"
+              onClick={() =>
+                changes.launch({ kind, resources: outdated.map(asResource), action: upgrade })
+              }
+            >
+              <ArrowUpCircle aria-hidden="true" />
+              {t(m("cluster.servers.upgradeAll"), { count: outdated.length })}
+            </Button>
+          ) : null}
+          {allowed("cluster.server.join") ? (
+            <Button asChild>
+              <Link to="/cluster/servers/new">
+                <Plus aria-hidden="true" />
+                {t(m("cluster.servers.add"))}
+              </Link>
+            </Button>
+          ) : null}
+        </div>
       </header>
+      {changes.dialog}
       <HubCard />
       {isPending ? (
         <Skeleton className="h-40" />
