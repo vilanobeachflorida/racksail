@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,6 +109,13 @@ func TestOIDCProviderThroughThePanel(t *testing.T) {
 	}
 	if browser == nil || browser.Path != "/api/v1/home/oidc" || !browser.HttpOnly || browser.SameSite != http.SameSiteLaxMode || len(browser.Value) != 43 {
 		t.Errorf("the authorize endpoint set %+v", resp.Cookies())
+	}
+	// An app may post the same request from its own site's form, which
+	// the panel's check against other sites' pages lets through to the
+	// provider, as OpenID Connect asks.
+	resp = fromApp(http.MethodPost, "/api/v1/home/oidc/authorize", q.Encode(), "application/x-www-form-urlencoded")
+	if resp.StatusCode == http.StatusForbidden || !slices.ContainsFunc(resp.Cookies(), func(c *http.Cookie) bool { return c.Name == "racksail_oidc_browser" }) {
+		t.Errorf("an app's posted sign-in answered %d with %+v", resp.StatusCode, resp.Cookies())
 	}
 	for _, path := range []string{"/api/v1/home/oidc/authorize/callback?id=0a1b2c", "/api/v1/home/oidc/login?id=0a1b2c"} {
 		resp = fromApp(http.MethodGet, path, "", "")

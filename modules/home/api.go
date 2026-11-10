@@ -42,8 +42,11 @@ func init() {
 		},
 		// Apps that run in the browser post to these from their own sites,
 		// signed in by their PKCE verifier, their token or a code, never
-		// the panel's session.
+		// the panel's session. An app may also start a sign-in by posting
+		// its request, which OpenID Connect lets it, and which only hands
+		// the browser on to the provider's own sign-in step.
 		CrossSite: []string{
+			"POST " + oidcAuthorize,
 			"POST " + oidcPath + "/oauth/token",
 			"POST " + oidcPath + "/revoke",
 			"POST " + oidcPath + "/userinfo",
