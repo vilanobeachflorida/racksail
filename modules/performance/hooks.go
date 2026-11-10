@@ -128,8 +128,10 @@ func checkOutcomeUpdate(ctx context.Context, c *hooks.Context) error {
 
 // siteDefaults is the modify hook of a site's create: a PHP site that
 // leaves its workers or its OPcache's memory out gets what the server was
-// measured to have room for, rather than fixed numbers. The module's
-// manualDefaults setting leaves them to web hosting.
+// measured to have room for, rather than fixed numbers. An account's site
+// gets no more than its share of the account's memory and processes holds,
+// as auto-tune and presets give it. The module's manualDefaults setting
+// leaves them to web hosting.
 func (m *Module) siteDefaults(ctx context.Context, c *hooks.Context) error {
 	if !m.on() || m.settings(ctx).ManualDefaults {
 		return nil
@@ -138,6 +140,7 @@ func (m *Module) siteDefaults(ctx context.Context, c *hooks.Context) error {
 	if d.Workers == 0 {
 		return nil
 	}
+	rd, _ := store.ReaderFrom(ctx)
 	for _, i := range c.Changes {
 		ch := &c.ChangeSet.Changes[i]
 		if ch.Kind != kindSite || ch.Op != changeset.OpCreate {
@@ -154,13 +157,19 @@ func (m *Module) siteDefaults(ctx context.Context, c *hooks.Context) error {
 		if !s.php() {
 			continue
 		}
+		workers, opcache := d.Workers, d.OPcacheMB
+		if rd != nil {
+			if workers, opcache, err = siteShare(ctx, rd, s, d); err != nil {
+				return err
+			}
+		}
 		changed := false
 		if _, ok := getPath(doc, "php.workers"); !ok {
-			setPath(doc, "php.workers", d.Workers)
+			setPath(doc, "php.workers", workers)
 			changed = true
 		}
 		if _, ok := getPath(doc, "php.opcache.memoryMB"); !ok && !s.spec.PHP.OPcache.Disabled {
-			setPath(doc, "php.opcache.memoryMB", d.OPcacheMB)
+			setPath(doc, "php.opcache.memoryMB", opcache)
 			changed = true
 		}
 		if changed {
@@ -168,6 +177,36 @@ func (m *Module) siteDefaults(ctx context.Context, c *hooks.Context) error {
 		}
 	}
 	return nil
+}
+
+// minDefaultOPcacheMB is the least OPcache memory a new site of a small
+// account gets, below which the OPcache would hold too little to help.
+const minDefaultOPcacheMB = 16
+
+// siteShare is what a new PHP site gets of the measured defaults: no more
+// workers than its own memory limit holds, nor than its share of its
+// account's memory and processes, which it splits with the account's other
+// PHP sites as the change set leaves them, and an OPcache within a quarter
+// of its share of the account's memory.
+func siteShare(ctx context.Context, rd store.Reader, s *site, d Defaults) (workers, opcache int, err error) {
+	limits, err := accountLimits(ctx, rd, s.res.Scope)
+	if err != nil {
+		return 0, 0, err
+	}
+	workers, opcache = d.Workers, d.OPcacheMB
+	if limits.MemoryMax == 0 && limits.Tasks == 0 && s.spec.Limits.MemoryMB == 0 {
+		return workers, opcache, nil
+	}
+	sites, err := accountPHPSites(ctx, rd, s.res.Scope)
+	if err != nil {
+		return 0, 0, err
+	}
+	f := &ruleFacts{t: target{site: s}, limits: limits, sites: sites, defaults: d}
+	workers = min(workers, f.maxWorkers(false))
+	if mem := f.accountMemoryMB(); mem > 0 {
+		opcache = min(opcache, max(mem/sites/4, minDefaultOPcacheMB))
+	}
+	return workers, opcache, nil
 }
 
 // serverDefaults is the modify hook of a database server's create: a

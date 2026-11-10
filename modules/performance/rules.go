@@ -153,13 +153,26 @@ func (f *ruleFacts) requestMB() float64 {
 	return f.defaults.RequestMB
 }
 
+// maxSiteWorkers is the most PHP workers web hosting gives a site.
+const maxSiteWorkers = 256
+
 // maxWorkers is the most PHP workers the site may have: within the
 // account's memory and processes shared among its PHP sites, the site's
 // own memory limit, the server's PHP memory and processors, and auto-tune's
-// own bound when auto-tune applies it.
+// own bound when auto-tune applies it. What isn't known, as the server's
+// own figures before they could be measured, doesn't bound it.
 func (f *ruleFacts) maxWorkers(autoTune bool) int {
 	req := f.requestMB()
-	bound := min(f.defaults.PHPBudgetMB/int(req), 8*f.defaults.CPUs, 256)
+	if req <= 0 {
+		req = estimatedRequestMB
+	}
+	bound := maxSiteWorkers
+	if budget := f.defaults.PHPBudgetMB; budget > 0 {
+		bound = min(bound, int(float64(budget)/req))
+	}
+	if cpus := f.defaults.CPUs; cpus > 0 {
+		bound = min(bound, 8*cpus)
+	}
 	sites := max(f.sites, 1)
 	if mem := f.limits.MemoryMax; mem > 0 {
 		bound = min(bound, int(float64(mem>>20)*0.7/float64(sites)/req))
@@ -171,7 +184,9 @@ func (f *ruleFacts) maxWorkers(autoTune bool) int {
 		bound = min(bound, int(float64(s.spec.Limits.MemoryMB)*0.8/req))
 	}
 	if autoTune && f.profile != nil {
-		bound = min(bound, orDefault(f.profile.AutoTune.MaxWorkers, 2*f.defaults.Workers))
+		if ceiling := orDefault(f.profile.AutoTune.MaxWorkers, 2*f.defaults.Workers); ceiling > 0 {
+			bound = min(bound, ceiling)
+		}
 	}
 	return max(bound, 1)
 }

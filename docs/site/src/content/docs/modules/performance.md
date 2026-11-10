@@ -21,7 +21,7 @@ Racksail doesn't give new sites and database servers fixed numbers. The module r
 
 What a PHP request uses is estimated at 48 MB until the sites have been measured; from then on it's the 95th percentile of what their requests used. The overview shows the defaults and what they were worked out from.
 
-A new PHP site gets the workers and OPcache memory measured for it unless its settings name their own, and a new database server gets the memory and connections. The measured defaults are what the rules hold settings against, too: a shared server that runs with its engine's small default memory on a machine with room for much more gets a suggestion to take the measured amount.
+A new PHP site gets the workers and OPcache memory measured for it unless its settings name their own, and a new database server gets the memory and connections. A site of an account with limits gets no more than its share: it splits the account's memory and processes with the account's other PHP sites, so it gets only the workers its share holds, and an OPcache of at most a quarter of its share of the memory. A site with a memory limit of its own gets only the workers that limit holds. The measured defaults are what the rules hold settings against, too: a shared server that runs with its engine's small default memory on a machine with room for much more gets a suggestion to take the measured amount.
 
 ## What is measured
 

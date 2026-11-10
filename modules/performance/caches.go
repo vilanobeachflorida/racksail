@@ -60,7 +60,9 @@ func cacheSettings(engine string, conn capabilities.DatabaseConnection, s *site)
 }
 
 // cacheMemoryOf is the memory a cache is given: its own, or the measured
-// default.
+// default. It is 0 when the cache leaves it out and the server's defaults
+// couldn't be measured, which leaves the server's memory to the databases
+// module.
 func (m *Module) cacheMemoryOf(ctx context.Context, spec ObjectCacheSpec) int {
 	if spec.MemoryMB > 0 {
 		return spec.MemoryMB
@@ -116,12 +118,14 @@ func (m *Module) applyObjectCache(ctx context.Context, c *hooks.Context) error {
 			if err != nil {
 				return err
 			}
-			doc["memoryMB"] = memory
+			if memory > 0 {
+				doc["memoryMB"] = memory
+			}
 			plan.Changes[j].Spec = mustJSON(doc)
 			madeServer = true
 		}
 		added = append(added, plan.Changes...)
-		if !madeServer && plan.Database != "" {
+		if !madeServer && plan.Database != "" && memory > 0 {
 			// The server is there already: its memory follows the cache's.
 			if _, err := p.set(ctx, plan.Database, "memoryMB", mustJSON(memory)); err != nil && !store.ErrNotFound.Is(err) {
 				return err
