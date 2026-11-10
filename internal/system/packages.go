@@ -2,9 +2,11 @@ package system
 
 import (
 	"bytes"
+	"compress/bzip2"
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/netip"
 	"net/url"
@@ -192,11 +194,16 @@ type Archive struct {
 	// Size is the expected size in bytes; larger downloads are refused.
 	Size int64 `json:"size"`
 	// Format is tar.gz, tar.xz, tar.zst or zip, or file for a download
-	// that is one file, such as a PHP archive, kept as it is in Dest.
+	// that is one file, such as a PHP archive, kept as it is in Dest, or
+	// file.bz2 for one file compressed with bzip2, such as restic's
+	// builds, which is decompressed into Dest.
 	Format string `json:"format"`
 	// File names a file download in Dest; the last element of the URL by
-	// default.
+	// default, without .bz2 for file.bz2.
 	File string `json:"file,omitempty"`
+	// Executable installs a file download as a program everyone may run,
+	// rather than as data.
+	Executable bool `json:"executable,omitempty"`
 	// Dest is the directory to create, such as
 	// /opt/racksail/runtimes/node/22.11.0.
 	Dest            string `json:"dest"`
@@ -320,10 +327,10 @@ func (a Archive) Validate() error {
 	}
 	switch a.Format {
 	case "tar.gz", "tar.xz", "tar.zst", "zip":
-		if a.File != "" {
-			return fmt.Errorf("archive %s: only a file download has a file name: %w", a.URL, ErrInvalid)
+		if a.File != "" || a.Executable {
+			return fmt.Errorf("archive %s: only a file download has a file name or is a program: %w", a.URL, ErrInvalid)
 		}
-	case FormatFile:
+	case FormatFile, FormatFileBzip2:
 		if !fileNamePattern.MatchString(a.FileName()) {
 			return fmt.Errorf("archive %s: file name %q: %w", a.URL, a.FileName(), ErrInvalid)
 		}
@@ -342,6 +349,41 @@ func (a Archive) Validate() error {
 // FormatFile is the format of a download that is one file.
 const FormatFile = "file"
 
+// FormatFileBzip2 is the format of a download that is one file compressed
+// with bzip2, such as restic's builds, which is decompressed into Dest.
+const FormatFileBzip2 = "file.bz2"
+
+// MaxUnpackedFile bounds what a compressed one-file download decompresses
+// to, so a download that inflates without end can't fill the disk.
+const MaxUnpackedFile = 1 << 30
+
+// FileMode is the mode a file download is installed with: a program's,
+// which everyone may run, or data's.
+func (a Archive) FileMode() fs.FileMode {
+	if a.Executable {
+		return 0o755
+	}
+	return 0o644
+}
+
+// CopyFile writes what a one-file download holds to w: the download as it
+// is, or decompressed for file.bz2, refusing more than MaxUnpackedFile
+// bytes of it. It returns the bytes written.
+func (a Archive) CopyFile(w io.Writer, download io.Reader) (int64, error) {
+	r := download
+	if a.Format == FormatFileBzip2 {
+		r = bzip2.NewReader(download)
+	}
+	n, err := io.Copy(w, io.LimitReader(r, MaxUnpackedFile+1))
+	if err != nil {
+		return n, fmt.Errorf("unpacking %s: %v: %w", a.URL, err, ErrInvalid)
+	}
+	if n > MaxUnpackedFile {
+		return n, fmt.Errorf("%s unpacks to more than %d bytes: %w", a.URL, MaxUnpackedFile, ErrTooLarge)
+	}
+	return n, nil
+}
+
 // fileNamePattern is what a file download may be called.
 var fileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
 
@@ -354,7 +396,11 @@ func (a Archive) FileName() string {
 	if err != nil {
 		return ""
 	}
-	return path.Base(u.Path)
+	name := path.Base(u.Path)
+	if a.Format == FormatFileBzip2 {
+		name = strings.TrimSuffix(name, ".bz2")
+	}
+	return name
 }
 
 // Name is the archive's name in a checksums list.

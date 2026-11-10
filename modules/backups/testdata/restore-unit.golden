@@ -1,0 +1,42 @@
+/usr/bin/systemd-run
+  --wait
+  --pipe
+  --collect
+  --quiet
+  --service-type=exec
+  --unit=racksail-backup-restore-usb-0a1b2c3d
+  --description=Restore from usb
+  --slice=racksail-backups.slice
+  --property=EnvironmentFile=/run/racksail/backups/racksail-backup-restore-usb-0a1b2c3d/env
+  --property=ProtectSystem=strict
+  --property=PrivateTmp=yes
+  --property=PrivateDevices=yes
+  --property=NoNewPrivileges=yes
+  --property=ProtectHome=read-only
+  --property=ProtectKernelTunables=yes
+  --property=ProtectKernelModules=yes
+  --property=ProtectKernelLogs=yes
+  --property=ProtectControlGroups=yes
+  --property=ProtectClock=yes
+  --property=ProtectHostname=yes
+  --property=RestrictRealtime=yes
+  --property=LockPersonality=yes
+  --property=UMask=0077
+  --property=ReadWritePaths=/var/lib/racksail/backups/cache /mnt/racksail/usb1/backups /var/lib/racksail/backups/staging/restore-01
+  --property=Nice=10
+  --property=IOSchedulingClass=best-effort
+  --property=IOSchedulingPriority=7
+  --property=CPUWeight=50
+  --property=IOWeight=50
+  --property=RuntimeMaxSec=21600
+  --
+  /opt/racksail/runtimes/restic/0.19.1/restic
+  --cache-dir=/var/lib/racksail/backups/cache
+  --json
+  --limit-download=10240
+  restore
+  9f2c4e1a
+  --target=/var/lib/racksail/backups/staging/restore-01
+  --verify
+  --include=/srv/racksail/accounts/acme/sites/shop
+timeout 6h5m0s

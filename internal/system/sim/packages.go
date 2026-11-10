@@ -46,6 +46,10 @@ type PackageInfo struct {
 	// such as a schema to load, by path, made with their directories when
 	// it is installed and removed with it.
 	Files map[string]string
+	// State are directories the package keeps its data in, such as a
+	// database, made like Dirs when it is installed. Purging the package
+	// removes them with what they hold, as its maintainer scripts do.
+	State []string
 }
 
 // PackageUser is a system user a simulated package creates.
@@ -69,6 +73,7 @@ type catalogItem struct {
 	users     []PackageUser
 	dirs      []string
 	files     map[string]string
+	state     []string
 }
 
 func (c catalogItem) pkg(name, arch string) system.Package {
@@ -176,6 +181,7 @@ func RegisterPackage(name string, info PackageInfo) {
 		version: info.Version, origin: info.Origin, download: info.DownloadBytes,
 		installed: info.InstalledBytes, units: slices.Clone(info.Units), depends: slices.Clone(info.Depends),
 		users: slices.Clone(info.Users), dirs: slices.Clone(info.Dirs), files: maps.Clone(info.Files),
+		state: slices.Clone(info.State),
 	}
 }
 
@@ -333,6 +339,7 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 		m.packages[pkg.Name] = pkg
 		m.addPackageUsers(catalogEntry(pkg.Name).users)
 		m.addPackageDirs(catalogEntry(pkg.Name).dirs)
+		m.addPackageDirs(catalogEntry(pkg.Name).state)
 		for name, content := range catalogEntry(pkg.Name).files {
 			m.addPackageDirs([]string{path.Dir(name)})
 			m.files[name] = &node{mode: 0o644, modTime: m.now(), data: []byte(content)}
@@ -377,6 +384,7 @@ func (p simPackages) Remove(ctx context.Context, purge bool, names ...string) er
 			delete(m.files, name)
 		}
 		if purge {
+			m.removePackageState(catalogEntry(n).state)
 			m.removePackageUsers(catalogEntry(n).users)
 			m.removePackageDirs(catalogEntry(n).dirs)
 		}
@@ -393,6 +401,19 @@ func (m *Machine) addPackageDirs(dirs []string) {
 				break
 			}
 			m.files[p] = &node{mode: fs.ModeDir | 0o755, modTime: m.now()}
+		}
+	}
+}
+
+// removePackageState removes the directories a purged package keeps its
+// data in, with what they hold. The caller holds m.mu.
+func (m *Machine) removePackageState(dirs []string) {
+	for _, d := range dirs {
+		d = path.Clean(d)
+		for p := range m.files {
+			if p == d || strings.HasPrefix(p, d+"/") {
+				delete(m.files, p)
+			}
 		}
 	}
 }
@@ -935,14 +956,18 @@ func (p simPackages) InstallArchive(ctx context.Context, a system.Archive) error
 	if err := a.Verify(hex.EncodeToString(sum[:]), open, signature, checksums); err != nil {
 		return err
 	}
-	if a.Format == system.FormatFile {
+	if a.Format == system.FormatFile || a.Format == system.FormatFileBzip2 {
+		var file bytes.Buffer
+		if _, err := a.CopyFile(&file, bytes.NewReader(data)); err != nil {
+			return err
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if err := m.mkdir(a.Dest, 0o755, system.Owner{}); err != nil {
 			return err
 		}
 		m.archives[a.Dest] = a
-		return m.writeFile(path.Join(a.Dest, a.FileName()), data, 0o644, system.Owner{})
+		return m.writeFile(path.Join(a.Dest, a.FileName()), file.Bytes(), a.FileMode(), system.Owner{})
 	}
 	if a.Format == "tar.xz" {
 		return fmt.Errorf("simulated downloads can't be xz archives; register a tar.gz, tar.zst or zip: %w", system.ErrInvalid)

@@ -49,9 +49,13 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 	"openMailWebmail":  secretOnce,
 
+	"beginBackupsKeyCeremony": secretOnce,
+
 	"testRule":            noChange,
 	"previewHostingEmail": noChange,
 
+	"lintDnsZone":           noChange,
+	"previewDnsImport":      noChange,
 	"receiveWebSiteWebhook": delivery,
 }
 

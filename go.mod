@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	cel.dev/cel-go v0.32.0
+	filippo.io/age v1.2.1
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/caddyserver/caddy/v2 v2.11.7

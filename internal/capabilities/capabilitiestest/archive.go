@@ -124,6 +124,8 @@ func setPayload(it *capabilities.ArchiveItem, id store.ID) error {
 		it.SFTPUser = &capabilities.SFTPUserItem{Username: "sftp-" + name}
 	case capabilities.ItemShareUser:
 		it.ShareUser = &capabilities.ShareUserItem{Username: "u" + name[:min(len(name), 31)]}
+	case capabilities.ItemShareGroup:
+		it.ShareGroup = &capabilities.ShareGroupItem{Name: "g" + name[:min(len(name), 31)]}
 	case capabilities.ItemShare:
 		it.Share = &capabilities.ShareItem{Name: "share-" + name}
 	case capabilities.ItemApp:

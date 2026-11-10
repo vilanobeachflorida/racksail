@@ -162,7 +162,7 @@
       "required": ["type", "key", "title"],
       "properties": {
         "type": {
-          "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share", "app", "vm"]
+          "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share_group", "share", "app", "vm"]
         },
         "key": { "$ref": "#/$defs/key" },
         "title": { "description": "What the item is called, for people.", "$ref": "#/$defs/text", "maxLength": 255 },
@@ -197,6 +197,7 @@
         "cronJob": { "$ref": "#/$defs/cronJob" },
         "sftpUser": { "$ref": "#/$defs/sftpUser" },
         "shareUser": { "$ref": "#/$defs/shareUser" },
+        "shareGroup": { "$ref": "#/$defs/shareGroup" },
         "share": { "$ref": "#/$defs/share" },
         "app": { "$ref": "#/$defs/app" },
         "vm": { "$ref": "#/$defs/vm" }
@@ -215,6 +216,7 @@
         { "if": { "properties": { "type": { "const": "cron_job" } } }, "then": { "required": ["cronJob"] } },
         { "if": { "properties": { "type": { "const": "sftp_user" } } }, "then": { "required": ["sftpUser"] } },
         { "if": { "properties": { "type": { "const": "share_user" } } }, "then": { "required": ["shareUser"] } },
+        { "if": { "properties": { "type": { "const": "share_group" } } }, "then": { "required": ["shareGroup"] } },
         { "if": { "properties": { "type": { "const": "share" } } }, "then": { "required": ["share"] } },
         { "if": { "properties": { "type": { "const": "app" } } }, "then": { "required": ["app"] } },
         { "if": { "properties": { "type": { "const": "vm" } } }, "then": { "required": ["vm"] } }
@@ -427,6 +429,22 @@
         "username": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$" }
       }
     },
+    "shareGroup": {
+      "description": "A group of share users given access to shares together.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$" },
+        "members": {
+          "description": "Its members, by the key of their share user item.",
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/key" }
+        }
+      }
+    },
     "share": {
       "description": "A file share, whose files are its files data.",
       "type": "object",
@@ -439,6 +457,13 @@
         "guest": { "type": "boolean" },
         "users": {
           "description": "Who may reach it, read or write, by the key of their share user item.",
+          "type": "object",
+          "maxProperties": 1000,
+          "propertyNames": { "$ref": "#/$defs/key" },
+          "additionalProperties": { "enum": ["read", "write"] }
+        },
+        "groups": {
+          "description": "The groups whose members may reach it, read or write, by the key of their share group item.",
           "type": "object",
           "maxProperties": 1000,
           "propertyNames": { "$ref": "#/$defs/key" },

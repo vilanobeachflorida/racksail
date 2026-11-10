@@ -59,7 +59,7 @@ Each module lives in `modules/<id>/` (Go) and `ui/src/modules/<id>/` (UI), with 
 | `containers` | Containers | container apps, compose stacks, images, networks, volumes, app updates | Docker Engine (moby) or Podman | network |
 | `vms` | Virtual machines | VMs, system containers, ISO library, templates, passthrough, consoles, snapshots | Incus, QEMU, OVMF, swtpm | network |
 | `storage` | Storage | disks, SMART, pools (Btrfs, mdadm, ZFS), parity arrays (SnapRAID + mergerfs), cache tiering, spin-down, scrubs, disk replacement | btrfs-progs, mdadm, snapraid, mergerfs, smartmontools, hd-idle, zfs-dkms (opt-in) | — |
-| `shares` | Shares | SMB, NFS and WebDAV shares, share users, permissions, Time Machine, recycle bin | Samba, nfs-kernel-server | storage |
+| `shares` | Shares | SMB, NFS and WebDAV shares, share users, permissions, Time Machine, recycle bin | Samba, nfs-kernel-server, Apache (serving WebDAV behind the edge), Avahi and wsdd (announcing the server to Macs and Windows) | storage |
 | `home` | Home extras | UPS, WireGuard VPN, Headscale, Wake-on-LAN, dynamic DNS, sensors, single sign-on for apps | nut, wireguard-tools, Headscale, lm-sensors | network |
 | `marketplace` | Marketplace | catalogs, browsing and installing recipes, third-party catalogs and add-ons, themes from catalogs | — | — |
 | `backups` | Backups | snapshot schedules, restic repositories, policies, restores, key ceremony, restore tests, portable archives | restic | — |

@@ -1,0 +1,33 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Apache serving the shares over WebDAV (wake proxy)
+Requires=racksail-webdav.service racksail-webdav.socket
+After=racksail-webdav.service racksail-webdav.socket
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/racksail wake-proxy --upstream 127.0.0.1:8733 --idle-timeout 600s --start-timeout 30s
+User=racksail-webdav
+Group=racksail-shares
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+SocketBindDeny=any

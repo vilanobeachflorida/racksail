@@ -88,6 +88,8 @@ var outsidePipeline = map[string]string{
 	"issueSignInLink":           "gives someone a one-time link to sign in with",
 	"revokeUserToken":           "revokes someone's API token",
 	"impersonateUser":           "starts a session viewing the panel as someone, which the audit log records with both people",
+
+	"beginBackupsKeyCeremony": "shows a new backup key once and keeps nothing; typing it back keeps it through the change pipeline",
 }
 
 // Every operation of every kind has its hook points, at every stage, and

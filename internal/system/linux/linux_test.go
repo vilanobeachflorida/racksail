@@ -611,6 +611,45 @@ func TestInstallArchive(t *testing.T) {
 	}
 }
 
+// A program published as one file compressed with bzip2, as restic's
+// builds are, is decompressed and installed as a program.
+func TestInstallCompressedProgram(t *testing.T) {
+	ctx := context.Background()
+	program, _ := hex.DecodeString("425a683931415926535936ea3b91000001d5800010400003041e241e00200022086d268794298000aa9c802f9d2b5252f8bb9229c28481b751dc88")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tool_1.0.0_linux_amd64.bz2":
+			w.Write(program)
+		case "/plain.bz2":
+			w.Write([]byte("not bzip2"))
+		}
+	}))
+	defer srv.Close()
+	root := testRoot(t)
+	b := NewWith(Options{Root: root, Runner: &fakeRunner{}, Systemd: &fakeSystemd{}, HTTP: srv.Client()})
+	sum := func(data []byte) string { s := sha256.Sum256(data); return hex.EncodeToString(s[:]) }
+	a := system.Archive{URL: srv.URL + "/tool_1.0.0_linux_amd64.bz2", SHA256: sum(program), Size: int64(len(program)),
+		Format: system.FormatFileBzip2, Executable: true, Dest: "/opt/racksail/runtimes/tool/1.0.0"}
+	if err := b.Packages.InstallArchive(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(root, "opt/racksail/runtimes/tool/1.0.0/tool_1.0.0_linux_amd64")
+	data, err := os.ReadFile(installed)
+	if err != nil || string(data) != "ELF restic build\n" {
+		t.Errorf("installed = %q, %v", data, err)
+	}
+	if info, err := os.Stat(installed); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("the program's mode = %v, %v", info.Mode().Perm(), err)
+	}
+	bad := system.Archive{URL: srv.URL + "/plain.bz2", SHA256: sum([]byte("not bzip2")), Size: 9, Format: system.FormatFileBzip2, File: "plain", Dest: "/opt/racksail/runtimes/tool/1.0.1"}
+	if err := b.Packages.InstallArchive(ctx, bad); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a download that isn't bzip2: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "opt/racksail/runtimes/tool/1.0.1")); err == nil {
+		t.Error("a download that couldn't be unpacked left its destination behind")
+	}
+}
+
 func TestBtrfsParsing(t *testing.T) {
 	mounts := parseMountinfo([]byte(`22 1 0:21 /@ / rw,noatime shared:1 - btrfs /dev/nvme0n1p2 rw,compress=zstd:1,subvol=/@
 23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/nvme0n1p2 rw,subvol=/@srv
