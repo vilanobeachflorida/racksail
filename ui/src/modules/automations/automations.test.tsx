@@ -1,0 +1,290 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import { shellMessages } from "@/lib/i18n";
+import { fakeApi, json, renderShell } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import type { Run, RunSummary } from "./api";
+import automations from "./index";
+import catalogEntry from "./messages/en.json";
+import catalogRest from "./messages/rest/en.json";
+import { cleanSpec, mapOf, move, newStep, newTrigger, objectOf, retype, uniqueId } from "./model";
+
+const messages = { ...shellMessages, ...catalogEntry, ...catalogRest };
+
+const workflowKind = {
+  name: "automations.workflow",
+  module: "automations",
+  title: "Automation",
+  plural: "workflows",
+  description: "Workflows for tests.",
+  prefix: "auwf",
+  scope: "account",
+  path: "/api/v1/automations/workflows",
+  risks: { create: "medium", update: "medium", delete: "medium" },
+  actions: [
+    { name: "run", title: "Run now", risk: "medium" },
+    { name: "approve", title: "Approve", risk: "medium" },
+    { name: "reject", title: "Reject", risk: "low" },
+    { name: "cancel", title: "Cancel run", risk: "low" },
+    { name: "rotate_webhook", title: "New webhook address", risk: "medium" },
+  ],
+  indexes: [],
+  events: [],
+  backup: { covered: true },
+  ui: { titleField: "name" },
+  spec: { type: "object", properties: {} },
+  status: { type: "object", properties: {} },
+  inputs: {},
+  outputs: {},
+} as unknown as Kind;
+
+const deploy = {
+  id: "auwf_1",
+  kind: "automations.workflow",
+  scope: { level: "server" },
+  generation: 1,
+  revision: 3,
+  createdAt: "2026-11-01T10:00:00Z",
+  updatedAt: "2026-11-02T10:00:00Z",
+  spec: {
+    name: "Deploy the shop",
+    description: "Staging first, then production once someone agrees.",
+    triggers: [
+      { id: "nightly", type: "schedule", schedule: "0 2 * * *" },
+      { id: "push", type: "webhook" },
+    ],
+    steps: [
+      {
+        id: "stage",
+        type: "action",
+        action: { kind: "web.site", op: "action", resource: "web_1", name: "deploy" },
+      },
+      { id: "ok", type: "approval", approval: { message: "Ship it?" } },
+    ],
+    identity: { permissions: ["web.site.deploy"] },
+  },
+  status: {
+    phase: "ready",
+    webhooks: [
+      { trigger: "push", url: "", path: "/api/v1/automations/webhooks/auwf_1/push?signature=abc" },
+    ],
+    next: [{ trigger: "nightly", at: "2026-11-10T07:00:00Z" }],
+  },
+} as unknown as Resource;
+
+const waiting: RunSummary = {
+  id: "aurun_1",
+  workflow: "auwf_1",
+  workflowName: "Deploy the shop",
+  scope: { level: "server" },
+  trigger: { type: "manual", by: "developer" },
+  state: "waiting",
+  step: "ok",
+  steps: 2,
+  waiting: { reason: "approval", message: "Ship it?" },
+  queued: "2026-11-09T10:00:00Z",
+};
+
+const run: Run = {
+  id: "aurun_1",
+  workflow: "auwf_1",
+  workflowName: "Deploy the shop",
+  scope: { level: "server" },
+  generation: 1,
+  trigger: { type: "manual", by: "developer" },
+  state: "waiting",
+  step: 1,
+  steps: [
+    {
+      id: "stage",
+      type: "action",
+      state: "succeeded",
+      changeSet: "chg_stage",
+      started: "2026-11-09T10:00:00Z",
+      ended: "2026-11-09T10:00:04Z",
+      logs: [{ at: "2026-11-09T10:00:00Z", level: "info", message: "Deployed web_1 to staging" }],
+    },
+    { id: "ok", type: "approval", state: "waiting" },
+  ],
+  waiting: { reason: "approval", message: "Ship it?", until: "2026-11-10T10:00:00Z" },
+  queued: "2026-11-09T10:00:00Z",
+  started: "2026-11-09T10:00:00Z",
+  spec: deploy.spec as Run["spec"],
+};
+
+function api(extra: Parameters<typeof fakeApi>[0] = {}) {
+  return fakeApi({
+    "GET /api/v1/kinds": () => json({ kinds: [workflowKind] }),
+    "GET /api/v1/automations/workflows": () => json({ items: [deploy] }),
+    "GET /api/v1/automations/workflows/auwf_1": () => json(deploy),
+    "GET /api/v1/automations/runs": () => json({ runs: [waiting] }),
+    "GET /api/v1/automations/runs/aurun_1": () => json(run),
+    "GET /api/v1/catalog/items": () => json({ items: [] }),
+    ...extra,
+  });
+}
+
+describe("the step editor's model", () => {
+  it("makes steps and triggers with IDs no other has", () => {
+    expect(uniqueId("wait", ["wait", "wait_2"])).toBe("wait_3");
+    expect(newStep("wait", ["wait"])).toEqual({
+      id: "wait_2",
+      type: "wait",
+      wait: { duration: "5m" },
+    });
+    expect(newTrigger("schedule", ["schedule"])).toEqual({
+      id: "schedule-2",
+      type: "schedule",
+      schedule: "0 6 * * *",
+    });
+  });
+
+  it("changes a step's type, keeping its ID, name and condition", () => {
+    const step = {
+      id: "check",
+      name: "Check",
+      if: "inputs.go",
+      type: "wait" as const,
+      wait: { duration: "1m" },
+    };
+    expect(retype(step, "notify", ["check"])).toEqual({
+      id: "check",
+      name: "Check",
+      if: "inputs.go",
+      type: "notify",
+      notify: { title: "", to: [] },
+    });
+  });
+
+  it("moves steps, reads maps and objects, and sends only what each step uses", () => {
+    expect(move(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+    expect(move(["a", "b"], 0, 5)).toEqual(["a", "b"]);
+    expect(mapOf("site = {{ inputs.site }}\n\ncount=2")).toEqual({
+      map: { site: "{{ inputs.site }}", count: "2" },
+    });
+    expect(mapOf("ok = 1\n2 = no")).toEqual({ line: 2 });
+    expect(objectOf('{"a": 1}')).toEqual({ a: 1 });
+    expect(objectOf("[1]")).toBeUndefined();
+    expect(objectOf("")).toEqual({});
+    expect(
+      cleanSpec({
+        name: " Nightly ",
+        description: "",
+        triggers: [{ id: "manual", type: "manual", events: [] }],
+        steps: [
+          {
+            id: "w",
+            type: "wait",
+            if: " ",
+            wait: { duration: "1m" },
+            notify: { title: "left over", to: [] },
+            retry: { attempts: 1 },
+            set: {},
+          },
+        ],
+        variables: {},
+        identity: { permissions: [] },
+      }),
+    ).toEqual({
+      name: "Nightly",
+      triggers: [{ id: "manual", type: "manual" }],
+      steps: [{ id: "w", type: "wait", wait: { duration: "1m" } }],
+    });
+  });
+});
+
+describe("the automations screens", () => {
+  it("list workflows with what starts them and the runs that wait for someone", async () => {
+    renderShell({ modules: [automations], messages, path: "/automations", api: api() });
+    expect(await screen.findByText("Deploy the shop")).toBeInTheDocument();
+    expect(screen.getByText("On the schedule 0 2 * * *")).toBeInTheDocument();
+    expect(screen.getByText("When something posts to its webhook")).toBeInTheDocument();
+    expect(screen.getByText("A run waits for approval")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Deploy the shop, at ok" })).toHaveAttribute(
+      "href",
+      "/automations/auwf_1/runs/aurun_1",
+    );
+  });
+
+  it("show a workflow's signed webhook address and start a dry run through a preview", async () => {
+    let url = "";
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1",
+      api: api({
+        "POST /api/v1/automations/workflows/auwf_1/actions/run": async (request) => {
+          url = request.url;
+          body = await request.json();
+          return json(changeSet({ id: "chg_run", title: "Run Deploy the shop" }));
+        },
+      }),
+    });
+    expect(
+      await screen.findByText(
+        `${window.location.origin}/api/v1/automations/webhooks/auwf_1/push?signature=abc`,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Run now" }));
+    await user.click(await screen.findByRole("switch", { name: "Dry run" }));
+    await user.click(screen.getByRole("button", { name: "Start the dry run" }));
+    await waitFor(() => expect(body).toEqual({ inputs: {}, dryRun: true }));
+    expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+  });
+
+  it("show a run's steps and logs, and approve it through a preview", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1/runs/aurun_1",
+      api: api({
+        "POST /api/v1/automations/workflows/auwf_1/actions/approve": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_ok", title: "Approve" }));
+        },
+      }),
+    });
+    expect(await screen.findByText("This run waits for a decision")).toBeInTheDocument();
+    expect(screen.getByText("Deployed web_1 to staging")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open its change set" })).toHaveAttribute(
+      "href",
+      "/changes/chg_stage",
+    );
+    await user.type(screen.getByRole("textbox", { name: "Comment, kept with the decision" }), "Go");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(body).toEqual({ run: "aurun_1", comment: "Go" }));
+  });
+
+  it("build a new workflow step by step and preview it before it's added", async () => {
+    let body: { spec?: unknown; scope?: unknown } = {};
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/new",
+      api: api({
+        "POST /api/v1/automations/workflows": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_new", title: "Add the automation" }));
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "Nightly check");
+    await user.click(screen.getByRole("button", { name: "Wait" }));
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    await waitFor(() =>
+      expect(body.spec).toEqual({
+        name: "Nightly check",
+        triggers: [{ id: "manual", type: "manual" }],
+        steps: [{ id: "wait", type: "wait", wait: { duration: "5m" } }],
+      }),
+    );
+    expect(body.scope).toEqual({ level: "server" });
+  });
+});
