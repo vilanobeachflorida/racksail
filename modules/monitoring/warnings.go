@@ -380,6 +380,10 @@ func (w *warner) errorSpikes(ctx context.Context, ds *dataStore, s settingsOf, n
 
 var sshFailure = regexp.MustCompile(`(?:Failed password|Invalid user|authentication failure).* from ([0-9a-fA-F:.]+)`)
 
+// maxLoginFailures is the most failed sign-ins the settings can count as
+// an attack, the maximum of their loginFailures.
+const maxLoginFailures = 100000
+
 // loginAttack counts the failed sign-ins of the last ten minutes: to the
 // panel, as the audit log has them, and over SSH, as sshd logs them.
 func (w *warner) loginAttack(ctx context.Context, s settingsOf, now time.Time) ([]Warning, error) {
@@ -388,16 +392,24 @@ func (w *warner) loginAttack(ctx context.Context, s settingsOf, now time.Time) (
 	sources := map[string]int{}
 	panel := 0
 	if svc.Audit != nil {
-		records, _, err := svc.Audit.QueryAudit(ctx, events.Query{Since: since, Types: []string{"auth.sign_in"}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit})
-		if err != nil {
-			return nil, kindError{WarnLoginAttack, err}
-		}
-		for _, r := range records {
-			n := 1 + r.Repeats
-			panel += n
-			if r.Actor.IP != "" {
-				sources[r.Actor.IP] += n
+		q := events.Query{Since: since, Types: []string{"auth.sign_in"}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit}
+		// Counting stops at the most the settings can ask for.
+		for panel < maxLoginFailures {
+			records, next, err := svc.Audit.QueryAudit(ctx, q)
+			if err != nil {
+				return nil, kindError{WarnLoginAttack, err}
 			}
+			for _, r := range records {
+				n := 1 + r.Repeats
+				panel += n
+				if r.Actor.IP != "" {
+					sources[r.Actor.IP] += n
+				}
+			}
+			if next == "" {
+				break
+			}
+			q.Cursor = next
 		}
 	}
 	ssh := 0

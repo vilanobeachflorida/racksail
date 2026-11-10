@@ -102,9 +102,18 @@ func (m *Module) runtimeInventory(ctx context.Context) ([]RuntimeInfo, error) {
 			return []RuntimeInfo{}, nil
 		}
 	}
-	page, err := svc.Store.List(ctx, store.Query{Kind: runtimeKind, Limit: store.MaxLimit})
-	if err != nil {
-		return nil, err
+	var runtimes []*store.Resource
+	q := store.Query{Kind: runtimeKind, Limit: store.MaxLimit}
+	for {
+		page, err := svc.Store.List(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		runtimes = append(runtimes, page.Items...)
+		if page.Next == "" {
+			break
+		}
+		q.Cursor = page.Next
 	}
 	out := []RuntimeInfo{}
 	var debs []string
@@ -113,7 +122,7 @@ func (m *Module) runtimeInventory(ctx context.Context) ([]RuntimeInfo, error) {
 		pkgs []string
 	}
 	var lookups []pending
-	for _, r := range page.Items {
+	for _, r := range runtimes {
 		if r.Deleted() {
 			continue
 		}

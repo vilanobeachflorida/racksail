@@ -530,12 +530,18 @@ func (a *alerter) evaluateChecks(ctx context.Context, rule *store.Object[AlertRu
 			sc := rule.Scope
 			q.Scope = &sc
 		}
-		page, _, err := Check.List(ctx, svc.Store, q)
-		if err != nil {
-			return evaluation{}, err
-		}
-		for _, chk := range page {
-			consider(chk)
+		for {
+			page, next, err := Check.List(ctx, svc.Store, q)
+			if err != nil {
+				return evaluation{}, err
+			}
+			for _, chk := range page {
+				consider(chk)
+			}
+			if next == "" {
+				break
+			}
+			q.Cursor = next
 		}
 	}
 	n := float64(len(names))
@@ -603,6 +609,10 @@ func (a *alerter) evaluateWarnings(ctx context.Context, rule *store.Object[Alert
 		Reason: AlertReason{Code: ReasonWarnings, Names: kinds, Count: len(titles)}}, nil
 }
 
+// maxEventCount is the most events a rule's condition can ask for, the
+// maximum of its count.
+const maxEventCount = 100000
+
 func (a *alerter) evaluateEvents(ctx context.Context, rule *store.Object[AlertRuleSpec, AlertRuleStatus], now time.Time) (evaluation, error) {
 	svc := a.m.services()
 	log, ok := svc.Events.(events.Timeline)
@@ -615,21 +625,29 @@ func (a *alerter) evaluateEvents(ctx context.Context, rule *store.Object[AlertRu
 		sc := rule.Scope
 		q.Scope = &sc
 	}
-	list, _, err := log.QueryEvents(ctx, q)
-	if err != nil {
-		return evaluation{}, err
-	}
 	n := 0
 	var last string
-	for _, e := range list {
-		// Alerts never count towards alerts, so a rule can't feed itself.
-		if strings.HasPrefix(e.Type, "monitoring.alert.") {
-			continue
+	// Counting stops at the most a rule can ask for, which bounds the pages
+	// read on a busy server.
+	for n < maxEventCount {
+		list, next, err := log.QueryEvents(ctx, q)
+		if err != nil {
+			return evaluation{}, err
 		}
-		if n == 0 {
-			last = e.Message
+		for _, e := range list {
+			// Alerts never count towards alerts, so a rule can't feed itself.
+			if strings.HasPrefix(e.Type, "monitoring.alert.") {
+				continue
+			}
+			if n == 0 {
+				last = e.Message
+			}
+			n++
 		}
-		n++
+		if next == "" {
+			break
+		}
+		q.Cursor = next
 	}
 	v := float64(n)
 	need := orDefault(c.Count, 1)

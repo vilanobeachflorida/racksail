@@ -3,6 +3,8 @@ package monitoring
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -307,5 +309,44 @@ func TestAlertRulesAreValidated(t *testing.T) {
 		Spec: modulestest.JSON(t, AlertRuleSpec{Name: "Slow shop", Condition: AlertCondition{Type: CondMetric, Metric: MetricLatency, Target: string(shop.ID), Threshold: 500}}),
 	}}}); err != nil {
 		t.Errorf("an account's own rule = %v", err)
+	}
+}
+
+// Every check and rule counts, however many there are: they are read page
+// after page.
+func TestEveryCheckAndRuleCounts(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	const n = store.MaxLimit + 1
+	down := modulestest.JSON(t, CheckStatus{State: StateDown})
+	firing := modulestest.JSON(t, AlertRuleStatus{Firing: true})
+	err := e.Store.Write(ctx, store.WriteMeta{Actor: "test"}, func(tx store.Tx) error {
+		for i := range n {
+			chk := &store.Resource{Kind: Check.Name(), Scope: store.ServerScope(), Status: down,
+				Spec: modulestest.JSON(t, CheckSpec{Name: fmt.Sprintf("Check %d", i), Type: "tcp", Target: "localhost:22"})}
+			rule := &store.Resource{Kind: AlertRule.Name(), Scope: store.ServerScope(), Status: firing,
+				Spec: modulestest.JSON(t, AlertRuleSpec{Name: fmt.Sprintf("Rule %d", i), Condition: AlertCondition{Type: CondCheck}})}
+			if err := errors.Join(tx.Create(ctx, chk), tx.Create(ctx, rule)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rule := &store.Object[AlertRuleSpec, AlertRuleStatus]{Scope: store.ServerScope(), Spec: AlertRuleSpec{Condition: AlertCondition{Type: CondCheck}}}
+	if ev, err := e.m.alerts.evaluateChecks(ctx, rule); err != nil || ev.Reason.Count != n {
+		t.Errorf("a rule on every check found %d down, %v", ev.Reason.Count, err)
+	}
+	admin := e.api(t, e.Admin)
+	resp := admin.Get("/api/v1/monitoring/overview")
+	if o := decode[Overview](t, resp.Body.Bytes()); resp.Code != http.StatusOK || o.Checks != n || o.ChecksDown != n || o.AlertsFiring != n {
+		t.Errorf("overview = %d checks, %d down, %d alerts firing", o.Checks, o.ChecksDown, o.AlertsFiring)
+	}
+	resp = admin.Get("/api/v1/monitoring/alerts")
+	if view := decode[AlertsView](t, resp.Body.Bytes()); resp.Code != http.StatusOK || len(view.Firing) != n {
+		t.Errorf("alerts = %d firing", len(view.Firing))
 	}
 }

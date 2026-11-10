@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -795,22 +796,23 @@ func (m *Module) overview(ctx context.Context) (Overview, error) {
 			out.ServicesDown++
 		}
 	}
-	page, err := api.List(ctx, svc.Authorizer, svc.Store, store.Query{Kind: Check.Name(), Limit: store.MaxLimit})
-	if err == nil {
-		for _, r := range page.Items {
-			chk, err := Check.Decode(r)
-			if err != nil || chk.Deleted() {
-				continue
-			}
-			out.Checks++
-			state := chk.Status.State
-			if cs, ok := m.checks.stateOf(string(chk.ID)); ok {
-				state = cs.State
-			}
-			if state == StateDown {
-				out.ChecksDown++
-			}
+	var checks, down int
+	err = eachReadable(ctx, svc, store.Query{Kind: Check.Name(), Limit: store.MaxLimit}, func(r *store.Resource) {
+		chk, err := Check.Decode(r)
+		if err != nil || chk.Deleted() {
+			return
 		}
+		checks++
+		state := chk.Status.State
+		if cs, ok := m.checks.stateOf(string(chk.ID)); ok {
+			state = cs.State
+		}
+		if state == StateDown {
+			down++
+		}
+	})
+	if err == nil {
+		out.Checks, out.ChecksDown = checks, down
 	}
 	// Someone who may see no alert rule sees no alert firing.
 	if alerts, err := m.alertsView(ctx, 0); err == nil {
@@ -874,30 +876,49 @@ func (m *Module) overview(ctx context.Context) (Overview, error) {
 	return out, nil
 }
 
+// eachReadable calls fn with every resource a query finds that the caller
+// may read, page after page.
+func eachReadable(ctx context.Context, svc *modules.Services, q store.Query, fn func(*store.Resource)) error {
+	for {
+		page, err := api.List(ctx, svc.Authorizer, svc.Store, q)
+		if err != nil {
+			return err
+		}
+		for _, r := range page.Items {
+			fn(r)
+		}
+		if page.Next == "" {
+			return nil
+		}
+		q.Cursor = page.Next
+	}
+}
+
 // alertsView lists the alerts the caller may see that fire, and when
 // alerts fired over the days given.
 func (m *Module) alertsView(ctx context.Context, days int) (AlertsView, error) {
 	var out AlertsView
 	out.Firing, out.History = []FiringAlert{}, []AlertRecord{}
 	svc := m.services()
-	page, err := api.List(ctx, svc.Authorizer, svc.Store, store.Query{Kind: AlertRule.Name(), Limit: store.MaxLimit})
-	if err != nil {
-		return out, err
-	}
 	readable := map[store.ID]string{}
-	for _, r := range page.Items {
+	var firing []FiringAlert
+	err := eachReadable(ctx, svc, store.Query{Kind: AlertRule.Name(), Limit: store.MaxLimit}, func(r *store.Resource) {
 		rule, err := AlertRule.Decode(r)
 		if err != nil || rule.Deleted() {
-			continue
+			return
 		}
 		readable[rule.ID] = rule.Spec.Name
 		if rule.Status.Firing {
-			out.Firing = append(out.Firing, FiringAlert{
+			firing = append(firing, FiringAlert{
 				Rule: rule.ID, Name: rule.Spec.Name, Scope: rule.Scope, Severity: string(severity(rule)),
 				Since: rule.Status.Since, Detail: rule.Status.Detail, Reason: rule.Status.Reason, Value: rule.Status.Value, Held: rule.Status.Held,
 			})
 		}
+	})
+	if err != nil {
+		return out, err
 	}
+	out.Firing = append(out.Firing, firing...)
 	if days <= 0 {
 		return out, nil
 	}
