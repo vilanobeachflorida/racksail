@@ -16,12 +16,16 @@ import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import { macAddress, protocolsOf, quotaShare, type Share } from "./api";
 import shares from "./index";
-import messages from "./messages/en.json";
+import messagesEntry from "./messages/en.json";
 import errorMessages from "./messages/errors/en.json";
+import messagesRest from "./messages/rest/en.json";
 import { asGigabytes, gigabytes } from "./parts";
+import sharesRest from "./rest";
 import SharesCard from "./screens/card";
 import screenMessages from "./screens/messages/en.json";
 import PoolSharesTab from "./tabs/pool";
+
+const messages = { ...messagesEntry, ...messagesRest };
 
 type Route = (request: Request) => Response | Promise<Response>;
 
@@ -283,18 +287,18 @@ async function request(
 
 /** Every message the module's entry names, wherever the shell shows it. */
 function descriptors(): MessageDescriptor[] {
-  const out: MessageDescriptor[] = [shares.name, shares.description];
+  const out: MessageDescriptor[] = [shares.name, sharesRest.description];
   for (const n of shares.nav ?? []) out.push(n.label);
   for (const r of shares.routes ?? []) out.push(r.title);
   for (const c of shares.homeCards ?? []) out.push(c.title);
-  for (const s of shares.settings ?? []) {
+  for (const s of sharesRest.settings ?? []) {
     out.push(s.title);
     if (s.description) out.push(s.description);
   }
-  for (const c of shares.commands ?? []) out.push(c.label);
-  for (const c of shares.resourceCommands ?? []) out.push(c.label);
-  for (const h of shares.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
-  for (const t of shares.tabs ?? []) out.push(t.title);
+  for (const c of sharesRest.commands ?? []) out.push(c.label);
+  for (const c of sharesRest.resourceCommands ?? []) out.push(c.label);
+  for (const h of sharesRest.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
+  for (const t of sharesRest.tabs ?? []) out.push(t.title);
   return out;
 }
 

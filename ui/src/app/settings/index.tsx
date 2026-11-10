@@ -68,8 +68,13 @@ export default function SettingsIndex() {
   const modules = useActiveModules();
   const allowed = usePermission();
   const addonPages = useAddonEntries("ui.settings");
+  // Settings pages come with a module's rest, as its icon does.
   const withPages = modules
-    .map((m) => ({ module: m, pages: (m.settings ?? []).filter((p) => allowed(p.permission)) }))
+    .map((m) => ({
+      module: m,
+      Icon: m.icon ?? Blocks,
+      pages: (m.settings ?? []).filter((p) => allowed(p.permission)),
+    }))
     .filter((m) => m.pages.length > 0);
   const people = [
     {
@@ -214,7 +219,7 @@ export default function SettingsIndex() {
           ) : null}
         </ul>
       </section>
-      {withPages.map(({ module, pages }) => (
+      {withPages.map(({ module, Icon, pages }) => (
         <section
           key={module.id}
           className="flex flex-col gap-3"
@@ -224,7 +229,7 @@ export default function SettingsIndex() {
             id={`settings-${module.id}`}
             className="flex items-center gap-2 font-semibold text-lg"
           >
-            <module.icon className="size-5 text-muted-foreground" aria-hidden="true" />
+            <Icon className="size-5 text-muted-foreground" aria-hidden="true" />
             {intl.formatMessage(module.name)}
           </h2>
           <ul className="flex flex-col gap-2">
@@ -232,7 +237,7 @@ export default function SettingsIndex() {
               <Entry
                 key={p.id}
                 to={`/settings/${module.id}/${p.id}`}
-                icon={<module.icon aria-hidden="true" />}
+                icon={<Icon aria-hidden="true" />}
                 title={intl.formatMessage(p.title)}
                 description={p.description ? intl.formatMessage(p.description) : undefined}
               />

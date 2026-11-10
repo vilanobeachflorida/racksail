@@ -5,10 +5,13 @@ import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import marketplace from "./index";
-import messages from "./messages/en.json";
+import messagesEntry from "./messages/en.json";
+import messagesRest from "./messages/rest/en.json";
 import { matching } from "./screens/browse";
 import { fingerprint, keyOf } from "./screens/catalogs";
 import screenMessages from "./screens/messages/en.json";
+
+const messages = { ...messagesEntry, ...messagesRest };
 
 type Route = (request: Request) => Response | Promise<Response>;
 

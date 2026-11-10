@@ -11,8 +11,13 @@ import { changeSet } from "@/test/resources";
 import { domainOf, mailboxQuery, postToWebmail, scopeParam } from "./api";
 import { lines, makePassword, numberOrUndefined } from "./forms";
 import mail from "./index";
-import entry from "./messages/en.json";
+import entryWords from "./messages/en.json";
+import errorWords from "./messages/errors/en.json";
+import restWords from "./messages/rest/en.json";
+import mailRest from "./rest";
 import screenMessages from "./screens/messages/en.json";
+
+const entry = { ...entryWords, ...restWords };
 
 const at = "2026-10-15T09:00:00Z";
 const account = { level: "account", id: "acct_01jq0000000000000000000001" };
@@ -216,7 +221,9 @@ function panel(routes: Record<string, Route> = {}) {
 function render(path: string, api = panel().api, can?: (permission: string) => boolean) {
   return renderShell({
     modules: [mail],
-    messages: { ...shellMessages, ...entry },
+    // The errors' words, which other languages load, word problems by their
+    // codes rather than as the server said them.
+    messages: { ...shellMessages, ...entry, ...errorWords },
     path,
     api,
     ...(can ? { can } : {}),
@@ -440,7 +447,7 @@ describe("the mail module's entries", () => {
   it("opens a domain's checks and a mailbox's trace from the command bar", () => {
     const navigate = vi.fn();
     const command = (id: string) => {
-      const found = mail.resourceCommands?.find((c) => c.id === id);
+      const found = mailRest.resourceCommands?.find((c) => c.id === id);
       if (!found) {
         throw new Error(`no command ${id}`);
       }
@@ -463,7 +470,7 @@ describe("the mail module's entries", () => {
 
   it("has only valid messages, under the module's own ids", () => {
     const broken: string[] = [];
-    for (const [id, text] of Object.entries({ ...entry, ...screenMessages })) {
+    for (const [id, text] of Object.entries({ ...entry, ...screenMessages, ...errorWords })) {
       if (!id.startsWith("mail.") && !id.startsWith("error.mail.")) {
         broken.push(`${id}: not the module's`);
       }
@@ -474,8 +481,11 @@ describe("the mail module's entries", () => {
       }
     }
     expect(broken).toEqual([]);
-    // The screens' catalog loads apart from the entry's, so they share no ids.
-    expect(Object.keys(entry).filter((id) => Object.hasOwn(screenMessages, id))).toEqual([]);
+    // The screens' and the errors' catalogs load apart from the entry's and
+    // the rest's, so none of them share ids.
+    const ids = [entry, screenMessages, errorWords].flatMap((catalog) => Object.keys(catalog));
+    expect(ids.length).toBe(new Set(ids).size);
+    expect(Object.keys(errorWords).every((id) => id.startsWith("error.mail."))).toBe(true);
   });
 
   it("gives every route a screen and a title in the module's catalog", () => {

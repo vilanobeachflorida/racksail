@@ -11,9 +11,12 @@ import { changeSet } from "@/test/resources";
 import type { HostReport, PCIReport } from "./api";
 import { loadVmsMessages } from "./i18n";
 import vms from "./index";
-import english from "./messages/en.json";
+import englishEntry from "./messages/en.json";
 import errors from "./messages/errors/en.json";
+import englishRest from "./messages/rest/en.json";
 import screens from "./screens/messages/en.json";
+
+const english = { ...englishEntry, ...englishRest };
 
 const messages = { ...shellMessages, ...english };
 

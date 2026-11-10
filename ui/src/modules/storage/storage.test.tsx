@@ -8,8 +8,12 @@ import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { redundancy, usableBytes } from "./data";
 import storage from "./index";
-import catalog from "./messages/en.json";
+import catalogEntry from "./messages/en.json";
+import catalogRest from "./messages/rest/en.json";
+import storageRest from "./rest";
 import screenCatalog from "./screens/messages/en.json";
+
+const catalog = { ...catalogEntry, ...catalogRest };
 
 const messages = { ...shellMessages, ...catalog };
 
@@ -582,14 +586,14 @@ describe("the storage module's catalogs", () => {
   it("keep in the shell's what the shell shows before a screen opens", () => {
     const shown = [
       storage.name,
-      storage.description,
+      storageRest.description,
       ...(storage.nav ?? []).map((e) => e.label),
       ...(storage.routes ?? []).map((r) => r.title),
       ...(storage.homeCards ?? []).map((c) => c.title),
-      ...(storage.settings ?? []).flatMap((p) => [p.title, p.description]),
-      ...(storage.commands ?? []).map((c) => c.label),
-      ...(storage.tabs ?? []).map((t) => t.title),
-      ...(storage.assistantHints ?? []).flatMap((h) => [h.description, ...(h.examples ?? [])]),
+      ...(storageRest.settings ?? []).flatMap((p) => [p.title, p.description]),
+      ...(storageRest.commands ?? []).map((c) => c.label),
+      ...(storageRest.tabs ?? []).map((t) => t.title),
+      ...(storageRest.assistantHints ?? []).flatMap((h) => [h.description, ...(h.examples ?? [])]),
     ];
     expect(shown.map((d) => d?.id).filter((id) => !id || !(id in catalog))).toEqual([]);
   });

@@ -21,7 +21,8 @@ import { cn } from "@/lib/utils";
 import { BrandLogo, useBrandName } from "./brand";
 import { UserMenu } from "./identity/user-menu";
 import { messages } from "./messages";
-import { usePageTitles } from "./page-title";
+import { useModules } from "./modules";
+import { routeTitle, usePageTitles } from "./page-title";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts, ShortcutKeys } from "./shortcuts";
 
@@ -36,13 +37,15 @@ export function Breadcrumbs() {
   const intl = useIntl();
   const matches = useMatches();
   const titles = usePageTitles();
+  const modules = useModules();
   const trail = matches
-    .map((match) => ({
-      match,
-      title:
-        titles[match.id]?.crumb ??
-        (match.staticData.title ? intl.formatMessage(match.staticData.title) : ""),
-    }))
+    .map((match) => {
+      const title = routeTitle(match, modules);
+      return {
+        match,
+        title: titles[match.id]?.crumb ?? (title ? intl.formatMessage(title) : ""),
+      };
+    })
     .filter(({ match, title }) => title !== "" && match.pathname !== "/")
     .filter(({ match }, i, all) => all.findIndex((m) => m.match.pathname === match.pathname) === i);
   return (

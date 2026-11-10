@@ -2,8 +2,8 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo, useSta
 import { safeStorage } from "@/design/theme/prefs";
 import { useMediaQuery } from "@/lib/media";
 import type { AssistantContribution } from "@/modules/types";
-import { OnScreenProvider } from "./contributions";
 import { isOn, useModuleStates } from "./modules";
+import { OnScreenProvider } from "./on-screen";
 
 /** The dock's width as a share of the window, which people can drag. */
 export const dockLimits = { min: 0.2, max: 0.5, initial: 1 / 3 };

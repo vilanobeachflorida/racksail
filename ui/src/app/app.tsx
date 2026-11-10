@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type RouterHistory, RouterProvider } from "@tanstack/react-router";
+import type { RouterHistory } from "@tanstack/react-router";
 import {
   type ComponentProps,
   lazy,
@@ -52,7 +52,7 @@ import { type LiveClient, LiveProvider } from "@/lib/live";
 import type { Messages } from "@/lib/messages";
 import { createQueryClient } from "@/lib/query";
 import { loadModules, type ModuleId } from "@/modules/registry";
-import type { ModuleUI } from "@/modules/types";
+import type { ModuleEntry } from "@/modules/types";
 import { BootError } from "./errors";
 import {
   type GeneralPreferences,
@@ -66,7 +66,7 @@ import { SessionProvider, useSignOutWatch } from "./identity/session";
 import { StepUpProvider } from "./identity/step-up";
 import { messages } from "./messages";
 import { type ModuleState, ModulesProvider } from "./modules";
-import { createAppRouter } from "./router";
+import { createAppRouter, ShellRouter } from "./router";
 import { ShellSkeleton } from "./shell";
 import { ShellStateProvider } from "./shell-state";
 
@@ -405,13 +405,14 @@ function SessionTheme({
 }
 
 interface Loaded {
-  modules: ModuleUI[];
+  modules: ModuleEntry[];
   messages: Messages;
 }
 
 /**
  * Loads every module's entry file and the messages they need. Entries are
- * small; the screens they declare load on first visit.
+ * small: what the first screen shows, with the rest of each module loading
+ * after it, and the screens they declare on first visit.
  */
 async function load(locale: string): Promise<Loaded> {
   const modules = await loadModules();
@@ -476,7 +477,7 @@ function Panel({
         >
           <ShellStateProvider assistant={assistant}>
             <StepUpProvider>
-              <RouterProvider router={router} />
+              <ShellRouter router={router} />
             </StepUpProvider>
           </ShellStateProvider>
         </ModulesProvider>

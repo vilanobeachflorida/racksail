@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import type { IntlConfig } from "react-intl";
 import { App, type AppProps } from "@/app/app";
 import { SessionProvider } from "@/app/identity/session";
+import type { ModuleRests } from "@/app/module-rests";
 import { type ModuleState, ModulesProvider } from "@/app/modules";
-import { createAppRouter } from "@/app/router";
+import { createAppRouter, ShellRouter } from "@/app/router";
 import { ShellStateProvider } from "@/app/shell-state";
 import { TooltipProvider } from "@/design/components/ui/overlay";
 import { ThemeProvider, type ThemeProviderProps } from "@/design/theme/provider";
@@ -17,7 +18,7 @@ import { applyLocale, I18nProvider, shellMessages } from "@/lib/i18n";
 import { LiveClient, LiveProvider } from "@/lib/live";
 import type { Messages } from "@/lib/messages";
 import type { ModuleId } from "@/modules/registry";
-import type { ModuleUI } from "@/modules/types";
+import type { ModuleEntry } from "@/modules/types";
 
 /** Makes any message formatting problem, such as a missing message, fail the test. */
 export const failOnIntlError: IntlConfig["onError"] = (error) => {
@@ -186,6 +187,7 @@ export function renderWithProviders(
  */
 export function renderShell({
   modules,
+  rests,
   messages,
   path = "/",
   api = fakeApi(),
@@ -195,7 +197,9 @@ export function renderShell({
   live = fakeLive().live,
   session = null,
 }: {
-  modules: ModuleUI[];
+  modules: ModuleEntry[];
+  /** Where the rests of entries that have one load from, for tests that hold them back. */
+  rests?: ModuleRests;
   messages: Messages;
   path?: string;
   api?: ApiClient;
@@ -220,10 +224,15 @@ export function renderShell({
           <ThemeProvider {...theme}>
             <I18nProvider locale="en" messages={messages} onError={failOnIntlError}>
               <TooltipProvider delayDuration={0}>
-                <ModulesProvider modules={modules} states={states} {...(can ? { can } : {})}>
+                <ModulesProvider
+                  modules={modules}
+                  states={states}
+                  {...(rests ? { rests } : {})}
+                  {...(can ? { can } : {})}
+                >
                   <ShellStateProvider assistant={assistant}>
                     <SessionProvider value={{ session, refresh: async () => {} }}>
-                      <RouterProvider router={router} />
+                      <ShellRouter router={router} />
                     </SessionProvider>
                   </ShellStateProvider>
                 </ModulesProvider>

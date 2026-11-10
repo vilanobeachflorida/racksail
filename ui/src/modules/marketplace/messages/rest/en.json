@@ -1,0 +1,46 @@
+{
+  "marketplace.description": "Catalogs, browsing and installing recipes, third-party catalogs and add-ons, and themes from catalogs.",
+
+  "marketplace.settings.catalogs.title": "Catalogs",
+  "marketplace.settings.catalogs.description": "The official catalog and those you add, the keys they're signed with and when they were last fetched.",
+
+  "marketplace.card.summary": "{installed, plural, one {# item installed} other {# items installed}}",
+  "marketplace.card.upgrades": "{upgrades, plural, =0 {Everything is up to date} one {# upgrade available} other {# upgrades available}}",
+  "marketplace.card.trouble": "{count, plural, one {# needs attention} other {# need attention}}",
+  "marketplace.card.empty": "Nothing installed yet.",
+  "marketplace.card.browse": "Browse the marketplace",
+  "marketplace.card.installed": "Installed items",
+  "marketplace.card.failed": "What is installed couldn't be loaded.",
+
+  "marketplace.tabs.apps": "Installed apps",
+  "marketplace.tabs.items": "Items",
+
+  "marketplace.command.browse": "Browse the marketplace",
+  "marketplace.command.apps": "Install an app",
+  "marketplace.command.addons": "Find an add-on",
+  "marketplace.command.themes": "Find a theme",
+  "marketplace.command.installed": "Show what is installed",
+  "marketplace.command.addCatalog": "Add a catalog",
+  "marketplace.command.openInstallation": "Open {name} in the marketplace",
+  "marketplace.command.browseCatalog": "Browse what {name} offers",
+
+  "marketplace.inbox.open": "Open it",
+  "marketplace.inbox.catalogs": "Open the catalogs",
+  "marketplace.inbox.upgrade_available": "{name} {upgrade} is available",
+  "marketplace.inbox.upgrade_available.message": "{version} is installed. The upgrade is previewed before it changes anything, and can be undone.",
+  "marketplace.inbox.item_broken": "Its catalog marks {name} broken",
+  "marketplace.inbox.item_broken.message": "Its install test fails at the moment, so it can't be installed again until it's fixed. What is installed keeps running; check that it still works.",
+  "marketplace.inbox.item_unmaintained": "Nobody looks after {name} any more",
+  "marketplace.inbox.item_unmaintained.message": "Its catalog marks it unmaintained, so it gets no upgrades and will be dropped from the catalog. Plan to move to something else.",
+  "marketplace.inbox.catalog_unreachable": "The {catalog} catalog can't be fetched",
+  "marketplace.inbox.catalog_unreachable.message": "{reason} The marketplace offers what it fetched last, and tries again daily or when you choose Fetch now.",
+
+  "marketplace.hint.module": "Find apps, runtimes, services, add-ons and themes in the catalogs, check that they fit this server and install them as one change you preview first.",
+  "marketplace.hint.module.example1": "Is there a wiki app I can install?",
+  "marketplace.hint.module.example2": "Will this app fit on this server?",
+  "marketplace.hint.catalog": "A catalog offers items to install. Racksail's own is official; others are added with the public key that signs them.",
+  "marketplace.hint.catalog.example1": "Why can't this catalog be fetched?",
+  "marketplace.hint.installation": "Something installed from a catalog: upgrade it when its catalog offers a new version, or uninstall it and keep its data.",
+  "marketplace.hint.installation.example1": "Is there an upgrade for this?",
+  "marketplace.hint.installation.example2": "Uninstall this but keep its data"
+}

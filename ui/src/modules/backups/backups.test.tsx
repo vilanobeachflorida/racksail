@@ -8,10 +8,13 @@ import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { draftProblem, draftSecrets, draftSpec } from "./destination-fields";
 import backups from "./index";
-import catalog from "./messages/en.json";
+import catalogEntry from "./messages/en.json";
+import catalogRest from "./messages/rest/en.json";
 import { retentionText } from "./parts";
 import { targetText } from "./policies";
 import screenCatalog from "./screens/messages/en.json";
+
+const catalog = { ...catalogEntry, ...catalogRest };
 
 const messages = { ...shellMessages, ...catalog };
 

@@ -16,7 +16,7 @@ A module is a Go package in `modules/<id>/`, a UI entry in `ui/src/modules/<id>/
 - **backups**: what data belongs to each kind and how to pause writes for a consistent copy
 - **capabilities** it offers other modules, such as the DNS module keeping records for sites
 - **health checks** for everything it runs
-- **screens**, home cards, settings pages and command-bar actions, and what it adds to other modules' screens, such as a tab on every site, with every string in its message catalog
+- **screens**, home cards, settings pages and command-bar actions, and what it adds to other modules' screens, such as a tab on every site, with every string in its message catalogs
 - **tests**: unit tests, golden files for what it renders, and flows against the simulated server
 
 ## States
@@ -37,6 +37,10 @@ The same rule holds inside modules. Turning on web hosting installs no PHP; crea
 ## Talking to other modules
 
 Modules don't import each other. When one needs another's data, it reads that module's resources through the store. When it needs another module to do something for it, such as keep the DNS records of a site's domains or make a database for an app, it asks through a capability, a contract one module provides and others use. What a capability makes joins the change of whoever asked, so the site and its records are previewed, applied and undone together, and while the module that provides it is off the one that asked is told so and carries on without it. When it needs something people choose a provider of, such as an outside DNS service or a notification channel, it asks through a provider hook point, so any implementation, a module's or an add-on's, can stand in.
+
+## The first screen
+
+The panel loads every module's UI entry, `ui/src/modules/<id>/index.ts`, before it shows anything, so an entry holds only what the first screen shows of its module: its name, its entries in the navigation, its routes, so a link to any of its screens opens, and its home cards, with their words in `messages/en.json`. Everything else it adds, its description and icon, settings pages, commands, tabs and commands on other modules' screens, inbox actions, sections of settings pages, assistant hints and what it shows in front of every screen, is in its rest, `rest.ts`, with its words in `messages/rest/en.json`. The panel loads the rests once the first screen has shown, and straight away when something needs them sooner, such as a link to one of the module's screens or the command bar opening. A module adds well under 1 KB to the first screen this way, which keeps the panel within its budget of 250 KB, compressed, however many modules it has. An entry that keeps everything in `index.ts` still works, but all of it then loads before the first screen.
 
 ## Adding to a module
 

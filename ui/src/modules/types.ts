@@ -260,19 +260,31 @@ export interface AssistantContribution {
 }
 
 /**
- * Everything a module adds to the panel. The shell reads this from each
- * module's entry file, ui/src/modules/<id>/index.ts; screens, cards and
- * pages load the first time they're shown.
+ * What the shell needs of a module to show the first screen: its name, its
+ * rail entries, its screens, so the router can open any of them from a
+ * link, and its home cards. Everything else it adds is in its rest, which
+ * loads once the first screen has shown, or as soon as something needs it,
+ * such as the command bar opening. The module's entry file,
+ * ui/src/modules/<id>/index.ts, declares this; its rest is in rest.ts
+ * beside it.
  */
-export interface ModuleUI {
+export interface ModuleStart {
   /** The module's id, as in its manifest. */
   readonly id: ModuleId;
   readonly name: MessageDescriptor;
-  readonly description: MessageDescriptor;
-  readonly icon: LucideIcon;
   readonly nav?: readonly NavEntry[];
   readonly routes?: readonly ModuleRoute[];
   readonly homeCards?: readonly HomeCard[];
+  /** Only the assistant module has this; its dock can show on the first screen. */
+  readonly assistant?: AssistantContribution;
+  /** Loads the rest of the module: () => import("./rest"). */
+  readonly rest: () => Promise<{ default: ModuleRest }>;
+}
+
+/** The rest of what a module adds, which its rest.ts declares with defineRest. */
+export interface ModuleRest {
+  readonly description: MessageDescriptor;
+  readonly icon: LucideIcon;
   readonly settings?: readonly SettingsPage[];
   readonly commands?: readonly CommandAction[];
   /** Tabs on the detail screens of its own kinds' resources or other modules'. */
@@ -287,11 +299,46 @@ export interface ModuleUI {
   readonly assistantHints?: readonly AssistantHint[];
   /** What it shows in front of every screen while it is on. */
   readonly overlays?: readonly ShellOverlay[];
-  /** Only the assistant module has this. */
-  readonly assistant?: AssistantContribution;
 }
 
-/** Declares a module's UI. It only exists for type checking. */
-export function defineModule(module: ModuleUI): ModuleUI {
+/**
+ * Everything a module adds to the panel in one entry, without a rest. The
+ * shell still takes such an entry, but loads all of it, with all of its
+ * messages, before the first screen.
+ */
+export interface ModuleUI extends Omit<ModuleStart, "rest">, ModuleRest {}
+
+/** A module's entry: its start with a rest, or everything at once. */
+export type ModuleEntry = ModuleStart | ModuleUI;
+
+/**
+ * A module as the shell has it: what its entry declares, and its rest once
+ * that has loaded. Until then, a module whose entry has a rest has only its
+ * start.
+ */
+export interface ShellModule extends Omit<ModuleUI, "description" | "icon"> {
+  readonly description?: MessageDescriptor;
+  readonly icon?: LucideIcon;
+  /** False while its rest is still to load; everything is there otherwise. */
+  readonly ready?: boolean;
+}
+
+/** Whether an entry keeps the rest of its module apart. */
+export function hasRest(entry: ModuleEntry): entry is ModuleStart {
+  return "rest" in entry;
+}
+
+/**
+ * Declares a module's entry: its start, with a rest that loads after the
+ * first screen, or everything at once. It only exists for type checking.
+ */
+export function defineModule(module: ModuleStart): ModuleStart;
+export function defineModule(module: ModuleUI): ModuleUI;
+export function defineModule(module: ModuleEntry): ModuleEntry {
   return module;
+}
+
+/** Declares the rest of a module, in its rest.ts. It only exists for type checking. */
+export function defineRest(rest: ModuleRest): ModuleRest {
+  return rest;
 }

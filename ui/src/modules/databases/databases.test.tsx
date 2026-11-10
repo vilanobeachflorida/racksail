@@ -20,14 +20,18 @@ import { type EngineInfo, ownerLabel, switchTargets } from "./api";
 import Connect from "./connect";
 import DatabasesCard from "./home-card";
 import databases from "./index";
-import catalog from "./messages/en.json";
+import catalogEntry from "./messages/en.json";
+import catalogRest from "./messages/rest/en.json";
 import screensOwn from "./messages/screens/en.json";
 import NewDatabase from "./new-database";
 import DatabasesOverview from "./overview";
 import Password from "./password";
+import databasesRest from "./rest";
 import ServerConnect from "./server-connect";
 import SlowQueries from "./slow-queries";
 import SwitchEngine from "./switch-engine";
+
+const catalog = { ...catalogEntry, ...catalogRest };
 
 const messages = { ...shellMessages, ...screensCatalog, ...catalog, ...screensOwn };
 
@@ -207,19 +211,20 @@ function renderPart<P extends object>(
 
 /** Every message the module's entry names, wherever it shows. */
 function descriptors(): MessageDescriptor[] {
-  const out: MessageDescriptor[] = [databases.name, databases.description];
+  const out: MessageDescriptor[] = [databases.name, databasesRest.description];
   for (const n of databases.nav ?? []) out.push(n.label);
   for (const r of databases.routes ?? []) out.push(r.title);
   for (const c of databases.homeCards ?? []) out.push(c.title);
-  for (const s of databases.settings ?? []) {
+  for (const s of databasesRest.settings ?? []) {
     out.push(s.title);
     if (s.description) out.push(s.description);
   }
-  for (const c of databases.commands ?? []) out.push(c.label);
-  for (const t of databases.tabs ?? []) out.push(t.title);
-  for (const c of databases.resourceCommands ?? []) out.push(c.label);
-  for (const h of databases.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
-  for (const p of databases.inbox ?? []) {
+  for (const c of databasesRest.commands ?? []) out.push(c.label);
+  for (const t of databasesRest.tabs ?? []) out.push(t.title);
+  for (const c of databasesRest.resourceCommands ?? []) out.push(c.label);
+  for (const h of databasesRest.assistantHints ?? [])
+    out.push(h.description, ...(h.examples ?? []));
+  for (const p of databasesRest.inbox ?? []) {
     for (const a of p.actions({
       id: "databases.quota_warning.db_01",
       code: "quota_warning",

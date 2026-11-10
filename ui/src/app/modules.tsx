@@ -1,6 +1,17 @@
-import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
-import type { IntlShape, MessageDescriptor } from "react-intl";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { IntlProvider, type IntlShape, type MessageDescriptor, useIntl } from "react-intl";
 import type { ModuleState } from "@/lib/api/session";
+import { loadRestMessages, useShownLocale } from "@/lib/i18n";
+import type { Messages } from "@/lib/messages";
 import type { ModuleId } from "@/modules/registry";
 import type {
   AssistantHintView,
@@ -9,28 +20,52 @@ import type {
   HomeCard,
   InboxItemAction,
   InboxItemView,
-  ModuleUI,
+  ModuleEntry,
   NavEntry,
   ResourceCommand,
   SettingsPageId,
   SettingsSection,
+  ShellModule,
 } from "@/modules/types";
+import { createModuleRests, type ModuleRests, shellModule, whenIdle } from "./module-rests";
 
 export type { ModuleState };
 
+/** What screens wait for before they show. */
+export interface ModuleLoading {
+  /**
+   * Resolves once the rests of the modules that are on, and of the one
+   * given, have loaded, with that one as the shell then has it.
+   */
+  ready(module?: string): Promise<ShellModule | undefined>;
+}
+
 interface ModulesValue {
-  modules: readonly ModuleUI[];
+  modules: readonly ShellModule[];
   /** Module states, or null while the panel doesn't report them. */
   states: Partial<Record<ModuleId, ModuleState>> | null;
   can: (permission: string) => boolean;
+  rests: ModuleRests;
+  loading: ModuleLoading;
 }
 
 const allowAll = () => true;
 
-const ModulesContext = createContext<ModulesValue>({ modules: [], states: null, can: allowAll });
+const noRests = createModuleRests([], async () => ({}));
+
+const ModulesContext = createContext<ModulesValue>({
+  modules: [],
+  states: null,
+  can: allowAll,
+  rests: noRests,
+  loading: { ready: async () => undefined },
+});
 
 export interface ModulesProviderProps {
-  modules: readonly ModuleUI[];
+  /** The modules' entries, as the registry loads them. */
+  modules: readonly ModuleEntry[];
+  /** Loads the rests of the entries that have one; made for the language shown when left out. */
+  rests?: ModuleRests;
   /**
    * Which modules are on. Without it every module counts as on, as in
    * development before the panel reports states.
@@ -41,15 +76,117 @@ export interface ModulesProviderProps {
   children: ReactNode;
 }
 
-/** Makes the loaded modules, their states and the person's permissions available to the shell. */
+/**
+ * Makes the loaded modules, their states and the person's permissions
+ * available to the shell. A module whose entry has a rest has only its
+ * start until the rest loads: in the background once the first screen has
+ * shown, or as soon as something needs it. Each rest's words join the
+ * shell's when it does.
+ */
 export function ModulesProvider({
-  modules,
+  modules: entries,
+  rests: given,
   states = null,
   can = allowAll,
   children,
 }: ModulesProviderProps) {
-  const value = useMemo(() => ({ modules, states, can }), [modules, states, can]);
-  return <ModulesContext value={value}>{children}</ModulesContext>;
+  const locale = useShownLocale();
+  const rests = useMemo(
+    () => given ?? createModuleRests(entries, (ids) => loadRestMessages(locale, ids)),
+    [given, entries, locale],
+  );
+  const loaded = useSyncExternalStore(rests.subscribe, rests.current);
+  const modules = useMemo(
+    () => entries.map((entry) => shellModule(entry, loaded.rests.get(entry.id))),
+    [entries, loaded.rests],
+  );
+  const on = entries
+    .filter((entry) => isOn(states, entry.id))
+    .map((entry) => entry.id)
+    .join(" ");
+  const loading = useMemo<ModuleLoading>(() => {
+    const ids = on === "" ? [] : on.split(" ");
+    return {
+      ready: async (module) => {
+        await rests.load(module ? [...ids, module] : ids);
+        const entry = entries.find((e) => e.id === module);
+        return entry && shellModule(entry, rests.current().rests.get(entry.id));
+      },
+    };
+  }, [rests, on, entries]);
+  // The first screen shows without the rests; then those of the modules
+  // that are on load while the browser has nothing else to do.
+  useEffect(() => whenIdle(() => void loading.ready().catch(() => {})), [loading]);
+  const value = useMemo(
+    () => ({ modules, states, can, rests, loading }),
+    [modules, states, can, rests, loading],
+  );
+  return (
+    <ModulesContext value={value}>
+      <RestWords words={loaded.words}>{children}</RestWords>
+    </ModulesContext>
+  );
+}
+
+/** Puts the words of the rests that have loaded beside the shell's. */
+function RestWords({ words, children }: { words: Messages; children: ReactNode }) {
+  const intl = useIntl();
+  const messages = useMemo(
+    () => ({ ...(intl.messages as Record<string, string>), ...words }),
+    [intl.messages, words],
+  );
+  return (
+    <IntlProvider
+      locale={intl.locale}
+      defaultLocale={intl.defaultLocale}
+      messages={messages}
+      onError={intl.onError}
+      {...(intl.timeZone ? { timeZone: intl.timeZone } : {})}
+      formats={intl.formats}
+      defaultFormats={intl.defaultFormats}
+      textComponent={intl.textComponent}
+    >
+      {children}
+    </IntlProvider>
+  );
+}
+
+/** What screens wait for before they show: the rests of the modules that are on. */
+export function useModuleLoading(): ModuleLoading {
+  return useContext(ModulesContext).loading;
+}
+
+/**
+ * Whether everything these modules add has loaded, asking for their rests
+ * when it hasn't: for parts that show what every module adds, such as the
+ * inbox's actions, which wait until they can show all of it. A load that
+ * fails is thrown to the screen's error boundary, whose retry asks again.
+ */
+export function useRestsReady(modules: readonly ShellModule[]): boolean {
+  const { rests } = useContext(ModulesContext);
+  const [failed, setFailed] = useState<{ error: unknown } | null>(null);
+  const waiting = modules
+    .filter((module) => module.ready === false)
+    .map((module) => module.id)
+    .join(" ");
+  useEffect(() => {
+    if (waiting === "") {
+      return;
+    }
+    let current = true;
+    rests.load(waiting.split(" ")).catch((error: unknown) => {
+      if (current) {
+        setFailed({ error });
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [rests, waiting]);
+  if (failed) {
+    throw failed.error;
+  }
+  return waiting === "";
 }
 
 /** Whether a module is visible: on, or active because something uses it. */
@@ -67,12 +204,12 @@ export function useModuleStates(): ModulesValue["states"] {
 }
 
 /** The modules whose entries the shell loaded, whatever their state. */
-export function useModules(): readonly ModuleUI[] {
+export function useModules(): readonly ShellModule[] {
   return useContext(ModulesContext).modules;
 }
 
 /** The modules that are on, which are the ones the shell shows. */
-export function useActiveModules(): readonly ModuleUI[] {
+export function useActiveModules(): readonly ShellModule[] {
   const { modules, states } = useContext(ModulesContext);
   return useMemo(() => modules.filter((m) => isOn(states, m.id)), [modules, states]);
 }
@@ -89,13 +226,13 @@ export function usePermission(): (permission: string | undefined) => boolean {
 }
 
 /** The path of a module's screen, from a path relative to the module. */
-export function modulePath(module: Pick<ModuleUI, "id">, to: string): string {
+export function modulePath(module: Pick<ShellModule, "id">, to: string): string {
   const rest = to.replace(/^\/+/, "");
   return rest === "" ? `/${module.id}` : `/${module.id}/${rest}`;
 }
 
 export interface ResolvedNavEntry extends NavEntry {
-  readonly module: ModuleUI;
+  readonly module: ShellModule;
   /** The full path the entry links to. */
   readonly href: string;
 }
@@ -113,7 +250,7 @@ type Allowed = (permission: string | undefined) => boolean;
 
 /** The icon-rail entries of all modules, sorted by order, then label. */
 export function navEntries(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   intl: IntlShape,
   allowed: Allowed = () => true,
 ): ResolvedNavEntry[] {
@@ -127,14 +264,14 @@ export function navEntries(
 }
 
 export interface ResolvedHomeCard extends HomeCard {
-  readonly module: ModuleUI;
+  readonly module: ShellModule;
   /** Unique across modules. */
   readonly key: string;
 }
 
 /** The home cards of all modules, sorted by order, then title. */
 export function homeCards(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   intl: IntlShape,
   allowed: Allowed = () => true,
 ): ResolvedHomeCard[] {
@@ -148,13 +285,13 @@ export function homeCards(
 }
 
 export interface ResolvedCommand extends CommandAction {
-  readonly module: ModuleUI;
+  readonly module: ShellModule;
   readonly key: string;
 }
 
 /** The command-bar actions of all modules the person may run. */
 export function moduleCommands(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   allowed: Allowed = () => true,
 ): ResolvedCommand[] {
   return modules.flatMap((module) =>
@@ -170,14 +307,14 @@ function forKind(kinds: readonly string[], kind: string): boolean {
 }
 
 export interface ResolvedDetailTab extends DetailTab {
-  readonly module: ModuleUI;
+  readonly module: ShellModule;
   /** Unique across modules. */
   readonly key: string;
 }
 
 /** The tabs modules add to a kind's detail screens, sorted by order, then title. */
 export function detailTabs(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   kind: string,
   intl: IntlShape,
   allowed: Allowed = () => true,
@@ -192,14 +329,14 @@ export function detailTabs(
 }
 
 export interface ResolvedInboxAction extends InboxItemAction {
-  readonly module: ModuleUI;
+  readonly module: ShellModule;
   /** Unique among an item's actions. */
   readonly key: string;
 }
 
 /** The actions modules add to an inbox item, after the panel's own, in the order of the modules. */
 export function inboxActions(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   item: InboxItemView,
   allowed: Allowed = () => true,
 ): ResolvedInboxAction[] {
@@ -219,14 +356,14 @@ export function inboxActions(
 }
 
 export interface ResolvedSettingsSection extends SettingsSection {
-  readonly module: ModuleUI;
+  readonly module: ShellModule;
   /** Unique across modules. */
   readonly key: string;
 }
 
 /** The sections modules add to a settings page, sorted by order, then title. */
 export function settingsSections(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   page: SettingsPageId,
   intl: IntlShape,
   allowed: Allowed = () => true,
@@ -241,14 +378,14 @@ export function settingsSections(
 }
 
 export interface ResolvedResourceCommand extends ResourceCommand {
-  readonly module: ModuleUI;
+  readonly module: ShellModule;
   /** Unique across modules. */
   readonly key: string;
 }
 
 /** The command-bar actions modules add for a kind's resources. */
 export function resourceCommands(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   kind: string,
   allowed: Allowed = () => true,
 ): ResolvedResourceCommand[] {
@@ -271,7 +408,7 @@ export interface HintScope {
  * it is. Hints about one of a kind's actions come after the kind's own.
  */
 export function assistantHints(
-  modules: readonly ModuleUI[],
+  modules: readonly ShellModule[],
   scope: HintScope,
   allowed: Allowed = () => true,
 ): AssistantHintView[] {
