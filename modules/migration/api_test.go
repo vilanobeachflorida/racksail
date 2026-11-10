@@ -144,9 +144,9 @@ func TestAPI(t *testing.T) {
 	if _, err := f.Queue.Wait(ctx, applied.Job); err != nil {
 		t.Fatal(err)
 	}
-	mig := waitFor(t, f, id, func(st MigrationStatus) bool { return len(st.Imports) == 1 })
+	waitFor(t, f, id, func(st MigrationStatus) bool { return len(st.Imports) == 1 })
 	f.Settle(t)
-	mig = f.get(t, id)
+	mig := f.get(t, id)
 	if rec := mig.Status.Imports[0]; rec.ChangeSet != preview.ID || rec.State != "loaded" || rec.Accounts["bluebird"] == "" || len(mig.Status.Pending) != 0 {
 		t.Fatalf("imports %+v, pending %+v", mig.Status.Imports, mig.Status.Pending)
 	}
