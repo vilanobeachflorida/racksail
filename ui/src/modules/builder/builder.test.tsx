@@ -31,12 +31,15 @@ import {
   versionsOf,
 } from "./editor";
 import builder from "./index";
-import messages from "./messages/en.json";
+import messagesEntry from "./messages/en.json";
 import errorMessages from "./messages/errors/en.json";
+import messagesRest from "./messages/rest/en.json";
 import { loadOptionMessages } from "./options";
 import optionMessages from "./options/messages/en.json";
 import screenMessages from "./screens/messages/en.json";
 import SiteRuntimeTab from "./tabs/site-runtime";
+
+const messages = { ...messagesEntry, ...messagesRest };
 
 const offers: Offer[] = [
   {

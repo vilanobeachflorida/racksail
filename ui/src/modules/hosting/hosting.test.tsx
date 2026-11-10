@@ -11,15 +11,19 @@ import { changeSet, webhookKind } from "@/test/resources";
 import { allPages, type Customer, type Plan, type UsageLine } from "./api";
 import { dailyValues, perOf, UsageList } from "./components";
 import hosting from "./index";
-import messages from "./messages/en.json";
+import messagesEntry from "./messages/en.json";
+import messagesRest from "./messages/rest/en.json";
 import screenMessages from "./messages/screens/en.json";
 import { slugFrom } from "./open-account";
+import hostingRest from "./rest";
 import { plansFor } from "./screens/customer-edit";
 import { worstLine } from "./screens/customers";
 import { codeFrom, fromInput, toInput, withMeterAction } from "./screens/plan";
 import { words } from "./screens/reseller-edit";
 import EmailSettings, { emailTemplates, unknownVariables } from "./settings/emails";
 import { loadHostingWords } from "./words";
+
+const messages = { ...messagesEntry, ...messagesRest };
 
 const catalog: Record<string, string> = messages;
 const screenCatalog: Record<string, string> = screenMessages;
@@ -153,17 +157,17 @@ describe("the hosting module's entry", () => {
   it("names only messages its catalog has", () => {
     const ids: (MessageDescriptor | undefined)[] = [
       hosting.name,
-      hosting.description,
+      hostingRest.description,
       ...(hosting.nav ?? []).map((n) => n.label),
       ...(hosting.routes ?? []).map((r) => r.title),
       ...(hosting.homeCards ?? []).map((c) => c.title),
-      ...(hosting.settings ?? []).flatMap((s) => [s.title, s.description]),
-      ...(hosting.commands ?? []).map((c) => c.label),
-      ...(hosting.tabs ?? []).map((t) => t.title),
-      ...(hosting.assistantHints ?? []).flatMap((h) => [h.description, ...(h.examples ?? [])]),
+      ...(hostingRest.settings ?? []).flatMap((s) => [s.title, s.description]),
+      ...(hostingRest.commands ?? []).map((c) => c.label),
+      ...(hostingRest.tabs ?? []).map((t) => t.title),
+      ...(hostingRest.assistantHints ?? []).flatMap((h) => [h.description, ...(h.examples ?? [])]),
     ];
     const item = { source: "hosting", code: "over_limit" } as InboxItemView;
-    for (const provider of hosting.inbox ?? []) {
+    for (const provider of hostingRest.inbox ?? []) {
       ids.push(...provider.actions(item).map((a) => a.label));
     }
     for (const id of ids) {
@@ -177,7 +181,7 @@ describe("the hosting module's entry", () => {
     const paths = (hosting.routes ?? []).map((r) =>
       r.path === "/" ? "/hosting" : `/hosting${r.path}`,
     );
-    const commands = hosting.commands ?? [];
+    const commands = hostingRest.commands ?? [];
     expect(commands.map((c) => c.id)).toEqual(["open-account", "new-plan", "usage", "suspensions"]);
     for (const c of commands) {
       let to = "";
@@ -194,8 +198,8 @@ describe("the hosting module's entry", () => {
     const parts = [
       ...(hosting.routes ?? []).map((r) => r.screen),
       ...(hosting.homeCards ?? []).map((c) => c.card),
-      ...(hosting.settings ?? []).map((s) => s.page),
-      ...(hosting.tabs ?? []).map((t) => t.tab),
+      ...(hostingRest.settings ?? []).map((s) => s.page),
+      ...(hostingRest.tabs ?? []).map((t) => t.tab),
     ];
     for (const load of parts) {
       expect((await load()).default).toBeTypeOf("function");

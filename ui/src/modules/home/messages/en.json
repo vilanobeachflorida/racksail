@@ -1,4 +1,3 @@
 {
-  "home.name": "Home extras",
-  "home.description": "UPS monitoring, WireGuard VPN, Headscale, Wake-on-LAN, dynamic DNS, hardware sensors and single sign-on for apps."
+  "home.name": "Home extras"
 }

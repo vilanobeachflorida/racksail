@@ -7,6 +7,7 @@ import {
   availableLocales,
   isRightToLeft,
   loadMessages,
+  loadRestMessages,
   loadScreenMessages,
   locales,
   matchLocale,
@@ -59,6 +60,17 @@ describe("messages", () => {
     expect(messages["web.name"]).toBe("Web hosting");
     expect(messages["dns.name"]).toBe("DNS");
     expect(messages["mail.name"]).toBeUndefined();
+  });
+
+  it("load what the given modules add after the first screen apart from their entries'", async () => {
+    const rest = await loadRestMessages("en", ["web"]);
+    expect(rest["web.command.newSite"]).toBe("Add a site");
+    expect(rest["web.name"]).toBeUndefined();
+    expect(rest["app.name"]).toBeUndefined();
+    expect(rest["dns.description"]).toBeUndefined();
+    expect(await loadRestMessages("eo", ["web"])).toEqual(rest);
+    const pseudo = await loadRestMessages("en-XA", ["web"]);
+    expect(pseudo["web.command.newSite"]).toBe(pseudoMessage("Add a site", "en-XA"));
   });
 
   it("fall back to English for a locale without translations", async () => {
@@ -129,6 +141,7 @@ describe("messages", () => {
         "../design/messages/en.json",
         "../modules/*/messages/en.json",
         "../modules/*/messages/errors/en.json",
+        "../modules/*/messages/rest/en.json",
         "../modules/*/messages/screens/en.json",
         "../modules/*/screens/messages/en.json",
       ],
@@ -170,6 +183,8 @@ describe("messages", () => {
         "../design/messages/*.json",
         "../modules/*/messages/*.json",
         "../modules/*/messages/errors/*.json",
+        // What a module adds that the first screen doesn't show, which loads after it.
+        "../modules/*/messages/rest/*.json",
         // A module's screens can keep their words apart, loading with them.
         "../modules/*/messages/screens/*.json",
         "../modules/*/screens/messages/*.json",

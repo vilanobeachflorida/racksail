@@ -8,9 +8,12 @@ import type { LiveClient } from "@/lib/live";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import web from "./index";
-import messages from "./messages/en.json";
+import messagesEntry from "./messages/en.json";
+import messagesRest from "./messages/rest/en.json";
 import screenMessages from "./screens/messages/en.json";
 import { splitArgs } from "./screens/tools";
+
+const messages = { ...messagesEntry, ...messagesRest };
 
 type Route = (request: Request) => Response | Promise<Response>;
 

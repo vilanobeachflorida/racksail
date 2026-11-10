@@ -29,8 +29,27 @@ function trackedModuleFiles(): string[] {
   return trackedFiles(join(repo, "modules")).map((file) => `modules/${file}`);
 }
 
-function catalog(id: string): Record<string, string> {
-  return JSON.parse(readFileSync(join(repo, "ui/src/modules", id, "messages/en.json"), "utf8"));
+/** A module's English catalog: its entry's, or with "rest" its rest's. */
+function catalog(id: string, part: "entry" | "rest" = "entry"): Record<string, string> {
+  const file = part === "rest" ? "messages/rest/en.json" : "messages/en.json";
+  return JSON.parse(readFileSync(join(repo, "ui/src/modules", id, file), "utf8"));
+}
+
+/** The ids of the messages a part of a module names, wherever they are in it. */
+function messageIdsIn(value: unknown, found = new Set<string>()): Set<string> {
+  if (typeof value !== "object" || value === null) {
+    return found;
+  }
+  const keys = Object.keys(value);
+  const id = (value as { id?: unknown }).id;
+  if (typeof id === "string" && keys.every((k) => ["id", "defaultMessage"].includes(k))) {
+    found.add(id);
+    return found;
+  }
+  for (const item of Object.values(value)) {
+    messageIdsIn(item, found);
+  }
+  return found;
 }
 
 function manifestName(id: string): string {
@@ -76,9 +95,38 @@ describe("module registry", () => {
       const messages = catalog(module.id);
       expect(Object.hasOwn(messages, module.name.id as string), `${module.id} name`).toBe(true);
       expect(messages[`${module.id}.name`]).toBe(manifestName(module.id));
-      const rest = hasRest(module) ? (await module.rest()).default : module;
-      expect(Object.hasOwn(messages, rest.description.id as string)).toBe(true);
-      expect(rest.icon).toBeTruthy();
+      // Every bundled module keeps what the first screen doesn't show in
+      // its rest.
+      expect(hasRest(module), `${module.id} has a rest`).toBe(true);
+      if (hasRest(module)) {
+        const { default: rest } = await module.rest();
+        const words = { ...messages, ...catalog(module.id, "rest") };
+        expect(Object.hasOwn(words, rest.description.id as string)).toBe(true);
+        expect(rest.icon).toBeTruthy();
+      }
+    }
+  });
+
+  it("keeps in each entry's catalog the words of what the entry names, and only those", async () => {
+    for (const module of await loadModules()) {
+      if (hasRest(module)) {
+        const { rest: _rest, ...start } = module;
+        expect(Object.keys(catalog(module.id)).sort(), module.id).toEqual(
+          [...messageIdsIn(start)].sort(),
+        );
+      }
+    }
+  });
+
+  it("has the words of what each rest names in the module's catalogs", async () => {
+    for (const module of await loadModules()) {
+      if (hasRest(module)) {
+        const { default: rest } = await module.rest();
+        const words = { ...catalog(module.id), ...catalog(module.id, "rest") };
+        for (const id of messageIdsIn(rest)) {
+          expect(Object.hasOwn(words, id), `${id} in ${module.id}`).toBe(true);
+        }
+      }
     }
   });
 
@@ -89,7 +137,7 @@ describe("module registry", () => {
 
   it("keeps each module's messages under its own id", () => {
     for (const id of moduleIds) {
-      for (const key of Object.keys(catalog(id))) {
+      for (const key of Object.keys({ ...catalog(id), ...catalog(id, "rest") })) {
         expect(key.startsWith(`${id}.`) || key.startsWith(`error.${id}.`), `${key} in ${id}`).toBe(
           true,
         );
