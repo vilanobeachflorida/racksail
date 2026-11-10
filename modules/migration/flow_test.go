@@ -100,7 +100,7 @@ func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]stri
 		modulestest.StandIn("mail", capabilities.Archive.Provide(mail)),
 		modulestest.StandIn("hosting", capabilities.Archive.Provide(plans)),
 		modulestest.StandIn("dns"), modulestest.StandIn("files"), modulestest.StandIn("storage"),
-		modulestest.StandIn("shares"), modulestest.StandIn("containers"), modulestest.StandIn("vms"),
+		modulestest.StandIn("shares"), modulestest.StandIn("containers"), modulestest.StandIn("vms"), modulestest.StandIn("network"),
 		m,
 	)
 	table := edge.NewTable()

@@ -206,6 +206,7 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	var reports map[string]htaccess.Result
 	if h, ok := o.inner.(source.HtaccessReporter); ok {
 		reports = h.Htaccess()
+		addPasswordData(inv, reports)
 	}
 	now := time.Now().UTC()
 	// The plan reads the store, so it is worked out before the status is
@@ -529,6 +530,7 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		if transfers, err = o.importer.Transfers(ctx, data); err != nil {
 			return nil, 0, err
 		}
+		transfers = append(transfers, passwordTransfers(mig, data)...)
 	}
 	states, failed := m.copyAll(ctx, o, c, transfers, rep)
 	if err := jobs.Stopped(ctx); err != nil {
@@ -648,6 +650,11 @@ func (m *Module) runLoad(ctx context.Context, job *jobs.Job, raw json.RawMessage
 			steps = append(steps, l.Steps...)
 		}
 	}
+	if len(args.Modules) == 0 {
+		if err := m.placePasswordFiles(ctx, mig, *rec, rep); err != nil {
+			rep.Log(slog.LevelWarn, "the sites' password files couldn't be put in place", "err", err)
+		}
+	}
 	var done, total int64 = 0, int64(len(steps))
 	if _, err := m.runSteps(ctx, mig.ID, steps, rep, &done, &total); err != nil {
 		_ = m.setStatus(ctx, mig.ID, func(st *MigrationStatus) { setImport(st, args.ChangeSet, "failed", err.Error()) })
@@ -700,6 +707,13 @@ func (m *Module) reload(ctx context.Context, mig *store.Object[MigrationSpec, Mi
 	for _, rec := range mig.Status.Imports {
 		if rec.State == "rolled_back" || rec.State == "failed" {
 			continue
+		}
+		// The copies were made again, so the sites' .htaccess files name
+		// the old server's password files again.
+		if len(onlyModules) == 0 {
+			if err := m.placePasswordFiles(ctx, mig, rec, rep); err != nil {
+				rep.Log(slog.LevelWarn, "the sites' password files couldn't be put in place", "err", err)
+			}
 		}
 		for _, l := range rec.Loads {
 			if len(onlyModules) == 0 || slices.Contains(onlyModules, l.Module) {

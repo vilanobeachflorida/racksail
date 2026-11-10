@@ -14,7 +14,7 @@ import (
 
 func standIns() []modules.Module {
 	var out []modules.Module
-	for _, id := range []string{"web", "hosting", "databases", "dns", "mail", "files", "storage", "shares", "containers", "vms"} {
+	for _, id := range []string{"web", "hosting", "databases", "dns", "mail", "files", "storage", "shares", "containers", "vms", "network"} {
 		out = append(out, modulestest.StandIn(id))
 	}
 	return out

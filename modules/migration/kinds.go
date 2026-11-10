@@ -309,16 +309,18 @@ type JobOutput struct {
 
 // Errors of the kind.
 var (
-	ErrBusy           = i18n.Define("migration.busy", http.StatusConflict, "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.")
-	ErrStage          = i18n.Define("migration.stage", http.StatusConflict, "The migration can't {action} yet: {reason}.")
-	ErrUnknownSource  = i18n.Define("migration.unknown_source", http.StatusUnprocessableEntity, "There is no migration source called {source}. Choose cwp, ssh, or an importer an add-on provides.")
-	ErrBlocked        = i18n.Define("migration.blocked", http.StatusConflict, "The plan has to change before data is copied: {reason}.")
-	ErrModulesOff     = i18n.Define("migration.modules_off", http.StatusConflict, "Turn on {modules} first: they keep what this migration imports.")
-	ErrNothingToCopy  = i18n.Define("migration.nothing_to_copy", http.StatusConflict, "Nothing is chosen to come over. Choose accounts or map what comes over first.")
-	ErrNotSynced      = i18n.Define("migration.not_synced", http.StatusConflict, "{account}'s data hasn't been copied yet. Copy it before importing.")
-	ErrNoHostKey      = i18n.Define("migration.no_host_key", http.StatusUnprocessableEntity, "Confirm the source's host key first: look its keys up and choose the one its owner sees.")
-	ErrSourceSecrets  = i18n.Define("migration.source_secrets", http.StatusUnprocessableEntity, "The source's settings name a secret that isn't the migration's own.")
-	ErrNothingToCatch = i18n.Define("migration.nothing_to_catch_up", http.StatusConflict, "No imported mailbox has mail to catch up.")
+	ErrBusy          = i18n.Define("migration.busy", http.StatusConflict, "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.")
+	ErrStage         = i18n.Define("migration.stage", http.StatusConflict, "The migration can't {action} yet: {reason}.")
+	ErrUnknownSource = i18n.Define("migration.unknown_source", http.StatusUnprocessableEntity, "There is no migration source called {source}. Choose cwp, ssh, or an importer an add-on provides.")
+	ErrBlocked       = i18n.Define("migration.blocked", http.StatusConflict, "The plan has to change before data is copied: {reason}.")
+	ErrModulesOff    = i18n.Define("migration.modules_off", http.StatusConflict, "Turn on {modules} first: they keep what this migration imports.")
+	ErrNothingToCopy = i18n.Define("migration.nothing_to_copy", http.StatusConflict, "Nothing is chosen to come over. Choose accounts or map what comes over first.")
+	ErrNotSynced     = i18n.Define("migration.not_synced", http.StatusConflict, "{account}'s data hasn't been copied yet. Copy it before importing.")
+	// ErrServerNotSynced is the source's own items' data, not copied yet.
+	ErrServerNotSynced = i18n.Define("migration.server_not_synced", http.StatusConflict, "The data of the source's own items hasn't been copied yet. Copy it before importing.")
+	ErrNoHostKey       = i18n.Define("migration.no_host_key", http.StatusUnprocessableEntity, "Confirm the source's host key first: look its keys up and choose the one its owner sees.")
+	ErrSourceSecrets   = i18n.Define("migration.source_secrets", http.StatusUnprocessableEntity, "The source's settings name a secret that isn't the migration's own.")
+	ErrNothingToCatch  = i18n.Define("migration.nothing_to_catch_up", http.StatusConflict, "No imported mailbox has mail to catch up.")
 )
 
 var (

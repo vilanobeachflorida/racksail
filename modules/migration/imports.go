@@ -14,7 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -67,8 +67,31 @@ func importable(mig *store.Object[MigrationSpec, MigrationStatus], c chosen, nam
 	return out
 }
 
+// serverToImport are the source's own items an import brings: those the
+// selection keeps that no import brought already. They come with the
+// first import after they are chosen, whichever accounts it names.
+func serverToImport(mig *store.Object[MigrationSpec, MigrationStatus], c chosen) []capabilities.ArchiveItem {
+	done := map[string]bool{}
+	for _, rec := range mig.Status.Imports {
+		if rec.State == "rolled_back" || rec.State == "failed" {
+			continue
+		}
+		for _, key := range rec.ServerItems {
+			done[key] = true
+		}
+	}
+	var out []capabilities.ArchiveItem
+	for _, it := range c.server {
+		if !done[it.Key] {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // buildImport plans the import of a migration's accounts, those named or
-// every one not imported yet.
+// every one not imported yet, and of the source's own items no import
+// brought yet.
 func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], names []string) (*importPlan, error) {
 	svc := m.services()
 	st := mig.Status
@@ -87,7 +110,8 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	inv := st.Inventory
 	c := choose(mig.Spec, inv)
 	accounts := importable(mig, c, names)
-	if len(accounts) == 0 {
+	server := serverToImport(mig, c)
+	if len(accounts) == 0 && len(server) == 0 {
 		return nil, ErrNothingToCopy.New()
 	}
 	copied := map[string]TransferState{}
@@ -98,18 +122,31 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	}
 	provs := archiveProviders(svc.Capabilities)
 	var off []string
-	for _, a := range accounts {
-		for _, it := range a.items {
+	check := func(items []capabilities.ArchiveItem, notSynced func() error) error {
+		for _, it := range items {
+			id, on := provs.moduleFor(it.Type)
+			if id == "" {
+				continue
+			}
 			for _, d := range it.Data {
-				if _, ok := copied[it.Key+" "+d.Name]; !ok {
-					if id, _ := provs.moduleFor(it.Type); id != "" {
-						return nil, ErrNotSynced.New("account", a.source)
-					}
+				// A site's password files are the migration's to place,
+				// and a site comes over without them.
+				if _, ok := copied[it.Key+" "+d.Name]; !ok && !isPasswordData(d.Name) {
+					return notSynced()
 				}
 			}
-			if id, on := provs.moduleFor(it.Type); id != "" && !on && !slices.Contains(off, id) {
+			if !on && !slices.Contains(off, id) {
 				off = append(off, id)
 			}
+		}
+		return nil
+	}
+	if err := check(server, func() error { return ErrServerNotSynced.New() }); err != nil {
+		return nil, err
+	}
+	for _, a := range accounts {
+		if err := check(a.items, func() error { return ErrNotSynced.New("account", a.source) }); err != nil {
+			return nil, err
 		}
 	}
 	if len(off) > 0 {
@@ -164,6 +201,68 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	}
 
 	secretsOf := m.sourceSecrets(ctx, mig.ID)
+	// dataOf is the copied data and the secrets of some items.
+	dataOf := func(items []capabilities.ArchiveItem) ([]capabilities.ImportData, []capabilities.ArchiveSecret) {
+		var data []capabilities.ImportData
+		keys := map[string]bool{}
+		for _, it := range items {
+			keys[it.Key] = true
+			for _, d := range it.Data {
+				t, ok := copied[it.Key+" "+d.Name]
+				if !ok || isPasswordData(d.Name) {
+					continue
+				}
+				path, dir := dataPath(mig.ID, t.Account, it.Key, d)
+				data = append(data, capabilities.ImportData{Item: it.Key, Name: d.Name, Type: d.Type, Format: d.Format, Engine: d.Engine, Path: path, Unpacked: dir})
+			}
+		}
+		var secrets []capabilities.ArchiveSecret
+		for _, s := range secretsOf {
+			if keys[s.Item] {
+				secrets = append(secrets, s)
+			}
+		}
+		return data, secrets
+	}
+	// importEach has each module on import the items of its types, at a
+	// scope.
+	importEach := func(scope store.Scope, items []capabilities.ArchiveItem, data []capabilities.ImportData, secrets []capabilities.ArchiveSecret) ([]string, error) {
+		var keys []string
+		for _, module := range moduleOrder(provs) {
+			imp := provs.on[module]
+			var mine []capabilities.ArchiveItem
+			for _, it := range items {
+				if slices.Contains(imp.Types(), it.Type) && it.Type != capabilities.ItemPlan {
+					mine = append(mine, it)
+					keys = append(keys, it.Key)
+				}
+			}
+			if len(mine) == 0 {
+				continue
+			}
+			req := capabilities.ArchiveImport{
+				Scope: scope, Source: inv.Source, Items: mine, Data: data, Secrets: secrets,
+				IDs: maps.Clone(ids), Domains: mig.Spec.Selection.Domains,
+			}
+			if err := run(module, imp, req); err != nil {
+				return keys, err
+			}
+		}
+		return keys, nil
+	}
+
+	// The source's own items, such as a home server's pools, shares and
+	// virtual machines, come at the server before the accounts, whose
+	// items may be on them.
+	if len(server) > 0 {
+		data, secrets := dataOf(server)
+		keys, err := importEach(store.ServerScope(), server, data, secrets)
+		if err != nil {
+			return nil, err
+		}
+		p.record.ServerItems = keys
+	}
+
 	for _, a := range accounts {
 		id := store.NewID(account.Kind.Info().Prefix)
 		name := a.source
@@ -183,43 +282,9 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 				return nil, err
 			}
 		}
-		var data []capabilities.ImportData
-		keys := map[string]bool{}
-		for _, it := range a.items {
-			keys[it.Key] = true
-			for _, d := range it.Data {
-				t, ok := copied[it.Key+" "+d.Name]
-				if !ok {
-					continue
-				}
-				path, dir := dataPath(mig.ID, t.Account, it.Key, d)
-				data = append(data, capabilities.ImportData{Item: it.Key, Name: d.Name, Type: d.Type, Format: d.Format, Engine: d.Engine, Path: path, Unpacked: dir})
-			}
-		}
-		var secretsFor []capabilities.ArchiveSecret
-		for _, s := range secretsOf {
-			if keys[s.Item] {
-				secretsFor = append(secretsFor, s)
-			}
-		}
-		for _, module := range moduleOrder(provs) {
-			imp := provs.on[module]
-			var items []capabilities.ArchiveItem
-			for _, it := range a.items {
-				if slices.Contains(imp.Types(), it.Type) && it.Type != capabilities.ItemPlan {
-					items = append(items, it)
-				}
-			}
-			if len(items) == 0 {
-				continue
-			}
-			req := capabilities.ArchiveImport{
-				Scope: scope, Source: inv.Source, Items: items, Data: data, Secrets: secretsFor,
-				IDs: maps.Clone(ids), Domains: mig.Spec.Selection.Domains,
-			}
-			if err := run(module, imp, req); err != nil {
-				return nil, err
-			}
+		data, secrets := dataOf(a.items)
+		if _, err := importEach(scope, a.items, data, secrets); err != nil {
+			return nil, err
 		}
 	}
 	for key, id := range ids {
@@ -230,9 +295,13 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 	for _, module := range order {
 		p.record.Loads = append(p.record.Loads, ModuleLoad{Module: module, Steps: loads[module]})
 	}
-	p.req.Title = fmt.Sprintf("Import %d accounts from %s", len(accounts), mig.Spec.Name)
-	if len(accounts) == 1 {
+	switch len(accounts) {
+	case 0:
+		p.req.Title = fmt.Sprintf("Import %s's own items", mig.Spec.Name)
+	case 1:
 		p.req.Title = fmt.Sprintf("Import %s from %s", accounts[0].source, mig.Spec.Name)
+	default:
+		p.req.Title = fmt.Sprintf("Import %d accounts from %s", len(accounts), mig.Spec.Name)
 	}
 	return p, nil
 }
@@ -273,10 +342,10 @@ func moduleOrder(p providers) []string {
 // preview made, until its change set is applied, which promotes it to one
 // of the migration's imports and starts the job that puts its data in
 // place. The API promotes an import applied as it is asked for at once;
-// the hook on applied accounts promotes one previewed first and applied
-// from the changes screen later; and the reconciler promotes one whose
-// hook didn't run, as when the panel stopped. Whichever comes first does
-// it, once.
+// the module, following the events of applied change sets, promotes one
+// previewed first and applied from the changes screen later; and the
+// reconciler promotes one whose event was missed, as when the panel
+// stopped. Whichever comes first does it, once.
 
 // maxPending is how many previews of imports a migration remembers; the
 // oldest go first.
@@ -353,15 +422,16 @@ func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor
 			return
 		}
 		r := st.Pending[i]
-		// Other previews of the same accounts can't be applied any more:
-		// their names are taken.
+		// Other previews of the same accounts can't be applied any more,
+		// since their names are taken, and those of the same server items
+		// would bring them twice.
 		st.Pending = slices.DeleteFunc(slices.Delete(slices.Clone(st.Pending), i, i+1), func(p ImportRecord) bool {
 			for name := range p.Accounts {
 				if _, ok := r.Accounts[name]; ok {
 					return true
 				}
 			}
-			return false
+			return slices.ContainsFunc(p.ServerItems, func(key string) bool { return slices.Contains(r.ServerItems, key) })
 		})
 		r.ChangeSet, r.State, r.At = cs, "loading", time.Now().UTC()
 		st.Imports = append(st.Imports, r)
@@ -393,33 +463,44 @@ func (m *Module) promote(ctx context.Context, id, cs store.ID, actor *auth.Actor
 	})
 }
 
-// accountsApplied promotes the pending imports whose accounts a change set
-// made, whichever migration they belong to: the observer of
-// core.account.create.applied.
-func (m *Module) accountsApplied(ctx context.Context, hc *hooks.Context) {
-	svc := m.services()
-	if svc == nil || hc.ChangeSet == nil {
-		return
-	}
-	var made []store.ID
-	for _, i := range hc.Changes {
-		if i >= 0 && i < len(hc.ChangeSet.Changes) {
-			made = append(made, hc.ChangeSet.Changes[i].ID)
+// followApplied promotes pending imports as their change sets are
+// applied, from the events of applied change sets, which name everything
+// they touched. Events a busy panel drops are caught up by the
+// reconciler.
+func (m *Module) followApplied(bus events.Bus) func() {
+	sub := bus.Subscribe(events.Filter{Types: []string{events.ChangeSetApplied.Name}}, 256)
+	go func() {
+		for e := range sub.C {
+			var data events.ChangeSetData
+			if e.ChangeSet == "" || json.Unmarshal(e.Data, &data) != nil {
+				continue
+			}
+			m.changeSetApplied(context.Background(), e.ChangeSet, e.Actor, data.Resources)
 		}
+	}()
+	return sub.Close
+}
+
+// changeSetApplied promotes the pending imports an applied change set
+// made, whichever migration they belong to.
+func (m *Module) changeSetApplied(ctx context.Context, cs store.ID, actor *auth.Actor, made []store.ID) {
+	svc := m.services()
+	if svc == nil {
+		return
 	}
 	var mine []store.ID
 	err := eachMigration(ctx, svc.Store, func(mig *store.Object[MigrationSpec, MigrationStatus]) {
-		if slices.ContainsFunc(mig.Status.Pending, func(p ImportRecord) bool { return makes(p, made) }) {
+		if slices.ContainsFunc(mig.Status.Pending, func(p ImportRecord) bool { return p.ChangeSet == cs || makes(p, made) }) {
 			mine = append(mine, mig.ID)
 		}
 	})
 	if err != nil {
-		m.log().Warn("finding the imports of applied accounts", "changeSet", hc.ChangeSet.ID, "err", err)
+		m.log().Warn("finding the imports of an applied change set", "changeSet", cs, "err", err)
 		return
 	}
 	for _, id := range mine {
-		if err := m.promote(ctx, id, hc.ChangeSet.ID, hc.Actor, made); err != nil {
-			m.log().Warn("recording an applied import", "migration", id, "changeSet", hc.ChangeSet.ID, "err", err)
+		if err := m.promote(ctx, id, cs, actor, made); err != nil {
+			m.log().Warn("recording an applied import", "migration", id, "changeSet", cs, "err", err)
 		}
 	}
 }

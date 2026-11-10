@@ -209,6 +209,9 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 	for _, p := range c.plans {
 		plan.Plans = append(plan.Plans, p.Key)
 	}
+	for _, it := range c.server {
+		plan.Server = append(plan.Server, it.Key)
+	}
 	provs := archiveProviders(caps)
 	needs := map[string]*ModuleNeed{}
 	missing := map[capabilities.ItemType]bool{}
@@ -216,9 +219,6 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		plan.Items[string(it.Type)]++
 		for _, d := range it.Data {
 			plan.SizeBytes += d.SizeBytes
-		}
-		if it.Type == capabilities.ItemPool {
-			continue
 		}
 		id, on := provs.moduleFor(it.Type)
 		if id == "" {
@@ -247,10 +247,37 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		warn(Warning{Code: "no_importer", Severity: SeverityInfo, Params: map[string]string{"type": string(t)},
 			Message: fmt.Sprintf("Nothing on this server imports %s items yet, so they stay behind", t)})
 	}
-	for _, key := range slices.Sorted(maps.Keys(mig.Status.Htaccess)) {
-		if mig.Status.Htaccess[key].Apache {
-			warn(Warning{Code: "htaccess_apache", Severity: SeverityInfo, Item: key, Params: map[string]string{"site": strings.TrimPrefix(key, "site:")},
-				Message: fmt.Sprintf("%s runs on the Apache-compatible stack, since its .htaccess files say things only Apache does", strings.TrimPrefix(key, "site:"))})
+	// What the sites' .htaccess files came to: the sites that read them
+	// run on the Apache-compatible stack, and those whose runtime doesn't
+	// read them lose what only Apache does.
+	for _, it := range c.allItems() {
+		if it.Type != capabilities.ItemSite {
+			continue
+		}
+		params := map[string]string{"site": it.Site.Domain, "runtime": it.Site.Runtime}
+		switch {
+		case it.Site.Htaccess:
+			warn(Warning{Code: "htaccess_apache", Severity: SeverityInfo, Item: it.Key, Params: params,
+				Message: fmt.Sprintf("%s runs on the Apache-compatible stack, since its .htaccess files say things only Apache does", it.Site.Domain)})
+		case mig.Status.Htaccess[it.Key].Apache:
+			warn(Warning{Code: "htaccess_unread", Item: it.Key, Params: params,
+				Message: fmt.Sprintf("%s's .htaccess files say things only Apache does, which a %s site here doesn't read", it.Site.Domain, it.Site.Runtime)})
+		}
+		abs, other := sitePasswordFiles(mig.Status.Htaccess[it.Key])
+		if len(abs) > 0 && it.Site.Htaccess {
+			files := strings.Join(abs, ", ")
+			p := map[string]string{"site": it.Site.Domain, "files": files}
+			if caps != nil && capabilities.Files.Available(caps) {
+				warn(Warning{Code: "htaccess_passwords", Severity: SeverityInfo, Item: it.Key, Params: p,
+					Message: fmt.Sprintf("%s's password-protected directories read %s, which come over into the account's %s directory", it.Site.Domain, files, passwordsDir)})
+			} else {
+				warn(Warning{Code: "htaccess_passwords_off", Item: it.Key, Params: p,
+					Message: fmt.Sprintf("%s's password-protected directories read %s, which only come over while the files module is on", it.Site.Domain, files)})
+			}
+		}
+		for _, f := range other {
+			warn(Warning{Code: "htaccess_password_by_hand", Item: it.Key, Params: map[string]string{"site": it.Site.Domain, "file": f},
+				Message: fmt.Sprintf("%s's .htaccess files name the password file %s by a path the old server's Apache resolves; copy it and set its path by hand", it.Site.Domain, f)})
 		}
 	}
 	if len(c.accounts) == 0 && len(c.server) == 0 {

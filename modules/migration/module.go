@@ -43,6 +43,8 @@ type Module struct {
 	fqdn     string
 	handled  map[jobs.Queue]bool
 	approved func()
+	// following stops following applied change sets.
+	following func()
 }
 
 func init() {
@@ -87,8 +89,9 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	return []capabilities.Provision{capabilities.Monitoring.Provide(monitoring{m: m})}
 }
 
-// Start implements modules.Starter: the module's jobs, and the names of
-// sites' previews for the edge's certificates.
+// Start implements modules.Starter: the module's jobs, the names of sites'
+// previews for the edge's certificates, and the imports applied from
+// their previews.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.svc.Store(svc)
 	if svc.Agent != nil {
@@ -105,6 +108,9 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	if m.approved == nil {
 		m.approved = edge.DefaultAnswers.ApproveNames(m.approveName)
 	}
+	if m.following == nil && svc.Events != nil {
+		m.following = m.followApplied(svc.Events)
+	}
 	m.mu.Unlock()
 	return m.handleJobs(svc)
 }
@@ -116,6 +122,10 @@ func (m *Module) Stop(context.Context) error {
 	if m.approved != nil {
 		m.approved()
 		m.approved = nil
+	}
+	if m.following != nil {
+		m.following()
+		m.following = nil
 	}
 	return nil
 }
