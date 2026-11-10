@@ -33,7 +33,8 @@ var mcpVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 const mcpPage = 100
 
 type mcpInput struct {
-	Version string `header:"MCP-Protocol-Version" doc:"The protocol version agreed when the client initialized"`
+	Version string   `header:"MCP-Protocol-Version" doc:"The protocol version agreed when the client initialized"`
+	Account store.ID `query:"account" doc:"The account whose plan the tools' use counts against, when the token's person is one of the people of several or resells it; the first of theirs when left out"`
 	RawBody []byte `contentType:"application/json"`
 }
 
@@ -89,7 +90,7 @@ func (m *Module) registerMCP(a huma.API, svc *modules.Services, base string) {
 		}}
 	api.Describe(&op, api.Info{Operation: "mcp", Permission: string(PermMCP), Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *mcpInput) (*mcpOutput, error) {
-		actor, p, err := m.authorize(ctx, svc, PermMCP)
+		actor, p, err := m.authorize(ctx, svc, PermMCP, in.Account)
 		if err != nil {
 			return nil, err
 		}

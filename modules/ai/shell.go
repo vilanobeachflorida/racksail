@@ -132,7 +132,7 @@ func (m *Module) registerShell(a huma.API, svc *modules.Services, base string) {
 			"Refuse a command with decideAiApproval. A dry run checks the command may run and runs nothing."}
 	api.Describe(&op, api.Info{Operation: "run-shell", Permission: string(PermShell), Risk: store.RiskHigh, Long: true, StepUp: true, Session: true})
 	huma.Register(a, op, func(ctx context.Context, in *shellInput) (*conversationOutput, error) {
-		actor, p, err := m.authorize(ctx, svc, PermChat)
+		actor, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}

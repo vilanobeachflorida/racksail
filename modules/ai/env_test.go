@@ -106,6 +106,8 @@ type testEnv struct {
 	plans   *capabilitiestest.Plans
 	chat    *scripted
 	account store.ID
+	// actors are who requests sign in as, by their X-Test-Actor name.
+	actors map[string]*auth.Actor
 	// patience is how long an answer may take; a real model's take
 	// minutes where the scripted provider's take milliseconds.
 	patience time.Duration
@@ -125,6 +127,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		"owner": {Type: auth.ActorUser, ID: "usr_owner", Name: "Olu", SessionID: "ses_owner", Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(acct)}}},
 		"token": {Type: auth.ActorToken, ID: "tok_1", Name: "laptop", User: "usr_admin", UserName: "Ada", Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}},
 	}
+	te.actors = actors
 	te.h = api.New(api.Options{Auth: testAuth{actors}, Modules: e.Registry, Services: e.Services, Log: slog.New(slog.DiscardHandler)}).Handler()
 	m.mu.Lock()
 	m.chatters = func(ctx context.Context, r resolvedModel) (Chatter, error) {

@@ -32,40 +32,56 @@ var (
 const localProvider = "local"
 
 // party is who talks to the assistant: the person, and the account whose
-// budget and plan they use, which is none for the server's admins and
-// resellers.
+// budget and plan they use, which is none for the server's people and for
+// resellers outside their accounts.
 type party struct {
 	Person store.ID
 	Name   string
-	// Account is the one account the person's grants are on, when they
-	// are one of an account's people.
+	// Account is the account they talk as, when they are one of an
+	// account's people or a reseller asking about one of their accounts.
 	Account store.ID
+	// Reseller is the reseller they talk as, when they resell accounts and
+	// ask about none of them.
+	Reseller store.ID
 	// Admin says the person runs the server.
 	Admin bool
 }
 
-func partyOf(a *auth.Actor) party {
+// partyOf resolves who talks to the assistant. want is the account the
+// request or its conversation is about, if any: a reseller talks as that
+// account, which their grant must cover, and one of an account's people
+// as it, which their grants must cover. One of the people of several
+// accounts who names none talks as the first of them.
+func partyOf(a *auth.Actor, want store.ID) party {
 	p := party{Person: a.Person(), Name: a.Name}
 	if a.Type != auth.ActorUser && a.UserName != "" {
 		p.Name = a.UserName
 	}
+	server := false
 	var accounts []store.ID
 	for _, g := range a.Grants {
 		switch g.Scope.Level {
 		case store.ScopeServer:
+			server = true
 			if g.Role == auth.RoleAdmin {
 				p.Admin = true
 			}
-			return p
 		case store.ScopeReseller:
-			return p
-		case store.ScopeAccount:
-			if !slices.Contains(accounts, g.Scope.ID) {
-				accounts = append(accounts, g.Scope.ID)
+			if p.Reseller == "" {
+				p.Reseller = g.Scope.ID
 			}
+		case store.ScopeAccount:
+			accounts = append(accounts, g.Scope.ID)
 		}
 	}
-	if len(accounts) == 1 {
+	switch {
+	case server:
+		p.Reseller = ""
+	case want != "":
+		p.Account, p.Reseller = want, ""
+	case p.Reseller != "":
+	case len(accounts) > 0:
+		slices.Sort(accounts)
 		p.Account = accounts[0]
 	}
 	return p
@@ -73,21 +89,24 @@ func partyOf(a *auth.Actor) party {
 
 // scope is where the person's use of the assistant is authorized.
 func (p party) scope() store.Scope {
-	if p.Account != "" {
+	switch {
+	case p.Account != "":
 		return store.AccountScope(p.Account)
+	case p.Reseller != "":
+		return store.ResellerScope(p.Reseller)
 	}
 	return store.ServerScope()
 }
 
-// authorize checks the person may use the assistant: the permission, the
-// account's plan, which must turn the assistant on, and the account's
-// access, which mustn't turn it off.
-func (m *Module) authorize(ctx context.Context, svc *modules.Services, perm auth.Permission) (*auth.Actor, party, error) {
+// authorize checks the person may use the assistant as the account they
+// name, if any: the permission, the account's plan, which must turn the
+// assistant on, and the account's access, which mustn't turn it off.
+func (m *Module) authorize(ctx context.Context, svc *modules.Services, perm auth.Permission, account store.ID) (*auth.Actor, party, error) {
 	actor, err := api.Actor(ctx)
 	if err != nil {
 		return nil, party{}, err
 	}
-	p := partyOf(actor)
+	p := partyOf(actor, account)
 	if err := api.Authorize(ctx, svc.Authorizer, perm, auth.Target{Scope: p.scope()}); err != nil {
 		return nil, p, err
 	}
@@ -104,6 +123,20 @@ func (m *Module) authorize(ctx context.Context, svc *modules.Services, perm auth
 		}
 	}
 	return actor, p, nil
+}
+
+// authorizeIn authorizes the use of one of the person's conversations as
+// the account it was started in. A conversation that is someone else's,
+// or gone, authorizes as the person's own party, and ownConversation then
+// answers that it is gone.
+func (m *Module) authorizeIn(ctx context.Context, svc *modules.Services, perm auth.Permission, id store.ID) (*auth.Actor, party, error) {
+	account := store.ID("")
+	if actor, err := api.Actor(ctx); err == nil {
+		if c, err := m.records().Conversation(ctx, id); err == nil && c.User == actor.Person() {
+			account = c.Account
+		}
+	}
+	return m.authorize(ctx, svc, perm, account)
 }
 
 // allowedByPlan refuses the assistant to the people of an account whose

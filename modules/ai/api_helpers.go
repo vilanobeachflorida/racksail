@@ -124,7 +124,7 @@ func (m *Module) registerHelpers(a huma.API, svc *modules.Services, base string)
 			"why a site is down or slow, why mail doesn't arrive, DNS, certificates, disks, or a migration. It changes nothing and needs no model."}
 	api.Describe(&op, api.Info{Operation: "diagnose", Permission: string(PermChat), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *diagnosisInput) (*reportOutput, error) {
-		if _, _, err := m.authorize(ctx, svc, PermChat); err != nil {
+		if _, _, err := m.authorize(ctx, svc, PermChat, ""); err != nil {
 			return nil, err
 		}
 		rep, err := m.diagnose(ctx, svc, in.Check, strings.TrimSpace(in.Target))
@@ -139,7 +139,7 @@ func (m *Module) registerHelpers(a huma.API, svc *modules.Services, base string)
 		Description: "Searches Racksail's documentation, which the panel carries, with SQLite's full-text search, and answers with the sections that match and their addresses."}
 	api.Describe(&op, api.Info{Operation: "search-docs", Permission: string(PermChat), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *docsInput) (*docsOutput, error) {
-		if _, _, err := m.authorize(ctx, svc, PermChat); err != nil {
+		if _, _, err := m.authorize(ctx, svc, PermChat, ""); err != nil {
 			return nil, err
 		}
 		hits, err := m.docs.Search(ctx, in.Query, in.Limit)
@@ -160,7 +160,7 @@ func (m *Module) registerHelpers(a huma.API, svc *modules.Services, base string)
 			"Operations that send email or requests of your choosing, run commands, stream, or need you in the panel are never tools."}
 	api.Describe(&op, api.Info{Operation: "list-tools", Permission: string(PermChat), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *toolsInput) (*toolsOutput, error) {
-		actor, _, err := m.authorize(ctx, svc, PermChat)
+		actor, _, err := m.authorize(ctx, svc, PermChat, "")
 		if err != nil {
 			return nil, err
 		}

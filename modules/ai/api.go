@@ -71,14 +71,18 @@ type ModelChoice struct {
 
 type statusOutput struct{ Body Status }
 
+type statusInput struct {
+	Account store.ID `query:"account" doc:"The account to answer for, when you are one of the people of several or resell it; the first of yours when left out"`
+}
+
 func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) {
 	op := huma.Operation{OperationID: "getAiStatus", Method: http.MethodGet, Path: base + "/status", Tags: []string{apiTag}, Security: api.Protected,
 		Summary: "Say what the assistant offers you",
 		Description: "Answers with the models you may use, the permission mode new conversations start in, your account's tokens this month and its budget, " +
 			"and the size of local model this server's memory fits. Accounts whose hosting plan leaves the assistant out are refused."}
 	api.Describe(&op, api.Info{Operation: "status", Permission: string(PermChat), Risk: store.RiskRead})
-	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*statusOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+	huma.Register(a, op, func(ctx context.Context, in *statusInput) (*statusOutput, error) {
+		_, p, err := m.authorize(ctx, svc, PermChat, in.Account)
 		if err != nil {
 			return nil, err
 		}
@@ -195,6 +199,8 @@ type conversationOutput struct {
 type NewConversation struct {
 	Title string `json:"title,omitempty" maxLength:"200" doc:"What it is about; its first message names it when left out"`
 	Mode  string `json:"mode,omitempty" enum:"ask,auto,read-only" doc:"What the assistant may do on its own; the server's default when left out"`
+	// Account is the account it is about, whose plan and budget it uses.
+	Account store.ID `json:"account,omitempty" doc:"The account it is about, whose plan and budget it uses, when you are one of the people of several or resell it; the first of yours when left out"`
 }
 
 type createConversationInput struct {
@@ -331,7 +337,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Description: "Lists your conversations with the assistant, the latest first. Conversations are kept for as long as the assistant's settings say after their last message."}
 	api.Describe(&op, api.Info{Operation: "list-conversations", Permission: string(PermChat), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*conversationsOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorize(ctx, svc, PermChat, "")
 		if err != nil {
 			return nil, err
 		}
@@ -353,7 +359,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			"apply changes that can be undone, or only look. A dry run checks you may use the assistant and starts nothing."}
 	api.Describe(&op, api.Info{Operation: "create-conversation", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *createConversationInput) (*conversationOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorize(ctx, svc, PermChat, in.Body.Account)
 		if err != nil {
 			return nil, err
 		}
@@ -379,7 +385,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Description: "Answers with one of your conversations and its messages: what you wrote, what the assistant answered, the tools it ran and the cards it showed."}
 	api.Describe(&op, api.Info{Operation: "get-conversation", Permission: string(PermChat), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *conversationInput) (*conversationOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -399,7 +405,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Description: "Renames one of your conversations, or changes what the assistant may do on its own in it from its next answer on."}
 	api.Describe(&op, api.Info{Operation: "update-conversation", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *updateConversationInput) (*conversationOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -432,7 +438,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Description: "Deletes one of your conversations with all its messages, stopping the answer being written in it. It can't be brought back."}
 	api.Describe(&op, api.Info{Operation: "delete-conversation", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *deleteConversationInput) (*deletedOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -460,7 +466,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Description: "Deletes every conversation you had with the assistant, with their messages. They can't be brought back."}
 	api.Describe(&op, api.Info{Operation: "delete-conversations", Permission: string(PermChat), Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *deleteAllInput) (*deletedOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorize(ctx, svc, PermChat, "")
 		if err != nil {
 			return nil, err
 		}
@@ -496,7 +502,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			"A dry run checks the model and the budget and writes nothing."}
 	api.Describe(&op, api.Info{Operation: "send-message", Permission: string(PermChat), Risk: store.RiskLow, Long: true})
 	huma.Register(a, op, func(ctx context.Context, in *sendMessageInput) (*sentOutput, error) {
-		actor, p, err := m.authorize(ctx, svc, PermChat)
+		actor, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -558,7 +564,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			"and has the assistant carry on with what it did. It runs with your permissions, as you."}
 	api.Describe(&op, api.Info{Operation: "decide-approval", Permission: string(PermChat), Risk: store.RiskMedium, Long: true})
 	huma.Register(a, op, func(ctx context.Context, in *approvalInput) (*conversationOutput, error) {
-		actor, p, err := m.authorize(ctx, svc, PermChat)
+		actor, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -583,7 +589,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Description: "Stops the assistant writing its answer in one of your conversations. What it wrote and did so far stays."}
 	api.Describe(&op, api.Info{Operation: "stop-answer", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *stopInput) (*stoppedOutput, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -716,7 +722,7 @@ func (m *Module) registerStream(a huma.API, svc *modules.Services, base string) 
 			"A stream of Server-Sent Events, one update of the conversation per event", "The update")}}
 	api.Describe(&op, api.Info{Operation: "follow-conversation", Permission: string(PermChat), Risk: store.RiskRead, Stream: true})
 	huma.Register(a, op, func(ctx context.Context, in *streamInput) (*huma.StreamResponse, error) {
-		_, p, err := m.authorize(ctx, svc, PermChat)
+		_, p, err := m.authorizeIn(ctx, svc, PermChat, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -796,7 +802,10 @@ func (m *Module) registerUsage(a huma.API, svc *modules.Services, base string) {
 		if err != nil {
 			return nil, err
 		}
-		p := partyOf(actor)
+		// The server's people see everyone's or the account they name;
+		// resellers and an account's people see the account they name, or
+		// their first.
+		p := partyOf(actor, in.Account)
 		account := in.Account
 		if p.Account != "" {
 			account = p.Account
