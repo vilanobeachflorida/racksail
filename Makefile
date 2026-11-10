@@ -465,9 +465,9 @@ integrations-check:
 
 # The assistant's evaluation suites. ai-eval runs the scripted scenarios of
 # what models of each size do, which make check runs too and every release
-# runs on their own. ai-eval-live asks a real model: AI_EVAL_URL is an
-# OpenAI-compatible API, such as http://127.0.0.1:8080/v1 for llama.cpp's
-# server running a model from catalog/models, AI_EVAL_MODEL the model it
+# runs on their own. ai-eval-live asks a real model: AI_EVAL_URL is a chat
+# completions API, such as llama.cpp's server at http://127.0.0.1:8080/v1
+# running a model from catalog/models, AI_EVAL_MODEL the model it
 # serves and AI_EVAL_SIZE its size: small, medium or large. A key the API
 # needs is read from RACKSAIL_AI_EVAL_KEY in the environment, so it never
 # shows in the log.
@@ -481,6 +481,6 @@ ai-eval:
 	$(GO) test ./modules/ai -run '^TestEval' -count=1 -v
 
 ai-eval-live:
-	@test -n "$(AI_EVAL_URL)" && test -n "$(AI_EVAL_MODEL)" || { echo "make ai-eval-live needs AI_EVAL_URL, the model's OpenAI-compatible API, and AI_EVAL_MODEL, the model it serves"; exit 1; }
+	@test -n "$(AI_EVAL_URL)" && test -n "$(AI_EVAL_MODEL)" || { echo "make ai-eval-live needs AI_EVAL_URL, the model's chat completions API, and AI_EVAL_MODEL, the model it serves"; exit 1; }
 	RACKSAIL_AI_EVAL_URL="$(AI_EVAL_URL)" RACKSAIL_AI_EVAL_MODEL="$(AI_EVAL_MODEL)" RACKSAIL_AI_EVAL_SIZE="$(AI_EVAL_SIZE)" \
 		$(GO) test ./modules/ai -run TestLiveEval -count=1 -v -timeout 60m
