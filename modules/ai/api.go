@@ -351,7 +351,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Summary: "Start a conversation",
 		Description: "Starts a conversation with the assistant, in the permission mode it asks for or the server's default: ask before every change, " +
 			"apply changes that can be undone, or only look. A dry run checks you may use the assistant and starts nothing."}
-	api.Describe(&op, api.Info{Operation: "create-conversation", Permission: string(PermChat), Risk: store.RiskLow, DryRun: true})
+	api.Describe(&op, api.Info{Operation: "create-conversation", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *createConversationInput) (*conversationOutput, error) {
 		_, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {
@@ -397,7 +397,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 	op = huma.Operation{OperationID: "updateAiConversation", Method: http.MethodPatch, Path: base + "/conversations/{id}", Tags: []string{apiTag}, Security: api.Protected,
 		Summary:     "Rename a conversation or change its mode",
 		Description: "Renames one of your conversations, or changes what the assistant may do on its own in it from its next answer on."}
-	api.Describe(&op, api.Info{Operation: "update-conversation", Permission: string(PermChat), Risk: store.RiskLow, DryRun: true})
+	api.Describe(&op, api.Info{Operation: "update-conversation", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *updateConversationInput) (*conversationOutput, error) {
 		_, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {
@@ -430,7 +430,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 	op = huma.Operation{OperationID: "deleteAiConversation", Method: http.MethodDelete, Path: base + "/conversations/{id}", Tags: []string{apiTag}, Security: api.Protected,
 		Summary:     "Delete a conversation",
 		Description: "Deletes one of your conversations with all its messages, stopping the answer being written in it. It can't be brought back."}
-	api.Describe(&op, api.Info{Operation: "delete-conversation", Permission: string(PermChat), Risk: store.RiskLow, DryRun: true})
+	api.Describe(&op, api.Info{Operation: "delete-conversation", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *deleteConversationInput) (*deletedOutput, error) {
 		_, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {
@@ -458,7 +458,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 	op = huma.Operation{OperationID: "deleteAiConversations", Method: http.MethodDelete, Path: base + "/conversations", Tags: []string{apiTag}, Security: api.Protected,
 		Summary:     "Delete all your conversations",
 		Description: "Deletes every conversation you had with the assistant, with their messages. They can't be brought back."}
-	api.Describe(&op, api.Info{Operation: "delete-conversations", Permission: string(PermChat), Risk: store.RiskMedium, DryRun: true})
+	api.Describe(&op, api.Info{Operation: "delete-conversations", Permission: string(PermChat), Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *deleteAllInput) (*deletedOutput, error) {
 		_, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {
@@ -494,7 +494,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Description: "Adds your message to a conversation and has the assistant answer it in the background, with the model the job or the message asks for, " +
 			"within what your account may use. Follow the answer on the conversation's stream. Calls waiting for your approval are refused by a new message. " +
 			"A dry run checks the model and the budget and writes nothing."}
-	api.Describe(&op, api.Info{Operation: "send-message", Permission: string(PermChat), Risk: store.RiskLow, DryRun: true, Long: true})
+	api.Describe(&op, api.Info{Operation: "send-message", Permission: string(PermChat), Risk: store.RiskLow, Long: true})
 	huma.Register(a, op, func(ctx context.Context, in *sendMessageInput) (*sentOutput, error) {
 		actor, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {
@@ -556,7 +556,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 		Summary: "Approve or refuse what the assistant wants to run",
 		Description: "Runs, or refuses, a tool call the assistant made that waits for your approval, such as a change that can't be previewed or a shell command, " +
 			"and has the assistant carry on with what it did. It runs with your permissions, as you."}
-	api.Describe(&op, api.Info{Operation: "decide-approval", Permission: string(PermChat), Risk: store.RiskMedium, DryRun: true, Long: true})
+	api.Describe(&op, api.Info{Operation: "decide-approval", Permission: string(PermChat), Risk: store.RiskMedium, Long: true})
 	huma.Register(a, op, func(ctx context.Context, in *approvalInput) (*conversationOutput, error) {
 		actor, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {
@@ -581,7 +581,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 	op = huma.Operation{OperationID: "stopAiConversation", Method: http.MethodPost, Path: base + "/conversations/{id}/stop", Tags: []string{apiTag}, Security: api.Protected,
 		Summary:     "Stop the answer being written",
 		Description: "Stops the assistant writing its answer in one of your conversations. What it wrote and did so far stays."}
-	api.Describe(&op, api.Info{Operation: "stop-answer", Permission: string(PermChat), Risk: store.RiskLow, DryRun: true})
+	api.Describe(&op, api.Info{Operation: "stop-answer", Permission: string(PermChat), Risk: store.RiskLow})
 	huma.Register(a, op, func(ctx context.Context, in *stopInput) (*stoppedOutput, error) {
 		_, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {

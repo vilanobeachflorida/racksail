@@ -443,6 +443,27 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		// The shares module: the pools new shares can go in are for who may
 		// make shares.
 		"listSharesPools": {},
+
+		// The assistant: conversations are the caller's own, but talking to
+		// it at all is for who may use it where their grants are.
+		"getAiStatus":           {},
+		"listAiTools":           {},
+		"listAiConversations":   {},
+		"createAiConversation":  {body: map[string]any{"mode": "ask"}},
+		"deleteAiConversations": {},
+		"getAiConversation":     {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"updateAiConversation":  {path: map[string]string{"id": string(store.NewID("aiconv"))}, body: map[string]any{"title": "Mail"}},
+		"deleteAiConversation":  {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"sendAiMessage":         {path: map[string]string{"id": string(store.NewID("aiconv"))}, body: map[string]any{"text": "Why is mail slow?"}},
+		"decideAiApproval":      {path: map[string]string{"id": string(store.NewID("aiconv")), "call": "call_1"}, body: map[string]any{"approve": true}},
+		"runAiShellCommand":     {path: map[string]string{"id": string(store.NewID("aiconv")), "call": "call_1"}},
+		"stopAiConversation":    {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"streamAiConversation":  {path: map[string]string{"id": string(store.NewID("aiconv"))}},
+		"runAiDiagnosis":        {path: map[string]string{"check": "disk"}},
+		"searchAiDocs":          {query: url.Values{"q": {"backups"}}},
+		"callAiMcp":             {body: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}},
+		"getAiModelProgress":    {path: map[string]string{"id": string(store.NewID("aimodel"))}},
+		"getAiUsage":            {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

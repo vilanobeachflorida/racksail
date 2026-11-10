@@ -130,7 +130,7 @@ func (m *Module) registerShell(a huma.API, svc *modules.Services, base string) {
 		Description: "Runs, as root, one shell command the assistant proposed in one of your conversations, then has the assistant carry on with what it printed. " +
 			"Only the server's admins may, when the assistant's settings turn the shell tool on and root on the server allowed it. " +
 			"Refuse a command with decideAiApproval. A dry run checks the command may run and runs nothing."}
-	api.Describe(&op, api.Info{Operation: "run-shell", Permission: string(PermShell), Risk: store.RiskHigh, DryRun: true, Long: true, StepUp: true, Session: true})
+	api.Describe(&op, api.Info{Operation: "run-shell", Permission: string(PermShell), Risk: store.RiskHigh, Long: true, StepUp: true, Session: true})
 	huma.Register(a, op, func(ctx context.Context, in *shellInput) (*conversationOutput, error) {
 		actor, p, err := m.authorize(ctx, svc, PermChat)
 		if err != nil {

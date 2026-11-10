@@ -48,6 +48,19 @@ var outsidePipeline = map[string]string{
 
 	"openDatabasesDatabaseInAdminer": "gives a one-time link that signs the caller in to Adminer as a database user; the audit log records it",
 
+	// The assistant keeps people's conversations in its own tables. What
+	// an answer changes, it changes by calling operations as the person,
+	// which go through the pipeline and reach their hook points.
+	"createAiConversation":  "starts a conversation of the caller's own; nothing Racksail manages changes",
+	"updateAiConversation":  "renames one of the caller's conversations or changes what the assistant may do in it",
+	"deleteAiConversation":  "deletes one of the caller's conversations; nothing Racksail manages changes",
+	"deleteAiConversations": "deletes the caller's conversations; nothing Racksail manages changes",
+	"sendAiMessage":         "has the assistant answer, at the ai.turn.before and ai.turn.after hook points",
+	"decideAiApproval":      "runs or refuses a call the assistant proposed, an operation that goes through the pipeline as the caller",
+	"stopAiConversation":    "stops the answer being written; what it already did stays done",
+	"runAiShellCommand":     "runs a command an admin approved through the agent, whose audit trail records it, as the conversation does with what it printed",
+	"callAiMcp":             "answers an MCP client, whose tool calls are operations that go through the pipeline as the caller",
+
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit
 	// log records every change of it.

@@ -48989,7 +48989,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-operation": "delete-conversations",
         "x-racksail-permission": "ai.chat.use",
         "x-racksail-risk": "medium"
@@ -49104,7 +49103,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-operation": "create-conversation",
         "x-racksail-permission": "ai.chat.use",
         "x-racksail-risk": "low"
@@ -49180,7 +49178,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-operation": "delete-conversation",
         "x-racksail-permission": "ai.chat.use",
         "x-racksail-risk": "low"
@@ -49317,7 +49314,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-operation": "update-conversation",
         "x-racksail-permission": "ai.chat.use",
         "x-racksail-risk": "low"
@@ -49414,7 +49410,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-long": true,
         "x-racksail-operation": "decide-approval",
         "x-racksail-permission": "ai.chat.use",
@@ -49501,7 +49496,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-long": true,
         "x-racksail-operation": "send-message",
         "x-racksail-permission": "ai.chat.use",
@@ -49589,7 +49583,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-long": true,
         "x-racksail-operation": "run-shell",
         "x-racksail-permission": "ai.shell.run",
@@ -49668,7 +49661,6 @@
         "tags": [
           "Assistant"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-operation": "stop-answer",
         "x-racksail-permission": "ai.chat.use",
         "x-racksail-risk": "low"
