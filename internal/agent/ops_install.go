@@ -27,6 +27,7 @@ import (
 const (
 	progMmdebstrap    = "/usr/bin/mmdebstrap"
 	progChroot        = "/usr/sbin/chroot"
+	progLocaleGen     = "/usr/sbin/locale-gen"
 	progSysusers      = "/usr/bin/systemd-sysusers"
 	progTmpfiles      = "/usr/bin/systemd-tmpfiles"
 	progUseradd       = "/usr/sbin/useradd"
@@ -752,6 +753,11 @@ var SetUpInstalledSystem = Register(Def[SystemSetupInput, Result]{
 					return Result{}, err
 				}
 			}
+		}
+		// The locale named in /etc/default/locale exists only once
+		// generated from /etc/locale.gen; without it every shell warns.
+		if err := inTarget(ctx, sys, progLocaleGen); err != nil {
+			return Result{}, err
 		}
 		if err := inTarget(ctx, sys, progSystemctl, append([]string{"enable", "--"}, in.Enable...)...); err != nil {
 			return Result{}, err

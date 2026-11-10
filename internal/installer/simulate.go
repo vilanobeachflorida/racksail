@@ -164,6 +164,10 @@ func simChroot(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 			return system.Output{}, err
 		}
 	case "/usr/bin/chown":
+	case "/usr/sbin/locale-gen":
+		if _, err := f.Stat(ctx, path.Join(root, "/etc/locale.gen")); err != nil {
+			return system.Output{ExitCode: 1, Stderr: []byte("locale-gen: no /etc/locale.gen\n")}, nil
+		}
 	case "/usr/bin/systemctl":
 		for _, unit := range operands {
 			link := path.Join(root, system.UnitDir, "multi-user.target.wants", unit)

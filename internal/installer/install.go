@@ -320,7 +320,11 @@ func systemFiles(a *Answers) ([]agent.TargetFile, error) {
 	if locale == "" {
 		locale = "en-US"
 	}
-	files = append(files, agent.TargetFile{Path: "/etc/default/locale", Content: []byte("LANG=" + strings.ReplaceAll(locale, "-", "_") + ".UTF-8\n"), Mode: 0o644})
+	lang := strings.ReplaceAll(locale, "-", "_") + ".UTF-8"
+	files = append(files,
+		agent.TargetFile{Path: "/etc/locale.gen", Content: []byte(lang + " UTF-8\n"), Mode: 0o644},
+		agent.TargetFile{Path: "/etc/default/locale", Content: []byte("LANG=" + lang + "\n"), Mode: 0o644},
+	)
 	if a.Keyboard != "" {
 		layout, variant, _ := strings.Cut(a.Keyboard, "-")
 		kb := fmt.Sprintf("XKBMODEL=\"pc105\"\nXKBLAYOUT=%q\nXKBVARIANT=%q\nXKBOPTIONS=\"\"\nBACKSPACE=\"guess\"\n", layout, variant)
