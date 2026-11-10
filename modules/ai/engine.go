@@ -301,7 +301,7 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 			return
 		}
 		u := res.Usage
-		answer := Message{Role: RoleAssistant, Text: res.Text, ToolCalls: res.ToolCalls, Model: t.model.Ref, Usage: &u, Created: e.m.clock()}
+		answer := Message{Role: RoleAssistant, Text: res.Text, ToolCalls: storedCalls(res.ToolCalls), Model: t.model.Ref, Usage: &u, Created: e.m.clock()}
 		answer, err = rec.AppendMessage(ctx, t.conv.ID, answer)
 		if err != nil {
 			fail(err)
@@ -619,6 +619,21 @@ func (e *engine) shellAllowed(t *turn, set settings) bool {
 	return t.svc.Authorizer.Authorize(context.Background(), t.person, PermShell, auth.Target{Scope: store.ServerScope()}) == nil
 }
 
+// storedCalls are a model's tool calls as the conversation keeps them.
+// Arguments that aren't a JSON object, cut short or of another type, are
+// kept as an empty one, which every provider takes back in the history;
+// running the call tells the model what was wrong with what it sent.
+func storedCalls(calls []ToolCall) []ToolCall {
+	out := slices.Clone(calls)
+	for i, c := range out {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(argumentsOrEmpty(c.Arguments), &obj) != nil || obj == nil {
+			out[i].Arguments = json.RawMessage(`{}`)
+		}
+	}
+	return out
+}
+
 // callOutcome is what a tool call did.
 type callOutcome struct {
 	message Message
@@ -640,7 +655,7 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 	}
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(argumentsOrEmpty(call.Arguments), &args); err != nil {
-		return failed("its arguments aren't a JSON object")
+		return failed("its arguments aren't a JSON object: " + truncate(red.Text(string(call.Arguments)), 300))
 	}
 	switch call.Name {
 	case toolFindTools:
