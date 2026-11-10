@@ -6956,7 +6956,7 @@
             "type": "boolean"
           },
           "joinToken": {
-            "description": "A reference to the hash of the server's one-time join token, which the panel makes when the server is added or given a new token",
+            "description": "A reference to the hash of the server's one-time join token. Only adding the server or giving it a new join token sets it, which needs the cluster.server.join permission",
             "type": "string"
           },
           "labels": {
@@ -6987,7 +6987,7 @@
             "type": "string"
           },
           "roles": {
-            "description": "What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role, and DNS servers copy every zone as secondaries",
+            "description": "What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role",
             "items": {
               "enum": [
                 "web",

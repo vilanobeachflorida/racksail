@@ -18294,7 +18294,7 @@ export interface components {
             address?: string;
             /** @description Place nothing new on the server, as before maintenance or removing it; what runs there keeps running */
             drain?: boolean;
-            /** @description A reference to the hash of the server's one-time join token, which the panel makes when the server is added or given a new token */
+            /** @description A reference to the hash of the server's one-time join token. Only adding the server or giving it a new join token sets it, which needs the cluster.server.join permission */
             joinToken?: string;
             /**
              * @description Labels placement can ask for, such as region=eu or disk=ssd
@@ -18315,7 +18315,7 @@ export interface components {
              * @example web2
              */
             name: string;
-            /** @description What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role, and DNS servers copy every zone as secondaries */
+            /** @description What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role */
             roles?: ("web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups")[] | null;
         };
         ClusterServerStatus: {
