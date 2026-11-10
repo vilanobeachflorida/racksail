@@ -313,6 +313,15 @@ func TestImageCommands(t *testing.T) {
 	golden(t, "images-jpegoptim.txt", commandLine(system.Command{Path: progSystemdRun, Args: args}))
 	golden(t, "images-optipng.txt", commandLine(system.Command{Path: progOptipng, Args: toolArgs("png", false, 0, []string{"/x/a.png"})[1:]}))
 	golden(t, "images-cwebp.txt", commandLine(system.Command{Path: progCwebp, Args: webpArgs(82, "/x/a.png")[1:]}))
+	// What says which way up an image is, and its colors, stays: the tools
+	// drop neither a JPEG's Exif data nor any color profile.
+	for _, argv := range [][]string{toolArgs("jpeg", true, 80, nil), toolArgs("png", false, 0, nil), webpArgs(82, "/x/a.jpg")} {
+		for _, a := range argv {
+			if a == "--strip-all" || a == "--strip-exif" || a == "--strip-icc" || a == "-strip" || a == "none" {
+				t.Errorf("%s is given %s", argv[0], a)
+			}
+		}
+	}
 	for _, bad := range []ImagesInput{
 		{Account: "acme", Site: "shop"},
 		{Account: "acme", Site: "shop", Paths: []string{"../../etc"}},

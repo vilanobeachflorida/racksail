@@ -41,7 +41,9 @@
   /usr/bin/jpegoptim
   --quiet
   --preserve
-  --strip-all
+  --strip-com
+  --strip-iptc
+  --strip-xmp
   --all-progressive
   --max=80
   --

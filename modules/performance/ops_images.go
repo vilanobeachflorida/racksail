@@ -139,25 +139,29 @@ func imageUnit(account, site string) string {
 	return imageUnitPrefix + account + "-" + site + "-" + hex.EncodeToString(b[:]) + ".service"
 }
 
-// toolArgs is what a tool is given for a batch of images.
+// toolArgs is what a tool is given for a batch of images. What changes how
+// an image looks is kept: a JPEG's Exif data, which says which way up it
+// is, and its color profile, and a PNG's color chunks; jpegoptim drops
+// comments, IPTC and XMP, which don't.
 func toolArgs(kind string, lossy bool, quality int, files []string) []string {
 	switch kind {
 	case "jpeg":
-		argv := []string{progJpegoptim, "--quiet", "--preserve", "--strip-all", "--all-progressive"}
+		argv := []string{progJpegoptim, "--quiet", "--preserve", "--strip-com", "--strip-iptc", "--strip-xmp", "--all-progressive"}
 		if lossy {
 			argv = append(argv, "--max="+strconv.Itoa(quality))
 		}
 		return append(append(argv, "--"), files...)
 	case "png":
-		return append([]string{progOptipng, "-quiet", "-o2", "-preserve", "-strip", "all", "--"}, files...)
+		return append([]string{progOptipng, "-quiet", "-o2", "-preserve", "--"}, files...)
 	}
 	return nil
 }
 
 // webpArgs is what cwebp is given for one image, whose name is absolute,
-// so it can't be read as an option.
+// so it can't be read as an option. The copy keeps the image's Exif data
+// and color profile, as the image does.
 func webpArgs(quality int, image string) []string {
-	return []string{progCwebp, "-quiet", "-q", strconv.Itoa(quality), "-metadata", "none", image, "-o", image + ".webp"}
+	return []string{progCwebp, "-quiet", "-q", strconv.Itoa(quality), "-metadata", "exif,icc", image, "-o", image + ".webp"}
 }
 
 // OptimizeImages makes a site's images smaller, as the account's own user

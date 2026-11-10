@@ -3,7 +3,7 @@
   -q
   82
   -metadata
-  none
+  exif,icc
   /x/a.png
   -o
   /x/a.png.webp
