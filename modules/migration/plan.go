@@ -179,13 +179,24 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		slug, ok := slugOf(mig.Spec, a.Account.Slug)
 		ap := AccountPlan{Source: a.Account.Slug, Slug: slug, Skip: !ok, Plan: a.Account.Plan, Account: imported[a.Account.Slug]}
 		if ok {
-			for _, it := range c.accounts[slices.IndexFunc(c.accounts, func(x chosenAccount) bool { return x.source == a.Account.Slug })].items {
+			ca := c.accounts[slices.IndexFunc(c.accounts, func(x chosenAccount) bool { return x.source == a.Account.Slug })]
+			for _, it := range ca.items {
 				ap.Items++
 				for _, d := range it.Data {
 					ap.SizeBytes += d.SizeBytes
 				}
 			}
 			params := map[string]string{"account": a.Account.Slug, "slug": slug}
+			if ca.email != "" && ap.Account == "" {
+				if taken, err := usernameTaken(ctx, rd, slug); err != nil {
+					return nil, err
+				} else if taken {
+					warn(Warning{Code: "owner_taken", Account: a.Account.Slug, Params: params,
+						Message: fmt.Sprintf("A user called %s is on this server already, so %s comes over without a user for its owner", slug, a.Account.Slug)})
+				} else {
+					ap.Owner = ca.email
+				}
+			}
 			switch {
 			case ap.Account != "":
 			case !slugPattern.MatchString(slug) || slices.Contains(reservedSlug, slug):

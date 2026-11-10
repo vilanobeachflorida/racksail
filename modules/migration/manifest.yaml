@@ -12,8 +12,9 @@ dependencies:
   note: >-
     Turns on the modules for whatever it imports: an import needs the modules that keep what comes over
     on, and leaves out what no module here takes yet. Each imports its part through its accounts.archive
-    importer. When they are on, the switch checks the DNS module's zones through dns.records, and points
-    domains at the network module's shared addresses through network.addresses.
+    importer. When they are on, the switch checks the DNS module's zones through dns.records and points
+    domains at the network module's shared addresses through network.addresses, and the password files of
+    protected directories go into the account's files through files.access.
 profiles: []
 hardware:
   arch: [amd64, arm64]

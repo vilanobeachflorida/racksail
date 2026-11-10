@@ -437,15 +437,9 @@ func (m *Module) planSwitch(ctx context.Context, mig *store.Object[MigrationSpec
 			if slices.Contains(changed, z.Name) {
 				continue
 			}
-			from := slices.Clone(old)
+			from := oldAddresses(z, old)
 			for _, r := range z.Records {
-				if a, err := netip.ParseAddr(r.Value); err == nil && r.Name == z.Name && (r.Type == capabilities.DNSA || r.Type == capabilities.DNSAAAA) {
-					from = append(from, a.Unmap())
-				}
-			}
-			for _, r := range z.Records {
-				a, err := netip.ParseAddr(r.Value)
-				if err != nil || (r.Type != capabilities.DNSA && r.Type != capabilities.DNSAAAA) || !slices.Contains(from, a.Unmap()) {
+				if !pointsAt(r, from) {
 					continue
 				}
 				name := renamed(mig.Spec, r.Name)

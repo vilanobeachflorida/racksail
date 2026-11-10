@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
@@ -91,6 +93,8 @@ func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]stri
 	plans := &importer{types: []capabilities.ItemType{capabilities.ItemPlan}}
 	m := New()
 	e := modulestest.New(t, modulestest.Options{
+		// Accounts come with users for their owners.
+		Kinds: []store.Kind{identity.UserKind},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			return []reconcile.Reconciler{account.Reconciler(svc.Kinds)}
 		},
@@ -198,6 +202,9 @@ func TestMigrationFromCWP(t *testing.T) {
 	if plan == nil || plan.Blocked || len(plan.Accounts) != 3 || plan.Accounts[2].Slug != "olduser" {
 		t.Fatalf("plan = %+v", plan)
 	}
+	if plan.Accounts[0].Owner != "jo@example.com" || plan.Accounts[2].Owner != "" {
+		t.Errorf("the accounts' owners: %+v", plan.Accounts)
+	}
 	if !slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "no_importer" && w.Params["type"] == "dns_zone" }) {
 		t.Errorf("the plan doesn't say nothing imports zones: %+v", plan.Warnings)
 	}
@@ -247,6 +254,14 @@ func TestMigrationFromCWP(t *testing.T) {
 	acct, err := account.Kind.Get(ctx, f.Store, rec.Accounts["acme"])
 	if err != nil || acct.Spec.Slug != "acme" {
 		t.Fatalf("acme's account: %v %+v", err, acct)
+	}
+	owners, err := f.Store.List(ctx, store.Query{Kind: identity.KindUser, Index: map[string]string{"username": "acme"}})
+	if err != nil || len(owners.Items) != 1 {
+		t.Fatalf("acme's owner: %v %+v", err, owners)
+	}
+	if owner, err := identity.UserKind.Decode(owners.Items[0]); err != nil || owner.Spec.Email != "jo@example.com" ||
+		len(owner.Spec.Grants) != 1 || owner.Spec.Grants[0].Role != auth.RoleOwner || owner.Spec.Grants[0].Scope != store.AccountScope(acct.ID) {
+		t.Errorf("acme's owner: %v %+v", err, owner)
 	}
 	if !f.exists(t, site+".loaded") {
 		t.Error("the load didn't put the site's files in place")

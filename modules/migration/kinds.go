@@ -44,9 +44,9 @@ type MigrationSpec struct {
 	Selection Selection `json:"selection,omitzero" doc:"What comes over and where it goes"`
 	// Cutover says how the switch to this server goes.
 	Cutover CutoverSettings `json:"cutover,omitzero" doc:"How the switch to this server goes"`
-	// BandwidthKiB caps the copies of files from the source, which rsync
-	// makes; dumps and mail over IMAP aren't capped.
-	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most a copy of files takes, in KiB a second, so the old server keeps serving; dumps and mail copied over IMAP aren't capped. No cap when left out"`
+	// BandwidthKiB caps each copy of files and each database dump from the
+	// source; mbsync, which copies mail over IMAP, has no cap.
+	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most each copy of files or database dump from the source takes, in KiB a second, so the old server keeps serving; mail copied over IMAP isn't capped. No cap when left out"`
 }
 
 // Selection is what of the source comes over and where it goes.
@@ -173,10 +173,13 @@ type AccountPlan struct {
 	Slug   string `json:"slug,omitempty" doc:"Its name here"`
 	Skip   bool   `json:"skip,omitempty" doc:"Whether it stays behind"`
 	// Account is the account here once it is imported.
-	Account   store.ID `json:"account,omitempty" doc:"The account here, once imported"`
-	Plan      string   `json:"plan,omitempty" doc:"The key of the source's plan it is on"`
-	Items     int      `json:"items" doc:"How many of its items come over"`
-	SizeBytes int64    `json:"sizeBytes,omitempty" doc:"About how much of its data comes over, in bytes"`
+	Account store.ID `json:"account,omitempty" doc:"The account here, once imported"`
+	Plan    string   `json:"plan,omitempty" doc:"The key of the source's plan it is on"`
+	// Owner is the email of the user made with the account, who signs in
+	// as its owner by the account's name.
+	Owner     string `json:"owner,omitempty" doc:"The email of the user who comes with the account as its owner, signing in with the account's name"`
+	Items     int    `json:"items" doc:"How many of its items come over"`
+	SizeBytes int64  `json:"sizeBytes,omitempty" doc:"About how much of its data comes over, in bytes"`
 }
 
 // Severity of a warning.

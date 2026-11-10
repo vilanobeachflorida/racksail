@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -153,6 +154,15 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 		slices.Sort(off)
 		return nil, ErrModulesOff.New("modules", strings.Join(off, ", "))
 	}
+	// The modules copy what was staged into place, mostly onto the same
+	// disk.
+	var size int64
+	for _, a := range accounts {
+		size += stagedSize(a.items, copied)
+	}
+	if err := m.stagingRoom(ctx).fits(size+stagedSize(server, copied), ErrNoRoomToImport); err != nil {
+		return nil, err
+	}
 	overlay := store.NewOverlay(svc.Store, svc.Kinds)
 	p := &importPlan{record: ImportRecord{Accounts: map[string]store.ID{}, Resources: map[string]store.ID{}, State: "applying"}}
 	ids := map[string]store.ID{}
@@ -274,6 +284,11 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 		scope := store.AccountScope(id)
 		add([]changeset.Change{{Op: changeset.OpCreate, Kind: account.Kind.Name(), ID: id, Scope: scope, Spec: raw}})
 		p.record.Accounts[a.source] = id
+		owner, err := ownerOf(ctx, overlay, a, scope)
+		if err != nil {
+			return nil, err
+		}
+		add(owner)
 
 		// The account goes on its plan, which the hosting module's import
 		// at the account makes its customer of.
@@ -283,7 +298,11 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 			}
 		}
 		data, secrets := dataOf(a.items)
-		if _, err := importEach(scope, a.items, data, secrets); err != nil {
+		items, err := m.zonesPointedHere(ctx, mig, a.items)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := importEach(scope, items, data, secrets); err != nil {
 			return nil, err
 		}
 	}
@@ -307,6 +326,45 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 }
 
 // providerOf is the module on that imports a type, and its importer.
+// ownerOf is the user who signs in as an account's owner, made with the
+// account when the source has the owner's email: called what the account
+// is, unless a user here is called that already, whom the plan names.
+func ownerOf(ctx context.Context, rd store.Reader, a chosenAccount, scope store.Scope) ([]changeset.Change, error) {
+	if a.email == "" {
+		return nil, nil
+	}
+	if taken, err := usernameTaken(ctx, rd, a.slug); err != nil || taken {
+		return nil, err
+	}
+	raw, err := json.Marshal(identity.UserSpec{
+		Username: a.slug, Name: a.source, Email: a.email, Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: scope}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return []changeset.Change{{Op: changeset.OpCreate, Kind: identity.KindUser, ID: store.NewID(identity.PrefixUser), Scope: scope, Spec: raw}}, nil
+}
+
+// usernameTaken reports whether a user here signs in with a name.
+func usernameTaken(ctx context.Context, rd store.Reader, name string) (bool, error) {
+	page, err := rd.List(ctx, store.Query{Kind: identity.KindUser, Index: map[string]string{"username": name}, Limit: 1})
+	if err != nil {
+		return false, err
+	}
+	return len(page.Items) > 0, nil
+}
+
+// stagedSize is how much of items' data the copies staged.
+func stagedSize(items []capabilities.ArchiveItem, copied map[string]TransferState) int64 {
+	var n int64
+	for _, it := range items {
+		for _, d := range it.Data {
+			n += copied[it.Key+" "+d.Name].SizeBytes
+		}
+	}
+	return n
+}
+
 func providerOf(p providers, t capabilities.ItemType) (capabilities.AccountArchive, string) {
 	for _, id := range slices.Sorted(maps.Keys(p.on)) {
 		if slices.Contains(p.on[id].Types(), t) {
