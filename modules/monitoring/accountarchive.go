@@ -237,10 +237,13 @@ func (a accountArchive) exportAnalytics(ctx context.Context, rd store.Reader, r 
 	)
 	if svc := a.m.services(); svc != nil && svc.Agent != nil && svc.Config.Paths.State != "" {
 		logs := path.Join(svc.Config.Paths.State, "monitoring", "access", string(sa.Spec.Site))
-		info, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: logs}, agent.CallOptions{})
+		size, err := filesSize(ctx, svc.Agent, logs)
+		if err != nil {
+			return capabilities.ArchiveExport{}, fmt.Errorf("looking at the access logs of %s: %w", site.Title, err)
+		}
 		file := "data/monitoring/" + string(sa.ID) + "-access-logs.tar"
-		if pack, ok := packInput(logs, path.Join(dir, file)); err == nil && info.Exists && info.Info.IsDir() && ok {
-			it.Data = append(it.Data, capabilities.ItemData{Name: capabilities.SiteAnalyticsAccessLogs, Type: capabilities.ContentAppData, Format: capabilities.FormatTar, SizeBytes: info.Info.Size})
+		if pack, ok := packInput(logs, path.Join(dir, file)); size > 0 && ok {
+			it.Data = append(it.Data, capabilities.ItemData{Name: capabilities.SiteAnalyticsAccessLogs, Type: capabilities.ContentAppData, Format: capabilities.FormatTar, SizeBytes: size})
 			ex.Contents = append(ex.Contents, capabilities.ArchiveContent{
 				Type: capabilities.ContentAppData, Resource: sa.ID, Item: key, Name: capabilities.SiteAnalyticsAccessLogs, Path: file, Format: capabilities.FormatTar,
 			})
@@ -252,6 +255,26 @@ func (a accountArchive) exportAnalytics(ctx context.Context, rd store.Reader, r 
 	}
 	ex.Items = []capabilities.ArchiveItem{it}
 	return ex, nil
+}
+
+// filesSize is how much the files in a directory take, and nothing when
+// there is no such directory.
+func filesSize(ctx context.Context, c agent.Client, dir string) (int64, error) {
+	info, err := agent.StatPath.Call(ctx, c, agent.PathInput{Path: dir}, agent.CallOptions{})
+	if err != nil || !info.Exists || !info.Info.IsDir() {
+		return 0, err
+	}
+	list, err := agent.ListDir.Call(ctx, c, agent.PathInput{Path: dir}, agent.CallOptions{})
+	if err != nil {
+		return 0, err
+	}
+	var size int64
+	for _, e := range list.Entries {
+		if e.Mode.IsRegular() {
+			size += e.Size
+		}
+	}
+	return size, nil
 }
 
 // commonRoot is the deepest directory two absolute paths are both in.

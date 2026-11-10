@@ -411,7 +411,7 @@ func TestAccountArchiveCarriesSiteAnalytics(t *testing.T) {
 	if _, ok := it.DataNamed(capabilities.SiteAnalyticsFigures); !ok {
 		t.Errorf("the item's data = %+v", it.Data)
 	}
-	if _, ok := it.DataNamed(capabilities.SiteAnalyticsAccessLogs); !ok || len(ex.Contents) != 2 {
+	if d, ok := it.DataNamed(capabilities.SiteAnalyticsAccessLogs); !ok || d.SizeBytes != int64(len(day)) || len(ex.Contents) != 2 {
 		t.Errorf("the item's data = %+v, its contents %+v", it.Data, ex.Contents)
 	}
 	if _, err := agent.Execute(ctx, e.Agent, ex.Steps, agent.CallOptions{}, nil); err != nil {
