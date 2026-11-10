@@ -300,9 +300,10 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		if files := found[path.Join(s.Path, s.Root)]; len(files) > 0 {
 			res := htaccess.Translate(files)
 			im.htaccess[it.Key] = res
-			it.Site.Htaccess = res.Apache
+			// The plan says where the site runs, and what a Node, Python or
+			// Ruby site, which doesn't read them, leaves out.
 			if res.Apache {
-				warn(it.Key, "%s's .htaccess files say things only Apache does, so the site runs on the Apache-compatible stack", domain)
+				source.ReadsHtaccess(it.Site, php)
 			}
 		}
 		keep(it)

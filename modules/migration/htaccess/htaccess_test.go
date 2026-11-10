@@ -102,3 +102,28 @@ func FuzzTranslate(f *testing.F) {
 		}
 	})
 }
+
+// The files password-protected directories read are listed once each, and
+// rewriting names them where they are now, leaving every other line as
+// it was.
+func TestPasswordFiles(t *testing.T) {
+	data := "AuthType Basic\nAuthName \"Staff only\"\n  authuserfile \"/home/acme/.htpasswds/shop\"\r\nAuthGroupFile /etc/httpd/groups\nRequire valid-user\n" +
+		"<Directory x>\nAuthUserFile /home/acme/.htpasswds/shop\n</Directory>\nAuthUserFile relative/users\n"
+	res := Translate([]File{{Path: ".htaccess", Data: []byte(data)}})
+	if want := []string{"/home/acme/.htpasswds/shop", "/etc/httpd/groups", "relative/users"}; !slices.Equal(res.PasswordFiles, want) {
+		t.Errorf("password files = %q", res.PasswordFiles)
+	}
+	out, changed := RewritePasswordFiles([]byte(data), map[string]string{
+		"/home/acme/.htpasswds/shop": "/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-2",
+		"/etc/httpd/groups":          "/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-1",
+	})
+	want := "AuthType Basic\nAuthName \"Staff only\"\n  authuserfile \"/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-2\"\r\n" +
+		"AuthGroupFile \"/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-1\"\nRequire valid-user\n" +
+		"<Directory x>\nAuthUserFile \"/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-2\"\n</Directory>\nAuthUserFile relative/users\n"
+	if !changed || string(out) != want {
+		t.Errorf("rewritten (%v):\n%s", changed, out)
+	}
+	if _, changed := RewritePasswordFiles([]byte("Require all granted\n"), map[string]string{"/x": "/y"}); changed {
+		t.Error("a file naming no password file changed")
+	}
+}

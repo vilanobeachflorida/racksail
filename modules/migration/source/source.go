@@ -266,3 +266,20 @@ func DecodeSettings(raw json.RawMessage) (Settings, error) {
 
 // Runtimes are what sites run on, as archive items name them.
 var Runtimes = slices.Clone(capabilities.SiteRuntimes)
+
+// ReadsHtaccess has a site whose .htaccess files say things only Apache
+// does run where they are read: on the Apache-compatible stack, which is
+// PHP's here, so a static site becomes a PHP one, of the version given.
+// Node, Python and Ruby sites don't read .htaccess files here and keep
+// their runtime. It reports whether the site reads them.
+func ReadsHtaccess(s *capabilities.SiteItem, php string) bool {
+	switch s.Runtime {
+	case "php":
+	case "static", "":
+		s.Runtime, s.RuntimeVersion = "php", php
+	default:
+		return false
+	}
+	s.Htaccess = true
+	return true
+}

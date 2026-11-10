@@ -7,5 +7,5 @@ RewriteRule ^product/([0-9]+)$ product.php?id=$1 [QSA,L]
 </Files>
 AuthType Basic
 AuthName "Staff"
-AuthUserFile /home/acme/.htpasswds/shop
+AuthUserFile /home/acme/private/shop.htpasswd
 Require valid-user

@@ -708,7 +708,9 @@ func (srv *server) siteItem(s site, dbs []string, items *[]capabilities.ArchiveI
 	if files := srv.htaccess[s.key]; len(files) > 0 {
 		res := htaccess.Translate(files)
 		reports[s.key] = res
-		it.Site.Htaccess = res.Apache
+		if res.Apache {
+			source.ReadsHtaccess(it.Site, srv.php)
+		}
 		apache := 0
 		for _, l := range res.Lines {
 			switch {

@@ -15,6 +15,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -64,6 +65,10 @@ type Result struct {
 	// Apache says the site needs the Apache-compatible stack.
 	Apache bool   `json:"apache" doc:"Whether the site needs the Apache-compatible stack"`
 	Lines  []Line `json:"lines,omitempty" doc:"Every directive and what becomes of it"`
+	// PasswordFiles are the files AuthUserFile and AuthGroupFile name, as
+	// written, which password-protected directories read their users and
+	// groups from.
+	PasswordFiles []string `json:"passwordFiles,omitempty" doc:"The files password-protected directories read their users and groups from, as the .htaccess files name them"`
 }
 
 // Limits of what is read.
@@ -258,6 +263,9 @@ func Translate(files []File) Result {
 			conds = nil
 			o, reason, value := classify(d)
 			mark(o, reason, value)
+			if (d.name == "authuserfile" || d.name == "authgroupfile") && len(d.args) > 0 && !slices.Contains(res.PasswordFiles, d.args[0]) {
+				res.PasswordFiles = append(res.PasswordFiles, d.args[0])
+			}
 		}
 		for _, c := range conds {
 			res.Lines = append(res.Lines, Line{File: name, Line: c.line, Text: c.text, Outcome: Ignored, Reason: "rewrite"})
@@ -446,4 +454,38 @@ func classifyRule(r rule) (Outcome, string) {
 		return Apache, "access"
 	}
 	return Apache, "rewrite"
+}
+
+// passwordDirective matches the lines that name a password file, with the
+// indentation before them and the directive's name.
+var passwordDirective = regexp.MustCompile(`(?i)^([ \t]*)(AuthUserFile|AuthGroupFile)[ \t]+(.*)$`)
+
+// RewritePasswordFiles returns a .htaccess file whose AuthUserFile and
+// AuthGroupFile lines name the files to says instead of those they named,
+// and whether it changed any; every other line stays as it was written.
+func RewritePasswordFiles(data []byte, to map[string]string) ([]byte, bool) {
+	lines := strings.SplitAfter(string(data), "\n")
+	changed := false
+	for i, l := range lines {
+		body := strings.TrimRight(l, "\r\n")
+		m := passwordDirective.FindStringSubmatch(body)
+		if m == nil {
+			continue
+		}
+		words := split(m[3])
+		if len(words) == 0 {
+			continue
+		}
+		dest, ok := to[words[0]]
+		if !ok {
+			continue
+		}
+		rest := ""
+		if len(words) > 1 {
+			rest = " " + strings.Join(words[1:], " ")
+		}
+		lines[i] = m[1] + m[2] + " " + strconv.Quote(dest) + rest + l[len(body):]
+		changed = true
+	}
+	return []byte(strings.Join(lines, "")), changed
 }
