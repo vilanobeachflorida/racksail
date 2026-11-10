@@ -1,0 +1,507 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dockQuery } from "@/app/shell-state";
+import type { Kind } from "@/app/screens/resources/kinds";
+import { shellMessages } from "@/lib/i18n";
+import { fakeApi, json, renderShell } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import { accessSpec } from "./access";
+import type { ConversationDetail, Message, Status, StreamEvent } from "./api";
+import { askAssistant } from "./ask";
+import { mentionsOf } from "./composer";
+import ai from "./index";
+import { blocks, Markdown, safeHref } from "./markdown";
+import catalog from "./messages/en.json";
+import { recommendedItem } from "./models";
+import { applyEvent } from "./panel";
+import { providerSpec } from "./providers";
+import screenCatalog from "./screens/messages/en.json";
+import { parseBlock, readEvents } from "./stream";
+
+const messages = { ...shellMessages, ...catalog };
+
+const realMatchMedia = window.matchMedia;
+beforeEach(() => {
+  // The dock shows beside the content, as on a wide screen.
+  const wide = ["(min-width: 48rem)", dockQuery];
+  window.matchMedia = (query: string) =>
+    ({ ...realMatchMedia(query), matches: wide.includes(query) }) as MediaQueryList;
+  sessionStorage.clear();
+});
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+function kind(name: string, plural: string, title: string, titleField: string): Kind {
+  return {
+    name,
+    module: name.split(".")[0],
+    title,
+    plural,
+    description: `${title}s for tests.`,
+    prefix: plural.slice(0, 4),
+    scope: "server",
+    path: `/api/v1/${name.split(".")[0]}/${plural}`,
+    risks: { create: "medium", update: "medium", delete: "high" },
+    actions: [],
+    indexes: [],
+    events: [],
+    ui: { titleField },
+    spec: { type: "object", properties: {} },
+    status: { type: "object", properties: {} },
+    inputs: {},
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const kinds = [
+  kind("ai.provider", "providers", "Model provider", "name"),
+  kind("ai.model", "models", "Local model", "title"),
+  kind("ai.local", "local-services", "Local model service", "model"),
+  kind("ai.access", "access-rules", "Assistant access", "account"),
+];
+
+const status: Status = {
+  models: [
+    { ref: "openai/gpt-4o-mini", provider: "openai", model: "gpt-4o-mini", default: true },
+    { ref: "local", provider: "local", model: "qwen3-4b", local: true },
+  ],
+  mode: "ask",
+  usedTokens: 1200,
+  budget: 100000,
+  memoryMB: 16384,
+  recommended: "medium",
+  retentionDays: 90,
+};
+
+const at = "2026-11-09T10:00:00Z";
+
+function message(seq: number, role: Message["role"], extra: Partial<Message> = {}): Message {
+  return { seq, role, created: at, ...extra };
+}
+
+function detail(extra: Partial<ConversationDetail> = {}): ConversationDetail {
+  return {
+    id: "aiconv_1",
+    title: "Why is shop slow?",
+    mode: "ask",
+    user: "usr_1",
+    created: at,
+    updated: at,
+    messages: [],
+    running: false,
+    lastEvent: 0,
+    ...extra,
+  };
+}
+
+/** A stream of Server-Sent Events, as the panel answers with them. */
+function sse(events: StreamEvent[]): Response {
+  const body = events
+    .map((e, i) => `id: ${i + 1}\nevent: update\ndata: ${JSON.stringify(e)}\n\n`)
+    .join("");
+  return new Response(`: connected\n\n${body}`, {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
+type Route = (request: Request) => Response | Promise<Response>;
+
+function api(extra: Record<string, Route> = {}) {
+  return fakeApi({
+    "GET /api/v1/kinds": () => json({ kinds }),
+    "GET /api/v1/health": () => json({ status: "ok", checks: [] }),
+    "GET /api/v1/jobs": () => json({ jobs: [] }),
+    "GET /api/v1/events": () => json({ events: [] }),
+    "GET /api/v1/ai/status": () => json(status),
+    "GET /api/v1/ai/conversations": () => json({ items: [] }),
+    ...extra,
+  });
+}
+
+/** The dock, opened if it isn't: wide screens show it from the start. */
+async function openDock(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole("navigation", { name: "Main" });
+  const open = screen.queryByRole("button", { name: "Open the assistant" });
+  if (open) {
+    await user.click(open);
+  }
+  const dock = await screen.findByRole("complementary", { name: "Assistant" });
+  await within(dock).findByRole("textbox", { name: "Message to the assistant" });
+  return dock;
+}
+
+describe("the assistant's parts", () => {
+  it("read Server-Sent Events as they arrive, across chunks", async () => {
+    expect(parseBlock("id: 7\nevent: update\ndata: {\"a\":1}")).toEqual({
+      id: "7",
+      event: "update",
+      data: '{"a":1}',
+    });
+    expect(parseBlock(": keep-alive")).toBeNull();
+    const encoder = new TextEncoder();
+    const chunks = ["id: 1\nevent: upd", "ate\ndata: one\n\n: ping\n\nid: 2\n", "data: two\n\n"];
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const c of chunks) {
+          controller.enqueue(encoder.encode(c));
+        }
+        controller.close();
+      },
+    });
+    const seen: string[] = [];
+    await readEvents(body, (e) => seen.push(`${e.id}:${e.event}:${e.data}`));
+    expect(seen).toEqual(["1:update:one", "2:message:two"]);
+  });
+
+  it("show answers' Markdown without running anything in them", () => {
+    expect(safeHref("javascript:alert(1)")).toBeNull();
+    expect(safeHref("//evil.example.com")).toBeNull();
+    expect(safeHref("/web/sites/site_1")).toEqual({ internal: true, href: "/web/sites/site_1" });
+    expect(blocks("# Title\n\n- one\n- two\n\n```\ncode\n```\ntext").map((b) => b.type)).toEqual([
+      "h",
+      "ul",
+      "code",
+      "p",
+    ]);
+    const { container } = render(
+      <Markdown text={"Read **this** and [that](javascript:alert(1)) or [docs](https://racksail.org)"} />,
+    );
+    expect(container.querySelector("strong")?.textContent).toBe("this");
+    expect(container.querySelectorAll("a")).toHaveLength(1);
+    expect(container.querySelector("a")).toHaveAttribute("rel", "noreferrer noopener");
+    expect(container.textContent).toContain("that");
+  });
+
+  it("find the resources a message mentions", () => {
+    const id = "site_01jq0000000000000000000001";
+    expect(mentionsOf(`why is @shop slow, and @${id}?`, [{ id: "site_9", title: "shop" }])).toEqual([
+      "site_9",
+      id,
+    ]);
+    expect(mentionsOf("no one here", [{ id: "site_9", title: "shop" }])).toEqual([]);
+  });
+
+  it("follow an answer from its stream's events", () => {
+    const start = {
+      running: true,
+      draft: "",
+      state: undefined,
+      tool: undefined,
+      error: undefined,
+      messages: [],
+    };
+    const one = applyEvent(start, { type: "delta", text: "The site " });
+    const two = applyEvent(one, { type: "delta", text: "is slow." });
+    expect(two.draft).toBe("The site is slow.");
+    const kept = applyEvent(two, {
+      type: "message",
+      message: message(2, "assistant", { text: "The site is slow." }),
+    });
+    expect(kept.draft).toBe("");
+    expect(kept.messages).toHaveLength(1);
+    const failed = applyEvent(kept, {
+      type: "state",
+      state: "failed",
+      error: { code: "ai.budget_spent", message: "Spent." },
+    });
+    expect(failed.state).toBe("failed");
+  });
+
+  it("make providers' and accounts' settings from their forms", () => {
+    expect(
+      providerSpec({
+        type: "openai",
+        name: " ollama ",
+        baseUrl: "http://10.0.0.5:11434/v1",
+        apiKey: "sk-test",
+        models: "llama3.2, qwen3  gemma",
+        description: "",
+        disabled: false,
+      }),
+    ).toEqual({
+      type: "openai",
+      name: "ollama",
+      baseUrl: "http://10.0.0.5:11434/v1",
+      models: ["llama3.2", "qwen3", "gemma"],
+    });
+    expect(
+      accessSpec({
+        account: "acct_1",
+        providers: ["anthropic"],
+        limitProviders: true,
+        localOnly: false,
+        monthlyTokens: "50000",
+        disabled: false,
+      }),
+    ).toEqual({ account: "acct_1", providers: ["anthropic"], monthlyTokens: 50000 });
+    expect(
+      accessSpec({
+        account: "acct_1",
+        providers: [],
+        limitProviders: false,
+        localOnly: true,
+        monthlyTokens: "",
+        disabled: false,
+      }),
+    ).toEqual({ account: "acct_1", localOnly: true });
+  });
+
+  it("recommend the largest model the server's memory fits", () => {
+    const item = (id: string, memoryMB: number) =>
+      ({ id, catalog: "official", requires: { memoryMB } }) as Parameters<
+        typeof recommendedItem
+      >[0][number];
+    const items = [item("qwen2.5-1.5b", 2048), item("qwen3-4b", 5120), item("qwen3-8b", 9216)];
+    expect(recommendedItem(items, "medium")?.id).toBe("qwen3-4b");
+    expect(recommendedItem(items, "large")?.id).toBe("qwen3-8b");
+    expect(recommendedItem(items, undefined)).toBeUndefined();
+  });
+
+  it("keep every message the screens use in the catalogs", () => {
+    const all = { ...catalog, ...screenCatalog };
+    for (const name of ["ai.slash.mode", "ai.prompt.fix", "ai.history.retention"]) {
+      expect(all).toHaveProperty([name]);
+    }
+  });
+});
+
+describe("the assistant dock", () => {
+  it("streams an answer with its change set to review", async () => {
+    const user = userEvent.setup();
+    let sent: Record<string, unknown> | undefined;
+    const answer = message(2, "assistant", {
+      text: "The site is slow because its cache is off. [Its settings](/web/sites/site_1).",
+      model: "openai/gpt-4o-mini",
+    });
+    const tool = message(3, "tool", {
+      tool: { callId: "call_1", name: "updateWebSite", risk: "medium", state: "previewed", status: 200 },
+      cards: [{ type: "changeset", id: "chg_1", title: "Turn the cache on" }],
+    });
+    const question = message(1, "user", { text: "Why is shop slow?" });
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "POST /api/v1/ai/conversations": () => json(detail()),
+        "POST /api/v1/ai/conversations/aiconv_1/messages": async (request) => {
+          sent = (await request.json()) as Record<string, unknown>;
+          return json({ message: question, model: "openai/gpt-4o-mini", after: 0 });
+        },
+        "GET /api/v1/ai/conversations/aiconv_1/stream": () =>
+          sse([
+            { type: "delta", text: "The site is slow" },
+            { type: "message", message: answer },
+            { type: "message", message: tool },
+            { type: "state", state: "done" },
+          ]),
+        "GET /api/v1/ai/conversations/aiconv_1": () =>
+          json(detail({ messages: [question, answer, tool] })),
+      }),
+    });
+    const dock = await openDock(user);
+    expect(await within(dock).findByText("openai/gpt-4o-mini")).toBeInTheDocument();
+    expect(within(dock).getByText("1.2K of 100K tokens this month")).toBeInTheDocument();
+    await user.type(
+      within(dock).getByRole("textbox", { name: "Message to the assistant" }),
+      "Why is shop slow?{Enter}",
+    );
+    expect(
+      await within(dock).findByText(/The site is slow because its cache is off/),
+    ).toBeInTheDocument();
+    expect(within(dock).getByRole("link", { name: "Its settings" })).toHaveAttribute(
+      "href",
+      "/web/sites/site_1",
+    );
+    expect(within(dock).getByRole("link", { name: "Review and apply the change" })).toHaveAttribute(
+      "href",
+      "/changes/chg_1",
+    );
+    expect(sent).toMatchObject({ text: "Why is shop slow?", job: "chat", language: "en" });
+  });
+
+  it("waits for approval before a change runs", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
+    let decided: unknown;
+    const waiting = detail({
+      waiting: ["call_1"],
+      messages: [
+        message(1, "user", { text: "Delete the old site" }),
+        message(2, "tool", {
+          tool: { callId: "call_1", name: "deleteWebSite", risk: "high", state: "waiting" },
+          cards: [
+            {
+              type: "approval",
+              id: "call_1",
+              title: "Delete a site",
+              data: { tool: "deleteWebSite", risk: "high", arguments: { id: "site_1" } },
+            },
+          ],
+        }),
+      ],
+    });
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "GET /api/v1/ai/conversations/aiconv_1": () => json(waiting),
+        "POST /api/v1/ai/conversations/aiconv_1/approvals/call_1": async (request) => {
+          decided = await request.json();
+          return json(detail({ messages: waiting.messages }));
+        },
+      }),
+    });
+    const dock = await openDock(user);
+    expect(await within(dock).findByText("Delete a site")).toBeInTheDocument();
+    expect(within(dock).getAllByText("High risk").length).toBeGreaterThan(0);
+    await user.click(within(dock).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(decided).toEqual({ approve: true }));
+  });
+
+  it("searches the documentation without a model", async () => {
+    const user = userEvent.setup();
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "GET /api/v1/ai/docs": (request) =>
+          json({
+            items:
+              new URL(request.url).searchParams.get("q") === "backups"
+                ? [{ title: "Backups", link: "https://racksail.org/modules/backups/", snippet: "Policies…" }]
+                : [],
+          }),
+      }),
+    });
+    const dock = await openDock(user);
+    await user.type(
+      within(dock).getByRole("textbox", { name: "Message to the assistant" }),
+      "/docs backups{Enter}",
+    );
+    expect(await within(dock).findByRole("link", { name: "Backups" })).toHaveAttribute(
+      "href",
+      "https://racksail.org/modules/backups/",
+    );
+  });
+
+  it("takes questions from anywhere in the panel, about what they name", async () => {
+    let sent: { text?: string; job?: string; context?: { mentions?: string[] } } | undefined;
+    const site = "site_01jq0000000000000000000001";
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "POST /api/v1/ai/conversations": () => json(detail()),
+        "POST /api/v1/ai/conversations/aiconv_1/messages": async (request) => {
+          sent = (await request.json()) as typeof sent;
+          return json({ message: message(1, "user", { text: sent?.text ?? "" }), model: "x", after: 0 });
+        },
+        "GET /api/v1/ai/conversations/aiconv_1/stream": () => sse([{ type: "state", state: "done" }]),
+        "GET /api/v1/ai/conversations/aiconv_1": () => json(detail()),
+      }),
+    });
+    await screen.findByRole("navigation", { name: "Main" });
+    // The overlay that hands questions to the dock loads after the first
+    // screen; asking before it has loaded asks nobody.
+    await waitFor(() => {
+      act(() => askAssistant(`/fix @${site}`));
+      expect(sent).toBeDefined();
+    });
+    expect(screen.getByRole("complementary", { name: "Assistant" })).toBeInTheDocument();
+    expect(sent?.job).toBe("diagnosis");
+    expect(sent?.text).toBe(`Find out why this failed and propose a fix: @${site}`);
+    expect(sent?.context?.mentions).toEqual([site]);
+  });
+
+  it("says why an account can't use it", async () => {
+    const user = userEvent.setup();
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "GET /api/v1/ai/status": () =>
+          json(
+            {
+              type: "about:blank",
+              title: "Unprocessable Entity",
+              status: 422,
+              code: "capabilities.not_in_plan",
+              detail: "The account's plan doesn't include the assistant.",
+            },
+            422,
+          ),
+      }),
+    });
+    const dock = await openDock(user);
+    expect(
+      await within(dock).findByText("The account's plan doesn't include the assistant."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the models screen", () => {
+  it("recommends a model by the server's memory and downloads it through its preview", async () => {
+    const user = userEvent.setup();
+    let previewed = false;
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai/models",
+      api: api({
+        "GET /api/v1/ai/models": () => json({ items: [] }),
+        "GET /api/v1/ai/local-services": () => json({ items: [] }),
+        "GET /api/v1/catalog/items": () =>
+          json({
+            items: [
+              {
+                id: "qwen3-4b",
+                catalog: "official",
+                catalogName: "official",
+                catalogTitle: "Racksail",
+                kind: "model",
+                name: "Qwen3 4B",
+                summary: "A medium model that writes and calls tools well.",
+                licenseClass: "open-source",
+                official: true,
+                path: "models/qwen3-4b",
+                sha256: "0",
+                version: "1",
+                requires: { memoryMB: 5120 },
+              },
+              {
+                id: "llama-3.2-3b",
+                catalog: "official",
+                catalogName: "official",
+                catalogTitle: "Racksail",
+                kind: "model",
+                name: "Llama 3.2 3B",
+                summary: "A small model under Meta's license.",
+                licenseClass: "free-to-use",
+                official: true,
+                path: "models/llama-3.2-3b",
+                sha256: "0",
+                version: "1",
+                requires: { memoryMB: 4096 },
+              },
+            ],
+          }),
+        "POST /api/v1/catalog/install": (request) => {
+          previewed = new URL(request.url).searchParams.get("dryRun") === "true";
+          return json(changeSet({ title: "Install Qwen3 4B" }));
+        },
+      }),
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Local models" })).toBeInTheDocument();
+    const qwen = (await screen.findByText("Qwen3 4B")).closest("li") as HTMLElement;
+    expect(within(qwen).getByText("Recommended")).toBeInTheDocument();
+    const llama = screen.getByText("Llama 3.2 3B").closest("li") as HTMLElement;
+    expect(within(llama).getByRole("button", { name: "Download" })).toBeDisabled();
+    await user.click(within(llama).getByRole("checkbox", { name: "I accept the model's license" }));
+    expect(within(llama).getByRole("button", { name: "Download" })).toBeEnabled();
+    await user.click(within(qwen).getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(previewed).toBe(true));
+    expect(await screen.findByRole("dialog", { name: "Download Qwen3 4B" })).toBeInTheDocument();
+  });
+});
