@@ -55,6 +55,17 @@ export default defineRest({
       permission: "security.finding.read",
     },
   ],
+  resourceCommands: [
+    {
+      id: "site-findings",
+      kinds: ["web.site"],
+      label: m("security.command.siteFindings"),
+      icon: ShieldAlert,
+      keywords: ["malware", "web shell", "virus", "hacked", "scan"],
+      permission: "security.finding.read",
+      run: ({ navigate, resource }) => navigate(`/web/sites/${resource.id}?tab=security.findings`),
+    },
+  ],
   inbox: [
     {
       codes: ["web_shell_found", "malware_found"],

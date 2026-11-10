@@ -4,6 +4,7 @@
   "security.command.scan": "Add a security scan",
   "security.command.quarantine": "Open the quarantine",
   "security.command.integrity": "See which system files changed",
+  "security.command.siteFindings": "See what security scans found in {name}",
   "security.inbox.web_shell_found": "A web shell was found in {path}",
   "security.inbox.web_shell_found.message": "{rule}. Quarantine the file, or mark it as safe if you know it is.",
   "security.inbox.malware_found": "Malware was found in {path}",

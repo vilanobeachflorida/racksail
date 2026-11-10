@@ -1,8 +1,9 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
+import type { ResourceCommandContext } from "@/modules/types";
 import { fakeApi, renderShell } from "@/test/render";
 import type { Finding } from "./api";
 import security from "./index";
@@ -62,6 +63,21 @@ describe("security scanning", () => {
         expect(Object.keys(restWords)).toContain(`security.inbox.${code}`);
       }
     }
+  });
+
+  it("opens a site's security tab from the command bar", () => {
+    const command = rest.resourceCommands?.find((c) => c.id === "site-findings");
+    expect(command?.kinds).toEqual(["web.site"]);
+    expect(Object.keys(restWords)).toContain(command?.label.id);
+    const navigate = vi.fn();
+    void command?.run({
+      navigate,
+      kind: "web.site",
+      resource: { id: "site_01jq0000000000000000000001" },
+    } as unknown as ResourceCommandContext);
+    expect(navigate).toHaveBeenCalledWith(
+      "/web/sites/site_01jq0000000000000000000001?tab=security.findings",
+    );
   });
 
   it("lists findings and quarantines one", async () => {
