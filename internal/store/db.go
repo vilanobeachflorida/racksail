@@ -313,6 +313,27 @@ func (db *DB) Checkpoint(ctx context.Context) error {
 	return err
 }
 
+// CopyTo writes a copy of the database to dest, a file that doesn't exist
+// yet, as it was at one moment, while writes go on. SQLite copies only
+// outside a transaction, which Exec always starts, and the readers may
+// write nothing, the copy included, so the copy has a connection of its
+// own, which in WAL mode holds no writer up.
+func (db *DB) CopyTo(ctx context.Context, dest string) error {
+	if dest == "" || !filepath.IsAbs(dest) {
+		return fmt.Errorf("store: the copy's path %q must be absolute", dest)
+	}
+	conn, err := sql.Open("sqlite", db.path+"?"+commonParams)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetMaxOpenConns(1)
+	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", dest); err != nil {
+		return fmt.Errorf("store: copying the database: %w", err)
+	}
+	return nil
+}
+
 // Close closes every connection.
 func (db *DB) Close() error {
 	return errors.Join(db.reader.Close(), db.writer.Close())

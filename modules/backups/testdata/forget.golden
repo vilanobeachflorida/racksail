@@ -1,0 +1,3 @@
+forget --group-by=host,tags --tag=racksail,policy:bkpol_1 --keep-daily=7 --keep-weekly=4 --keep-monthly=6
+forget --group-by=host,tags --tag=racksail,policy:bkpol_1,scope:acct_1 --tag=racksail,policy:bkpol_1,scope:acct_2 --keep-weekly=2 --prune
+forget --group-by=host,tags --tag=racksail,policy:bkpol_1,scope:server --keep-last=1

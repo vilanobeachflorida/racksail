@@ -1,0 +1,681 @@
+package backups
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// pointOf finds a restore point: one the module keeps, or one a change set
+// took before it was applied.
+func (m *Module) pointOf(ctx context.Context, svc *modules.Services, rd store.Reader, id string) (Point, error) {
+	if after, ok := strings.CutPrefix(id, SourceChange+":"); ok {
+		return changePoint(ctx, svc, rd, store.ID(after))
+	}
+	if strings.HasPrefix(id, SourceRequest+":") {
+		if err := m.syncRequests(ctx, svc); err != nil && svc.Log != nil {
+			svc.Log.Warn("reading the snapshots taken on request", "error", err)
+		}
+	}
+	return m.records().Point(ctx, id)
+}
+
+// changePoint is the restore point of the snapshots a change set took
+// before it was applied: the data of what it changed, as it was.
+func changePoint(ctx context.Context, svc *modules.Services, rd store.Reader, id store.ID) (Point, error) {
+	pointID := SourceChange + ":" + string(id)
+	if svc.Pipeline == nil {
+		return Point{}, ErrNoPoint.New("point", pointID)
+	}
+	cs, err := svc.Pipeline.Get(ctx, id)
+	if err != nil || len(cs.Snapshots) == 0 {
+		return Point{}, ErrNoPoint.New("point", pointID)
+	}
+	p := Point{ID: pointID, Source: SourceChange, Time: cs.CreatedAt, Scope: cs.Owner(), Origin: id, Reason: "Before " + cs.Title, Mounts: cs.Snapshots}
+	if cs.AppliedAt != nil {
+		p.Time = *cs.AppliedAt
+	}
+	data, _ := capabilities.Data.Get(svc.Capabilities)
+	for _, c := range cs.Changes {
+		pr := PointResource{ID: c.ID, Kind: c.Kind}
+		if data != nil {
+			if b, ok := data.Backup(c.Kind); ok && b.Paths != nil {
+				// A resource the change set deleted is read as it was
+				// before, which is where its data was.
+				res, err := rd.Get(ctx, c.ID)
+				if err != nil || len(c.Before) > 0 {
+					spec := c.Before
+					if len(spec) == 0 {
+						spec = c.After
+					}
+					res = &store.Resource{Meta: store.Meta{ID: c.ID, Kind: c.Kind, Scope: c.Scope, Server: c.Server}, Spec: spec}
+				}
+				pr.Title = titleOf(svc.Kinds, res)
+				pr.Paths, _ = b.Paths(ctx, res)
+			}
+		}
+		if len(pr.Paths) > 0 {
+			p.Resources = append(p.Resources, pr)
+		}
+	}
+	return p, nil
+}
+
+// restoreReconciler starts a restore once, as its own job, and leaves it
+// alone after: a restore is a record of what was put back.
+type restoreReconciler struct{ m *Module }
+
+func (r *restoreReconciler) Plan(ctx context.Context, obj *store.Object[RestoreSpec, RestoreStatus], req reconcile.Request) (reconcile.Plan, error) {
+	if obj.Deleted() || obj.Status.State != "" && obj.Status.State != StatePending {
+		return reconcile.Plan{}, nil
+	}
+	var effects []system.Effect
+	for _, p := range obj.Spec.Paths {
+		target := p
+		if obj.Spec.To != "" {
+			target = restoreTarget(obj, p, "")
+		}
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "restore", Target: target, Detail: "from " + obj.Spec.Point, Destructive: obj.Spec.Replace})
+	}
+	for _, res := range obj.Spec.Resources {
+		into := res.Into
+		if into == "" {
+			into = res.ID
+		}
+		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "restore", Target: string(into), Detail: "data from " + obj.Spec.Point, Destructive: true})
+	}
+	if !obj.Spec.NoSnapshot {
+		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "snapshot", Target: "what the restore replaces", Detail: "kept as a restore point"})
+	}
+	return reconcile.Plan{Effects: effects}, nil
+}
+
+// Apply starts the restore's job the first time, and shows where the
+// restore is from what its job recorded. A restore is given one job and
+// never another: one that ended before it started the restore fails it.
+func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[RestoreSpec, RestoreStatus], plan reconcile.Plan, ex reconcile.Executor) (RestoreStatus, error) {
+	st := obj.Status
+	if obj.Deleted() {
+		err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
+		if err == nil {
+			err = r.m.records().DeleteFacts(ctx, obj.ID)
+		}
+		return st, err
+	}
+	svc := r.m.services()
+	if svc == nil || svc.Jobs == nil {
+		return st, errors.New("the backups module isn't started")
+	}
+	rec := r.m.records()
+	f, err := currentFacts(ctx, rec, obj.ID, restoreFactsOf(st))
+	if err != nil {
+		return st, err
+	}
+	switch {
+	case f.Job == "":
+		job, err := svc.Jobs.Enqueue(ctx, jobRestore, restoreArgs{Restore: obj.ID}, jobs.Options{
+			Title: "Restore from " + obj.Spec.Point, Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
+		})
+		if err != nil {
+			return st, err
+		}
+		// The job may have started and claimed the restore already.
+		if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
+			if f.Job == "" {
+				f.State, f.Job = StatePending, job.ID
+			}
+		}); err != nil {
+			return st, err
+		}
+	case f.State == "" || f.State == StatePending:
+		if j, err := svc.Jobs.Get(ctx, f.Job); err != nil || j.State.Done() {
+			msg := "The restore's job ended before it started the restore."
+			if err == nil && j.Error != nil {
+				msg = j.Error.Message
+			}
+			if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
+				if f.State == "" || f.State == StatePending {
+					f.State, f.Error, f.Finished = StateFailed, msg, r.m.clock()
+				}
+			}); err != nil {
+				return st, err
+			}
+		}
+	}
+	if f, _, err = factsOf[restoreFacts](ctx, rec, obj.ID); err != nil {
+		return st, err
+	}
+	f.apply(&st)
+	st.ObservedGeneration, st.Phase, st.Message, st.Code = obj.Generation, store.PhaseReady, "", ""
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Started", ObservedGeneration: obj.Generation}, r.m.clock())
+	return st, nil
+}
+
+// restoreArgs are what a restore job restores.
+type restoreArgs struct {
+	Restore store.ID `json:"restore"`
+}
+
+// claimRestore makes a job the one that restores: the restore's own job,
+// or the first that starts when the restore has none yet, as when the
+// panel stopped between queuing it and recording it. Any other finds the
+// restore claimed and does nothing.
+func (m *Module) claimRestore(ctx context.Context, id, job store.ID, now time.Time) (bool, error) {
+	claimed := false
+	err := updateFacts(ctx, m.records(), id, func(f *restoreFacts) {
+		if f.State != "" && f.State != StatePending || f.Job != "" && f.Job != job {
+			return
+		}
+		claimed = true
+		f.State, f.Job, f.Started, f.Error = StateRunning, job, now, ""
+	})
+	return claimed, err
+}
+
+// restoreTarget is where a restored path goes: its own place, or below the
+// restore's directory at the path it had below its account's.
+func restoreTarget(obj *store.Object[RestoreSpec, RestoreStatus], p, home string) string {
+	if obj.Spec.To == "" {
+		return p
+	}
+	rel := p
+	if home != "" && (p == home || strings.HasPrefix(p, home+"/")) {
+		rel = strings.TrimPrefix(p, home)
+	}
+	return path.Join(obj.Spec.To, rel)
+}
+
+// runRestore puts back what a restore asks for.
+func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
+	var args restoreArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	svc := m.services()
+	if svc == nil {
+		return nil, errors.New("the backups module isn't started")
+	}
+	obj, err := Restore.Get(ctx, svc.Store, args.Restore)
+	if err != nil {
+		return nil, err
+	}
+	// Someone waits for a restore, so it doesn't wait for the slots
+	// backups and checks share; restic itself waits for a prune of the
+	// repository it reads.
+	release, err := m.hold(ctx, r, "restore:"+string(obj.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	started := m.clock()
+	claimed, err := m.claimRestore(ctx, obj.ID, job.ID, started)
+	if err != nil {
+		return nil, err
+	}
+	if !claimed {
+		r.Log(slog.LevelInfo, "Another job restores this already")
+		return nil, nil
+	}
+	m.refresh(obj.ID, "its restore started")
+	res, err := m.restore(ctx, svc, obj, r)
+	finished := m.clock()
+	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes}
+	if err != nil {
+		msg := i18n.From(err).Message
+		ev.Message = msg
+		found(ctx, m, obj.ID, func(f *restoreFacts) {
+			f.State, f.Finished, f.Error, f.Files, f.Bytes, f.Snapshot = StateFailed, finished, msg, res.Files, res.Bytes, res.Snapshot
+		})
+		publish(context.WithoutCancel(ctx), svc, events.Event{Type: EventRestoreFailed, Severity: events.SeverityError, Subject: obj.ID, Kind: Restore.Name(),
+			Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " stopped: " + msg}, ev)
+		return nil, err
+	}
+	found(ctx, m, obj.ID, func(f *restoreFacts) {
+		f.State, f.Finished, f.Files, f.Bytes, f.Snapshot = StateDone, finished, res.Files, res.Bytes, res.Snapshot
+	})
+	publish(ctx, svc, events.Event{Type: EventRestoreCompleted, Severity: events.SeverityNotice, Subject: obj.ID, Kind: Restore.Name(),
+		Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " put its data back."}, ev)
+	return ev, nil
+}
+
+// restoreEnded records a restore that never ran, or that the panel
+// stopped under.
+func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
+	if job.State == jobs.StateSucceeded || job.StartedAt != nil && job.State == jobs.StateFailed && job.Error != nil && job.Error.Code != jobs.ErrInterrupted.Code {
+		return
+	}
+	var args restoreArgs
+	if json.Unmarshal(job.Args, &args) != nil {
+		return
+	}
+	svc := m.services()
+	if svc == nil {
+		return
+	}
+	msg := "The restore was canceled."
+	if job.Error != nil {
+		msg = job.Error.Message
+	}
+	found(ctx, m, args.Restore, func(f *restoreFacts) {
+		if f.State == StateDone || f.State == StateFailed || f.Job != "" && f.Job != job.ID {
+			return
+		}
+		f.State, f.Job, f.Error, f.Finished = StateFailed, job.ID, msg, m.clock()
+	})
+}
+
+// restored is what a restore put back.
+type restored struct {
+	Files    int64
+	Bytes    int64
+	Snapshot string
+}
+
+// placement is one path a restore puts back: from where in the point to
+// where on the server, and as whom.
+type placement struct {
+	From  string
+	To    string
+	Owner system.Owner
+}
+
+// restore does the work of a restore.
+func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus], r jobs.Reporter) (restored, error) {
+	var out restored
+	point, err := m.pointOf(ctx, svc, svc.Store, obj.Spec.Point)
+	if err != nil {
+		return out, err
+	}
+	if obj.Scope.Level == store.ScopeAccount && point.Scope != obj.Scope {
+		return out, ErrPointOf.New("point", point.ID)
+	}
+	data, err := capabilities.Data.Get(svc.Capabilities)
+	if err != nil {
+		return out, err
+	}
+	home := ""
+	var owner system.Owner
+	if obj.Scope.Level == store.ScopeAccount {
+		acct, err := account.Kind.Get(ctx, svc.Store, obj.Scope.ID)
+		if err != nil {
+			return out, err
+		}
+		home = accountHome(acct.Spec.Slug)
+		if obj.Spec.To != "" {
+			owner = system.Owner{User: acct.Spec.Slug, Group: acct.Spec.Slug}
+		}
+	}
+	var places []placement
+	type load struct {
+		Resource *store.Resource
+		Backup   capabilities.Backup
+		Dumps    string
+	}
+	var loads []load
+	for _, p := range obj.Spec.Paths {
+		if !pointHoldsPath(point, p) {
+			return out, ErrNotInPoint.New("point", point.ID, "what", p)
+		}
+		if home != "" && !underAny(p, []string{home}) {
+			return out, ErrNotInPoint.New("point", point.ID, "what", p)
+		}
+		places = append(places, placement{From: p, To: restoreTarget(obj, p, home), Owner: owner})
+	}
+	for _, rr := range obj.Spec.Resources {
+		pr, ok := point.Holds(rr.ID)
+		if !ok {
+			return out, ErrNotInPoint.New("point", point.ID, "what", string(rr.ID))
+		}
+		into := rr.Into
+		if into == "" {
+			into = rr.ID
+		}
+		target, err := svc.Store.Get(ctx, into)
+		if err != nil {
+			return out, err
+		}
+		b, ok := data.Backup(target.Kind)
+		if !ok {
+			return out, ErrRestoreTo.New("reason", target.Kind+" holds no data of its own")
+		}
+		var targetPaths []string
+		if b.Paths != nil {
+			if targetPaths, err = b.Paths(ctx, target); err != nil {
+				return out, err
+			}
+		}
+		for i, from := range pr.Paths {
+			to := from
+			if into != rr.ID {
+				if i >= len(targetPaths) {
+					break
+				}
+				to = targetPaths[i]
+			}
+			places = append(places, placement{From: from, To: to})
+		}
+		if pr.Dumps != "" && b.Restore != nil {
+			loads = append(loads, load{Resource: target, Backup: b, Dumps: pr.Dumps})
+		}
+	}
+	// What is there now is kept as a restore point first, so the restore
+	// can be put back the same way.
+	if !obj.Spec.NoSnapshot {
+		var targets []string
+		for _, pl := range places {
+			targets = append(targets, pl.To)
+		}
+		if len(targets) > 0 {
+			label := requestLabel(obj.ID, obj.Generation, "before restore")
+			res, err := TakeSnapshot.Call(ctx, svc.Agent, TakeSnapshotInput{Label: label, Point: PointFile{
+				Scope: obj.Scope, Reason: "Before restoring from " + pointReason(point), Paths: existingParents(targets),
+				Keep: int64(m.settingsOf(ctx).SnapshotKeepDays) * 24 * 3600,
+			}}, agent.CallOptions{Owner: obj.ID})
+			if err != nil {
+				return out, fmt.Errorf("taking a snapshot of what the restore replaces: %w", err)
+			}
+			if len(res.Point.Mounts) > 0 {
+				out.Snapshot = SourceRequest + ":" + label
+			}
+		}
+	}
+	staging := restoreStaging(obj.ID)
+	defer func() {
+		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
+	}()
+	sources := map[string]string{}
+	switch point.Source {
+	case SourceBackup:
+		repo, err := m.repoOf(ctx, svc, point.Destination)
+		if err != nil {
+			return out, err
+		}
+		var include []string
+		for _, pl := range places {
+			include = append(include, pl.From)
+		}
+		for _, l := range loads {
+			include = append(include, l.Dumps)
+		}
+		r.Progress(0, 3, "Bringing the data back from "+repo.Name)
+		res, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{Repo: repo, Snapshot: point.Snapshot, Include: dedupe(include), Target: staging, Verify: true, Foreground: true}, agent.CallOptions{Owner: obj.ID})
+		if err != nil {
+			return out, err
+		}
+		r.Log(slog.LevelInfo, "Brought the data back", "files", res.Summary.FilesRestored, "bytes", res.Summary.BytesRestored)
+		for _, pl := range places {
+			sources[pl.From] = staging + pl.From
+		}
+		for _, l := range loads {
+			sources[l.Dumps] = staging + l.Dumps
+		}
+	default:
+		for _, pl := range places {
+			from, ok := inSnapshot(point, pl.From)
+			if !ok {
+				return out, ErrNotInPoint.New("point", point.ID, "what", pl.From)
+			}
+			sources[pl.From] = from
+		}
+		for _, l := range loads {
+			sources[l.Dumps] = l.Dumps
+		}
+	}
+	r.Progress(1, 3, "Putting the data in place")
+	for _, pl := range places {
+		// A path the restore point holds nothing at, such as a directory
+		// made after it was taken, is left as it is.
+		st, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{})
+		if err != nil && !errors.Is(err, system.ErrNotFound) && !agent.ErrNotFound.Is(err) {
+			return out, err
+		}
+		if err != nil || !st.Exists {
+			r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", pl.From)
+			continue
+		}
+		res, err := PlaceFiles.Call(ctx, svc.Agent, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
+		if err != nil {
+			return out, err
+		}
+		out.Files += res.Files
+		out.Bytes += res.Bytes
+	}
+	r.Progress(2, 3, "Loading the dumps")
+	for _, l := range loads {
+		steps, err := l.Backup.Restore(ctx, l.Resource, sources[l.Dumps])
+		if err != nil {
+			return out, err
+		}
+		if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{Owner: l.Resource.ID}, func(i int, s agent.Step) {
+			r.Log(slog.LevelInfo, firstNonEmpty(s.Title, s.Op))
+		}); err != nil {
+			return out, err
+		}
+	}
+	r.Progress(3, 3, "Restored")
+	return out, nil
+}
+
+// existingParents are what a snapshot before a restore takes: the paths
+// the restore writes, whose subvolumes hold what it replaces.
+func existingParents(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if checkPlainPath(p) == nil {
+			out = append(out, p)
+		}
+	}
+	return dedupe(out)
+}
+
+// pointHoldsPath reports whether a restore point holds a path: one of its
+// resources' or its own, or below them.
+func pointHoldsPath(p Point, want string) bool {
+	for _, have := range p.AllPaths() {
+		if want == have || strings.HasPrefix(want, strings.TrimSuffix(have, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// inSnapshot is where a path is inside one of a point's snapshots.
+func inSnapshot(p Point, want string) (string, bool) {
+	best, at := "", ""
+	for _, mt := range p.Mounts {
+		if loc, ok := snapshotLocation(mt, want); ok && len(mt.Source) >= len(best) {
+			best, at = mt.Source, loc
+		}
+	}
+	return at, at != ""
+}
+
+// repoOf is how restic reaches a destination, for work outside its
+// reconcile.
+func (m *Module) repoOf(ctx context.Context, svc *modules.Services, dest store.ID) (Repo, error) {
+	d, err := Destination.Get(ctx, svc.Store, dest)
+	if err != nil {
+		return Repo{}, err
+	}
+	repo, _, err := access{rd: svc.Store, sec: svc.Secrets, hooks: hooksRegistry(svc), caps: svc.Capabilities}.repo(ctx, d, false)
+	return repo, err
+}
+
+// AccountRestore is what restoring a whole account brings back.
+type AccountRestore struct {
+	// Point is the backup of the account to restore from.
+	Point string `json:"point" doc:"The account's backup to restore from, as listBackupsPoints names it"`
+	// Replace overwrites what is there; otherwise only what is missing
+	// comes back.
+	Replace bool `json:"replace,omitempty" doc:"Whether what is there is replaced; otherwise only what is missing comes back"`
+}
+
+// accountRestoreRequest builds the change set that restores an account
+// from one of its backups: the resources deleted since are made again
+// from the settings the backup kept, by the modules that keep them, and a
+// restore puts every resource's data back.
+func (m *Module) accountRestoreRequest(ctx context.Context, svc *modules.Services, scope store.Scope, in AccountRestore) (changeset.Request, error) {
+	point, err := m.pointOf(ctx, svc, svc.Store, in.Point)
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	if point.Scope != scope || point.Source != SourceBackup {
+		return changeset.Request{}, ErrPointOf.New("point", in.Point)
+	}
+	req := changeset.Request{Title: "Restore the account from " + point.Time.Format("2006-01-02 15:04")}
+	var restore []RestoreResource
+	var gone []PointResource
+	for _, pr := range point.Resources {
+		res, err := svc.Store.Get(ctx, pr.ID)
+		if err == nil && !res.Deleted() {
+			restore = append(restore, RestoreResource{ID: pr.ID})
+			continue
+		}
+		gone = append(gone, pr)
+	}
+	if len(gone) > 0 && point.Manifest {
+		changes, mapped, err := m.recreate(ctx, svc, scope, point, gone)
+		if err != nil {
+			return changeset.Request{}, err
+		}
+		req.Changes = append(req.Changes, changes...)
+		for _, pr := range gone {
+			if into, ok := mapped[pr.ID]; ok {
+				restore = append(restore, RestoreResource{ID: pr.ID, Into: into})
+			}
+		}
+	}
+	if len(restore) == 0 && len(point.Paths) == 0 {
+		return changeset.Request{}, ErrNotInPoint.New("point", in.Point, "what", "data to restore")
+	}
+	spec, err := json.Marshal(RestoreSpec{Point: in.Point, Resources: restore, Paths: point.Paths, Replace: in.Replace, Description: "The whole account"})
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Restore.Name(), ID: store.NewID(Restore.Info().Prefix), Scope: scope, Spec: spec})
+	return req, nil
+}
+
+// recreate reads the settings a backup kept of an account's resources and
+// asks the modules that keep them for the changes that make the deleted
+// ones again. It answers with the changes and, by each resource in the
+// backup, the resource made in its place.
+func (m *Module) recreate(ctx context.Context, svc *modules.Services, scope store.Scope, point Point, gone []PointResource) ([]changeset.Change, map[store.ID]store.ID, error) {
+	repo, err := m.repoOf(ctx, svc, point.Destination)
+	if err != nil {
+		return nil, nil, err
+	}
+	dir := stagingOf(scope)
+	staging := StagingDir + "/recreate-" + idPart(store.NewID("bkrec"))
+	defer func() {
+		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
+	}()
+	if _, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{
+		Repo: repo, Snapshot: point.Snapshot, Include: []string{dir + "/" + capabilities.ManifestFile, dir + "/" + capabilities.SecretsFileAge}, Target: staging, Foreground: true,
+	}, agent.CallOptions{}); err != nil {
+		return nil, nil, err
+	}
+	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: staging + dir + "/" + capabilities.ManifestFile, MaxBytes: 64 << 20}, agent.CallOptions{})
+	if err != nil {
+		return nil, nil, ErrNotInPoint.New("point", point.ID, "what", "the settings of the account's resources")
+	}
+	var man capabilities.ArchiveManifest
+	dec := json.NewDecoder(bytes.NewReader(raw.Content))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&man); err != nil {
+		return nil, nil, ErrBadArchive.New("reason", err.Error())
+	}
+	var secretList []capabilities.ArchiveSecret
+	if man.Secrets != nil {
+		if sealed, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: staging + dir + "/" + capabilities.SecretsFileAge, MaxBytes: 64 << 20}, agent.CallOptions{}); err == nil {
+			if key, err := currentKey(ctx, svc.Store, svc.Secrets); err == nil {
+				var ids []string
+				ids = append(ids, key.Key)
+				if key.Previous != "" {
+					ids = append(ids, key.Previous)
+				}
+				for _, k := range ids {
+					id, err := keyIdentity(k)
+					if err != nil {
+						continue
+					}
+					if f, err := decryptSecrets(sealed.Content, id); err == nil {
+						secretList = f.Secrets
+						break
+					}
+				}
+			}
+		}
+	}
+	wanted := map[store.ID]bool{}
+	for _, pr := range gone {
+		wanted[pr.ID] = true
+	}
+	resources := map[store.ID]capabilities.ArchivedResource{}
+	for _, r := range man.Resources {
+		resources[r.ID] = r
+	}
+	var changes []changeset.Change
+	ids := map[string]store.ID{}
+	mapped := map[store.ID]store.ID{}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		rd = svc.Store
+	}
+	providers := capabilities.Archive.All(svc.Capabilities)
+	for _, t := range capabilities.ItemOrder {
+		if !t.At(store.ScopeAccount) {
+			continue
+		}
+		var items []capabilities.ArchiveItem
+		for _, it := range man.Items {
+			if it.Type == t && wanted[it.Resource] {
+				items = append(items, it)
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		for _, p := range providers {
+			if !slices.Contains(p.Impl.Types(), t) {
+				continue
+			}
+			plan, err := p.Impl.Import(ctx, rd, capabilities.ArchiveImport{
+				Scope: scope, Source: man.Source, Items: items, Resources: resources, Secrets: secretList, IDs: ids,
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			changes = append(changes, plan.Changes...)
+			for k, v := range plan.IDs {
+				ids[k] = v
+			}
+			for _, it := range items {
+				if id, ok := plan.IDs[it.Key]; ok && it.Resource != "" {
+					mapped[it.Resource] = id
+				}
+			}
+			break
+		}
+	}
+	return changes, mapped, nil
+}
