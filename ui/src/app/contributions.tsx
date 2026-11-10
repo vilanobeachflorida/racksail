@@ -1,17 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
-import {
-  Component,
-  type ComponentType,
-  createContext,
-  type LazyExoticComponent,
-  lazy,
-  type ReactNode,
-  Suspense,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { Component, type ReactNode, Suspense, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Card,
@@ -27,10 +15,10 @@ import type {
   AssistantHintView,
   LazyComponent,
   ResourceContext,
-  ResourceView,
   SettingsPageId,
   ShellModule,
 } from "@/modules/types";
+import { forgetContribution, lazyContribution } from "./lazy-contribution";
 import { messages } from "./messages";
 import {
   assistantHints,
@@ -40,29 +28,12 @@ import {
   useActiveModules,
   usePermission,
 } from "./modules";
+import { useOnScreen } from "./on-screen";
 
-// One lazy component per loader, so re-rendering never loads or remounts
-// what a module adds.
-const lazies = new WeakMap<object, unknown>();
-
-/** The component a module's lazily loaded part is, loaded the first time it renders. */
-export function lazyContribution<P extends object>(load: LazyComponent<P>): ComponentType<P> {
-  let found = lazies.get(load) as LazyExoticComponent<ComponentType<P>> | undefined;
-  if (!found) {
-    found = lazy(load);
-    lazies.set(load, found);
-  }
-  return found;
-}
-
-/**
- * Forgets the component of a loader, so the next render loads it again: a
- * lazy component keeps the failure of a load that failed, such as a chunk
- * a network blip or a new release took away.
- */
-function forgetContribution(load: object) {
-  lazies.delete(load);
-}
+// Screens take these from here, with the rest of what modules add; they
+// have files of their own so the shell loads them without the rest.
+export { lazyContribution } from "./lazy-contribution";
+export { type OnScreen, OnScreenProvider, useOnScreen, useShowOnScreen } from "./on-screen";
 
 interface BoundaryProps {
   module: ShellModule;
@@ -147,51 +118,6 @@ export function Contribution<P extends object>({
       </Suspense>
     </Boundary>
   );
-}
-
-/** What a screen shows: a kind's resources, or one of them. */
-export interface OnScreen {
-  /** The kind, such as "web.site". */
-  readonly kind: string;
-  /** The resource, on a screen of one. */
-  readonly resource?: ResourceView;
-}
-
-const OnScreenContext = createContext<OnScreen | null>(null);
-const SetOnScreenContext = createContext<(what: OnScreen | null) => void>(() => {});
-
-/** Keeps what the screen shows, for the command bar and the assistant. */
-export function OnScreenProvider({ children }: { children: ReactNode }) {
-  const [shown, setShown] = useState<OnScreen | null>(null);
-  return (
-    <SetOnScreenContext value={setShown}>
-      <OnScreenContext value={shown}>{children}</OnScreenContext>
-    </SetOnScreenContext>
-  );
-}
-
-/**
- * Says what a screen shows, while it shows it, so the command bar offers
- * what modules add for the resource and the assistant its hints. The
- * generic screens say it themselves; a module's own screens call it.
- */
-export function useShowOnScreen(what: OnScreen | null) {
-  const set = useContext(SetOnScreenContext);
-  const kind = what?.kind;
-  const resource = what?.resource;
-  useEffect(() => {
-    if (!kind) {
-      return;
-    }
-    const shown = resource ? { kind, resource } : { kind };
-    set(shown);
-    return () => set(null);
-  }, [set, kind, resource]);
-}
-
-/** What the screen shows, as it said with useShowOnScreen. */
-export function useOnScreen(): OnScreen | null {
-  return useContext(OnScreenContext);
 }
 
 /**

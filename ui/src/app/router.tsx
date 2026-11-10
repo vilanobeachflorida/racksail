@@ -7,15 +7,13 @@ import {
   lazyRouteComponent,
   type RouterHistory,
   RouterProvider,
-  useParams,
 } from "@tanstack/react-router";
 import type { MessageDescriptor } from "react-intl";
-import type { LazyComponent, ModuleEntry, SettingsPage, ShellModule } from "@/modules/types";
-import { SettingsSections } from "./contributions";
+import type { ModuleEntry, SettingsPage, ShellModule } from "@/modules/types";
 import { NotFound, RouteError } from "./errors";
 import { Home } from "./home";
 import { messages } from "./messages";
-import { type ModuleLoading, useModuleLoading, useModules } from "./modules";
+import { type ModuleLoading, useModuleLoading } from "./modules";
 import { ScreenOutlet, screen } from "./screens/catalog";
 import { Shell } from "./shell";
 
@@ -41,48 +39,16 @@ export interface RouterContext {
   modules?: ModuleLoading;
 }
 
-// One component per settings page, so its code loads once and the page
-// shows at once whenever it is opened again.
-const settingsPages = new WeakMap<LazyComponent, ReturnType<typeof lazyRouteComponent>>();
-
-function settingsPage(page: SettingsPage) {
-  let found = settingsPages.get(page.page);
-  if (!found) {
-    found = lazyRouteComponent(page.page);
-    settingsPages.set(page.page, found);
-  }
-  return found;
-}
-
-function findSettingsPage(
+/** A module's settings page, which its rest declares. */
+export function findSettingsPage(
   module: ShellModule | undefined,
   id: string | undefined,
 ): SettingsPage | undefined {
   return module?.settings?.find((page) => page.id === id);
 }
 
-/**
- * /settings/<module id>/<page id>: a module's settings page, followed by
- * the sections other modules add to it. The route waits for the module's
- * rest, which declares the page, and for the page's code.
- */
-function ModuleSettingsPage() {
-  const params = useParams({ strict: false }) as { module?: string; page?: string };
-  const module = useModules().find((m) => m.id === params.module);
-  const page = findSettingsPage(module, params.page);
-  if (!module || !page) {
-    return <NotFound />;
-  }
-  const Page = settingsPage(page);
-  return (
-    <>
-      <Page />
-      <div className="mx-auto mt-6 flex max-w-3xl flex-col gap-6 empty:hidden">
-        <SettingsSections page={`${module.id}/${page.id}`} />
-      </div>
-    </>
-  );
-}
+// A module's settings page, with the sections other modules add to it.
+const moduleSettingsPage = () => import("./settings/module-page");
 
 /** Waits for the rests of the modules that are on, and of the route's own module when it has one. */
 function waitForRests(module?: (params: Readonly<Record<string, string>>) => string) {
@@ -212,12 +178,15 @@ export function createAppRouter(
     createRoute({
       getParentRoute: () => settings,
       path: "$module/$page",
-      component: ModuleSettingsPage,
+      component: lazyRouteComponent(moduleSettingsPage),
+      // The page waits for the module's rest, which declares it, and for
+      // its code, so it shows at once.
       loader: async ({ context, params }) => {
-        const page = findSettingsPage(await context.modules?.ready(params.module), params.page);
-        if (page) {
-          await settingsPage(page).preload?.();
-        }
+        const [module, { preloadSettingsPage }] = await Promise.all([
+          context.modules?.ready(params.module),
+          moduleSettingsPage(),
+        ]);
+        await preloadSettingsPage(module, params.page);
       },
       staticData: {
         moduleTitle: (shown, params) =>

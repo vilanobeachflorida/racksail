@@ -1,5 +1,5 @@
 import { Component, type ReactNode, Suspense } from "react";
-import { lazyContribution } from "./contributions";
+import { lazyContribution } from "./lazy-contribution";
 import { useActiveModules, usePermission } from "./modules";
 
 /** Keeps an overlay that fails from showing anything, on every screen. */
