@@ -17,18 +17,11 @@ import { EmptyState } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
 import { list, type Mapping, type Migration, type SiteMapping } from "../api";
 import { m } from "../m";
+import { runtimeWords } from "../shared";
 import type { PanelProps } from "./panels";
 
 const runtimes = ["php", "static", "node", "python", "ruby"] as const;
 type Runtime = (typeof runtimes)[number];
-
-const runtimeWords = {
-  php: m("migration.runtime.php"),
-  static: m("migration.runtime.static"),
-  node: m("migration.runtime.node"),
-  python: m("migration.runtime.python"),
-  ruby: m("migration.runtime.ruby"),
-} as const;
 
 type Engine = "mariadb" | "mysql" | "postgresql";
 

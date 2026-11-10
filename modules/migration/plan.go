@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -274,9 +275,10 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 			warn(Warning{Code: "htaccess_unread", Item: it.Key, Params: params,
 				Message: fmt.Sprintf("%s's .htaccess files say things only Apache does, which a %s site here doesn't read", it.Site.Domain, it.Site.Runtime)})
 		}
-		abs, other := sitePasswordFiles(mig.Status.Htaccess[it.Key])
-		if len(abs) > 0 && it.Site.Htaccess {
-			files := strings.Join(abs, ", ")
+		rep := mig.Status.Htaccess[it.Key]
+		copied, byHand := sitePasswordFiles(rep)
+		if len(copied) > 0 && it.Site.Htaccess {
+			files := strings.Join(copied, ", ")
 			p := map[string]string{"site": it.Site.Domain, "files": files}
 			if caps != nil && capabilities.Files.Available(caps) {
 				warn(Warning{Code: "htaccess_passwords", Severity: SeverityInfo, Item: it.Key, Params: p,
@@ -286,9 +288,28 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 					Message: fmt.Sprintf("%s's password-protected directories read %s, which only come over while the files module is on", it.Site.Domain, files)})
 			}
 		}
-		for _, f := range other {
-			warn(Warning{Code: "htaccess_password_by_hand", Item: it.Key, Params: map[string]string{"site": it.Site.Domain, "file": f},
-				Message: fmt.Sprintf("%s's .htaccess files name the password file %s by a path the old server's Apache resolves; copy it and set its path by hand", it.Site.Domain, f)})
+		for _, f := range byHand {
+			p := map[string]string{"site": it.Site.Domain, "file": f.path}
+			switch f.reason {
+			case handOutside:
+				if rep.Home == "" {
+					warn(Warning{Code: "htaccess_password_unbound", Item: it.Key, Params: p,
+						Message: fmt.Sprintf("%s's .htaccess files name the password file %s, which the source doesn't say the account may read, so it doesn't come over; copy it and set its path by hand",
+							it.Site.Domain, f.path)})
+					continue
+				}
+				p["home"] = rep.Home
+				warn(Warning{Code: "htaccess_password_outside", Item: it.Key, Params: p,
+					Message: fmt.Sprintf("%s's .htaccess files name the password file %s, which isn't within %s on the old server, so it doesn't come over; copy it and set its path by hand",
+						it.Site.Domain, f.path, rep.Home)})
+			case handLimit:
+				p["max"] = strconv.Itoa(maxPasswordFiles)
+				warn(Warning{Code: "htaccess_password_limit", Item: it.Key, Params: p,
+					Message: fmt.Sprintf("%s's .htaccess files name more than %d password files, so %s doesn't come over; copy it and set its path by hand", it.Site.Domain, maxPasswordFiles, f.path)})
+			default:
+				warn(Warning{Code: "htaccess_password_by_hand", Item: it.Key, Params: p,
+					Message: fmt.Sprintf("%s's .htaccess files name the password file %s by a path the old server's Apache resolves; copy it and set its path by hand", it.Site.Domain, f.path)})
+			}
 		}
 	}
 	if len(c.accounts) == 0 && len(c.server) == 0 {

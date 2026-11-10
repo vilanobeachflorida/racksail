@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 	"time"
@@ -30,15 +31,16 @@ type Command struct {
 	// inputs stay out of memory, and a program running as another user
 	// needs no access to the file.
 	StdinFile string
-	// StdoutFile, when set, is a file the agent creates, or empties, never
-	// following a link, which receives what the program writes on its
-	// standard output: large outputs, such as a database's dump, stay out
-	// of memory, and the program needs no access to where they go. Output
-	// then holds none of it.
-	StdoutFile string
-	// StdoutRate, with StdoutFile, writes the output at no more than this
-	// many bytes a second, holding the program back (see Paced); no
-	// limit when zero.
+	// Stdout, when set, receives what the program writes on its standard
+	// output as it writes it, and Output then holds none of it: large
+	// outputs, such as a database's dump, stay out of memory, and where
+	// they go is the caller's to open, such as a file of a view that
+	// follows no link, so the program needs no access to it. A write that
+	// fails ends the program's output there.
+	Stdout io.Writer
+	// StdoutRate, with Stdout, writes the output at no more than this many
+	// bytes a second, holding the program back (see Paced); no limit when
+	// zero.
 	StdoutRate int64
 	// Env adds KEY=value entries to a minimal environment.
 	Env []string
@@ -105,8 +107,8 @@ func (c Command) Validate() error {
 	if c.StdinFile != "" && (!path.IsAbs(c.StdinFile) || path.Clean(c.StdinFile) != c.StdinFile || len(c.Stdin) > 0) {
 		return fmt.Errorf("standard input file %q must be absolute and come alone: %w", c.StdinFile, ErrInvalid)
 	}
-	if c.StdoutFile != "" && (!path.IsAbs(c.StdoutFile) || path.Clean(c.StdoutFile) != c.StdoutFile || c.StdoutFile == c.StdinFile) {
-		return fmt.Errorf("standard output file %q must be absolute and not the input: %w", c.StdoutFile, ErrInvalid)
+	if c.StdoutRate < 0 || (c.StdoutRate > 0 && c.Stdout == nil) {
+		return fmt.Errorf("an output rate of %d bytes a second is for output to a writer: %w", c.StdoutRate, ErrInvalid)
 	}
 	return nil
 }

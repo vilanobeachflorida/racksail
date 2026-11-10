@@ -1,7 +1,9 @@
 package htaccess
 
 import (
+	"bytes"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -107,15 +109,15 @@ func FuzzTranslate(f *testing.F) {
 // rewriting names them where they are now, leaving every other line as
 // it was.
 func TestPasswordFiles(t *testing.T) {
-	data := "AuthType Basic\nAuthName \"Staff only\"\n  authuserfile \"/home/acme/.htpasswds/shop\"\r\nAuthGroupFile /etc/httpd/groups\nRequire valid-user\n" +
+	data := "AuthType Basic\nAuthName \"Staff only\"\n  authuserfile \"/home/acme/.htpasswds/shop\"\r\nAuthGroupFile /home/acme/.htgroups\nRequire valid-user\n" +
 		"<Directory x>\nAuthUserFile /home/acme/.htpasswds/shop\n</Directory>\nAuthUserFile relative/users\n"
 	res := Translate([]File{{Path: ".htaccess", Data: []byte(data)}})
-	if want := []string{"/home/acme/.htpasswds/shop", "/etc/httpd/groups", "relative/users"}; !slices.Equal(res.PasswordFiles, want) {
+	if want := []string{"/home/acme/.htpasswds/shop", "/home/acme/.htgroups", "relative/users"}; !slices.Equal(res.PasswordFiles, want) {
 		t.Errorf("password files = %q", res.PasswordFiles)
 	}
 	out, changed := RewritePasswordFiles([]byte(data), map[string]string{
 		"/home/acme/.htpasswds/shop": "/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-2",
-		"/etc/httpd/groups":          "/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-1",
+		"/home/acme/.htgroups":       "/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-1",
 	})
 	want := "AuthType Basic\nAuthName \"Staff only\"\n  authuserfile \"/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-2\"\r\n" +
 		"AuthGroupFile \"/srv/racksail/accounts/acme/.htpasswds/shop.example.com/htpasswd-1\"\nRequire valid-user\n" +
@@ -126,4 +128,84 @@ func TestPasswordFiles(t *testing.T) {
 	if _, changed := RewritePasswordFiles([]byte("Require all granted\n"), map[string]string{"/x": "/y"}); changed {
 		t.Error("a file naming no password file changed")
 	}
+}
+
+// Only what AuthUserFile and AuthGroupFile read passes for a password
+// file: users with hashes and groups with members, one a line.
+func TestCheckPasswordFile(t *testing.T) {
+	for _, ok := range []string{
+		"staff:$apr1$Ia9QzBHo$1NmCJLLsNrrN2uVfQHGzK/\n",
+		"# made by htpasswd\r\nalice:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=\r\n\n  bob:$2y$05$c4WoMPo3SXsafkva.HHa6uXQZWr7oboPiC2bT/r7q1BB8I2s0BRqC\n",
+		"admins: alice bob\neditors:alice\n",
+		"alice:Members only:939e7578ed9e3c518a452acee763bce9\n",
+	} {
+		if err := CheckPasswordFile([]byte(ok)); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		"# nothing\n\n",
+		"root:$6$salt$hash:19000:0:99999:7:::\n",
+		"root:x:0:0:root:/root:/bin/bash\n",
+		"[client]\nuser=root\npassword=secret\n",
+		"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n",
+		"smtp.example.com user:password\n",
+		"staff:\n",
+		"staff:hash\x00\n",
+		"staff:hash\x1b[0m\n",
+		"alice:Members only:not-a-digest\n",
+		"alice:Members only:939e7578ed9e3c518a452acee763bce9:extra\n",
+	} {
+		if err := CheckPasswordFile([]byte(bad)); err == nil {
+			t.Errorf("%q passed for a password file", bad)
+		}
+	}
+	if err := CheckPasswordFile(bytes.Repeat([]byte("a:b\n"), MaxPasswordFile/4+1)); err == nil {
+		t.Error("a file over the limit passed")
+	}
+}
+
+func FuzzCheckPasswordFile(f *testing.F) {
+	f.Add([]byte("staff:$apr1$Ia9QzBHo$1NmCJLLsNrrN2uVfQHGzK/\n"))
+	f.Add([]byte("admins: alice bob\n# comment\n"))
+	f.Add([]byte("root:x:0:0::/root:/bin/sh\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if CheckPasswordFile(data) != nil {
+			return
+		}
+		// Whatever passes is text of lines with one colon each.
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if strings.Count(line, ":") != 1 || strings.ContainsRune(line, 0) {
+				t.Fatalf("%q passed", line)
+			}
+		}
+	})
+}
+
+func FuzzRewritePasswordFiles(f *testing.F) {
+	f.Add([]byte("AuthType Basic\nAuthUserFile \"/home/acme/.htpasswd\" extra\r\nRequire valid-user\n"), "/home/acme/.htpasswd")
+	f.Add([]byte("  authgroupfile /home/acme/groups\nAuthUserFile\n"), "/home/acme/groups")
+	f.Fuzz(func(t *testing.T, data []byte, from string) {
+		const to = "/srv/racksail/accounts/acme/.htpasswds/example.com/htpasswd-1"
+		out, changed := RewritePasswordFiles(data, map[string]string{from: to})
+		if !changed {
+			if !bytes.Equal(out, data) {
+				t.Fatal("a file that didn't change came back different")
+			}
+			return
+		}
+		// Only the lines naming a password file change, so the file keeps
+		// its lines, and rewriting it again changes nothing more.
+		if strings.Count(string(out), "\n") != strings.Count(string(data), "\n") {
+			t.Fatalf("the lines changed:\n%q\n%q", data, out)
+		}
+		if _, again := RewritePasswordFiles(out, map[string]string{from: to}); again && from != to {
+			t.Fatalf("%q is still named after the rewrite:\n%s", from, out)
+		}
+	})
 }

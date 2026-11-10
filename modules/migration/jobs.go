@@ -272,7 +272,11 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 			var s *remote.Session
 			if s, err = o.dial(ctx, t.SSH); err == nil {
 				var stats remote.PullStats
-				stats, err = s.Pull(ctx, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+				if isPasswordData(t.Data) {
+					stats, err = pullPasswordFile(ctx, s, mig, t, dest)
+				} else {
+					stats, err = s.Pull(ctx, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+				}
 				st.SizeBytes, st.Files, st.Copied = stats.Bytes, stats.Files, stats.Transferred
 			}
 		case hooks.TransferDump:
@@ -671,9 +675,7 @@ func (m *Module) runLoad(ctx context.Context, job *jobs.Job, raw json.RawMessage
 		}
 	}
 	if len(args.Modules) == 0 {
-		if err := m.placePasswordFiles(ctx, mig, *rec, rep); err != nil {
-			rep.Log(slog.LevelWarn, "the sites' password files couldn't be put in place", "err", err)
-		}
+		m.placePasswordFiles(ctx, mig, *rec, rep)
 	}
 	var done, total int64 = 0, int64(len(steps))
 	if _, err := m.runSteps(ctx, mig.ID, steps, rep, &done, &total); err != nil {
@@ -731,9 +733,7 @@ func (m *Module) reload(ctx context.Context, mig *store.Object[MigrationSpec, Mi
 		// The copies were made again, so the sites' .htaccess files name
 		// the old server's password files again.
 		if len(onlyModules) == 0 {
-			if err := m.placePasswordFiles(ctx, mig, rec, rep); err != nil {
-				rep.Log(slog.LevelWarn, "the sites' password files couldn't be put in place", "err", err)
-			}
+			m.placePasswordFiles(ctx, mig, rec, rep)
 		}
 		for _, l := range rec.Loads {
 			if len(onlyModules) == 0 || slices.Contains(onlyModules, l.Module) {

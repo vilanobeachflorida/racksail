@@ -24,6 +24,10 @@ const (
 	programRsync   = "/usr/bin/rsync"
 	programMbsync  = "/usr/bin/mbsync"
 	programOpenSSL = "/usr/bin/openssl"
+	// programRunuser and programReadlink run on the source, where every
+	// distribution a panel runs on keeps them there.
+	programRunuser  = "/usr/sbin/runuser"
+	programReadlink = "/usr/bin/readlink"
 )
 
 // hostAlias is the name a source's host key is kept under in a call's
@@ -150,6 +154,9 @@ type PullSpec struct {
 	Exclude      []string
 	// BandwidthKiB caps the copy, in KiB a second; none when zero.
 	BandwidthKiB int
+	// As is the user rsync reads as on the source, through runuser; the
+	// user signed in as when empty.
+	As string
 }
 
 // rsyncArgs are rsync's arguments for a copy: links kept as links, and
@@ -170,6 +177,11 @@ func rsyncArgs(p PullSpec) []string {
 	}
 	for _, x := range p.Exclude {
 		args = append(args, "--exclude="+x)
+	}
+	if p.As != "" {
+		// The source's shell reads this; a user's name is only letters,
+		// digits, dots, dashes and underscores.
+		args = append(args, "--rsync-path="+programRunuser+" -u "+p.As+" -- rsync")
 	}
 	src, dest := p.Source, p.Dest
 	if p.Directory {

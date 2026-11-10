@@ -115,15 +115,12 @@ func (r *Runner) ReportDrift(ctx context.Context, report DriftReport) error {
 	if len(report.Changes) > 0 {
 		message = "Changed on the server: " + strings.Join(report.Changes, ", ") + "."
 	}
-	raw, err := WithCommonStatus(res.Status, func(st *store.Status) {
+	err = r.writeCommon(ctx, res, func(st *store.Status) {
 		st.SetCondition(store.Condition{
 			Type: ConditionDrifted, Status: store.ConditionTrue, Reason: "ReportedByAgent",
 			Message: message, ObservedGeneration: res.Generation,
 		}, r.now())
 	})
-	if err == nil {
-		err = r.writeStatus(ctx, res.ID, raw)
-	}
 	unlock()
 	if err != nil {
 		return err

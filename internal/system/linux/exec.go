@@ -70,16 +70,8 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 		cmd.Stdin = f
 	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if c.StdoutFile != "" {
-		f, err := os.OpenFile(c.StdoutFile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
-		if err != nil {
-			return system.Output{}, fmt.Errorf("opening %s for %s's output: %w", c.StdoutFile, c.Path, err)
-		}
-		defer f.Close()
-		cmd.Stdout = f
-		if c.StdoutRate > 0 {
-			cmd.Stdout = system.Paced(ctx, f, c.StdoutRate)
-		}
+	if c.Stdout != nil {
+		cmd.Stdout = system.Paced(ctx, c.Stdout, c.StdoutRate)
 	}
 	err = cmd.Run()
 	out := system.Output{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}
@@ -100,8 +92,8 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 // Stream runs a program with its standard input and output connected to in
 // and out.
 func (r *OSRunner) Stream(ctx context.Context, c system.Command, in io.Reader, out io.Writer) error {
-	if c.StdinFile != "" {
-		return fmt.Errorf("streaming into %s takes its input from the stream: %w", c.Path, system.ErrInvalid)
+	if c.StdinFile != "" || c.Stdout != nil {
+		return fmt.Errorf("streaming through %s takes its input and output from the stream: %w", c.Path, system.ErrInvalid)
 	}
 	cmd, err := r.command(ctx, c)
 	if err != nil {

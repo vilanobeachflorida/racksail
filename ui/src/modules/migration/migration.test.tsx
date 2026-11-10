@@ -68,6 +68,13 @@ const scanned: Migration = {
           severity: "warning",
           message: "hello@bluebird.example.org's password hash isn't one Racksail knows",
         },
+        {
+          code: "htaccess_unread",
+          severity: "warning",
+          item: "site:app.example.com",
+          params: { site: "app.example.com", runtime: "node" },
+          message: "app.example.com's .htaccess files say things only Apache does",
+        },
       ],
       modules: [
         { id: "web", on: true, types: ["site"] },
@@ -217,6 +224,13 @@ function panel() {
             description: "Read over SSH as root.",
             reach: "ssh",
           },
+          {
+            name: "plesk",
+            title: "Plesk",
+            description: "Sites and mail from a Plesk server.",
+            reach: "ssh",
+            owner: "plesk-import",
+          },
         ],
       }),
     "POST /api/v1/migration/host-keys": async (request) => {
@@ -350,6 +364,12 @@ describe("the migrations", () => {
       screen.getByText("Nothing on this server imports DNS zones yet, so they stay behind."),
     ).toBeInTheDocument();
     expect(screen.getByText(/password hash isn't one Racksail knows/)).toBeInTheDocument();
+    // A warning's runtime is in the person's words.
+    expect(
+      screen.getByText(
+        "app.example.com's .htaccess files say things only Apache does, which a Node.js site here doesn't read.",
+      ),
+    ).toBeInTheDocument();
     const rows = screen.getAllByRole("row");
     expect(within(rows[1] as HTMLElement).getByText("acme")).toBeInTheDocument();
     expect(screen.getByText("AuthType Basic")).toBeInTheDocument();
@@ -367,6 +387,14 @@ describe("the migrations", () => {
       states: { migration: "on" },
     });
     await screen.findByRole("heading", { level: 1, name: "Start a migration" });
+    // The sources Racksail comes with are in the person's words, and an
+    // add-on's as it says them.
+    expect(
+      await screen.findByText(screens["migration.source.cwp.description"]),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Read over SSH as root.")).not.toBeInTheDocument();
+    expect(screen.getByText(screens["migration.source.ssh.title"])).toBeInTheDocument();
+    expect(screen.getByText("Sites and mail from a Plesk server.")).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: /Server/ }), "old.example.net");
     await user.type(screen.getByLabelText(/Password/, { selector: "input" }), "secret");
     const create = screen.getByRole("button", { name: "Create the migration" });

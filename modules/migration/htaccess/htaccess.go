@@ -12,11 +12,14 @@ package htaccess
 import (
 	"bufio"
 	"bytes"
+	"errors"
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -69,6 +72,13 @@ type Result struct {
 	// written, which password-protected directories read their users and
 	// groups from.
 	PasswordFiles []string `json:"passwordFiles,omitempty" doc:"The files password-protected directories read their users and groups from, as the .htaccess files name them"`
+	// Home and User are what the source that read the files says of them:
+	// a password file comes over only from within Home on the source, such
+	// as the home of the site's account, and is read there as User, the
+	// account's own user, so nothing comes over that its account couldn't
+	// read on the old server. Files elsewhere are set by hand.
+	Home string `json:"home,omitempty" doc:"The directory on the source a password file must be in to come over, such as the home of the site's account"`
+	User string `json:"user,omitempty" doc:"The user on the source the password files are read as, such as the site's account's own"`
 }
 
 // Limits of what is read.
@@ -454,6 +464,67 @@ func classifyRule(r rule) (Outcome, string) {
 		return Apache, "access"
 	}
 	return Apache, "rewrite"
+}
+
+// MaxPasswordFile is the largest password file that comes over.
+const MaxPasswordFile = 256 << 10
+
+// passwordName is a user's or a group's name in a password file: no
+// spaces, colons or control characters.
+var passwordName = regexp.MustCompile(`^[^\s:#]{1,255}$`)
+
+// digestHash is the hash of a line of htdigest's files: the MD5 of the
+// user, the realm and the password, in hexadecimal.
+var digestHash = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// CheckPasswordFile reports whether data is what AuthUserFile or
+// AuthGroupFile read: text whose every line but comments and blank ones
+// is a user and a hash, user:hash, a user of digest authentication, its
+// realm and their hash, user:realm:hash, or a group and its members,
+// group: user user. Nothing else comes over as one, such as a system's
+// shadow file, whose lines have more fields, or a program's settings.
+func CheckPasswordFile(data []byte) error {
+	switch {
+	case len(data) == 0:
+		return errors.New("the file is empty")
+	case len(data) > MaxPasswordFile:
+		return fmt.Errorf("the file is larger than %d KiB", MaxPasswordFile>>10)
+	case !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0:
+		return errors.New("the file isn't text")
+	}
+	entries := 0
+	for n, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, rest, ok := strings.Cut(line, ":")
+		if realm, hash, digest := strings.Cut(rest, ":"); ok && digest && passwordName.MatchString(name) && realm != "" &&
+			!strings.ContainsFunc(realm, unicode.IsControl) && digestHash.MatchString(hash) {
+			entries++
+			continue
+		}
+		if !ok || !passwordName.MatchString(name) || strings.Contains(rest, ":") ||
+			strings.ContainsFunc(rest, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) {
+			return fmt.Errorf("line %d isn't a user and a hash or a group and its members", n+1)
+		}
+		members := strings.Fields(rest)
+		// A hash has no spaces; a group lists its members after a space.
+		if len(members) > 1 || len(members) == 1 && rest != members[0] {
+			for _, m := range members {
+				if !passwordName.MatchString(m) {
+					return fmt.Errorf("line %d lists %q as a member", n+1, m)
+				}
+			}
+		} else if len(members) == 0 {
+			return fmt.Errorf("line %d has nothing after its name", n+1)
+		}
+		entries++
+	}
+	if entries == 0 {
+		return errors.New("the file names no user or group")
+	}
+	return nil
 }
 
 // passwordDirective matches the lines that name a password file, with the

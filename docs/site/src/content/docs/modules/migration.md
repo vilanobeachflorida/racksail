@@ -42,7 +42,9 @@ Zones come over with the records that pointed at the old server, at the address 
 
 Sites whose `.htaccess` files only say what Racksail's native stacks do anyway, such as WordPress's or Laravel's front controller, a redirect to HTTPS, caching and compression, run on the native stack. As soon as one line says something only Apache does, such as a rewrite of its own, a password-protected directory or a header it sets, the site goes on the Apache-compatible stack, which runs PHP: a site of static files comes over as a PHP site for that. Node.js, Python and Ruby sites don't read `.htaccess` files here, and the plan says what they leave out. The plan shows every line with what becomes of it. `php_value` lines are listed as PHP settings to set in the site's settings.
 
-The password files that protected directories name come over too, into the account's `.htpasswds` directory, and their `.htaccess` lines are pointed there; that takes the [Files](../files/) module. A password file named by a path relative to the old server's Apache is listed for you to copy by hand.
+The password files that protected directories name come over too, into the account's `.htpasswds` directory, and their `.htaccess` lines are pointed there; that takes the [Files](../files/) module. Only those within where the source keeps the account's files come over, such as its home, through no link that leads elsewhere, read there as the account's own user when the migration signs in as root, and each copy is checked to be a password file before it is put in place. A password file outside, named by a path relative to the old server's Apache, or beyond a site's first 20 is listed for you to copy by hand.
+
+Reading a source only runs what reads: database queries that select or show, with no function that does more, such as one that ends another session, changes a setting, moves a sequence or reaches another server. A database's dump goes straight into its file in the migration's staging directory, which takes its place once the dump is whole.
 
 ## Hook points and events
 

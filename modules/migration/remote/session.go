@@ -265,6 +265,33 @@ func ParseGrepFiles(out []byte, paths []string) map[string][]byte {
 	return res
 }
 
+// User is the user the session signs in to the source as.
+func (s *Session) User() string { return s.conn.User }
+
+// Resolve returns where each path leads on the source, with every
+// symbolic link on the way followed, as readlink -m says; a path that
+// doesn't exist resolves as far as it does.
+func (s *Session) Resolve(ctx context.Context, paths ...string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out, err := s.Output(ctx, append([]string{programReadlink, "-m", "-z", "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+	resolved := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(resolved) != len(paths) {
+		return nil, fmt.Errorf("readlink on the source resolved %d of %d paths", len(resolved), len(paths))
+	}
+	return resolved, nil
+}
+
+// PullFile copies one file from the source into the migration's staging
+// directory, read as the user as names on the source when it isn't empty.
+func (s *Session) PullFile(ctx context.Context, as, src, dest string, bandwidthKiB int) (PullStats, error) {
+	return Pull.Call(ctx, s.client, PullInput{Conn: s.conn, Source: src, Dest: dest, BandwidthKiB: bandwidthKiB, As: as}, s.opts())
+}
+
 // Pull copies a directory's contents or a file from the source into the
 // migration's staging directory.
 func (s *Session) Pull(ctx context.Context, src, dest string, directory bool, exclude []string, bandwidthKiB int) (PullStats, error) {

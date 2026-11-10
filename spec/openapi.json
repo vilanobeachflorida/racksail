@@ -28449,6 +28449,10 @@
             "description": "Whether the site needs the Apache-compatible stack",
             "type": "boolean"
           },
+          "home": {
+            "description": "The directory on the source a password file must be in to come over, such as the home of the site's account",
+            "type": "string"
+          },
           "lines": {
             "description": "Every directive and what becomes of it",
             "items": {
@@ -28468,6 +28472,10 @@
               "array",
               "null"
             ]
+          },
+          "user": {
+            "description": "The user on the source the password files are read as, such as the site's account's own",
+            "type": "string"
           }
         },
         "required": [

@@ -990,18 +990,23 @@ func TestOSRunner(t *testing.T) {
 	if _, err := r.Run(ctx, system.Command{Path: "/bin/cat", Stdin: []byte("x"), StdinFile: in}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("standard input given twice: %v", err)
 	}
-	dump := filepath.Join(dir, "dump.sql")
-	out, err = r.Run(ctx, system.Command{Path: "/usr/bin/head", Args: []string{"-c", "100000", "/dev/zero"}, StdoutFile: dump, MaxOutput: 10})
-	if info, serr := os.Stat(dump); err != nil || serr != nil || info.Size() != 100000 || len(out.Stdout) != 0 || info.Mode().Perm() != 0o600 {
-		t.Errorf("standard output to a file: %+v, %v, %v", info, err, serr)
+	var dump bytes.Buffer
+	out, err = r.Run(ctx, system.Command{Path: "/usr/bin/head", Args: []string{"-c", "100000", "/dev/zero"}, Stdout: &dump, MaxOutput: 10})
+	if err != nil || dump.Len() != 100000 || len(out.Stdout) != 0 {
+		t.Errorf("standard output to a writer: %d bytes, %q, %v", dump.Len(), out.Stdout, err)
 	}
-	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", StdoutFile: filepath.Join(dir, "link.sql")}); err == nil {
-		t.Error("standard output should never go through a link")
+	if _, err := r.Run(ctx, system.Command{Path: "/usr/bin/head", Args: []string{"-c", "10000000", "/dev/zero"}, Stdout: failingWriter{}}); err == nil {
+		t.Error("output to a writer that fails should stop the program")
 	}
-	if data, _ := os.ReadFile(in); string(data) != "SELECT 1;\n" {
-		t.Errorf("the link's target was written: %q", data)
+	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", StdoutRate: 1024}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("an output rate without a writer: %v", err)
 	}
 }
+
+// failingWriter fails every write, as a full disk does.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
 
 // sendCommand builds one command of a Btrfs send stream, with its checksum.
 func sendCommand(kind uint16, attrs ...[]byte) []byte {

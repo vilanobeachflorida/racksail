@@ -2,8 +2,10 @@ package migration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"path"
 	"slices"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -21,15 +24,20 @@ import (
 
 // A password-protected directory reads its users from the file its
 // .htaccess files name with AuthUserFile, and its groups from
-// AuthGroupFile's, which the old server keeps wherever it likes, often
-// outside the site. Those named by an absolute path come over as data of
-// the site, htpasswd-1 and on, copied from the source over SSH; once the
-// import's accounts exist, the load puts them in the account's .htpasswds
+// AuthGroupFile's, which the old server keeps wherever it likes. The
+// .htaccess files are the account's own, so what they name only comes
+// over from where the source says the account's files are, such as its
+// home, through no link that leads elsewhere, read there as the account's
+// own user when the migration signs in as root: anything else would let
+// an account name a file only root reads and find it among its own here.
+// Those come over as data of the site, htpasswd-1 and on, copied from the
+// source over SSH; once the import's accounts exist, the load checks each
+// copy is a password file and puts it in the account's .htpasswds
 // directory as the account's own, through the files module, and has the
 // site's copied .htaccess files name them there before the site's files
-// are put in place. A relative path is relative to the old server's
-// Apache, which the migration can't know, so the plan lists it for
-// setting by hand.
+// are put in place. The plan lists the others, and those named by a
+// relative path, which only the old server's Apache resolves, for setting
+// by hand.
 
 // passwordData starts the names of the data a site's password files come
 // over as.
@@ -51,24 +59,52 @@ func isPasswordData(name string) bool { return strings.HasPrefix(name, passwordD
 // counting from 0.
 func passwordDataName(n int) string { return passwordData + strconv.Itoa(n+1) }
 
+// Why a password file is set by hand.
+const (
+	// handRelative is a file named by a relative path, which only the old
+	// server's Apache resolves.
+	handRelative = "relative"
+	// handOutside is a file outside where the source says the account's
+	// files are.
+	handOutside = "outside"
+	// handLimit is a file beyond the most of one site that come over.
+	handLimit = "limit"
+)
+
+// handFile is a password file the plan says to set by hand, and why.
+type handFile struct {
+	path, reason string
+}
+
 // sitePasswordFiles are the password files a site's .htaccess files name:
-// those with absolute paths, sorted, which come over as htpasswd-1 and
-// on, and the others, which don't.
-func sitePasswordFiles(rep htaccess.Result) (abs, other []string) {
+// those that come over, sorted, as htpasswd-1 and on, and those set by
+// hand with why.
+func sitePasswordFiles(rep htaccess.Result) (copied []string, byHand []handFile) {
 	for _, p := range rep.PasswordFiles {
-		if path.IsAbs(p) && path.Clean(p) == p && len(p) <= 4096 && !strings.ContainsAny(p, "\x00\r\n") {
-			abs = append(abs, p)
-		} else {
-			other = append(other, p)
+		switch {
+		case !path.IsAbs(p) || path.Clean(p) != p || len(p) > 4096 || strings.ContainsAny(p, "\x00\r\n"):
+			byHand = append(byHand, handFile{p, handRelative})
+		case !passwordHome(rep.Home) || !strings.HasPrefix(p, rep.Home+"/"):
+			byHand = append(byHand, handFile{p, handOutside})
+		default:
+			copied = append(copied, p)
 		}
 	}
-	slices.Sort(abs)
-	abs = slices.Compact(abs)
-	if len(abs) > maxPasswordFiles {
-		other = append(other, abs[maxPasswordFiles:]...)
-		abs = abs[:maxPasswordFiles]
+	slices.Sort(copied)
+	copied = slices.Compact(copied)
+	if len(copied) > maxPasswordFiles {
+		for _, p := range copied[maxPasswordFiles:] {
+			byHand = append(byHand, handFile{p, handLimit})
+		}
+		copied = copied[:maxPasswordFiles]
 	}
-	return abs, other
+	return copied, byHand
+}
+
+// passwordHome reports whether a source said where its password files
+// may come from: a directory below the root, as a clean absolute path.
+func passwordHome(home string) bool {
+	return path.IsAbs(home) && path.Clean(home) == home && home != "/" && !strings.ContainsAny(home, "\x00\r\n")
 }
 
 // addPasswordData has the sites whose .htaccess files name password files
@@ -110,8 +146,8 @@ func passwordTransfers(mig *store.Object[MigrationSpec, MigrationStatus], items 
 		if it.Type != capabilities.ItemSite {
 			continue
 		}
-		abs, _ := sitePasswordFiles(mig.Status.Htaccess[it.Key])
-		for n, p := range abs {
+		copied, _ := sitePasswordFiles(mig.Status.Htaccess[it.Key])
+		for n, p := range copied {
 			if _, ok := it.DataNamed(passwordDataName(n)); ok {
 				out = append(out, hooks.ImportTransfer{Item: it.Key, Data: passwordDataName(n), Method: hooks.TransferRsync, SSH: ep, Path: p})
 			}
@@ -120,17 +156,46 @@ func passwordTransfers(mig *store.Object[MigrationSpec, MigrationStatus], items 
 	return out
 }
 
+// ErrPasswordFileOutside says a password file isn't where the source says
+// the account's files are once the links on its way are followed.
+var ErrPasswordFileOutside = i18n.Define("migration.password_file_outside", http.StatusUnprocessableEntity,
+	"{file} isn't within {home} on the old server once its links are followed, so it doesn't come over; copy it and set its path by hand.")
+
+// pullPasswordFile copies a site's password file from the source: one
+// within where the source says the account's files are, once every link
+// on the way is followed, read as the account's own user when the source
+// names it and the migration signs in as root.
+func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[MigrationSpec, MigrationStatus], t hooks.ImportTransfer, dest string) (remote.PullStats, error) {
+	rep := mig.Status.Htaccess[t.Item]
+	copied, _ := sitePasswordFiles(rep)
+	if !slices.Contains(copied, t.Path) {
+		return remote.PullStats{}, ErrPasswordFileOutside.New("file", t.Path, "home", rep.Home)
+	}
+	resolved, err := s.Resolve(ctx, rep.Home, t.Path)
+	if err != nil {
+		return remote.PullStats{}, err
+	}
+	if resolved[1] != resolved[0]+strings.TrimPrefix(t.Path, rep.Home) {
+		return remote.PullStats{}, ErrPasswordFileOutside.New("file", t.Path, "home", rep.Home)
+	}
+	as := ""
+	if rep.User != "" && rep.User != s.User() && s.User() == "root" {
+		as = rep.User
+	}
+	return s.PullFile(ctx, as, t.Path, dest, mig.Spec.BandwidthKiB)
+}
+
 // placePasswordFiles puts the password files of an import's sites in
 // their accounts' .htpasswds directories and has the sites' copied
 // .htaccess files name them there, before the sites' files are put in
 // place. What it can't place stays as the old server had it, which the
-// job's log says.
-func (m *Module) placePasswordFiles(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], rec ImportRecord, rep jobs.Reporter) error {
+// job's log says, and the rest go on.
+func (m *Module) placePasswordFiles(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], rec ImportRecord, rep jobs.Reporter) {
 	svc := m.services()
-	copied := map[string]TransferState{}
+	done := map[string]TransferState{}
 	for _, t := range mig.Status.Transfers {
 		if t.Error == "" && !t.SyncedAt.IsZero() {
-			copied[t.Item+" "+t.Data] = t
+			done[t.Item+" "+t.Data] = t
 		}
 	}
 	var files capabilities.AccountFiles
@@ -145,41 +210,34 @@ func (m *Module) placePasswordFiles(ctx context.Context, mig *store.Object[Migra
 				continue
 			}
 			res := mig.Status.Htaccess[it.Key]
-			abs, _ := sitePasswordFiles(res)
-			if len(abs) == 0 {
+			copied, _ := sitePasswordFiles(res)
+			if len(copied) == 0 {
 				continue
 			}
 			if files == nil {
 				f, err := capabilities.Files.Get(svc.Capabilities)
 				if err != nil {
 					rep.Log(slog.LevelWarn, "the sites' password files stay behind while the files module is off", "err", err)
-					return nil
+					return
 				}
 				files = f
 			}
 			root, err := files.Root(ctx, svc.Store, acct)
 			if err != nil {
-				return err
+				rep.Log(slog.LevelWarn, "a site's password files stay behind", "site", it.Site.Domain, "err", err)
+				continue
 			}
 			dir := passwordsDir + "/" + safeName(renamed(mig.Spec, it.Site.Domain))
 			if err := files.MakeDir(ctx, acct, dir, 0o750); err != nil {
-				return fmt.Errorf("making %s's %s: %w", it.Site.Domain, dir, err)
+				rep.Log(slog.LevelWarn, "a site's password files stay behind", "site", it.Site.Domain, "dir", dir, "err", err)
+				continue
 			}
 			to := map[string]string{}
-			for n, p := range abs {
+			for n, p := range copied {
 				name := passwordDataName(n)
-				d, ok := it.DataNamed(name)
-				t, done := copied[it.Key+" "+name]
-				if !ok || !done {
+				if err := placePasswordFile(ctx, svc.Agent, files, mig, it, acct, dir+"/"+name, done); err != nil {
+					rep.Log(slog.LevelWarn, "a password file stays behind; set it by hand", "site", it.Site.Domain, "file", p, "err", err)
 					continue
-				}
-				src, _ := dataPath(mig.ID, t.Account, it.Key, d)
-				f, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: src, MaxBytes: 1 << 20}, agent.CallOptions{Owner: mig.ID})
-				if err != nil {
-					return fmt.Errorf("reading the copy of %s: %w", p, err)
-				}
-				if err := writeAccountFile(ctx, files, acct, dir+"/"+name, f.Content); err != nil {
-					return fmt.Errorf("putting %s in place: %w", p, err)
 				}
 				to[p] = path.Join(root, dir, name)
 			}
@@ -187,8 +245,8 @@ func (m *Module) placePasswordFiles(ctx context.Context, mig *store.Object[Migra
 				continue
 			}
 			fd, ok := it.DataNamed("files")
-			t, done := copied[it.Key+" files"]
-			if !ok || !done {
+			t, copiedFiles := done[it.Key+" files"]
+			if !ok || !copiedFiles {
 				continue
 			}
 			base, _ := dataPath(mig.ID, t.Account, it.Key, fd)
@@ -198,13 +256,40 @@ func (m *Module) placePasswordFiles(ctx context.Context, mig *store.Object[Migra
 					continue
 				}
 				seen = append(seen, l.File)
-				if err := rewriteStaged(ctx, svc.Agent, mig.ID, path.Join(base, it.Site.Root, l.File), to); err != nil {
-					return err
+				staged := path.Join(base, it.Site.Root, l.File)
+				if !strings.HasPrefix(staged, base+"/") {
+					rep.Log(slog.LevelWarn, "a .htaccess file outside the site's copy isn't changed", "site", it.Site.Domain, "file", l.File)
+					continue
+				}
+				if err := rewriteStaged(ctx, svc.Agent, mig.ID, staged, to); err != nil {
+					rep.Log(slog.LevelWarn, "a .htaccess file still names the old server's password files", "site", it.Site.Domain, "file", l.File, "err", err)
 				}
 			}
 		}
 	}
-	return nil
+}
+
+// placePasswordFile puts the copy of a site's password file in its
+// account's .htpasswds directory, once it is a regular file that is what
+// AuthUserFile and AuthGroupFile read.
+func placePasswordFile(ctx context.Context, client agent.Client, files capabilities.AccountFiles, mig *store.Object[MigrationSpec, MigrationStatus],
+	it capabilities.ArchiveItem, acct store.ID, file string, done map[string]TransferState) error {
+	name := path.Base(file)
+	d, ok := it.DataNamed(name)
+	t, copied := done[it.Key+" "+name]
+	if !ok || !copied {
+		return errors.New("it wasn't copied")
+	}
+	src, _ := dataPath(mig.ID, t.Account, it.Key, d)
+	// ReadFile reads only a regular file, reached through no link.
+	f, err := agent.ReadFile.Call(ctx, client, agent.ReadFileInput{Path: src, MaxBytes: htaccess.MaxPasswordFile}, agent.CallOptions{Owner: mig.ID})
+	if err != nil {
+		return fmt.Errorf("reading its copy: %w", err)
+	}
+	if err := htaccess.CheckPasswordFile(f.Content); err != nil {
+		return fmt.Errorf("its copy isn't a password file: %w", err)
+	}
+	return writeAccountFile(ctx, files, acct, file, f.Content)
 }
 
 // writeAccountFile writes a file of an account's, as the account's own.

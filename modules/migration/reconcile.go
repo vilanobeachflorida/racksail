@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -111,8 +112,10 @@ func (r *reconciler) Apply(ctx context.Context, obj *store.Object[MigrationSpec,
 	if err := r.m.mergeMailPasswords(ctx, obj); err != nil {
 		r.m.log().Warn("keeping the migration's mailbox passwords", "migration", obj.ID, "err", err)
 	}
-	// Jobs write the status as they go, so this keeps what they wrote
-	// since the reconcile started and adds the plan and the previews.
+	// Jobs write the status as they go, so the plan and the previews are
+	// worked out from what they wrote since the reconcile started, and
+	// what they write from here on stays when the status is stored (see
+	// MergeStatus).
 	fresh, err := Migration.Get(ctx, svc.Store, obj.ID)
 	if err == nil {
 		status := st.Status
@@ -131,6 +134,60 @@ func (r *reconciler) Apply(ctx context.Context, obj *store.Object[MigrationSpec,
 		st.Phase, st.Message = store.PhaseDegraded, "The previews of the imported sites couldn't be published: "+err.Error()
 	}
 	return st, nil
+}
+
+// MergeStatus implements reconcile.StatusMerger. A reconcile owns the
+// fields every status has, the plan and the previews; jobs write the rest
+// as they go, so what they wrote while the reconcile ran stays. When they
+// wrote any of it, the plan and the previews came from what was there
+// before, and the migration is reconciled again.
+func (r *reconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got MigrationStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Migration.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	st := cur.Status
+	before, err := jobFields(got)
+	if err != nil {
+		return nil, false, err
+	}
+	now, err := jobFields(st)
+	if err != nil {
+		return nil, false, err
+	}
+	st.Status, st.Plan, st.Previews = got.Status, got.Plan, got.Previews
+	out, err := json.Marshal(st)
+	return out, !bytes.Equal(before, now), err
+}
+
+// jobFields is what jobs write of a status: all of it but what a
+// reconcile writes.
+func jobFields(st MigrationStatus) ([]byte, error) {
+	st.Status, st.Plan, st.Previews = store.Status{}, nil, nil
+	return json.Marshal(st)
+}
+
+// merging is the migration's reconciler with its actions as the runner
+// sees it, whose status is merged into the one stored (see MergeStatus).
+type merging struct {
+	reconcile.Reconciler
+	r *reconciler
+}
+
+func (m merging) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return m.r.PlanAction(ctx, req)
+}
+
+func (m merging) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	return m.r.ApplyAction(ctx, req)
+}
+
+func (m merging) MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	return m.r.MergeStatus(ctx, stored, applied)
 }
 
 // PlanAction checks that the migration can take the action now, and plans

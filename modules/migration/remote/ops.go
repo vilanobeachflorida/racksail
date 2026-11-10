@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/netip"
 	"path"
@@ -211,12 +212,54 @@ func init() {
 	readPrograms["/usr/local/bin/php"] = true
 }
 
+// sideEffects are the functions a statement that selects can still call
+// to do more than read, which a source isn't read with: to signal another
+// session or the server, change a setting, move a sequence, wait or take a
+// lock, read or write the server's files, large objects or write-ahead
+// log, reset statistics, or run another statement, through another
+// connection or a query in a string. An entry ending in * names those
+// starting with it, such as the variants of pg_sleep.
+var sideEffects = []string{
+	// PostgreSQL's.
+	"pg_terminate_backend", "pg_cancel_backend", "pg_reload_conf", "pg_rotate_logfile*", "pg_promote",
+	"pg_switch_wal", "pg_switch_xlog", "pg_start_backup", "pg_stop_backup", "pg_backup_start", "pg_backup_stop",
+	"pg_log_backend_memory_contexts", "pg_log_standby_snapshot", "pg_notify", "pg_import_system_collations",
+	"pg_truncate_visibility_map", "pg_sleep*", "pg_advisory*", "pg_try_advisory*", "pg_create*", "pg_drop*",
+	"pg_copy*", "pg_replication*", "pg_sync_replication_slots", "pg_logical*", "pg_wal_replay*", "pg_xlog_replay*",
+	"pg_stat_reset*", "pg_stat_statements_reset", "pg_read_file", "pg_read_binary_file", "pg_ls*", "pg_stat_file",
+	"pg_file*", "pg_set*", "pg_clear*", "pg_restore*", "pg_prewarm*", "pg_buffercache_evict*", "binary_upgrade*",
+	"lo_*", "loread", "lowrite", "set_config", "nextval", "setval", "txid_current", "pg_current_xact_id",
+	"dblink*", "query_to_xml*", "cursor_to_xml*", "table_to_xml*", "schema_to_xml*", "database_to_xml*", "ts_stat",
+	// MySQL's and MariaDB's.
+	"load_file", "sleep", "benchmark", "get_lock", "release_lock", "release_all_locks", "master_pos_wait",
+	"source_pos_wait", "master_gtid_wait", "wait_for_executed_gtid_set", "wait_until_sql_thread_after_gtids",
+	"sys_exec", "sys_eval",
+}
+
+// sideEffectNames matches the names of sideEffects.
+func sideEffectNames() string {
+	names := make([]string, len(sideEffects))
+	for i, f := range sideEffects {
+		if prefix, ok := strings.CutSuffix(f, "*"); ok {
+			names[i] = regexp.QuoteMeta(prefix) + `\w*`
+		} else {
+			names[i] = regexp.QuoteMeta(f) + `\b`
+		}
+	}
+	return strings.Join(names, "|")
+}
+
 var (
 	dbNamePattern = regexp.MustCompile(`^[A-Za-z0-9_$-]{1,64}$`)
 	readSQL       = regexp.MustCompile(`(?is)^\s*(select|show)\s`)
-	writeSQL      = regexp.MustCompile(`(?is)\binto\s+(outfile|dumpfile)\b|\bload_file\s*\(|\bsleep\s*\(|\bbenchmark\s*\(|\bget_lock\s*\(`)
-	findWrites    = []string{"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
-	phpReadFlags  = []string{"-v", "-m", "-i", "--version"}
+	// writeSQL is what a statement that selects does more than read with:
+	// a call of one of sideEffects, by its name quoted or not; writing a
+	// file, a table or a variable; locking the rows it reads; or what
+	// would hide one of those, a comment or an escaped identifier.
+	writeSQL = regexp.MustCompile(`(?is)"?\b(` + sideEffectNames() + `)"?\s*\(|\binto\b|\bnext\s+value\s+for\b|` +
+		`\bfor\s+(update|share|no\s+key\s+update|key\s+share)\b|\block\s+in\s+share\s+mode\b|/\*|--|#|\bu&|\buescape\b`)
+	findWrites   = []string{"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+	phpReadFlags = []string{"-v", "-m", "-i", "--version"}
 	// hostnameFlags only print: hostname with a name, or -F and -b, sets
 	// the host's name.
 	hostnameFlags = []string{"-f", "--fqdn", "--long", "-s", "--short", "-d", "--domain", "-A", "--all-fqdns", "-i", "--ip-address", "-I", "--all-ip-addresses"}
@@ -333,9 +376,9 @@ func checkPsqlRead(args []string) error {
 }
 
 // checkQuery lets one statement through that selects or shows, without
-// writing a file or holding the server up. The clients read a backslash
-// as one of their own commands, which run programs or read files, so a
-// statement has none.
+// writing anything, holding the server up or calling what does more than
+// read. The clients read a backslash as one of their own commands, which
+// run programs or read files, so a statement has none.
 func checkQuery(q string) error {
 	switch {
 	case strings.Contains(q, "\\"):
@@ -614,6 +657,11 @@ type PullInput struct {
 	Exclude   []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
 	// BandwidthKiB caps the copy, in KiB a second.
 	BandwidthKiB int `json:"bandwidthKiB,omitempty" minimum:"0" doc:"The most the copy takes, in KiB a second; no cap when left out"`
+	// As has rsync read on the source as another user, with runuser, so
+	// the copy brings nothing that user couldn't read there, such as an
+	// account's own file named by something the account wrote. Only a
+	// source signed in to as root runs it.
+	As string `json:"as,omitempty" doc:"The user on the source the copy reads as; the user signed in as when left out" example:"acme"`
 }
 
 // Validate implements agent.Input.
@@ -626,6 +674,9 @@ func (in PullInput) Validate() error {
 	}
 	if in.BandwidthKiB < 0 {
 		return errors.New("the bandwidth cap is negative")
+	}
+	if in.As != "" && (!userPattern.MatchString(in.As) || in.Conn.User != "root" || in.Directory) {
+		return fmt.Errorf("a file is read as %q only on a source signed in to as root", in.As)
 	}
 	if len(in.Exclude) > 256 {
 		return errors.New("a copy leaves out at most 256 patterns")
@@ -667,7 +718,7 @@ var Pull = agent.Register(agent.Def[PullInput, PullStats]{
 		defer cl.close(ctx)
 		args := rsyncArgs(PullSpec{
 			Dir: cl.dir, Port: in.Conn.Port, Password: in.Conn.Password != "", User: in.Conn.User, Addr: in.Conn.Addr,
-			Source: in.Source, Dest: in.Dest, Directory: in.Directory, Exclude: in.Exclude, BandwidthKiB: in.BandwidthKiB,
+			Source: in.Source, Dest: in.Dest, Directory: in.Directory, Exclude: in.Exclude, BandwidthKiB: in.BandwidthKiB, As: in.As,
 		})
 		out, err := env.System.Exec.Run(ctx, system.Command{
 			Path: programRsync, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Timeout: copyTimeout, MaxOutput: 1 << 20,
@@ -713,6 +764,10 @@ func (in DumpInput) Validate() error {
 	return checkStaging(in.Dest)
 }
 
+// errDumpFailed ends the file of a dump that failed, which then isn't
+// kept.
+var errDumpFailed = errors.New("the dump failed")
+
 // DumpOutput is what a dump wrote.
 type DumpOutput struct {
 	SizeBytes int64 `json:"sizeBytes" doc:"The dump's size, in bytes"`
@@ -723,7 +778,8 @@ var Dump = agent.Register(agent.Def[DumpInput, DumpOutput]{
 	Name:    "migration.Dump",
 	Summary: "Dump a source's database",
 	Description: "Runs mysqldump or pg_dump on a server a migration imports from, over SSH, and keeps what it prints in a file of " +
-		"the migration's staging directory, which the agent writes itself so the dump never passes through memory.",
+		"the migration's staging directory, which the agent writes itself through a view of the directory that follows no link, " +
+		"streaming so the dump never passes through memory, and which takes its place only once the dump is whole.",
 	Sensitive: true,
 	Effects: func(in DumpInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Dest, Detail: "a database's dump"}}
@@ -747,19 +803,43 @@ var Dump = agent.Register(agent.Def[DumpInput, DumpOutput]{
 			return DumpOutput{}, err
 		}
 		defer cl.close(ctx)
+		// The dump streams into its file through the staging directory's
+		// view, which the agent opens itself and follows no link in, and
+		// the file takes its place once the dump is whole: one that fails
+		// leaves what was there.
+		pr, pw := io.Pipe()
+		wrote := make(chan error, 1)
+		go func() {
+			err := files.WriteFrom(ctx, in.Dest, pr, 0o600, system.Owner{})
+			// A file that can't be written stops the dump.
+			pr.CloseWithError(err)
+			wrote <- err
+		}()
 		prog, args := sshArgs(cl.dir, in.Conn.Port, in.Conn.Password != "", in.Conn.User, in.Conn.Addr, in.Argv)
 		out, err := env.System.Exec.Run(ctx, system.Command{
-			Path: prog, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, StdoutFile: in.Dest, StdoutRate: int64(in.BandwidthKiB) << 10,
+			Path: prog, Args: args, User: User, Env: []string{"HOME=" + cl.dir}, Stdout: pw, StdoutRate: int64(in.BandwidthKiB) << 10,
 			Timeout: copyTimeout,
 		})
 		code, err := exitOf(out, err)
+		var failed error
 		switch {
 		case err != nil:
-			return DumpOutput{}, err
+			failed = err
 		case code == unreachable:
-			return DumpOutput{}, reachError(out.Stderr)
+			failed = reachError(out.Stderr)
 		case code != 0:
-			return DumpOutput{}, fmt.Errorf("the dump failed (%d): %s", code, trimStderr(out.Stderr))
+			failed = fmt.Errorf("the dump failed (%d): %s", code, trimStderr(out.Stderr))
+		}
+		if failed != nil {
+			pw.CloseWithError(errDumpFailed)
+		} else {
+			pw.Close()
+		}
+		switch werr := <-wrote; {
+		case werr != nil && !errors.Is(werr, errDumpFailed):
+			return DumpOutput{}, fmt.Errorf("the dump couldn't be kept: %w", werr)
+		case failed != nil:
+			return DumpOutput{}, failed
 		}
 		info, err := files.Stat(ctx, in.Dest)
 		if err != nil {
@@ -916,8 +996,27 @@ func countMaildir(ctx context.Context, files system.Files, dir string) int {
 }
 
 // zoneDirs are where name servers keep zone files that a cutover may
-// change on the source.
-var zoneDirs = []string{"/var/named/", "/var/lib/bind/", "/etc/bind/", "/var/cache/bind/"}
+// change on the source, directly within them: not in a directory below,
+// such as a chroot's, nor where BIND keeps its configuration and keys.
+var zoneDirs = []string{"/var/named/", "/var/lib/bind/", "/var/cache/bind/"}
+
+// bindFiles are the name server's own files in its directories, which no
+// zone is written over whatever its name, with those starting with
+// named.conf, such as named.conf.local.
+var bindFiles = []string{
+	"named.conf", "named.ca", "named.root", "named.empty", "named.localhost", "named.loopback", "named.rfc1912.zones",
+	"named.root.key", "named.iscdlv.key", "rndc.key", "rndc.conf", "bind.keys", "managed-keys.bind",
+}
+
+// ZoneFileNames are the names a zone's file may have on a source: the
+// zone's own, or it with .db after it or db. before it.
+func ZoneFileNames(zone string) []string { return []string{zone, zone + ".db", "db." + zone} }
+
+// bindFile reports whether a file's name is one of the name server's own.
+func bindFile(name string) bool {
+	return slices.Contains(bindFiles, name) || strings.HasPrefix(name, "named.conf") ||
+		strings.HasPrefix(name, "managed-keys.bind") || strings.HasSuffix(name, ".jnl")
+}
 
 var zoneNamePattern = regexp.MustCompile(`^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
@@ -927,7 +1026,7 @@ type UpdateZoneInput struct {
 	Conn Conn   `json:"conn" doc:"How the source is reached"`
 	Zone string `json:"zone" doc:"The zone's name" example:"example.com"`
 	// Path is the zone's file on the source.
-	Path    string `json:"path" doc:"The zone's file on the source" example:"/var/named/example.com.db"`
+	Path    string `json:"path" doc:"The zone's file on the source: named as the zone, with .db after it or db. before it, directly in /var/named, /var/lib/bind or /var/cache/bind" example:"/var/named/example.com.db"`
 	Content []byte `json:"content" doc:"What the file holds"`
 }
 
@@ -939,10 +1038,12 @@ func (in UpdateZoneInput) Validate() error {
 	switch {
 	case !zoneNamePattern.MatchString(in.Zone):
 		return fmt.Errorf("%q isn't a zone's name", in.Zone)
-	case !path.IsAbs(in.Path) || path.Clean(in.Path) != in.Path || !slices.ContainsFunc(zoneDirs, func(d string) bool { return strings.HasPrefix(in.Path, d) }):
+	case !path.IsAbs(in.Path) || path.Clean(in.Path) != in.Path || !slices.Contains(zoneDirs, path.Dir(in.Path)+"/"):
 		return fmt.Errorf("%q isn't a zone file where name servers keep them", in.Path)
-	case !strings.Contains(path.Base(in.Path), in.Zone):
-		return fmt.Errorf("%s isn't the file of %s", in.Path, in.Zone)
+	case bindFile(path.Base(in.Path)):
+		return fmt.Errorf("%s is the name server's own file, not a zone's", in.Path)
+	case !slices.Contains(ZoneFileNames(in.Zone), path.Base(in.Path)):
+		return fmt.Errorf("%s isn't the file of %s, which is named %s, %s.db or db.%s", in.Path, in.Zone, in.Zone, in.Zone, in.Zone)
 	case len(in.Content) == 0 || len(in.Content) > maxZoneFile || !utf8.Valid(in.Content):
 		return errors.New("a zone file is text of up to 1 MiB")
 	}

@@ -15,8 +15,13 @@ func TestGuessDomain(t *testing.T) {
 			t.Errorf("%s = %q, want %q", dir, got, want)
 		}
 	}
-	if phpMajorMinor([]byte("PHP 8.2.20 (cli)")) != "8.2" || phpMajorMinor([]byte("nothing")) != "" {
-		t.Error("PHP's version doesn't read")
+	for out, want := range map[string]string{
+		"PHP 8.2.20 (cli) (built: Jun  4 2024)": "8.2", "PHP 7.4.33": "7.4", "PHP 8.3 (cli)": "8.3", "nothing": "", "PHP ": "",
+		"PHP  \n": "", "PHP x.y.z": "", "PHP 8.": "", "PHP 1234.5": "",
+	} {
+		if got := phpMajorMinor([]byte(out)); got != want {
+			t.Errorf("%q read as %q, want %q", out, got, want)
+		}
 	}
 }
 
@@ -26,6 +31,20 @@ func FuzzGuessDomain(f *testing.F) {
 		if d := GuessDomain(dir); d != "" && (!capabilities.ValidDNSName(d) || strings.ContainsAny(d, "/ ")) {
 			t.Fatalf("%q guessed %q", dir, d)
 		}
-		phpMajorMinor([]byte(dir))
+	})
+}
+
+func FuzzPHPMajorMinor(f *testing.F) {
+	f.Add([]byte("PHP 8.2.20 (cli) (built: Jun  4 2024 12:00:00) (NTS)\nCopyright (c) The PHP Group\n"))
+	f.Add([]byte("PHP  \n"))
+	f.Fuzz(func(t *testing.T, out []byte) {
+		v := phpMajorMinor(out)
+		if v == "" {
+			return
+		}
+		major, minor, ok := strings.Cut(v, ".")
+		if !ok || major == "" || minor == "" || strings.Trim(major+minor, "0123456789") != "" {
+			t.Fatalf("%q read as %q", out, v)
+		}
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -325,6 +326,9 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		}
 		if files := found[path.Join(s.Path, s.Root)]; len(files) > 0 {
 			res := htaccess.Translate(files)
+			// Password files come over from the site's own directory, which
+			// people mapped; those elsewhere they set by hand.
+			res.Home = s.Path
 			im.htaccess[it.Key] = res
 			// The plan says where the site runs, and what a Node, Python or
 			// Ruby site, which doesn't read them, leaves out.
@@ -353,17 +357,16 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 	return inv, nil
 }
 
+// phpVersion is how php -v starts, such as PHP 8.2.20 (cli).
+var phpVersion = regexp.MustCompile(`\bPHP ([0-9]{1,3})\.([0-9]{1,3})(\.[0-9]+)?\b`)
+
+// phpMajorMinor reads the version php -v printed, such as 8.2, and is
+// empty when it printed none.
 func phpMajorMinor(out []byte) string {
-	s := string(out)
-	i := strings.Index(s, "PHP ")
-	if i < 0 {
-		return ""
+	if m := phpVersion.FindSubmatch(out); m != nil {
+		return string(m[1]) + "." + string(m[2])
 	}
-	f := strings.SplitN(strings.Fields(s[i+4:] + " ")[0], ".", 3)
-	if len(f) < 2 {
-		return ""
-	}
-	return f[0] + "." + f[1]
+	return ""
 }
 
 // databaseUsers adds the users with grants on the mapped MySQL databases.

@@ -9243,6 +9243,13 @@
       "MigrationPullInput": {
         "additionalProperties": false,
         "properties": {
+          "as": {
+            "description": "The user on the source the copy reads as; the user signed in as when left out",
+            "examples": [
+              "acme"
+            ],
+            "type": "string"
+          },
           "bandwidthKiB": {
             "description": "The most the copy takes, in KiB a second; no cap when left out",
             "format": "int64",
@@ -9479,7 +9486,7 @@
             "type": "string"
           },
           "path": {
-            "description": "The zone's file on the source",
+            "description": "The zone's file on the source: named as the zone, with .db after it or db. before it, directly in /var/named, /var/lib/bind or /var/cache/bind",
             "examples": [
               "/var/named/example.com.db"
             ],
@@ -44536,7 +44543,7 @@
     },
     "/v1/ops/migration.Dump": {
       "post": {
-        "description": "Runs mysqldump or pg_dump on a server a migration imports from, over SSH, and keeps what it prints in a file of the migration's staging directory, which the agent writes itself so the dump never passes through memory.",
+        "description": "Runs mysqldump or pg_dump on a server a migration imports from, over SSH, and keeps what it prints in a file of the migration's staging directory, which the agent writes itself through a view of the directory that follows no link, streaming so the dump never passes through memory, and which takes its place only once the dump is whole.",
         "operationId": "migration.Dump",
         "parameters": [
           {

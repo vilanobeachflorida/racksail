@@ -6,7 +6,7 @@ import type { Kind } from "@/app/screens/resources/kinds";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { Badge } from "@/design/components/ui/display";
 import { ErrorState } from "@/design/components/ui/states";
-import { type Migration, type Stage, useMigrationKind, type Warning } from "./api";
+import { type Migration, type SourceInfo, type Stage, useMigrationKind, type Warning } from "./api";
 import { MigrationMessages } from "./i18n";
 import { m } from "./m";
 
@@ -101,8 +101,50 @@ const warningWords = {
   htaccess_passwords: m("migration.warning.htaccess_passwords"),
   htaccess_passwords_off: m("migration.warning.htaccess_passwords_off"),
   htaccess_password_by_hand: m("migration.warning.htaccess_password_by_hand"),
+  htaccess_password_outside: m("migration.warning.htaccess_password_outside"),
+  htaccess_password_unbound: m("migration.warning.htaccess_password_unbound"),
+  htaccess_password_limit: m("migration.warning.htaccess_password_limit"),
   nothing_selected: m("migration.warning.nothing_selected"),
 } as const;
+
+/** The runtimes a site runs on, in the person's words. */
+export const runtimeWords = {
+  php: m("migration.runtime.php"),
+  static: m("migration.runtime.static"),
+  node: m("migration.runtime.node"),
+  python: m("migration.runtime.python"),
+  ruby: m("migration.runtime.ruby"),
+} as const;
+
+const sourceWords = {
+  cwp: {
+    title: m("migration.source.cwp.title"),
+    description: m("migration.source.cwp.description"),
+  },
+  ssh: {
+    title: m("migration.source.ssh.title"),
+    description: m("migration.source.ssh.description"),
+  },
+} as const;
+
+/**
+ * A source's name and what it brings over: in the person's words for the
+ * sources Racksail comes with, and as an add-on's importer says it
+ * otherwise, since only the add-on knows its own.
+ */
+export function useSourceText(): (s: SourceInfo) => { title: string; description: string } {
+  const intl = useIntl();
+  return (s) => {
+    const words = s.owner ? undefined : sourceWords[s.name as keyof typeof sourceWords];
+    if (!words) {
+      return { title: s.title, description: s.description };
+    }
+    return {
+      title: intl.formatMessage(words.title),
+      description: intl.formatMessage(words.description),
+    };
+  };
+}
 
 const itemWords = {
   pool: m("migration.item.pool"),
@@ -190,6 +232,12 @@ export function useWarningText(): (w: Warning) => string {
     }
     if (params.module) {
       params.module = moduleTitle(params.module);
+    }
+    const runtime = params.runtime
+      ? runtimeWords[params.runtime as keyof typeof runtimeWords]
+      : undefined;
+    if (runtime) {
+      params.runtime = intl.formatMessage(runtime);
     }
     return intl.formatMessage(words, params);
   };

@@ -38,15 +38,17 @@ The scan reads certificates and FTP users too, and the plan lists them, but they
 
 A site whose document root is inside another's, such as a subdomain in `public_html/shop`, is copied as a site of its own and left out of the other's copy.
 
+A site whose document root isn't within its account's home, `/home/<account>`, once every link on the way is followed, comes over without its files, and the plan says so: copy them by hand. Racksail only copies what an account keeps in its own home, so an account can't have files of another, or of the server's, come over as its own.
+
 ## Where the data comes from
 
 - Site files from each document root: `/home/<account>/public_html` for the main domain, and the path CWP keeps for addon domains and subdomains. When the document root is a `public`, `web` or `htdocs` directory, its parent comes over with it, as Laravel's does.
 - Databases with `mysqldump --single-transaction` on the CWP server, so tables stay consistent without locking them.
 - Mail from `/var/vmail/<domain>/<mailbox>`, as Maildir.
-- Password files of protected directories from wherever their `.htaccess` lines name them, such as `/home/<account>/.htpasswds`.
+- Password files of protected directories that their `.htaccess` lines name within the account's home, such as `/home/<account>/.htpasswds`, read as the account's own user, so a file only root reads stays behind, and none through a link that leads out of the home. Each copy is checked to be a password file, lines of `user:hash`, `user:realm:hash` for digest authentication or `group: members` for a group file, of up to 256 KiB, before it goes in the account's `.htpasswds` directory. The plan lists the others for you to copy and set by hand: files outside the home, files named by a path only the old server's Apache resolves, and those beyond a site's first 20.
 
 ## Switching with CWP's DNS
 
-While the domains' name servers are still CWP's, turn on **Change the zones on the old server too** in the switch settings. **Prepare the switch** then rewrites each zone in `/var/named` with lower TTLs and has BIND reload it, and **Switch to this server** points the names that pointed at the CWP server here. Each zone is written to a file beside it and moved into place, so BIND never reads half of one. Every record is kept, whatever its type, and the serial moves on. **Roll back** puts each zone back as it was.
+While the domains' name servers are still CWP's, turn on **Change the zones on the old server too** in the switch settings. **Prepare the switch** then rewrites each zone the scan found, in its file `/var/named/<domain>.db`, with lower TTLs and has BIND reload it, and **Switch to this server** points the names that pointed at the CWP server here. Each zone is written to a file beside it and moved into place, so BIND never reads half of one. Every record is kept, whatever its type, and the serial moves on. Only a zone's own file is written, named after the zone, and never BIND's configuration or keys, such as `named.conf` or `rndc.key`. **Roll back** puts each zone back as it was.
 
 With the setting off, nothing on the CWP server changes: preparing lists the domains whose TTLs to lower where their DNS is hosted, and the switch lists the records to change there, the names mail goes to among them.

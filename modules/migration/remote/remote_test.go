@@ -57,6 +57,9 @@ func TestRendering(t *testing.T) {
 		Source: "/home/acme/public_html", Dest: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/acme/site/files", Directory: true,
 		Exclude: []string{"/shop/", "*.log"}, BandwidthKiB: 2048})
 	golden(t, "rsync.golden", []byte(strings.Join(args, "\n")+"\n"))
+	args = rsyncArgs(PullSpec{Dir: dir, Port: 22, User: "root", Addr: netip.MustParseAddr("203.0.113.7"),
+		Source: "/home/acme/private/shop.htpasswd", Dest: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/acme/site/htpasswd-1", As: "acme"})
+	golden(t, "rsync-as.golden", []byte(strings.Join(args, "\n")+"\n"))
 
 	mail := IMAPSpec{Addr: addr, Username: `jo"@example.com`, Password: `p\a"ss`, Dest: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/acme/mailbox/mail"}
 	golden(t, "mbsyncrc-system.golden", mbsyncConfig(mail))
@@ -174,6 +177,11 @@ func TestCheckRead(t *testing.T) {
 		{"/usr/bin/hostname"},
 		{"/bin/hostname", "--fqdn"},
 		{"/usr/sbin/runuser", "-u", "postgres", "--", "/usr/bin/psql", "-XAt", "-F", "\t", "-c", "SELECT datname FROM pg_database"},
+		{"/usr/sbin/runuser", "-u", "postgres", "--", "/usr/bin/psql", "-XAt", "-F", "\t", "-c",
+			"SELECT datname, pg_database_size(datname) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname"},
+		{"/usr/bin/mysql", "-e", "SELECT s.SCHEMA_NAME, COALESCE(SUM(t.data_length + t.index_length), 0) FROM information_schema.SCHEMATA s " +
+			"LEFT JOIN information_schema.TABLES t ON t.table_schema = s.SCHEMA_NAME GROUP BY s.SCHEMA_NAME"},
+		{"/usr/bin/mysql", "-e", "SELECT settings, sleeper, pg_settings_count FROM t"},
 	} {
 		if err := checkRead(argv); err != nil {
 			t.Errorf("%q: %v", argv, err)
@@ -196,9 +204,46 @@ func TestCheckRead(t *testing.T) {
 		{"/usr/bin/mysql", "-e", `SELECT 1 \! touch /tmp/x`},
 		{"/usr/bin/mysql", "-e", `SELECT 1 \. /root/script.sql`},
 		{"/usr/sbin/runuser", "-u", "postgres", "--", "/usr/bin/psql", "-c", `SELECT 1 \! id`},
+		{"/usr/bin/mysql", "-e", "SELECT SLEEP/**/(60)"},
+		{"/usr/bin/mysql", "-e", "SELECT * FROM t FOR UPDATE"},
+		{"/usr/bin/mysql", "-e", "SELECT * FROM t LOCK IN SHARE MODE"},
+		{"/usr/bin/mysql", "-e", "SELECT NEXT VALUE FOR s"},
+		{"/usr/bin/mysql", "-e", "SELECT release_lock('x')"},
 	} {
 		if err := checkRead(argv); err == nil {
 			t.Errorf("%q was let through", argv)
+		}
+	}
+	// A statement that selects can still call what does more than read.
+	for _, q := range []string{
+		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity",
+		"SELECT pg_cancel_backend(1234)",
+		"SELECT lo_export(16384, '/tmp/x')",
+		"SELECT lo_import('/etc/shadow')",
+		"SELECT set_config('log_statement', 'none', false)",
+		"SELECT nextval('orders_id_seq')",
+		"SELECT setval('orders_id_seq', 1)",
+		"SELECT pg_reload_conf()",
+		"SELECT * FROM dblink('host=elsewhere', 'DELETE FROM t') AS t(n int)",
+		"SELECT dblink_exec('DROP TABLE t')",
+		"SELECT PG_TERMINATE_BACKEND (1234)",
+		`SELECT pg_catalog."pg_terminate_backend"(1234)`,
+		"SELECT pg_sleep_for('1 hour')",
+		"SELECT pg_advisory_lock(1)",
+		"SELECT pg_read_file('/etc/passwd')",
+		"SELECT pg_ls_dir('/')",
+		"SELECT query_to_xml('SELECT 1', true, true, '')",
+		"SELECT pg_create_restore_point('x')",
+		"SELECT pg_drop_replication_slot('x')",
+		"SELECT pg_stat_reset()",
+		"SELECT * INTO copied FROM t",
+		"SELECT * FROM t FOR NO KEY UPDATE",
+		"SELECT pg_terminate_backend -- \n(1)",
+		`SELECT U&"pg!0074erminate_backend" UESCAPE '!'`,
+	} {
+		argv := []string{"/usr/sbin/runuser", "-u", "postgres", "--", "/usr/bin/psql", "-XAt", "-c", q}
+		if err := checkRead(argv); err == nil {
+			t.Errorf("%q was let through", q)
 		}
 	}
 	if err := checkDump([]string{"/usr/bin/mysqldump", "--single-transaction", "acme_wp"}); err != nil {

@@ -21,7 +21,7 @@ import {
 } from "../api";
 import { useChange } from "../change";
 import { m } from "../m";
-import { MigrationScreen } from "../shared";
+import { MigrationScreen, useSourceText } from "../shared";
 
 function NewMigration({ kind }: { kind: Kind }) {
   const intl = useIntl();
@@ -29,6 +29,7 @@ function NewMigration({ kind }: { kind: Kind }) {
   const navigate = useNavigate();
   const change = useChange();
   const sources = useSources();
+  const sourceText = useSourceText();
   const ids = useId();
   const [source, setSource] = useState("cwp");
   const [name, setName] = useState("");
@@ -114,17 +115,23 @@ function NewMigration({ kind }: { kind: Kind }) {
               onValueChange={setSource}
               aria-label={intl.formatMessage(m("migration.new.source"))}
             >
-              {(sources.data?.sources ?? []).map((s) => (
-                <div key={s.name} className="flex items-start gap-3">
-                  <RadioGroupItem value={s.name} id={`${ids}-${s.name}`} className="mt-1" />
-                  <Label htmlFor={`${ids}-${s.name}`} className="flex flex-col items-start gap-0.5">
-                    <span className="font-medium">{s.title}</span>
-                    <span className="font-normal text-muted-foreground text-sm">
-                      {s.description}
-                    </span>
-                  </Label>
-                </div>
-              ))}
+              {(sources.data?.sources ?? []).map((s) => {
+                const text = sourceText(s);
+                return (
+                  <div key={s.name} className="flex items-start gap-3">
+                    <RadioGroupItem value={s.name} id={`${ids}-${s.name}`} className="mt-1" />
+                    <Label
+                      htmlFor={`${ids}-${s.name}`}
+                      className="flex flex-col items-start gap-0.5"
+                    >
+                      <span className="font-medium">{text.title}</span>
+                      <span className="font-normal text-muted-foreground text-sm">
+                        {text.description}
+                      </span>
+                    </Label>
+                  </div>
+                );
+              })}
             </RadioGroup>
           </CardContent>
         </Card>

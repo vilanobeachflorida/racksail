@@ -25705,10 +25705,14 @@ export interface components {
         MigrationResult: {
             /** @description Whether the site needs the Apache-compatible stack */
             apache: boolean;
+            /** @description The directory on the source a password file must be in to come over, such as the home of the site's account */
+            home?: string;
             /** @description Every directive and what becomes of it */
             lines?: components["schemas"]["MigrationLine"][] | null;
             /** @description The files password-protected directories read their users and groups from, as the .htaccess files name them */
             passwordFiles?: string[] | null;
+            /** @description The user on the source the password files are read as, such as the site's account's own */
+            user?: string;
         };
         MigrationSSHSettings: {
             /**

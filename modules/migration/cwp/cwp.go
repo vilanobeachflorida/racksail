@@ -149,7 +149,17 @@ type site struct {
 	// dir is what is copied, and root the document root within it.
 	dir, root string
 	exclude   []string
+	// outside says dir isn't within the account's home on the source, as
+	// written or once links are followed, so the site comes over without
+	// its files.
+	outside bool
 }
+
+// homeOf is an account's home on a CWP server.
+func homeOf(user string) string { return "/home/" + user }
+
+// within reports whether p is below dir.
+func within(p, dir string) bool { return strings.HasPrefix(p, dir+"/") }
 
 // server is what the importer read of a CWP server.
 type server struct {
@@ -176,9 +186,12 @@ type server struct {
 	certs                     map[string][]byte
 	configs                   map[string][]byte
 	htaccess                  map[string][]htaccess.File
-	sizes                     map[string]int64
-	phpRoots                  map[string]bool
-	warnings                  []hooks.ImportWarning
+	// resolved is where the homes and sites' directories lead on the
+	// source, links followed.
+	resolved map[string]string
+	sizes    map[string]int64
+	phpRoots map[string]bool
+	warnings []hooks.ImportWarning
 }
 
 func (srv *server) warn(item, format string, args ...any) {
@@ -305,6 +318,9 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 			}
 		}
 	}
+	if err := im.resolveSites(ctx, srv); err != nil {
+		return nil, err
+	}
 	var zonePaths, cronPaths, certPaths []string
 	for _, d := range srv.zoneDomains() {
 		zonePaths = append(zonePaths, zoneDir+"/"+d+".db")
@@ -343,10 +359,35 @@ func (im *Importer) read(ctx context.Context, full bool) (*server, error) {
 	return srv, nil
 }
 
+// resolveSites follows the links on the way to each site's directory and
+// its account's home on the source, since a directory an account can
+// replace with a link would otherwise have the copy, which reads as root,
+// bring what the link leads to.
+func (im *Importer) resolveSites(ctx context.Context, srv *server) error {
+	var paths []string
+	for _, s := range srv.sites() {
+		paths = append(paths, homeOf(s.user), s.dir)
+	}
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+	srv.resolved = map[string]string{}
+	for start := 0; start < len(paths); start += 200 {
+		batch := paths[start:min(start+200, len(paths))]
+		out, err := im.s.Resolve(ctx, batch...)
+		if err != nil {
+			return fmt.Errorf("following the links to the sites' directories: %w", err)
+		}
+		for i, p := range batch {
+			srv.resolved[p] = out[i]
+		}
+	}
+	return nil
+}
+
 // readSites reads what a scan needs of the sites' files: their sizes, the
 // mail's, which run PHP, their .htaccess files and WordPress's settings.
 func (im *Importer) readSites(ctx context.Context, srv *server) error {
-	sites := srv.sites()
+	sites := slices.DeleteFunc(srv.sites(), func(s site) bool { return s.outside })
 	var roots, sized []string
 	for _, s := range sites {
 		roots = append(roots, s.docroot)
@@ -507,10 +548,11 @@ func (srv *server) sites() []site {
 		s := &out[i]
 		s.dir, s.root = s.docroot, ""
 		parent, base := path.Dir(s.docroot), path.Base(s.docroot)
-		home := "/home/" + s.user
-		if slices.Contains(webRootNames, base) && parent != home && parent != "/" && !isRoot(parent, out) {
+		home := homeOf(s.user)
+		if slices.Contains(webRootNames, base) && within(parent, home) && !isRoot(parent, out) {
 			s.dir, s.root = parent, base
 		}
+		s.outside = !srv.confined(s.dir, home)
 		for _, o := range out {
 			if o.key != s.key && strings.HasPrefix(o.docroot, s.dir+"/") {
 				s.exclude = append(s.exclude, "/"+strings.TrimPrefix(o.docroot, s.dir+"/")+"/")
@@ -518,6 +560,20 @@ func (srv *server) sites() []site {
 		}
 	}
 	return out
+}
+
+// confined reports whether dir is within home on the source, as written
+// and where links lead, once the links were followed.
+func (srv *server) confined(dir, home string) bool {
+	if !within(dir, home) {
+		return false
+	}
+	if srv.resolved == nil {
+		return true
+	}
+	h, okHome := srv.resolved[home]
+	d, okDir := srv.resolved[dir]
+	return okHome && okDir && d == h+strings.TrimPrefix(dir, home)
 }
 
 func isRoot(p string, sites []site) bool {
@@ -702,11 +758,19 @@ func (srv *server) siteItem(s site, dbs []string, items *[]capabilities.ArchiveI
 		Site: &capabilities.SiteItem{Domain: s.domain, Aliases: s.aliases, Root: s.root, Runtime: runtime, RuntimeVersion: version},
 		Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar, SizeBytes: srv.sizes[s.dir]}},
 	}
+	if s.outside {
+		it.Data = nil
+		srv.warn(s.key, "%s's files are in %s, which isn't within %s's home on the old server once its links are followed, so the site comes over without them; copy them by hand",
+			s.domain, s.docroot, s.user)
+	}
 	if db := WordPressDatabase(srv.configs[s.docroot]); db != "" && slices.Contains(dbs, db) {
 		it.Site.Databases = []string{source.Key(capabilities.ItemDatabase, db)}
 	}
 	if files := srv.htaccess[s.key]; len(files) > 0 {
 		res := htaccess.Translate(files)
+		// The password files its protected directories read come over from
+		// the account's home alone, read as the account's own user.
+		res.Home, res.User = homeOf(s.user), s.user
 		reports[s.key] = res
 		if res.Apache {
 			source.ReadsHtaccess(it.Site, srv.php)
@@ -921,7 +985,7 @@ func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveI
 		switch it.Type {
 		case capabilities.ItemSite:
 			s, ok := sites[it.Key]
-			if !ok {
+			if !ok || s.outside {
 				continue
 			}
 			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferRsync, SSH: ep, Path: s.dir, Exclude: s.exclude, SizeBytes: sizeOf(it, "files")})

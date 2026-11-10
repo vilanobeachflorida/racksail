@@ -79,7 +79,8 @@ func (m *Module) Kinds() []store.Kind { return []store.Kind{Migration} }
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
-	return []reconcile.Reconciler{reconcile.Typed(Migration, &reconciler{m: m})}
+	r := &reconciler{m: m}
+	return []reconcile.Reconciler{merging{Reconciler: reconcile.Typed(Migration, r), r: r}}
 }
 
 // Capabilities implements modules.CapabilityProvider: what migrations run

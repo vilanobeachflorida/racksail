@@ -2,6 +2,7 @@ package migration
 
 import (
 	"context"
+	"encoding/json"
 	"net/netip"
 	"strings"
 	"testing"
@@ -103,5 +104,49 @@ func TestNames(t *testing.T) {
 	}
 	if p, dir := dataPath(id, "", "database:x", capabilities.ItemData{Name: "dump", Format: capabilities.FormatSQL}); dir || !strings.HasSuffix(p, "/dump.sql") || !strings.Contains(p, "/_server/") {
 		t.Errorf("dump path = %q %v", p, dir)
+	}
+}
+
+// A reconcile's status keeps what jobs wrote while it ran, takes the
+// reconcile's own fields, the plan and the previews, and has the migration
+// reconciled again when jobs wrote anything since its Apply read it.
+func TestMergeStatusKeepsWhatJobsWrote(t *testing.T) {
+	ctx := context.Background()
+	r := &reconciler{}
+	obj := Migration.New(store.ServerScope(), MigrationSpec{Name: "Old CWP", Source: "cwp"})
+	obj.Status = MigrationStatus{Stage: StageScanned}
+	applied := obj.Status
+	applied.Phase, applied.ObservedGeneration = store.PhaseReady, 1
+	applied.Plan = &Plan{Plans: []string{"basic"}}
+	applied.Previews = []PreviewLink{{Item: "site:example.com", Domain: "example.com", URL: "https://example-com.preview.test"}}
+	raw, err := json.Marshal(applied)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A job moved the migration on while the reconcile ran.
+	obj.Status.Stage, obj.Status.Job, obj.Status.Work = StageSynced, "job_01h455vb4pex5vsknk084sn02q", "sync"
+	stored, err := Migration.Encode(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, again, err := r.MergeStatus(ctx, stored, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got MigrationStatus
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Stage != StageSynced || got.Job != "job_01h455vb4pex5vsknk084sn02q" || got.Work != "sync" {
+		t.Errorf("what the job wrote was lost: %+v", got)
+	}
+	if got.Phase != store.PhaseReady || got.Plan == nil || len(got.Previews) != 1 || !again {
+		t.Errorf("the reconcile's own fields: %+v, again %v", got, again)
+	}
+
+	// With nothing written since, the migration isn't reconciled again.
+	if _, again, err := r.MergeStatus(ctx, stored, out); err != nil || again {
+		t.Errorf("a merge with nothing new: again %v, %v", again, err)
 	}
 }

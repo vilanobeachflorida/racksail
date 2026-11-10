@@ -50,6 +50,9 @@ type SimSource struct {
 	Hostname string
 	// Files are its files, by their paths without the leading slash.
 	Files fs.FS
+	// Links are its symbolic links, by their absolute paths, to what each
+	// points at; reads follow them as the source's own programs would.
+	Links map[string]string
 	// Exec answers the programs the simulation doesn't know itself, such
 	// as database clients and dumps; handled is false for others.
 	Exec func(argv []string, stdin []byte) (out SimOutput, handled bool)
@@ -92,7 +95,38 @@ func (s *SimSource) Ran() [][]string {
 	return slices.Clone(s.ran)
 }
 
+// resolve follows the source's links on the way to p, as readlink -m
+// does: every component, whether or not what it leads to exists.
+func (s *SimSource) resolve(p string) string {
+	p = path.Clean("/" + p)
+	if len(s.Links) == 0 {
+		return p
+	}
+	for range 40 {
+		changed := false
+		parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+		for i := range parts {
+			prefix := "/" + strings.Join(parts[:i+1], "/")
+			target, ok := s.Links[prefix]
+			if !ok {
+				continue
+			}
+			if !path.IsAbs(target) {
+				target = path.Join(path.Dir(prefix), target)
+			}
+			p = path.Clean(target + "/" + strings.Join(parts[i+1:], "/"))
+			changed = true
+			break
+		}
+		if !changed {
+			return p
+		}
+	}
+	return p
+}
+
 func (s *SimSource) readFile(p string) ([]byte, error) {
+	p = s.resolve(p)
 	s.mu.Lock()
 	data, ok := s.written[p]
 	gone := s.removed[p]
@@ -341,8 +375,32 @@ func (s *SimSource) run(argv []string, stdin []byte) SimOutput {
 		return s.change(path.Base(argv[0]), args)
 	case "hostname":
 		return SimOutput{Stdout: []byte(s.Hostname + "\n")}
+	case "readlink":
+		return s.readlink(args)
 	}
 	return SimOutput{Code: 127, Stderr: []byte("sh: " + argv[0] + ": command not found\n")}
+}
+
+// readlink prints where paths lead, as readlink -m does, each ended with
+// a NUL with -z.
+func (s *SimSource) readlink(args []string) SimOutput {
+	end := "\n"
+	var out SimOutput
+	paths := false
+	for _, a := range args {
+		switch {
+		case paths:
+			out.Stdout = append(out.Stdout, s.resolve(a)+end...)
+		case a == "--":
+			paths = true
+		case a == "-z":
+			end = "\x00"
+		case a == "-m" || a == "-f":
+		default:
+			return SimOutput{Code: 1, Stderr: []byte("readlink: invalid option -- '" + a + "'\n")}
+		}
+	}
+	return out
 }
 
 func (s *SimSource) cat(args []string) SimOutput {
@@ -572,7 +630,7 @@ func (s *SimSource) du(args []string) SimOutput {
 // simRsync copies from a simulated source into the machine, as rsync over
 // ssh would, and prints its statistics.
 func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	var rsh string
+	var rsh, as string
 	var excludes []string
 	i := 0
 	for ; i < len(cmd.Args) && cmd.Args[i] != "--"; i++ {
@@ -582,6 +640,12 @@ func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 			rsh = strings.TrimPrefix(a, "--rsh=")
 		case strings.HasPrefix(a, "--exclude="):
 			excludes = append(excludes, strings.TrimPrefix(a, "--exclude="))
+		case strings.HasPrefix(a, "--rsync-path="):
+			w := strings.Fields(strings.TrimPrefix(a, "--rsync-path="))
+			if len(w) != 5 || w[0] != programRunuser || w[1] != "-u" || w[3] != "--" || w[4] != "rsync" {
+				return fail(1, "rsync: unexpected remote rsync %q", a), nil
+			}
+			as = w[2]
 		}
 	}
 	if i+2 >= len(cmd.Args) {
@@ -612,6 +676,16 @@ func simRsync(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 	source, out, ok := connect(ctx, m, c, password)
 	if !ok {
 		return out, nil
+	}
+	if as != "" {
+		if c.user != "root" {
+			return fail(12, "runuser: may not be used by non-root users"), nil
+		}
+		// An account's user reads its own home and nothing that is only
+		// root's or another account's.
+		if r := source.resolve(src); !strings.HasPrefix(r, "/home/"+as+"/") {
+			return fail(23, "rsync: [sender] send_files failed to open %q: Permission denied (13)", src), nil
+		}
 	}
 	stats, err := source.copyTo(ctx, m.Backend().Files, src, dest, excludes)
 	if err != nil {
@@ -649,7 +723,7 @@ func (s *SimSource) copyTo(ctx context.Context, files system.Files, src, dest st
 	var st copyStats
 	owner := system.Owner{User: User}
 	directory := strings.HasSuffix(src, "/")
-	src, dest = path.Clean(src), path.Clean(dest)
+	src, dest = s.resolve(src), path.Clean(dest)
 	if !directory {
 		data, err := s.readFile(src)
 		if err != nil {

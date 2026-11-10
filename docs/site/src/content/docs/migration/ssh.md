@@ -25,7 +25,7 @@ The **Mapping** tab lists what the scan found:
 
 ## Copying
 
-Sites' directories come over with rsync, links that stay inside them kept and devices left out. Databases are dumped on the old server with `mysqldump --single-transaction`, or `pg_dump` run as `postgres`, and loaded here. Mail is copied from the IMAP server with `mbsync`, folder by folder, deleting nothing on either side; copying again only brings what arrived since. Give the IMAP server by the name its certificate has: the migration reads the certificate the server shows at the address it checked, checks it against the name, and has `mbsync` trust only that certificate at that address.
+Sites' directories come over with rsync, links that stay inside them kept and devices left out. The password files a site's `.htaccess` files name come over when they are inside the site's directory, through no link that leads out of it, and the plan lists the others for you to copy and set by hand. Databases are dumped on the old server with `mysqldump --single-transaction`, or `pg_dump` run as `postgres`, and loaded here. Mail is copied from the IMAP server with `mbsync`, folder by folder, deleting nothing on either side; copying again only brings what arrived since. Give the IMAP server by the name its certificate has: the migration reads the certificate the server shows at the address it checked, checks it against the name, and has `mbsync` trust only that certificate at that address.
 
 ## Switching
 

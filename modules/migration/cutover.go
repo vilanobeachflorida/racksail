@@ -70,6 +70,28 @@ func zonesOf(mig *store.Object[MigrationSpec, MigrationStatus]) []string {
 	return slices.Compact(out)
 }
 
+// inventoryZones are the zones of every account the source has, chosen or
+// not, and of the source itself: the only zones a migration changes or
+// puts back on the source.
+func inventoryZones(inv *hooks.ImportInventory) map[string]bool {
+	out := map[string]bool{}
+	if inv == nil {
+		return out
+	}
+	add := func(items []capabilities.ArchiveItem) {
+		for _, it := range items {
+			if it.Type == capabilities.ItemDNSZone && it.DNSZone != nil {
+				out[it.DNSZone.Name] = true
+			}
+		}
+	}
+	add(inv.Items)
+	for _, a := range inv.Accounts {
+		add(a.Items)
+	}
+	return out
+}
+
 // siteDomains are the names a migration's imported sites answer on here.
 func siteDomains(mig *store.Object[MigrationSpec, MigrationStatus]) []string {
 	var out []string
@@ -565,7 +587,12 @@ func (m *Module) restoreSourceZones(ctx context.Context, mig *store.Object[Migra
 	if !ok || o.session == nil {
 		return ErrZonesReadOnly.New()
 	}
+	known := inventoryZones(mig.Status.Inventory)
 	for _, z := range mig.Status.Cutover.SourceZones {
+		if !known[z] {
+			m.log().Warn("not putting back a zone the source's inventory doesn't have", "migration", mig.ID, "zone", z)
+			continue
+		}
 		file, ok := zw.ZoneFile(z)
 		if !ok {
 			continue

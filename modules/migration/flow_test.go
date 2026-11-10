@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -616,6 +617,98 @@ func TestPasswordFilesComeOver(t *testing.T) {
 	}
 	if want := root + "/.htpasswds/shop.example.com/htpasswd-1"; !strings.Contains(string(ht), want) || strings.Contains(string(ht), "/home/acme/private") {
 		t.Errorf("shop's copied .htaccess doesn't name %s:\n%s", want, ht)
+	}
+}
+
+// overlay is a fixture with some of its files replaced or added.
+type overlay struct {
+	fs.FS
+	files fstest.MapFS
+}
+
+func (o overlay) Open(name string) (fs.File, error) {
+	if _, ok := o.files[name]; ok {
+		return o.files.Open(name)
+	}
+	return o.FS.Open(name)
+}
+
+// A site's .htaccess files are its account's own, so the password files
+// they name come over only from the account's home, through no link that
+// leads out of it, read as the account's user, and only once the copy is
+// a password file; the plan lists the rest for setting by hand.
+func TestPasswordFilesStayWithinHomes(t *testing.T) {
+	ht := "AuthType Basic\nAuthName \"Staff\"\nAuthUserFile /home/acme/private/shop.htpasswd\nAuthGroupFile /etc/httpd/groups\n" +
+		"AuthUserFile /home/acme/linked/shadow\nAuthUserFile /home/acme/notes.txt\nAuthUserFile /home/bluebird/.htpasswd\nRequire valid-user\n"
+	fixture := overlay{FS: fixtures.CWP(), files: fstest.MapFS{
+		"files/home/acme/public_html/shop/.htaccess": {Data: []byte(ht)},
+		"files/home/acme/notes.txt":                  {Data: []byte("[client]\nuser=root\npassword=secret\n")},
+		"files/etc/shadow":                           {Data: []byte("root:$6$salt$hash:19000:0:99999:7:::\n")},
+		"files/home/bluebird/.htpasswd":              {Data: []byte("bird:$apr1$x$y\n")},
+	}}
+	files := capabilitiestest.NewFiles()
+	f := newFlowWith(t, "192.0.2.110", fixture, cwp.Queries, modulestest.StandIn("files", capabilities.Files.Provide(files)))
+	f.src.Sim.Links = map[string]string{"/home/acme/linked": "/etc"}
+	f.TurnOn(t, "files")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	outside := func(file string) bool {
+		return slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool {
+			return w.Code == "htaccess_password_outside" && w.Params["file"] == file && w.Params["home"] == "/home/acme"
+		})
+	}
+	if !outside("/etc/httpd/groups") || !outside("/home/bluebird/.htpasswd") {
+		t.Errorf("the plan doesn't list the files outside acme's home: %+v", mig.Status.Plan.Warnings)
+	}
+	if rep := mig.Status.Htaccess["site:shop.example.com"]; rep.Home != "/home/acme" || rep.User != "acme" {
+		t.Errorf("the site's password files are bound to %q as %q", rep.Home, rep.User)
+	}
+
+	// The link leads out of the home, so its copy fails and the others go
+	// on.
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
+	f.Settle(t)
+	mig = f.get(t, id)
+	errs := map[string]string{}
+	for _, tr := range mig.Status.Transfers {
+		if tr.Item == "site:shop.example.com" {
+			errs[tr.Data] = tr.Error
+		}
+	}
+	if len(errs) != 4 || !strings.Contains(errs["htpasswd-1"], "once its links are followed") || errs["htpasswd-2"] != "" || errs["htpasswd-3"] != "" {
+		t.Fatalf("the copies of shop's password files went %q", errs)
+	}
+	if !f.exists(t, stagedPath(t, mig, "site:shop.example.com", "htpasswd-3")) || f.exists(t, stagedPath(t, mig, "site:shop.example.com", "htpasswd-1")) {
+		t.Error("the copies are not what the checks let through")
+	}
+	for _, argv := range f.src.Sim.Ran() {
+		if slices.Contains(argv, "/home/acme/linked/shadow") && argv[0] != "/usr/bin/readlink" {
+			t.Errorf("the source ran %q", argv)
+		}
+	}
+
+	// The copy that isn't a password file stays behind, and the site's
+	// .htaccess names the one that came over where it is now.
+	f.importAll(t, id, "acme")
+	mig = f.get(t, id)
+	acct := mig.Status.Imports[0].Accounts["acme"]
+	if _, err := files.Open(ctx, acct, ".htpasswds/shop.example.com/htpasswd-3"); err != nil {
+		t.Errorf("shop's password file isn't in the account's files: %v", err)
+	}
+	if _, err := files.Open(ctx, acct, ".htpasswds/shop.example.com/htpasswd-2"); err == nil {
+		t.Error("a copy that isn't a password file was put in the account's files")
+	}
+	root, _ := files.Root(ctx, f.Store, acct)
+	staged, err := f.Machine.Backend().Files.ReadFile(ctx, stagedPath(t, mig, "site:shop.example.com", "files")+"/.htaccess", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{root + "/.htpasswds/shop.example.com/htpasswd-3", "AuthUserFile /home/acme/notes.txt", "AuthGroupFile /etc/httpd/groups"} {
+		if !strings.Contains(string(staged), want) {
+			t.Errorf("shop's copied .htaccess doesn't have %q:\n%s", want, staged)
+		}
 	}
 }
 

@@ -1,7 +1,9 @@
 package remote_test
 
 import (
+	"bytes"
 	"context"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -90,5 +92,135 @@ func TestUpdateZone(t *testing.T) {
 	}
 	if _, ok := src.Sim.Written("/var/named/example.org.db.racksail-new"); ok {
 		t.Error("a failed write left its file")
+	}
+	// Only a zone's own file is written: named as the zone, directly where
+	// the name server keeps zones, and none of the name server's own.
+	conn := remote.Conn{Addr: src.Addr, User: "root", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"}
+	for _, ok := range []struct{ zone, file string }{
+		{"example.com", "/var/named/example.com.db"},
+		{"example.com", "/var/named/example.com"},
+		{"example.com", "/var/lib/bind/db.example.com"},
+		{"example.com", "/var/cache/bind/example.com.db"},
+	} {
+		if err := (remote.UpdateZoneInput{Conn: conn, Zone: ok.zone, Path: ok.file, Content: []byte(zone)}).Validate(); err != nil {
+			t.Errorf("%s of %s: %v", ok.file, ok.zone, err)
+		}
+	}
+	for _, bad := range []struct{ zone, file string }{
+		{"example.com", "/var/named/evil-example.com.db"},
+		{"example.com", "/var/named/example.com.db.bak"},
+		{"example.com", "/etc/bind/db.example.com"},
+		{"example.com", "/var/named/chroot/var/named/example.com.db"},
+		{"named.ca", "/var/named/named.ca"},
+		{"rndc.key", "/var/named/rndc.key"},
+		{"named.conf.local", "/var/named/named.conf.local"},
+		{"example.com", "/var/named/../../etc/example.com.db"},
+		{"example.com", "/etc/shadow"},
+	} {
+		if err := (remote.UpdateZoneInput{Conn: conn, Zone: bad.zone, Path: bad.file, Content: []byte(zone)}).Validate(); err == nil {
+			t.Errorf("%s was written as the file of %s", bad.file, bad.zone)
+		}
+	}
+}
+
+// A file read as an account's user comes over only when that user reads
+// it, and a path's links are followed as the source follows them.
+func TestPullFileAs(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.152", fixtures.CWP(), cwp.Queries)
+	src.Sim.Links = map[string]string{"/home/acme/linked": "/etc", "/home/acme/up": "../bluebird"}
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	id := store.ID("mig_01h455vb4pex5vsknk084sn02q")
+	s := env.Dial(t, src, id)
+	got, err := s.Resolve(ctx, "/home/acme", "/home/acme/private/shop.htpasswd", "/home/acme/linked/hostname", "/home/acme/up/x", "/home/acme/missing/y")
+	want := []string{"/home/acme", "/home/acme/private/shop.htpasswd", "/etc/hostname", "/home/bluebird/x", "/home/acme/missing/y"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("resolved %q, %v", got, err)
+	}
+	dest := remote.StagingDir(id) + "/acme/site/htpasswd-1"
+	if _, err := s.PullFile(ctx, "acme", "/home/acme/private/shop.htpasswd", dest, 0); err != nil {
+		t.Fatalf("acme's own file: %v", err)
+	}
+	if data, err := files.ReadFile(ctx, dest, 1<<20); err != nil || !strings.HasPrefix(string(data), "staff:") {
+		t.Errorf("the copy holds %q, %v", data, err)
+	}
+	for _, p := range []string{"/home/acme/linked/hostname", "/home/bluebird/public_html/index.html"} {
+		if _, err := s.PullFile(ctx, "acme", p, dest, 0); err == nil || !strings.Contains(err.Error(), "Permission denied") {
+			t.Errorf("acme read %s: %v", p, err)
+		}
+	}
+	for _, in := range []remote.PullInput{
+		{Source: "/home/acme/x", Dest: dest, As: "-u"},
+		{Source: "/home/acme/x", Dest: dest, As: "acme root"},
+		{Source: "/home/acme/x/", Dest: dest, As: "acme", Directory: true},
+	} {
+		in.Conn = remote.Conn{Addr: src.Addr, User: "root", HostKey: src.HostKey, Fingerprint: src.Fingerprint, Password: "pw"}
+		if err := in.Validate(); err == nil {
+			t.Errorf("%+v was valid", in)
+		}
+	}
+}
+
+// A dump streams into its file through the staging directory's view, which
+// replaces a link rather than following it, and the file takes its place
+// only once the dump is whole.
+func TestDump(t *testing.T) {
+	ctx := context.Background()
+	env := remotetest.New(t)
+	src := remotetest.Serve(t, "192.0.2.153", fixtures.CWP(), cwp.Queries)
+	files := env.Machine.Backend().Files
+	for _, dir := range []string{"/srv", "/srv/racksail", remote.StagingRoot} {
+		if _, err := files.Stat(ctx, dir); err != nil {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	id := store.ID("mig_01h455vb4pex5vsknk084sn02q")
+	s := env.Dial(t, src, id)
+	want, err := fs.ReadFile(fixtures.CWP(), "dumps/acme_wp.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := remote.StagingDir(id) + "/_server/database/acme_wp/dump.sql"
+	size, err := s.Dump(ctx, []string{"/usr/bin/mysqldump", "--single-transaction", "acme_wp"}, dest, 0)
+	if err != nil || size != int64(len(want)) {
+		t.Fatalf("the dump kept %d bytes, %v", size, err)
+	}
+	if got, err := files.ReadFile(ctx, dest, 0); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("the dump's file has %d bytes, %v", len(got), err)
+	}
+
+	// A dump that fails leaves the file it would have replaced.
+	if _, err := s.Dump(ctx, []string{"/usr/bin/mysqldump", "--single-transaction", "missing"}, dest, 0); err == nil || !strings.Contains(err.Error(), "Unknown database") {
+		t.Errorf("a failed dump: %v", err)
+	}
+	if got, _ := files.ReadFile(ctx, dest, 0); !bytes.Equal(got, want) {
+		t.Errorf("a failed dump left %d bytes", len(got))
+	}
+
+	// A link where the dump goes is replaced, and what it named is left.
+	if err := files.WriteFile(ctx, "/srv/racksail/elsewhere", []byte("kept"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Remove(ctx, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "/srv/racksail/elsewhere", dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Dump(ctx, []string{"/usr/bin/mysqldump", "--single-transaction", "acme_wp"}, dest, 0); err == nil {
+		t.Error("a dump went where a link is")
+	}
+	if got, _ := files.ReadFile(ctx, "/srv/racksail/elsewhere", 0); string(got) != "kept" {
+		t.Errorf("the link's target became %q", got)
 	}
 }
