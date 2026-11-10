@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/spf13/cobra"
 
@@ -24,17 +25,27 @@ func newInstallCommand() *cobra.Command {
 		Short: "Turn this Debian 13 server into a Racksail server, from an answers file",
 		Long: "Reads an answers file (see spec/schemas/answers.schema.json) and carries it out. The convert mode " +
 			"sets up the running Debian 13 system: Racksail's users, directories and services; --convert does that " +
-			"without an answers file. The install and restore modes erase disks, so they run from the Racksail " +
-			"installer image. --dry-run shows the plan without changing anything.",
+			"without an answers file. The install mode erases disks, so it runs from the Racksail installer image, " +
+			"where racksail install with no answers file looks for one on a USB stick labelled RACKSAIL or at the " +
+			"URL of the racksail.answers kernel parameter. --dry-run shows the plan without changing anything; " +
+			"--sim carries it out on a simulated server, or a simulated installer image for the install mode.",
 		Example: "  racksail install --convert --dry-run\n  sudo racksail install --convert\n" +
-			"  sudo racksail install --answers answers.yaml",
+			"  sudo racksail install --answers answers.yaml\n  racksail install --sim --answers install.yaml",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var data []byte
 			var err error
+			var image *system.Backend
+			if !convert && answersPath == "" {
+				if image, err = installerImage(cmd, simulated); err != nil {
+					return err
+				}
+			}
 			switch {
 			case answersPath == "" && convert:
 				data = []byte("format: 1\nmode: convert\n")
+			case answersPath == "" && image != nil:
+				data, err = findImageAnswers(cmd, image)
 			case answersPath == "":
 				return errors.New("give an answers file with --answers, or use --convert to set up this server as it is")
 			case answersPath == "-":
@@ -53,7 +64,19 @@ func newInstallCommand() *cobra.Command {
 				return fmt.Errorf("--convert sets up this server as it is, but the answers file is for the %s mode", a.Mode)
 			}
 			if a.Mode != installer.ModeConvert {
-				return fmt.Errorf("the %s mode erases disks, so it runs from the Racksail installer image, not on a running system; to set up this server as it is, use mode: convert", a.Mode)
+				if image == nil {
+					if image, err = installerImage(cmd, simulated); err != nil {
+						return err
+					}
+				}
+				if image == nil {
+					return fmt.Errorf("the %s mode erases disks, so it runs from the Racksail installer image, not on a running system; to set up this server as it is, use mode: convert", a.Mode)
+				}
+				source := binary
+				if source == "" {
+					source = installer.ImageSource
+				}
+				return imageInstall(cmd, image, a, source, simulated, dryRun)
 			}
 			if binary == "" && simulated {
 				// The simulated server has Racksail where its package puts it.
@@ -109,4 +132,30 @@ func newInstallCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the plan without changing anything")
 	cmd.Flags().BoolVar(&simulated, "sim", false, "carry out the plan on a simulated server")
 	return cmd
+}
+
+// installerImage returns the backend of the installer image this runs on,
+// the simulated one with --sim, or nil off the image.
+func installerImage(cmd *cobra.Command, simulated bool) (*system.Backend, error) {
+	if simulated {
+		m, err := installer.SimulatedImage()
+		if err != nil {
+			return nil, err
+		}
+		return m.Backend(), nil
+	}
+	if runtime.GOOS != "linux" {
+		return nil, nil
+	}
+	b, err := linux.New(cmd.Context())
+	if err != nil {
+		return nil, err
+	}
+	if !installer.OnImage(cmd.Context(), b.Files) {
+		return nil, nil
+	}
+	if err := requireRoot("installing"); err != nil {
+		return nil, err
+	}
+	return b, nil
 }

@@ -1,0 +1,280 @@
+package installer
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// ReleaseFile marks the installer image. Installs and restores erase disks,
+// so they run only where it exists.
+const ReleaseFile = "/etc/racksail/installer-release"
+
+// Where unattended installs find their answers: AnswersFile at the root of a
+// volume labelled AnswersLabel, or the https URL the kernel parameter
+// AnswersParam gives.
+const (
+	AnswersLabel = "RACKSAIL"
+	AnswersFile  = "answers.yaml"
+	AnswersParam = "racksail.answers"
+)
+
+// answersMount is where the answers volume is mounted while it is read.
+const answersMount = "/run/racksail/answers"
+
+// maxAnswersBytes bounds an answers file; real ones are a few hundred bytes.
+const maxAnswersBytes = 1 << 20
+
+// OnImage reports whether this system is the installer image.
+func OnImage(ctx context.Context, f system.Files) bool {
+	_, err := f.Stat(ctx, ReleaseFile)
+	return err == nil
+}
+
+// AnswersURL returns the answers URL a kernel command line gives, or "" when
+// it gives none. Answers can hold password hashes, so they are fetched over
+// HTTPS only.
+func AnswersURL(cmdline string) (string, error) {
+	for _, field := range strings.Fields(cmdline) {
+		v, ok := strings.CutPrefix(field, AnswersParam+"=")
+		if !ok {
+			continue
+		}
+		u, err := url.Parse(v)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return "", fmt.Errorf("%s=%s: the answers must be at an https URL, such as https://deploy.example.com/web1.yaml", AnswersParam, v)
+		}
+		return v, nil
+	}
+	return "", nil
+}
+
+// FindAnswers looks for the answers of an unattended install: at the URL the
+// kernel command line gives, then on a volume labelled RACKSAIL. It returns
+// where it found them, and no data and no error when there are none.
+func FindAnswers(ctx context.Context, b *system.Backend, cmdline string) (data []byte, source string, err error) {
+	u, err := AnswersURL(cmdline)
+	if err != nil {
+		return nil, "", err
+	}
+	if u != "" {
+		rc, err := b.Packages.Fetch(ctx, u)
+		if err != nil {
+			return nil, u, fmt.Errorf("fetching the answers from %s: %w", u, err)
+		}
+		defer rc.Close()
+		data, err := io.ReadAll(io.LimitReader(rc, maxAnswersBytes+1))
+		if err != nil {
+			return nil, u, fmt.Errorf("fetching the answers from %s: %w", u, err)
+		}
+		if len(data) > maxAnswersBytes {
+			return nil, u, fmt.Errorf("the answers at %s are larger than 1 MiB", u)
+		}
+		return data, u, nil
+	}
+	disks, err := b.Disks.List(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	dev, fstype := answersVolume(disks)
+	if dev == "" {
+		return nil, "", nil
+	}
+	data, err = readAnswersVolume(ctx, b, dev, fstype)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil, dev, fmt.Errorf("%s is labelled %s but has no %s at its root", dev, AnswersLabel, AnswersFile)
+	}
+	return data, dev, err
+}
+
+// answersVolume finds the volume labelled RACKSAIL: a partition of a USB
+// stick, or a whole device such as a CD or a stick formatted without a
+// partition table.
+func answersVolume(disks []system.Disk) (dev, fstype string) {
+	usable := func(fs, label string) bool {
+		return strings.EqualFold(label, AnswersLabel) && (fs == "vfat" || fs == "iso9660" || fs == "exfat")
+	}
+	for _, d := range disks {
+		if d.System {
+			continue
+		}
+		if usable(d.FSType, d.Label) {
+			return d.Path, d.FSType
+		}
+		for _, p := range d.Partitions {
+			if usable(p.FSType, p.Label) {
+				return p.Path, p.FSType
+			}
+		}
+	}
+	return "", ""
+}
+
+// readAnswersVolume mounts the volume read-only just long enough to read the
+// answers file.
+func readAnswersVolume(ctx context.Context, b *system.Backend, dev, fstype string) ([]byte, error) {
+	if err := mkdirAll(ctx, b.Files, answersMount); err != nil {
+		return nil, err
+	}
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: dev, Target: answersMount, FSType: fstype, Options: []string{"ro", "nosuid", "nodev", "noexec"}}); err != nil {
+		return nil, err
+	}
+	data, readErr := b.Files.ReadFile(ctx, path.Join(answersMount, AnswersFile), maxAnswersBytes)
+	if err := b.Mounts.Unmount(ctx, answersMount); err != nil && readErr == nil {
+		readErr = err
+	}
+	return data, readErr
+}
+
+func mkdirAll(ctx context.Context, f system.Files, p string) error {
+	if _, err := f.Stat(ctx, p); err == nil {
+		return nil
+	}
+	if parent := path.Dir(p); parent != p {
+		if err := mkdirAll(ctx, f, parent); err != nil {
+			return err
+		}
+	}
+	if err := f.Mkdir(ctx, p, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		return err
+	}
+	return nil
+}
+
+// usbMount is where a USB stick is mounted while the log is written to it.
+const usbMount = "/run/racksail/usb"
+
+// LogFile names the install log on a USB stick.
+const LogFile = "racksail-install.log"
+
+// logVolume finds the FAT volume of a removable disk to write the log to,
+// the one labelled RACKSAIL first.
+func logVolume(disks []system.Disk) (dev, fstype string) {
+	if dev, fstype := answersVolume(disks); dev != "" && fstype != "iso9660" {
+		return dev, fstype
+	}
+	for _, d := range disks {
+		if d.System || !d.Removable {
+			continue
+		}
+		if d.FSType == "vfat" || d.FSType == "exfat" {
+			return d.Path, d.FSType
+		}
+		for _, p := range d.Partitions {
+			if p.FSType == "vfat" || p.FSType == "exfat" {
+				return p.Path, p.FSType
+			}
+		}
+	}
+	return "", ""
+}
+
+// ExportLog writes an install's log to a USB stick, so it can be read on
+// another computer when an install fails. It returns the stick's device.
+func ExportLog(ctx context.Context, b *system.Backend, log []byte) (string, error) {
+	disks, err := b.Disks.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	dev, fstype := logVolume(disks)
+	if dev == "" {
+		return "", errors.New("no USB stick with a FAT filesystem is plugged in")
+	}
+	if err := mkdirAll(ctx, b.Files, usbMount); err != nil {
+		return "", err
+	}
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: dev, Target: usbMount, FSType: fstype, Options: []string{"nosuid", "nodev", "noexec"}}); err != nil {
+		return "", err
+	}
+	writeErr := b.Files.WriteFile(ctx, path.Join(usbMount, LogFile), log, 0o644, system.Owner{})
+	if err := b.Mounts.Unmount(ctx, usbMount); err != nil && writeErr == nil {
+		writeErr = err
+	}
+	return dev, writeErr
+}
+
+var githubUser = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9]|-[A-Za-z0-9]){0,38}$`)
+
+// keyTypes are the SSH public key types the admin's account accepts.
+var keyTypes = []string{
+	"ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
+	"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com",
+}
+
+// ParseAuthorizedKeys returns the public keys of an authorized_keys-style
+// list, such as github.com/<user>.keys, with comment set as each key's
+// comment. Blank lines and comments are skipped; any other line that isn't a
+// key is an error.
+func ParseAuthorizedKeys(data []byte, comment string) ([]string, error) {
+	var keys []string
+	for i, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !slices.Contains(keyTypes, fields[0]) {
+			return nil, fmt.Errorf("line %d isn't an SSH public key", i+1)
+		}
+		if _, err := base64.StdEncoding.DecodeString(fields[1]); err != nil || len(fields[1]) < 16 {
+			return nil, fmt.Errorf("line %d isn't an SSH public key", i+1)
+		}
+		key := fields[0] + " " + fields[1]
+		if comment != "" {
+			key += " " + comment
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
+}
+
+// ImportGitHubKeys adds the public keys GitHub publishes for the answers'
+// GitHub account to the admin's SSH keys. An account with no keys is an
+// error when the admin has no other way to sign in.
+func ImportGitHubKeys(ctx context.Context, p system.Packages, a *Answers) error {
+	user := a.Account.GitHubKeys
+	if user == "" {
+		return nil
+	}
+	if !githubUser.MatchString(user) {
+		return fmt.Errorf("%q isn't a GitHub account name", user)
+	}
+	u := "https://github.com/" + user + ".keys"
+	rc, err := p.Fetch(ctx, u)
+	if err != nil {
+		return fmt.Errorf("fetching %s's keys from GitHub: %w", user, err)
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, maxAnswersBytes))
+	if err != nil {
+		return fmt.Errorf("fetching %s's keys from GitHub: %w", user, err)
+	}
+	keys, err := ParseAuthorizedKeys(data, "github.com/"+user)
+	if err != nil {
+		return fmt.Errorf("%s: %w", u, err)
+	}
+	if len(keys) == 0 && a.Account.PasswordHash == "" && len(a.Account.SSHKeys) == 0 {
+		return fmt.Errorf("the GitHub account %s has no SSH keys, and the admin has no other way to sign in", user)
+	}
+	for _, k := range keys {
+		if !slices.ContainsFunc(a.Account.SSHKeys, func(have string) bool { return sameKey(have, k) }) {
+			a.Account.SSHKeys = append(a.Account.SSHKeys, k)
+		}
+	}
+	return nil
+}
+
+// sameKey compares two keys without their comments.
+func sameKey(a, b string) bool {
+	fa, fb := strings.Fields(a), strings.Fields(b)
+	return len(fa) >= 2 && len(fb) >= 2 && fa[0] == fb[0] && fa[1] == fb[1]
+}

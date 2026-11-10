@@ -2,7 +2,6 @@ package installer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -13,35 +12,50 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
-// The simulated server runs the installer's programs: mmdebstrap lays out a
-// small Debian system, and the programs run inside it through chroot change
-// its files the way the real ones would, so an install can be carried out
-// and checked on any machine.
-func init() {
-	sim.RegisterProgram("/usr/bin/mmdebstrap", simMmdebstrap)
-	sim.RegisterProgram("/usr/sbin/chroot", simChroot)
+// ImageSource is where the installer image keeps its racksail executable,
+// which an install copies onto the new system.
+const ImageSource = "/usr/local/bin/racksail"
+
+// SimulatedImage is a simulated machine booted from the installer image,
+// with two empty 64 GB disks to install on and a network that reaches
+// Debian, for trying the installer and testing it on any machine.
+func SimulatedImage() (*sim.Machine, error) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "racksail-installer"})
+	// The image runs the installer's programs: mmdebstrap lays out a small
+	// Debian system, and the programs run inside it through chroot change
+	// its files the way the real ones would. They are the image's own, so
+	// they leave other simulated servers' programs, such as the builder's
+	// mmdebstrap, alone.
+	m.SetProgram("/usr/bin/mmdebstrap", simMmdebstrap)
+	m.SetProgram("/usr/sbin/chroot", simChroot)
+	f := m.Backend().Files
+	if err := simWrite(ctx, f, ReleaseFile, []byte("RACKSAIL_INSTALLER=1\n"), 0o644); err != nil {
+		return nil, err
+	}
+	if err := simWrite(ctx, f, ImageSource, []byte("racksail binary"), 0o755); err != nil {
+		return nil, err
+	}
+	// Its network reaches Debian's own mirror.
+	m.SetDownload(Mirrors[0]+"/dists/"+Suite+"/InRelease", []byte("Origin: Debian\nSuite: stable\nCodename: "+Suite+"\n"))
+	for i, name := range []string{"vda", "vdb"} {
+		serial := fmt.Sprintf("SIM%04d", i+1)
+		d := system.Disk{
+			Name: name, Path: "/dev/" + name, ByID: "/dev/disk/by-id/virtio-" + serial, Model: "SIM VIRTIO",
+			Serial: serial, SizeBytes: 64 * 1000 * 1000 * 1000, Transport: "virtio",
+		}
+		if err := m.AddDisk(d); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
 }
 
 func simWrite(ctx context.Context, f system.Files, p string, data []byte, mode fs.FileMode) error {
-	if err := simMkdirAll(ctx, f, path.Dir(p)); err != nil {
+	if err := mkdirAll(ctx, f, path.Dir(p)); err != nil {
 		return err
 	}
 	return f.WriteFile(ctx, p, data, mode, system.Owner{})
-}
-
-func simMkdirAll(ctx context.Context, f system.Files, p string) error {
-	if _, err := f.Stat(ctx, p); err == nil {
-		return nil
-	}
-	if parent := path.Dir(p); parent != p {
-		if err := simMkdirAll(ctx, f, parent); err != nil {
-			return err
-		}
-	}
-	if err := f.Mkdir(ctx, p, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
-		return err
-	}
-	return nil
 }
 
 func simMmdebstrap(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
@@ -75,7 +89,7 @@ func simMmdebstrap(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 		}
 	}
 	for _, dir := range []string{"/root", "/home", "/usr/bin", "/usr/sbin", "/usr/lib", "/dev", "/proc", "/sys"} {
-		if err := simMkdirAll(ctx, f, path.Join(root, dir)); err != nil {
+		if err := mkdirAll(ctx, f, path.Join(root, dir)); err != nil {
 			return system.Output{}, err
 		}
 	}
@@ -132,7 +146,7 @@ func simChroot(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 		}
 		for line := range strings.SplitSeq(string(conf), "\n") {
 			if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "d" {
-				if err := simMkdirAll(ctx, f, path.Join(root, fields[1])); err != nil {
+				if err := mkdirAll(ctx, f, path.Join(root, fields[1])); err != nil {
 					return system.Output{}, err
 				}
 			}
@@ -145,14 +159,14 @@ func simChroot(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 		if err := simAppendPasswd(ctx, f, root, name, "/home/"+name, "/bin/bash"); err != nil {
 			return system.Output{}, err
 		}
-		if err := simMkdirAll(ctx, f, path.Join(root, "/home", name)); err != nil {
+		if err := mkdirAll(ctx, f, path.Join(root, "/home", name)); err != nil {
 			return system.Output{}, err
 		}
 	case "/usr/bin/chown":
 	case "/usr/bin/systemctl":
 		for _, unit := range operands {
 			link := path.Join(root, system.UnitDir, "multi-user.target.wants", unit)
-			if err := simMkdirAll(ctx, f, path.Dir(link)); err != nil {
+			if err := mkdirAll(ctx, f, path.Dir(link)); err != nil {
 				return system.Output{}, err
 			}
 			if _, err := f.Stat(ctx, link); err != nil {

@@ -1,0 +1,47 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestInstallOnTheSimulatedImage(t *testing.T) {
+	dir := t.TempDir()
+	answers := filepath.Join(dir, "install.yaml")
+	data := "format: 1\nmode: install\nhostname: web1.example.test\nnetwork: {mode: dhcp}\n" +
+		"disks: {layout: mirror, devices: [/dev/vda, /dev/vdb], confirmWipe: true}\n" +
+		"account: {username: admin, sshKeys: [\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV admin@example.test\"]}\n" +
+		"reboot: true\n"
+	if err := os.WriteFile(answers, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "install", "--sim", "--answers", answers)
+	if err != nil || !strings.Contains(out, "[8/8] Unmount the new system") || !strings.Contains(out, "The server would reboot now.") {
+		t.Fatalf("simulated install = %s, %v", out, err)
+	}
+	out, err = run(t, "install", "--sim", "--dry-run", "--answers", answers)
+	if err != nil || !strings.Contains(out, "Installing would:") || !strings.Contains(out, "storage wipe /dev/vda") || strings.Contains(out, "[1/8]") {
+		t.Errorf("dry run = %s, %v", out, err)
+	}
+	if _, err := run(t, "install", "--sim"); !errors.Is(err, noAnswers) {
+		t.Errorf("no answers on the image: %v", err)
+	}
+
+	missing := filepath.Join(dir, "missing.yaml")
+	if err := os.WriteFile(missing, []byte(strings.Replace(data, "/dev/vdb", "/dev/vdz", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "install", "--sim", "--answers", missing); err == nil || !strings.Contains(err.Error(), "isn't on this machine") {
+		t.Errorf("a missing disk: %v", err)
+	}
+	restore := filepath.Join(dir, "restore.yaml")
+	if err := os.WriteFile(restore, []byte(strings.Replace(data, "mode: install", "mode: restore\nrestore: {repository: \"s3:https://s3.example.test/backups\"}", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "install", "--sim", "--answers", restore); err == nil || !strings.Contains(err.Error(), "Backups") {
+		t.Errorf("restore: %v", err)
+	}
+}

@@ -37,15 +37,13 @@ func golden(t *testing.T, name string, got []byte) {
 // the image's own system on one disk and empty disks to install on.
 func installerMachine(t *testing.T) *sim.Machine {
 	t.Helper()
-	m := sim.New(sim.Options{Hostname: "racksail-installer"})
-	for _, d := range []system.Disk{
-		{Name: "vda", Path: "/dev/vda", ByID: "/dev/disk/by-id/virtio-SIM0001", Model: "SIM VIRTIO", Serial: "SIM0001", SizeBytes: 64 * 1000 * 1000 * 1000, Transport: "virtio"},
-		{Name: "vdb", Path: "/dev/vdb", ByID: "/dev/disk/by-id/virtio-SIM0002", Model: "SIM VIRTIO", Serial: "SIM0002", SizeBytes: 64 * 1000 * 1000 * 1000, Transport: "virtio"},
-		{Name: "vdc", Path: "/dev/vdc", ByID: "/dev/disk/by-id/virtio-SIM0003", Model: "SIM VIRTIO", Serial: "SIM0003", SizeBytes: 8 * 1000 * 1000 * 1000, Transport: "virtio"},
-	} {
-		if err := m.AddDisk(d); err != nil {
-			t.Fatal(err)
-		}
+	m, err := SimulatedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	small := system.Disk{Name: "vdc", Path: "/dev/vdc", ByID: "/dev/disk/by-id/virtio-SIM0003", Model: "SIM VIRTIO", Serial: "SIM0003", SizeBytes: 8 * 1000 * 1000 * 1000, Transport: "virtio"}
+	if err := m.AddDisk(small); err != nil {
+		t.Fatal(err)
 	}
 	return m
 }
@@ -152,10 +150,6 @@ func TestInstallOnTheSimulatedServer(t *testing.T) {
 	ctx := context.Background()
 	m := installerMachine(t)
 	b := m.Backend()
-	if err := simWrite(ctx, b.Files, "/usr/local/bin/racksail", []byte("racksail binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	m.SetDownload("https://deb.debian.org/debian/dists/trixie/InRelease", []byte("Origin: Debian\n"))
 	a, err := ParseAnswers([]byte(`
 format: 1
 mode: install
@@ -168,7 +162,7 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 	if err != nil {
 		t.Fatal(err)
 	}
-	steps, err := InstallSteps(a, inventory(t, m), Options{Arch: "amd64", Source: "/usr/local/bin/racksail"})
+	steps, err := InstallSteps(a, inventory(t, m), Options{Arch: "amd64", Source: ImageSource})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +225,7 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 	if err := b.Files.WriteFile(ctx, filepath.Join(system.InstallTarget, "/etc/leftover"), []byte("old"), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
-	steps, err = InstallSteps(a, disks, Options{Arch: "amd64", Source: "/usr/local/bin/racksail"})
+	steps, err = InstallSteps(a, disks, Options{Arch: "amd64", Source: ImageSource})
 	if err != nil {
 		t.Fatal(err)
 	}

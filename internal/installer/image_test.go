@@ -1,0 +1,132 @@
+package installer
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+func TestAnswersURL(t *testing.T) {
+	cases := map[string]struct {
+		cmdline, want string
+		bad           bool
+	}{
+		"none":     {cmdline: "BOOT_IMAGE=/live/vmlinuz boot=live quiet"},
+		"https":    {cmdline: "boot=live racksail.answers=https://deploy.example.test/web1.yaml quiet", want: "https://deploy.example.test/web1.yaml"},
+		"http":     {cmdline: "racksail.answers=http://deploy.example.test/web1.yaml", bad: true},
+		"userinfo": {cmdline: "racksail.answers=https://me:secret@deploy.example.test/a.yaml", bad: true},
+		"empty":    {cmdline: "racksail.answers=", bad: true},
+	}
+	for name, c := range cases {
+		got, err := AnswersURL(c.cmdline)
+		if (err != nil) != c.bad || got != c.want {
+			t.Errorf("%s: AnswersURL = %q, %v", name, got, err)
+		}
+	}
+}
+
+const answersYAML = `format: 1
+mode: install
+hostname: web1.example.test
+network: {mode: dhcp}
+disks: {layout: single, devices: [/dev/vda], confirmWipe: true}
+account: {username: admin, githubKeys: octo-cat}
+`
+
+func TestFindAnswersOnAUSBStick(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	b := m.Backend()
+	if data, _, err := FindAnswers(ctx, b, ""); err != nil || data != nil {
+		t.Fatalf("no stick: %q, %v", data, err)
+	}
+	stick := system.Disk{
+		Name: "sdu", Path: "/dev/sdu", Model: "SIM USB", Serial: "SIMUSB1", SizeBytes: 8 * 1000 * 1000 * 1000, Transport: "usb", Removable: true,
+		Partitions: []system.Partition{{Name: "sdu1", Path: "/dev/sdu1", Number: 1, SizeBytes: 8*1000*1000*1000 - 1<<20, FSType: "vfat", Label: "RACKSAIL", UUID: "1234-ABCD"}},
+	}
+	if err := m.AddDisk(stick); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := FindAnswers(ctx, b, ""); err == nil || !strings.Contains(err.Error(), "has no answers.yaml") {
+		t.Errorf("an empty stick: %v", err)
+	}
+	if err := simWrite(ctx, b.Files, answersMount+"/"+AnswersFile, []byte(answersYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, source, err := FindAnswers(ctx, b, "boot=live")
+	if err != nil || string(data) != answersYAML || source != "/dev/sdu1" {
+		t.Fatalf("FindAnswers = %q, %q, %v", data, source, err)
+	}
+	mounts, _ := b.Mounts.List(ctx)
+	for _, mt := range mounts {
+		if mt.Target == answersMount {
+			t.Error("the stick is still mounted")
+		}
+	}
+}
+
+func TestFindAnswersAtAURL(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	m.SetDownload("https://deploy.example.test/web1.yaml", []byte(answersYAML))
+	data, source, err := FindAnswers(ctx, m.Backend(), "racksail.answers=https://deploy.example.test/web1.yaml")
+	if err != nil || string(data) != answersYAML || source != "https://deploy.example.test/web1.yaml" {
+		t.Fatalf("FindAnswers = %q, %q, %v", data, source, err)
+	}
+	if _, _, err := FindAnswers(ctx, m.Backend(), "racksail.answers=https://deploy.example.test/missing.yaml"); err == nil {
+		t.Error("a URL that doesn't answer is an error, not an interactive install")
+	}
+}
+
+func TestImportGitHubKeys(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	a, err := ParseAnswers([]byte(answersYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGGr5sCbxB2oWqYhTVuJZp7mRW2Sb4uUmPoIDkf0h0Qp"
+	m.SetDownload("https://github.com/octo-cat.keys", []byte(strings.Join(strings.Fields(testKey)[:2], " ")+"\n"+other+"\n"))
+	a.Account.SSHKeys = []string{testKey}
+	if err := ImportGitHubKeys(ctx, m.Backend().Packages, a); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Account.SSHKeys) != 2 || a.Account.SSHKeys[1] != other+" github.com/octo-cat" {
+		t.Errorf("keys = %q", a.Account.SSHKeys)
+	}
+
+	m.SetDownload("https://github.com/octo-cat.keys", []byte("\n"))
+	a.Account.SSHKeys = nil
+	if err := ImportGitHubKeys(ctx, m.Backend().Packages, a); err == nil {
+		t.Error("an account with no keys leaves the admin no way in")
+	}
+	m.SetDownload("https://github.com/octo-cat.keys", []byte("<html>rate limited</html>\n"))
+	if err := ImportGitHubKeys(ctx, m.Backend().Packages, a); err == nil {
+		t.Error("a page that isn't a key list is refused")
+	}
+}
+
+func TestExportLog(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	b := m.Backend()
+	if _, err := ExportLog(ctx, b, []byte("log")); err == nil {
+		t.Error("there is no stick to write to")
+	}
+	stick := system.Disk{
+		Name: "sdu", Path: "/dev/sdu", Model: "SIM USB", Serial: "SIMUSB2", SizeBytes: 4 * 1000 * 1000 * 1000, Transport: "usb", Removable: true,
+		Partitions: []system.Partition{{Name: "sdu1", Path: "/dev/sdu1", Number: 1, SizeBytes: 4*1000*1000*1000 - 1<<20, FSType: "vfat", Label: "STICK", UUID: "5678-ABCD"}},
+	}
+	if err := m.AddDisk(stick); err != nil {
+		t.Fatal(err)
+	}
+	dev, err := ExportLog(ctx, b, []byte("[1/9] Partition the disks\n"))
+	if err != nil || dev != "/dev/sdu1" {
+		t.Fatalf("ExportLog = %q, %v", dev, err)
+	}
+	if got, _ := b.Files.ReadFile(ctx, usbMount+"/"+LogFile, 0); string(got) != "[1/9] Partition the disks\n" {
+		t.Errorf("log = %q", got)
+	}
+}
