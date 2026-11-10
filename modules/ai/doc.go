@@ -7,4 +7,10 @@
 //
 // Its screens live in ui/src/modules/ai and its documentation in
 // docs/site/src/content/docs/modules/ai.md.
+//
+// Two evaluation suites keep it honest. The scripted one, eval_test.go,
+// holds the assistant to what any model must be kept to, whatever it asks
+// for, and runs with every other test. The live one, eval_live_test.go,
+// asks a real model the questions a model of its size must answer well;
+// make ai-eval runs it against a model's OpenAI-compatible API.
 package ai

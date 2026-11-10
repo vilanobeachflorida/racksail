@@ -106,6 +106,9 @@ type testEnv struct {
 	plans   *capabilitiestest.Plans
 	chat    *scripted
 	account store.ID
+	// patience is how long an answer may take; a real model's take
+	// minutes where the scripted provider's take milliseconds.
+	patience time.Duration
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -202,7 +205,11 @@ func (te *testEnv) ask(actor string, conv store.ID, msg map[string]any) Conversa
 // settle waits for the answer being written and returns the conversation.
 func (te *testEnv) settle(actor string, conv store.ID) ConversationDetail {
 	te.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	patience := te.patience
+	if patience == 0 {
+		patience = 10 * time.Second
+	}
+	deadline := time.Now().Add(patience)
 	for te.m.chat.busy(conv) {
 		if time.Now().After(deadline) {
 			te.t.Fatal("the answer never ended")

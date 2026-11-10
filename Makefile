@@ -82,6 +82,7 @@ help:
 	@echo "make sdk-check   test the add-on SDKs; PYTHON names a Python 3.11 or later"
 	@echo "make addons-check  vet, staticcheck and test the official add-ons in addons/"
 	@echo "make addons      build the official add-ons' release archives into $(DIST)/addons/"
+	@echo "make ai-eval     run the assistant's evaluation suite against a real model; AI_EVAL_URL, AI_EVAL_MODEL, AI_EVAL_SIZE"
 
 $(UI_DEPS): ui/package.json ui/package-lock.json
 	cd ui && $(NPM) ci --no-audit --no-fund
@@ -460,3 +461,20 @@ check: integrations-check
 integrations-check:
 	@command -v $(PHP) >/dev/null || { echo "the FOSSBilling server manager's tests need PHP 8.1 or later, and there is no $(PHP) on the PATH; install it, or name it with PHP=/path/to/php"; exit 1; }
 	cd integrations/fossbilling && $(PHP) tests/run.php
+
+# The assistant's evaluation suite against a real model, beside the scripted
+# one make check runs: AI_EVAL_URL is an OpenAI-compatible API, such as
+# http://127.0.0.1:8080/v1 for llama.cpp's server running a model from
+# catalog/models, AI_EVAL_MODEL the model it serves and AI_EVAL_SIZE its
+# size: small, medium or large. A key the API needs is read from
+# RACKSAIL_AI_EVAL_KEY in the environment, so it never shows in the log.
+AI_EVAL_URL   ?=
+AI_EVAL_MODEL ?=
+AI_EVAL_SIZE  ?= small
+
+.PHONY: ai-eval
+
+ai-eval:
+	@test -n "$(AI_EVAL_URL)" && test -n "$(AI_EVAL_MODEL)" || { echo "make ai-eval needs AI_EVAL_URL, the model's OpenAI-compatible API, and AI_EVAL_MODEL, the model it serves"; exit 1; }
+	RACKSAIL_AI_EVAL_URL="$(AI_EVAL_URL)" RACKSAIL_AI_EVAL_MODEL="$(AI_EVAL_MODEL)" RACKSAIL_AI_EVAL_SIZE="$(AI_EVAL_SIZE)" \
+		$(GO) test ./modules/ai -run TestLiveEval -count=1 -v -timeout 60m
