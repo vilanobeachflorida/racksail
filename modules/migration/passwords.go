@@ -179,23 +179,24 @@ var ErrPasswordFileOutside = i18n.Define("migration.password_file_outside", http
 // within where the source says the account's files are, once every link
 // on the way is followed, read as the user the site's files are read as,
 // so a link the account makes after that check still brings nothing that
-// user couldn't read.
-func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[MigrationSpec, MigrationStatus], t hooks.ImportTransfer, dest string) (remote.PullStats, error) {
+// user couldn't read. It says who it read the file as, none for the user
+// signed in as.
+func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[MigrationSpec, MigrationStatus], t hooks.ImportTransfer, dest string) (remote.PullStats, string, error) {
 	rep := mig.Status.Htaccess[t.Item]
 	copied, _ := sitePasswordFiles(rep)
 	if !slices.Contains(copied, t.Path) {
-		return remote.PullStats{}, ErrPasswordFileOutside.New("file", t.Path, "home", rep.Home)
+		return remote.PullStats{}, "", ErrPasswordFileOutside.New("file", t.Path, "home", rep.Home)
 	}
 	resolved, err := s.Resolve(ctx, rep.Home, t.Path)
 	if err != nil {
-		return remote.PullStats{}, err
+		return remote.PullStats{}, "", err
 	}
 	if resolved[1] != resolved[0]+strings.TrimPrefix(t.Path, rep.Home) {
-		return remote.PullStats{}, ErrPasswordFileOutside.New("file", t.Path, "home", rep.Home)
+		return remote.PullStats{}, "", ErrPasswordFileOutside.New("file", t.Path, "home", rep.Home)
 	}
 	as, err := readAs(s, t, t.Path)
 	if err != nil {
-		return remote.PullStats{}, err
+		return remote.PullStats{}, "", err
 	}
 	src := t.Path
 	if t.As == "" && s.User() == "root" {
@@ -203,14 +204,15 @@ func pullPasswordFile(ctx context.Context, s *remote.Session, mig *store.Object[
 		// leads, and otherwise as the user who could change it.
 		rs, err := s.Readers(ctx, t.Path)
 		if err != nil {
-			return remote.PullStats{}, err
+			return remote.PullStats{}, "", err
 		}
 		if rs[0].Shared != "" {
-			return remote.PullStats{}, source.ErrSharedDirectory.New("dir", rs[0].Shared, "item", t.Path)
+			return remote.PullStats{}, "", source.ErrSharedDirectory.New("dir", rs[0].Shared, "item", t.Path)
 		}
 		as, src = rs[0].As, rs[0].Path
 	}
-	return s.PullFile(ctx, as, src, dest, mig.Spec.BandwidthKiB)
+	stats, err := s.PullFile(ctx, as, src, dest, mig.Spec.BandwidthKiB)
+	return stats, as, err
 }
 
 // placePasswordFiles puts the password files of an import's sites in

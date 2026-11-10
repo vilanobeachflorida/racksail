@@ -272,18 +272,19 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 			var s *remote.Session
 			if s, err = o.dial(ctx, t.SSH); err == nil {
 				var stats remote.PullStats
+				var as string
 				if isPasswordData(t.Data) {
-					stats, err = pullPasswordFile(ctx, s, mig, t, dest)
-				} else {
-					var as string
-					if as, err = readAs(s, t, it.Title); err == nil {
-						stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
-					}
+					stats, as, err = pullPasswordFile(ctx, s, mig, t, dest)
+				} else if as, err = readAs(s, t, it.Title); err == nil {
+					stats, err = s.Pull(ctx, as, t.Path, dest, dir, t.Exclude, mig.Spec.BandwidthKiB)
+				}
+				if as == "" {
+					as = t.As
 				}
 				st.SizeBytes, st.Files, st.Copied = stats.Bytes, stats.Files, stats.Transferred
-				st.ReadAs, st.Unreadable = t.As, stats.Unreadable
+				st.ReadAs, st.Unreadable = as, stats.Unreadable
 				if stats.Unreadable > 0 {
-					rep.Log(slog.LevelWarn, "files the copy couldn't read stayed behind", "item", t.Item, "data", t.Data, "as", t.As,
+					rep.Log(slog.LevelWarn, "files the copy couldn't read stayed behind", "item", t.Item, "data", t.Data, "as", as,
 						"files", stats.Unreadable, "first", stats.Skipped)
 				}
 			}

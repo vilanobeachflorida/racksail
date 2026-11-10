@@ -3,10 +3,13 @@ package migration
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -200,6 +203,69 @@ func TestSharedDirectoryNotReadAsRoot(t *testing.T) {
 	if !f.exists(t, stagedPath(t, mig, "site:blog.example.org", "files")+"/index.html") {
 		t.Error("the blog's files weren't copied as www-data")
 	}
+}
+
+// A site that is root's all the way, with nothing below it anyone else
+// owns, is read as root, its password files too; once a directory below
+// it is another user's, that user reads it all.
+func TestRootSitesReadAsWhoOwnsBelow(t *testing.T) {
+	const addr = "192.0.2.122"
+	fixture := withFiles(t, fixtures.Generic(), fstest.MapFS{
+		"files/var/www/blog.example.org/.htaccess": {Data: []byte("AuthType Basic\nAuthName \"Staff\"\nAuthUserFile /var/www/blog.example.org/.htpasswd\nRequire valid-user\n")},
+		"files/var/www/blog.example.org/.htpasswd": {Data: []byte("staff:$apr1$x$y\n")},
+		"files/var/www/blog.example.org/uploads/a": {Data: []byte("a\n")},
+	})
+	f := newFlowOf(t, addr, fixture, generic.Queries)
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Old web server", Source: generic.Name, Settings: source.Settings{
+		SSH: &source.SSHSettings{Host: addr, User: "root", HostKey: f.src.Fingerprint},
+	}, Mapping: &source.Mapping{Account: "example", Sites: []source.SiteMapping{
+		{Path: "/var/www/blog.example.org", Domain: "blog.example.org", Runtime: "php"},
+	}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.ssh.password": f.src.Info.Passwords["root"]},
+	}}})
+	readAs := func() map[string]string {
+		t.Helper()
+		f.act(t, id, ActionScan, nil)
+		f.act(t, id, ActionSync, nil)
+		got := map[string]string{}
+		for _, tr := range f.get(t, id).Status.Transfers {
+			if tr.Error != "" {
+				t.Errorf("%s %s: %s", tr.Item, tr.Data, tr.Error)
+			}
+			got[tr.Data] = tr.ReadAs
+		}
+		return got
+	}
+	if got := readAs(); len(got) != 2 || got["files"] != "" || got["htpasswd-1"] != "" {
+		t.Errorf("read as %q", got)
+	}
+	f.src.Sim.Owners["/var/www/blog.example.org/uploads"] = "www-data"
+	if got := readAs(); len(got) != 2 || got["files"] != "www-data" || got["htpasswd-1"] != "www-data" {
+		t.Errorf("with uploads www-data's, read as %q", got)
+	}
+}
+
+// withFiles is a fixture with files added, which its directories list, as
+// walks of the source find them.
+func withFiles(t *testing.T, base fs.FS, added fstest.MapFS) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	err := fs.WalkDir(base, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(base, p)
+		out[p] = &fstest.MapFile{Data: data}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(out, added)
+	return out
 }
 
 func find(items []capabilities.ArchiveItem, key string) *capabilities.ArchiveItem {
