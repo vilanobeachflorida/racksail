@@ -383,6 +383,57 @@ describe("the assistant dock", () => {
     await waitFor(() => expect(decided).toEqual({ approve: true }));
   });
 
+  it("explains a line of a log it showed", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("racksail.ai.conversation", "aiconv_1");
+    let sent: Record<string, unknown> | undefined;
+    const fatal = "PHP Fatal error: Allowed memory size of 134217728 bytes exhausted";
+    const logs = detail({
+      messages: [
+        message(1, "user", { text: "Why does shop fail?" }),
+        message(2, "tool", {
+          tool: {
+            callId: "call_1",
+            name: "getWebSiteLogs",
+            risk: "read",
+            state: "done",
+            status: 200,
+          },
+          cards: [
+            { type: "log", title: "Read a site's logs", data: ["GET / 200", fatal, "GET / 500"] },
+          ],
+        }),
+      ],
+    });
+    renderShell({
+      modules: [ai],
+      messages,
+      api: api({
+        "GET /api/v1/ai/conversations/aiconv_1": () => json(logs),
+        "POST /api/v1/ai/conversations/aiconv_1/messages": async (request) => {
+          sent = (await request.json()) as Record<string, unknown>;
+          return json({
+            message: message(3, "user", { text: "…" }),
+            model: "openai/gpt-4o-mini",
+            after: 0,
+          });
+        },
+        "GET /api/v1/ai/conversations/aiconv_1/stream": () =>
+          sse([{ type: "state", state: "done" }]),
+      }),
+    });
+    const dock = await openDock(user);
+    expect(await within(dock).findByText("Pick a line to have it explained.")).toBeInTheDocument();
+    await user.click(within(dock).getByRole("button", { name: fatal }));
+    expect(within(dock).getByRole("button", { name: fatal })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(within(dock).getByRole("button", { name: "Explain this line" }));
+    await waitFor(() => expect(sent).toMatchObject({ job: "diagnosis" }));
+    expect(String(sent?.text)).toContain(fatal);
+  });
+
   it("searches the documentation without a model", async () => {
     const user = userEvent.setup();
     let started = false;

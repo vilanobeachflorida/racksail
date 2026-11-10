@@ -36,6 +36,8 @@
   "ai.card.review": "Review and apply the change",
   "ai.card.arguments": "What it will send",
   "ai.card.noLines": "The log had no lines.",
+  "ai.card.pickLine": "Pick a line to have it explained.",
+  "ai.card.explainLine": "Explain this line",
   "ai.card.evidence": "See the evidence",
   "ai.card.source": "Source: {title}",
   "ai.chart.series": "{name}, {value} last",

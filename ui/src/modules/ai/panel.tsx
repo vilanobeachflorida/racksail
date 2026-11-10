@@ -162,11 +162,13 @@ function MessageView({
   waiting,
   deciding,
   onDecide,
+  onExplain,
 }: {
   message: Message;
   waiting: ReadonlySet<string>;
   deciding: string | null;
   onDecide: (call: string, approve: boolean, shell: boolean) => void;
+  onExplain: (line: string) => void;
 }) {
   const intl = useIntl();
   const cards = (message.cards ?? []).map((card) => {
@@ -181,6 +183,7 @@ function MessageView({
           busy: deciding === call,
           onApprove: () => onDecide(call, true, shell),
           onDeny: () => onDecide(call, false, shell),
+          onExplain,
         }}
       />
     );
@@ -823,6 +826,7 @@ function Panel({ question, questionId, onClose, hints }: AssistantPanelProps) {
                 waiting={waiting}
                 deciding={deciding}
                 onDecide={(call, approve, shell) => void decideCall(call, approve, shell)}
+                onExplain={(line) => handle(`/explain ${line}`, "chat", [])}
               />
             ))}
             {outgoing ? (

@@ -123,7 +123,7 @@ Answers are written as they come, and **Stop answering** stops one. Besides text
 - **Change sets**: what the assistant proposes, with **Review and apply the change**, which opens the change's preview. Nothing changes until you apply it there, and what you apply has its history and undo like any other change.
 - **Approvals**: a tool call waiting for you, with its risk and what it will send, and **Approve** or **Deny**.
 - **Reports**: what a diagnosis found, each finding with its state and a link to its evidence.
-- **Logs** and **charts**: log lines and measurements a tool returned, such as a site's response times.
+- **Logs** and **charts**: log lines and measurements a tool returned, such as a site's response times. Pick a line of a log and **Explain this line** asks about it.
 - **Sources**: links to the pages the answer's evidence comes from, and links in the text to the resources it talks about.
 
 The bar at the top of the dock shows the conversation's model and [permission mode](#permission-modes), each a menu that changes it, and the tokens you or your account used this month, against the budget when there is one.
@@ -150,7 +150,7 @@ The assistant is a click away where problems show up:
 
 - **The inbox**: every item has **Explain this**, and failures, such as a failed deploy, **Fix it**.
 - **The command bar**, about the resource on screen or one you searched for: **Ask the assistant about** it, for any resource; **Fix the failed deploy** and **Explain the errors in the logs** of sites and apps; **Suggest indexes** for databases.
-- **A log line**: copy it, then send it after `/explain`.
+- **A log line**: pick it in a log the assistant showed and choose **Explain this line**, or copy it from anywhere and send it after `/explain`.
 
 Each opens the dock with the question asked. Modules of the panel ask the same way, by sending a `racksail:assistant-ask` event to the window, with the question as its detail's `question`.
 

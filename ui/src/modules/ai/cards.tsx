@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { FileSearch, ScrollText, ShieldAlert, Undo2 } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { FileSearch, ScrollText, ShieldAlert, Sparkles, Undo2 } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { type Status, StatusDot } from "@/design/components/ui/states";
+import { cn } from "@/lib/utils";
 import type { Card, Finding, Report } from "./api";
 import { m } from "./ids";
 import { safeHref } from "./markdown";
@@ -19,6 +20,8 @@ export interface CardActions {
   busy: boolean;
   onApprove: () => void;
   onDeny: () => void;
+  /** Asks the assistant to explain a line of a log the card shows. */
+  onExplain: (line: string) => void;
 }
 
 const findingStatus: Record<Finding["status"], Status> = {
@@ -134,6 +137,51 @@ function ApprovalCard({ card, actions }: { card: Card; actions: CardActions }) {
   );
 }
 
+/** A log excerpt, whose lines can be picked one at a time to have the assistant explain it. */
+function LogCard({ card, onExplain }: { card: Card; onExplain: (line: string) => void }) {
+  const intl = useIntl();
+  const [picked, setPicked] = useState<number | null>(null);
+  const lines = Array.isArray(card.data) ? (card.data as unknown[]).map(String) : [];
+  const line = picked === null ? "" : (lines[picked] ?? "").trim();
+  return (
+    <div className={frame}>
+      <div className="flex items-center gap-2">
+        <ScrollText className="size-4 text-muted-foreground" aria-hidden="true" />
+        <span className="font-medium">{card.title}</span>
+      </div>
+      {lines.length > 0 ? (
+        <div className="max-h-48 overflow-auto rounded bg-muted p-1 font-mono text-xs leading-snug">
+          {lines.map((text, i) => (
+            <button
+              // biome-ignore lint/suspicious/noArrayIndexKey: a log repeats lines, so only their place tells them apart
+              key={i}
+              type="button"
+              aria-pressed={picked === i}
+              onClick={() => setPicked(picked === i ? null : i)}
+              className={cn(
+                "block w-full whitespace-pre-wrap break-all rounded px-1 text-left hover:bg-accent",
+                picked === i && "bg-accent text-accent-foreground",
+              )}
+            >
+              {text || " "}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-muted-foreground">{intl.formatMessage(m("ai.card.noLines"))}</p>
+      )}
+      {line ? (
+        <Button size="sm" variant="outline" className="self-start" onClick={() => onExplain(line)}>
+          <Sparkles className="size-4" aria-hidden="true" />
+          {intl.formatMessage(m("ai.card.explainLine"))}
+        </Button>
+      ) : lines.length > 0 ? (
+        <p className="text-muted-foreground text-xs">{intl.formatMessage(m("ai.card.pickLine"))}</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** What the panel shows with a message: change sets, approvals, reports, logs, charts and evidence. */
 export function MessageCard({ card, actions }: { card: Card; actions: CardActions }) {
   const intl = useIntl();
@@ -156,24 +204,8 @@ export function MessageCard({ card, actions }: { card: Card; actions: CardAction
       return <ApprovalCard card={card} actions={actions} />;
     case "report":
       return card.data ? <ReportCard report={card.data as Report} /> : null;
-    case "log": {
-      const lines = Array.isArray(card.data) ? (card.data as unknown[]).map(String) : [];
-      return (
-        <div className={frame}>
-          <div className="flex items-center gap-2">
-            <ScrollText className="size-4 text-muted-foreground" aria-hidden="true" />
-            <span className="font-medium">{card.title}</span>
-          </div>
-          {lines.length > 0 ? (
-            <pre className="max-h-48 overflow-auto rounded bg-muted p-2 font-mono text-xs leading-snug">
-              {lines.join("\n")}
-            </pre>
-          ) : (
-            <p className="text-muted-foreground">{intl.formatMessage(m("ai.card.noLines"))}</p>
-          )}
-        </div>
-      );
-    }
+    case "log":
+      return <LogCard card={card} onExplain={actions.onExplain} />;
     case "chart":
       return (
         <Suspense fallback={<Skeleton className="h-20 w-full" />}>

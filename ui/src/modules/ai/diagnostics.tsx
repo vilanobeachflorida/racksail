@@ -19,7 +19,15 @@ import { MessageCard } from "./cards";
 import { m } from "./ids";
 import { AiScreen, ScreenHeader } from "./parts";
 
-const noActions = { waiting: false, busy: false, onApprove: () => {}, onDeny: () => {} };
+// Nothing on this screen waits for approval, and a line to explain is
+// asked about in the dock.
+const reportActions = {
+  waiting: false,
+  busy: false,
+  onApprove: () => {},
+  onDeny: () => {},
+  onExplain: (line: string) => askAssistant(`/explain ${line}`),
+};
 
 /**
  * The diagnostics engine without a model: a check of a site that is down
@@ -90,7 +98,7 @@ function Diagnostics() {
         <div className="flex flex-col gap-3">
           <MessageCard
             card={{ type: "report", title: report.title, id: report.id, data: report }}
-            actions={noActions}
+            actions={reportActions}
           />
           <Button
             variant="outline"
