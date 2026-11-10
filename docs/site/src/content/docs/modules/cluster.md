@@ -21,7 +21,7 @@ Nothing is installed when you turn the module on. The panel listens for servers 
 
 The command checks the panel's certificate authority against the fingerprint before it hands over the token, so nothing pretending to be the panel can take it. The token works once and for 24 hours unless you choose up to 168; only its hash is kept, and it is gone once the server joins. A server that didn't join in time gets **New join token** on its screen. The new server trades the token for a certificate from the panel's own certificate authority, and from then on its agent and the panel check each other's certificates on every connection: mutual TLS, with the server's identity in its certificate rather than its host name.
 
-With the Network module, the firewall lets each server reach the hub, and Incus's port 8446 for virtual machines moving between servers, from that server's address only; a server whose address you left out may reach the hub from anywhere, where it still needs its token or its certificate.
+With the Network module, the panel's firewall lets each server reach the hub, and Incus's port 8446 for virtual machines moving off the panel's server, from that server's address only; a server whose address you left out may reach the hub from anywhere, where it still needs its token or its certificate. The joined servers' own firewalls aren't opened to each other yet, so open port 8446 between them yourself to move virtual machines from one joined server to another.
 
 Removing a server cuts its agent off at once. A server that still has accounts placed on it can't be removed; move them first.
 
