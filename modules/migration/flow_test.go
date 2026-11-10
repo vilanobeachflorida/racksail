@@ -3,6 +3,7 @@ package migration
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/netip"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -87,6 +89,21 @@ func newFlow(t *testing.T, addr string) *flow {
 
 func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]string) *flow {
 	t.Helper()
+	return newFlowWith(t, addr, fixture, queries)
+}
+
+// newFlowWith is a flow whose dns, files and shares modules stand in as
+// given, such as with an importer of zones or the files of accounts.
+func newFlowWith(t *testing.T, addr string, fixture fs.FS, queries map[string]string, standIns ...modules.Module) *flow {
+	t.Helper()
+	standIn := func(id string) modules.Module {
+		for _, s := range standIns {
+			if s.Manifest().ID == id {
+				return s
+			}
+		}
+		return modulestest.StandIn(id)
+	}
 	web := &importer{types: []capabilities.ItemType{capabilities.ItemSite, capabilities.ItemCronJob}}
 	dbs := &importer{types: []capabilities.ItemType{capabilities.ItemDatabase, capabilities.ItemDatabaseUser}}
 	mail := &importer{types: []capabilities.ItemType{capabilities.ItemMailDomain, capabilities.ItemMailbox, capabilities.ItemMailAlias, capabilities.ItemAutoresponder}}
@@ -103,8 +120,8 @@ func newFlowOf(t *testing.T, addr string, fixture fs.FS, queries map[string]stri
 		modulestest.StandIn("databases", capabilities.Archive.Provide(dbs)),
 		modulestest.StandIn("mail", capabilities.Archive.Provide(mail)),
 		modulestest.StandIn("hosting", capabilities.Archive.Provide(plans)),
-		modulestest.StandIn("dns"), modulestest.StandIn("files"), modulestest.StandIn("storage"),
-		modulestest.StandIn("shares"), modulestest.StandIn("containers"), modulestest.StandIn("vms"), modulestest.StandIn("network"),
+		standIn("dns"), standIn("files"), modulestest.StandIn("storage"),
+		standIn("shares"), modulestest.StandIn("containers"), modulestest.StandIn("vms"), modulestest.StandIn("network"),
 		m,
 	)
 	table := edge.NewTable()
@@ -433,6 +450,227 @@ func TestPendingCaughtUp(t *testing.T) {
 	}
 	if len(mig.Status.Pending) != 0 {
 		t.Errorf("pending = %+v", mig.Status.Pending)
+	}
+}
+
+// An import previewed and then applied by its ID, as from the changes
+// screen, becomes one of the migration's imports, whose data the load
+// puts in place, without the import operation waiting for it.
+func TestImportPreviewAppliedByID(t *testing.T) {
+	f := newFlow(t, "192.0.2.105")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	f.act(t, id, ActionSync, nil)
+	plan, err := f.m.buildImport(ctx, f.get(t, id), []string{"acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.req.Actor, plan.req.DryRun = f.Admin, true
+	preview, err := f.Pipeline.Submit(ctx, plan.req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.record.ChangeSet = preview.ID
+	if err := f.m.addPending(ctx, id, plan.record); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := f.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: f.Admin, ChangeSet: preview.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	var mig *store.Object[MigrationSpec, MigrationStatus]
+	for {
+		f.Settle(t)
+		mig = f.get(t, id)
+		if len(mig.Status.Imports) == 1 && mig.Status.Imports[0].State == "loaded" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(mig.Status.Imports) != 1 || mig.Status.Imports[0].State != "loaded" || len(mig.Status.Pending) != 0 {
+		t.Fatalf("after the preview %s was applied as %s: imports %+v, pending %+v", preview.ID, applied.ID, mig.Status.Imports, mig.Status.Pending)
+	}
+	if mig.Status.Stage != StageImported {
+		t.Errorf("stage = %s", mig.Status.Stage)
+	}
+	if site := stagedPath(t, mig, "site:example.com", "files"); !f.exists(t, site+".loaded") {
+		t.Error("the load didn't put the site's files in place")
+	}
+}
+
+// Zones come over to the DNS module with the records that led to the old
+// server leading here.
+func TestZonesPointHere(t *testing.T) {
+	zones := &importer{types: []capabilities.ItemType{capabilities.ItemDNSZone}}
+	f := newFlowWith(t, "192.0.2.107", fixtures.CWP(), cwp.Queries, modulestest.StandIn("dns", capabilities.Archive.Provide(zones)))
+	f.TurnOn(t, "dns")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	if p := f.get(t, id).Status.Plan; slices.ContainsFunc(p.Warnings, func(w Warning) bool { return w.Code == "no_importer" && w.Params["type"] == "dns_zone" }) {
+		t.Errorf("the plan says nothing imports zones: %+v", p.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+	f.importAll(t, id, "acme")
+	addrs, err := f.m.serverAddresses(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var zone *capabilities.DNSZoneItem
+	for _, req := range zones.imports() {
+		for _, it := range req.Items {
+			if it.Key == "dns_zone:example.com" {
+				zone = it.DNSZone
+			}
+		}
+	}
+	if zone == nil {
+		t.Fatal("the DNS module wasn't asked to import example.com's zone")
+	}
+	var got []string
+	for _, r := range zone.Records {
+		if r.Type == capabilities.DNSA || r.Type == capabilities.DNSAAAA {
+			got = append(got, r.Name+" "+r.Value)
+		}
+		if r.Value == "198.51.100.24" {
+			t.Errorf("a record still leads to the old server: %+v", r)
+		}
+	}
+	// The old server's zone has A records only, which lead to this
+	// server's IPv4 addresses.
+	for _, name := range []string{"example.com", "mail.example.com", "shop.example.com"} {
+		for _, a := range addrs {
+			if a.Is4() && !slices.Contains(got, name+" "+a.String()) {
+				t.Errorf("%s doesn't lead to %s: %q", name, a, got)
+			}
+		}
+	}
+	if len(got) != 3 {
+		t.Errorf("address records: %q", got)
+	}
+	if !slices.ContainsFunc(zone.Records, func(r capabilities.DNSRecord) bool {
+		return r.Type == capabilities.DNSMX && r.Value == "10 mail.example.com"
+	}) {
+		t.Errorf("the zone lost its MX record: %+v", zone.Records)
+	}
+	for _, a := range f.get(t, id).Status.Inventory.Accounts {
+		for _, it := range a.Items {
+			if it.Key == "dns_zone:example.com" && !slices.ContainsFunc(it.DNSZone.Records, func(r capabilities.DNSRecord) bool { return r.Value == "198.51.100.24" }) {
+				t.Error("pointing the zone here changed what the scan found")
+			}
+		}
+	}
+}
+
+// The password files that a site's protected directories read come over
+// into the account's .htpasswds directory, and the site's copied
+// .htaccess names them there before its files are put in place.
+func TestPasswordFilesComeOver(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	f := newFlowWith(t, "192.0.2.108", fixtures.CWP(), cwp.Queries, modulestest.StandIn("files", capabilities.Files.Provide(files)))
+	f.TurnOn(t, "files")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if !slices.ContainsFunc(mig.Status.Plan.Warnings, func(w Warning) bool {
+		return w.Code == "htaccess_passwords" && w.Params["files"] == "/home/acme/private/shop.htpasswd"
+	}) {
+		t.Errorf("the plan doesn't say shop's password file comes over: %+v", mig.Status.Plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	staged := stagedPath(t, mig, "site:shop.example.com", "htpasswd-1")
+	if !f.exists(t, staged) {
+		t.Fatalf("shop's password file wasn't copied to %s", staged)
+	}
+	f.importAll(t, id, "acme")
+	mig = f.get(t, id)
+	if len(mig.Status.Imports) != 1 {
+		t.Fatalf("imports = %+v", mig.Status.Imports)
+	}
+	acct := mig.Status.Imports[0].Accounts["acme"]
+	r, err := files.Open(ctx, acct, ".htpasswds/shop.example.com/htpasswd-1")
+	if err != nil {
+		t.Fatalf("shop's password file isn't in the account's files: %v", err)
+	}
+	data, _ := io.ReadAll(r)
+	_ = r.Close()
+	if !strings.Contains(string(data), "staff:") {
+		t.Errorf("shop's password file holds %q", data)
+	}
+	root, _ := files.Root(ctx, f.Store, acct)
+	site := stagedPath(t, mig, "site:shop.example.com", "files")
+	ht, err := f.Machine.Backend().Files.ReadFile(ctx, site+"/.htaccess", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := root + "/.htpasswds/shop.example.com/htpasswd-1"; !strings.Contains(string(ht), want) || strings.Contains(string(ht), "/home/acme/private") {
+		t.Errorf("shop's copied .htaccess doesn't name %s:\n%s", want, ht)
+	}
+}
+
+// The source's own items, such as a home server's share groups, come
+// over at the server, beside the accounts, and only once.
+func TestServerItemsImport(t *testing.T) {
+	shares := &importer{types: []capabilities.ItemType{capabilities.ItemShareGroup}}
+	f := newFlowWith(t, "192.0.2.109", fixtures.CWP(), cwp.Queries, modulestest.StandIn("shares", capabilities.Archive.Provide(shares)))
+	f.TurnOn(t, "shares")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	group := capabilities.ArchiveItem{Type: capabilities.ItemShareGroup, Key: "share_group:family", Title: "family",
+		ShareGroup: &capabilities.ShareGroupItem{Name: "family"}}
+	if err := f.m.setStatus(ctx, id, func(st *MigrationStatus) { st.Inventory.Items = append(st.Inventory.Items, group) }); err != nil {
+		t.Fatal(err)
+	}
+	mig := f.get(t, id)
+	mig.Spec.Selection.Accounts = []AccountChoice{{Source: "acme", Skip: true}, {Source: "Old_User", Skip: true}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: KindMigration, ID: id, Spec: modulestest.JSON(t, mig.Spec)}}})
+	plan := f.get(t, id).Status.Plan
+	if plan.Blocked || !slices.Equal(plan.Server, []string{"share_group:family"}) {
+		t.Fatalf("plan = %+v", plan)
+	}
+	f.act(t, id, ActionSync, nil)
+	f.importAll(t, id)
+	got := shares.imports()
+	if len(got) != 1 || got[0].Scope != store.ServerScope() || len(got[0].Items) != 1 || got[0].Items[0].Key != group.Key {
+		t.Fatalf("the shares module was asked %+v", got)
+	}
+	mig = f.get(t, id)
+	if len(mig.Status.Imports) != 1 || !slices.Equal(mig.Status.Imports[0].ServerItems, []string{group.Key}) || len(mig.Status.Imports[0].Accounts) != 1 {
+		t.Errorf("imports = %+v", mig.Status.Imports)
+	}
+	if _, err := f.m.buildImport(ctx, f.get(t, id), nil); !ErrNothingToCopy.Is(err) {
+		t.Errorf("importing again: %v", err)
+	}
+}
+
+// An account whose owner's username is taken here comes over without a
+// user for its owner, which the plan says first.
+func TestOwnerTaken(t *testing.T) {
+	f := newFlow(t, "192.0.2.106")
+	ctx := context.Background()
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: identity.KindUser, ID: store.NewID(identity.PrefixUser), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, identity.UserSpec{Username: "bluebird", Name: "Someone else"}),
+	}}})
+	id := f.create(t, CutoverSettings{})
+	f.act(t, id, ActionScan, nil)
+	plan := f.get(t, id).Status.Plan
+	if !slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "owner_taken" && w.Account == "bluebird" }) {
+		t.Errorf("the plan doesn't say bluebird's owner is taken: %+v", plan.Warnings)
+	}
+	if plan.Accounts[1].Source != "bluebird" || plan.Accounts[1].Owner != "" {
+		t.Errorf("bluebird's plan: %+v", plan.Accounts[1])
+	}
+	f.act(t, id, ActionSync, nil)
+	f.importAll(t, id, "bluebird")
+	users, err := f.Store.List(ctx, store.Query{Kind: identity.KindUser, Index: map[string]string{"username": "bluebird"}})
+	if err != nil || len(users.Items) != 1 || users.Items[0].Scope != store.ServerScope() {
+		t.Errorf("bluebird's users: %v %+v", err, users)
 	}
 }
 

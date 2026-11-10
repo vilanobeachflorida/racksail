@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 )
 
 func TestParseTSV(t *testing.T) {
@@ -184,4 +186,26 @@ func FuzzSmallParsers(f *testing.F) {
 		}
 		ParseOSRelease(data)
 	})
+}
+
+// A site whose .htaccess files need Apache runs where they are read: a
+// static site becomes a PHP one, on the Apache-compatible stack, and a
+// Node, Python or Ruby site keeps its runtime and doesn't read them.
+func TestReadsHtaccess(t *testing.T) {
+	for _, c := range []struct {
+		runtime, version   string
+		reads              bool
+		wantRuntime, wantV string
+	}{
+		{"static", "", true, "php", "8.3"},
+		{"", "", true, "php", "8.3"},
+		{"php", "7.4", true, "php", "7.4"},
+		{"node", "22", false, "node", "22"},
+		{"python", "3.13", false, "python", "3.13"},
+	} {
+		s := &capabilities.SiteItem{Domain: "example.com", Runtime: c.runtime, RuntimeVersion: c.version}
+		if got := ReadsHtaccess(s, "8.3"); got != c.reads || s.Runtime != c.wantRuntime || s.RuntimeVersion != c.wantV || s.Htaccess != c.reads {
+			t.Errorf("%s %s: reads %v, site %+v", c.runtime, c.version, got, s)
+		}
+	}
 }
