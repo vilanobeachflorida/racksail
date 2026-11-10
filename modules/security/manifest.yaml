@@ -31,7 +31,7 @@ upstream:
     homepage: https://www.clamav.net/
     source:
       type: debian
-      packages: [clamav, clamav-daemon, clamav-freshclam]
+      packages: [clamav, clamav-base, libclamav12, clamav-daemon, clamav-freshclam]
       verification: Debian's signed archive.
     install: >-
       The first time a scan looks for malware, once an admin has allowed ClamAV in the module's settings.

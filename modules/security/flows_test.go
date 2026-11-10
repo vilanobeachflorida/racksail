@@ -20,6 +20,36 @@ import (
 
 var rootOwner = system.Owner{User: "root", Group: "root"}
 
+// allowClamAV allows ClamAV in the module's settings, as an admin does.
+func allowClamAV(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	id, _ := e.Manager.Resource("security")
+	mod, err := modules.Kind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := mod.Spec
+	spec.OptIn = append(spec.OptIn, "clamav")
+	e.MustApply(t, changeset.Request{Title: "Allow ClamAV", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: mustJSON(spec)}}})
+}
+
+// TestLifecycleWithClamAV uses the module with a malware scan, which
+// installs ClamAV, and removes it: ClamAV, its configuration and its
+// services go with it.
+func TestLifecycleWithClamAV(t *testing.T) {
+	modulestest.Lifecycle(t, New(), modulestest.Use{
+		Changes: func(e *modulestest.Env) []changeset.Change {
+			allowClamAV(t, e)
+			return []changeset.Change{{Op: changeset.OpCreate, Kind: Scan.Name(), Scope: store.ServerScope(), Spec: mustJSON(ScanSpec{Name: "malware", WebShells: true, Malware: true, Schedule: ScheduleOff})}}
+		},
+		Check: func(t *testing.T, e *modulestest.Env) {
+			if st, err := e.Machine.Backend().Units.Status(ctx, freshclamUnit); err != nil || st.ActiveState != "active" {
+				t.Fatalf("the signature updater = %+v, %v", st, err)
+			}
+		},
+	}, lifecycleDeps(capabilitiestest.NewFiles())...)
+}
+
 // ClamAV is refused until an admin allows it. Once allowed, the first
 // malware scan installs and configures it, its scanner starts for the
 // scan and finds the EICAR test file, and once no scan looks for malware
