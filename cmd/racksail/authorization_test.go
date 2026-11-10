@@ -288,6 +288,27 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"upgradeInstallation":   {path: map[string]string{"id": string(installation)}, body: map[string]any{}},
 		"uninstallInstallation": {path: map[string]string{"id": string(installation)}, body: map[string]any{}},
 
+		// Containers: what an app's or a stack's containers say is for who
+		// may read it, a shell in them for who may open one, reading a
+		// compose file or a template for who may create from it, and the
+		// engines' images and states for who may read the engine.
+		"getContainersAppLogs":           {path: ids},
+		"streamContainersAppLogs":        {path: ids},
+		"getContainersAppStats":          {path: ids},
+		"streamContainersAppStats":       {path: ids},
+		"getContainersAppUpdates":        {path: ids},
+		"execContainersApp":              {path: ids},
+		"getContainersStackLogs":         {path: ids},
+		"streamContainersStackLogs":      {path: ids},
+		"getContainersStackStats":        {path: ids},
+		"streamContainersStackStats":     {path: ids},
+		"getContainersStackUpdates":      {path: ids},
+		"execContainersStack":            {path: ids},
+		"parseContainersCompose":         {body: map[string]any{"compose": "services:\n  web:\n    image: nginx:1.27\n", "scope": server}},
+		"importContainersUnraidTemplate": {body: map[string]any{"template": "<Container><Repository>nginx</Repository></Container>", "scope": server}},
+		"listContainersImages":           {},
+		"listContainersRuntimes":         {},
+
 		// Notifications: the log and the channels are the server's; each
 		// person's preferences are their own.
 		"listNotifications":          {},

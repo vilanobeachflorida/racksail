@@ -38,6 +38,8 @@ type Backend struct {
 	// Virt runs virtual machines and system containers with Incus.
 	Virt  Virt
 	Probe Probe
+	// Containers reaches the container engines.
+	Containers Containers
 }
 
 // Check reports areas the backend doesn't provide. The agent refuses to start

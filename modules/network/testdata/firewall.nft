@@ -130,6 +130,10 @@ table inet racksail {
 		meta nfproto ipv6 meta l4proto tcp ct original proto-dst 2222 ct state new add @rate_tcp_2222_v6 { ip6 saddr limit rate over 10/minute burst 10 packets } drop
 		ip saddr { 198.51.100.0/24 } meta l4proto tcp ct original proto-dst 9100 accept comment "Office s monitoring"
 	}
+	chain published {
+		meta nfproto ipv4 ip saddr { 198.51.100.0/24 } ct original ip daddr { 198.51.100.66 } meta l4proto udp ct original proto-dst 9987-9990 accept comment "voice"
+		meta nfproto ipv4 ct original ip daddr { 198.51.100.66 } meta l4proto udp ct original proto-dst 9987-9990 drop comment "voice"
+	}
 	chain input {
 		type filter hook input priority filter; policy drop;
 		iif "lo" accept
@@ -154,7 +158,10 @@ table inet racksail {
 	chain forward {
 		type filter hook forward priority filter; policy drop;
 		ct state vmap { established : accept, related : accept, invalid : drop }
+		ct status dnat meta nfproto ipv4 ct original ip daddr 127.0.0.0/8 drop
+		ct status dnat meta nfproto ipv6 ct original ip6 daddr ::1 drop
 		ct status dnat jump incoming
+		ct status dnat jump published
 		ct status dnat accept
 		iifname "rsbr0" oifname "rsbr0" accept
 		iifname "rsbr1" oifname "rsbr1" accept

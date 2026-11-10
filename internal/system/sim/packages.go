@@ -661,6 +661,7 @@ func (m *Machine) rebootLocked() {
 		}
 	}
 	now := m.now()
+	m.containersRebooted(now)
 	m.facts.BootTime = now
 	m.facts.BootID = fmt.Sprintf("%016x%016x", hash(m.hostname+"boot"), hash(now.String()))
 	if newest := m.newestKernel(); newest != "" {

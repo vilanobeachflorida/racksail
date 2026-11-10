@@ -309,6 +309,11 @@ type snapshot struct {
 	// OfferOrigins are where offered upgrades come from, when it isn't
 	// the main archive.
 	OfferOrigins map[string]string `json:"offerOrigins,omitempty"`
+	// The container engines, the simulated registry and the accounts whose
+	// rootless Podman runs.
+	Engines  map[string]*simEngine `json:"engines,omitempty"`
+	Registry map[string]int        `json:"registry,omitempty"`
+	Rootless map[string]time.Time  `json:"rootless,omitempty"`
 }
 
 type fileJSON struct {
@@ -351,6 +356,7 @@ func (m *Machine) snapshot() snapshot {
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
 		Journal: m.journal, NextLog: m.nextLog,
 		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(),
+		Engines: m.engines, Registry: m.registry, Rootless: m.rootless,
 	}
 	for p, n := range m.files {
 		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, NoCOW: n.noCOW}
@@ -446,6 +452,23 @@ func load(data []byte, opts Options) (*Machine, error) {
 	}
 	if m.activity == nil {
 		m.activity = map[string]time.Time{}
+	}
+	m.engines, m.registry, m.rootless = s.Engines, s.Registry, s.Rootless
+	if m.engines == nil {
+		m.engines = map[string]*simEngine{}
+	}
+	if m.registry == nil {
+		m.registry = map[string]int{}
+	}
+	if m.rootless == nil {
+		m.rootless = map[string]time.Time{}
+	}
+	// Machines saved before accounts' Podman listened in their runtime
+	// directories get them where it runs.
+	for name := range m.rootless {
+		if u, ok := m.users[name]; ok {
+			m.makeRuntimeDir(u)
+		}
 	}
 	return m, nil
 }

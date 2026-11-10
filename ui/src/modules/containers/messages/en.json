@@ -1,3 +1,10 @@
 {
-  "containers.name": "Containers"
+  "containers.name": "Containers",
+  "containers.nav.apps": "Containers",
+  "containers.route.apps": "Apps and stacks",
+  "containers.route.install": "Install an app",
+  "containers.route.app": "App",
+  "containers.route.stack": "Compose stack",
+  "containers.route.addStack": "Add a compose stack",
+  "containers.card.title": "Apps"
 }

@@ -874,6 +874,8 @@ func checkOpenings(openings []capabilities.FirewallOpening) map[int]string {
 			out[i] = "forward to a private address behind the server"
 		case o.Forward != nil && o.Forward.Port != 0 && o.ToPort != 0:
 			out[i] = "a range is forwarded to the same ports"
+		case !openingFamiliesMeet(o):
+			out[i] = "let in networks of the family of the addresses it opens on, or forwards to"
 		}
 		for _, p := range o.From {
 			if !p.IsValid() {
@@ -888,6 +890,24 @@ func checkOpenings(openings []capabilities.FirewallOpening) map[int]string {
 		names[o.Name] = true
 	}
 	return out
+}
+
+// openingFamiliesMeet reports whether the networks an opening names can
+// reach the addresses it names, or the one it forwards to. What it opens
+// on every address of its owner is held to the families of those
+// addresses as the firewall renders it.
+func openingFamiliesMeet(o capabilities.FirewallOpening) bool {
+	var to []string
+	for _, a := range o.To {
+		if a.IsValid() {
+			to = append(to, a.Unmap().String())
+		}
+	}
+	var target netip.Addr
+	if o.Forward != nil {
+		target = o.Forward.Address
+	}
+	return familiesMeet(prefixes(o.From), to, target)
 }
 
 var nftCommentPattern = regexp.MustCompile(`^[A-Za-z0-9 ._:/()-]{1,64}$`)

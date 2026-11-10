@@ -83,6 +83,12 @@ type Machine struct {
 	probe     *probeState
 	calls     []Call
 	failures  map[string][]error
+	// engines are the container engines' state, by engine; registry the
+	// versions of images PublishImage released, by tag; and rootless the
+	// accounts whose rootless Podman runs, since when.
+	engines  map[string]*simEngine
+	registry map[string]int
+	rootless map[string]time.Time
 	// virt is what the simulated Incus keeps, once something asked it.
 	virt *virtState
 	// offerOrigins are the archives offered upgrades come from when it
@@ -152,6 +158,9 @@ func New(opts Options) *Machine {
 		programs:  map[string]Program{},
 		failures:  map[string][]error{},
 		hostname:  opts.Hostname,
+		engines:   map[string]*simEngine{},
+		registry:  map[string]int{},
+		rootless:  map[string]time.Time{},
 	}
 	m.seed(opts)
 	return m
@@ -183,6 +192,8 @@ func (m *Machine) Backend() *system.Backend {
 		Exec:      simExec{m},
 		Virt:      simVirt{m},
 		Probe:     simProbe{m},
+		// Containers simulates Docker Engine and Podman.
+		Containers: simContainers{m},
 	}
 }
 

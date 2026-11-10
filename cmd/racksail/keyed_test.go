@@ -54,8 +54,10 @@ var keyless = map[string]string{
 	"createHomeMeshUserKey":   secretOnce,
 	"beginBackupsKeyCeremony": secretOnce,
 
-	"testRule":            noChange,
-	"previewHostingEmail": noChange,
+	"testRule":                       noChange,
+	"parseContainersCompose":         noChange,
+	"importContainersUnraidTemplate": noChange,
+	"previewHostingEmail":            noChange,
 
 	"lintDnsZone":           noChange,
 	"previewDnsImport":      noChange,

@@ -1,0 +1,9 @@
+{
+  "containers.card.summary": "{running} of {count} running",
+  "containers.card.updates": "{count, plural, one {# update waiting} other {# updates waiting}}",
+  "containers.card.failing": "{count, plural, one {# needs a look} other {# need a look}}",
+  "containers.card.stacks": "{count, plural, one {# compose stack} other {# compose stacks}}",
+  "containers.card.empty": "No apps yet.",
+  "containers.card.failed": "The apps couldn't load",
+  "containers.card.open": "Open Containers"
+}

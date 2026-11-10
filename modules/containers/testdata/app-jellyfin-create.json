@@ -1,0 +1,132 @@
+{
+  "Cmd": [
+    "--ffmpeg",
+    "/usr/lib/jellyfin-ffmpeg/ffmpeg"
+  ],
+  "Env": [
+    "API_KEY=s3cret",
+    "JELLYFIN_PublishedServerUrl=https://media.example.com",
+    "TZ=Europe/Lisbon"
+  ],
+  "ExposedPorts": {
+    "1900/udp": {},
+    "8096/tcp": {},
+    "8920/tcp": {}
+  },
+  "Healthcheck": {
+    "Interval": 60000000000,
+    "Retries": 2,
+    "StartPeriod": 30000000000,
+    "Test": [
+      "CMD-SHELL",
+      "curl -f http://localhost:8096/health"
+    ],
+    "Timeout": 5000000000
+  },
+  "HostConfig": {
+    "CapAdd": [
+      "NET_ADMIN"
+    ],
+    "Devices": [
+      {
+        "CgroupPermissions": "rwm",
+        "PathInContainer": "/dev/ttyUSB0",
+        "PathOnHost": "/dev/ttyUSB0"
+      },
+      {
+        "CgroupPermissions": "rwm",
+        "PathInContainer": "/dev/dri",
+        "PathOnHost": "/dev/dri"
+      }
+    ],
+    "Dns": [
+      "192.168.1.1"
+    ],
+    "ExtraHosts": [
+      "nas:192.168.1.5"
+    ],
+    "Memory": 4294967296,
+    "MemoryReservation": 1073741824,
+    "Mounts": [
+      {
+        "BindOptions": {
+          "Propagation": "rprivate"
+        },
+        "ReadOnly": false,
+        "Source": "/srv/racksail/apps/jellyfin/config",
+        "Target": "/config",
+        "Type": "bind"
+      },
+      {
+        "BindOptions": {
+          "Propagation": "rprivate"
+        },
+        "ReadOnly": false,
+        "Source": "/srv/racksail/apps/jellyfin/cache",
+        "Target": "/cache",
+        "Type": "bind"
+      },
+      {
+        "BindOptions": {
+          "Propagation": "rprivate"
+        },
+        "ReadOnly": true,
+        "Source": "/mnt/racksail/tank/media",
+        "Target": "/media",
+        "Type": "bind"
+      },
+      {
+        "ReadOnly": false,
+        "Target": "/transcode",
+        "TmpfsOptions": {
+          "SizeBytes": 2147483648
+        },
+        "Type": "tmpfs"
+      }
+    ],
+    "NanoCpus": 2500000000,
+    "NetworkMode": "racksail",
+    "PidsLimit": 512,
+    "PortBindings": {
+      "1900/udp": [
+        {
+          "HostIp": "",
+          "HostPort": "1900"
+        }
+      ],
+      "8096/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "56001"
+        }
+      ],
+      "8920/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "8920"
+        }
+      ]
+    },
+    "RestartPolicy": {
+      "MaximumRetryCount": 0,
+      "Name": "unless-stopped"
+    },
+    "ShmSize": 268435456
+  },
+  "Hostname": "media",
+  "Image": "sha256:abababababababababababababababababababababababababababababababab",
+  "Labels": {
+    "com.example.backup": "skip",
+    "racksail.com/owner": "app_01jq0000000000000000000001"
+  },
+  "NetworkingConfig": {
+    "EndpointsConfig": {
+      "racksail": {
+        "Aliases": [
+          "films"
+        ]
+      }
+    }
+  },
+  "User": "1000:1000"
+}
