@@ -117,7 +117,8 @@ func (c HeadscaleConfig) ServerURL() string {
 // only keeps YAML from reading them as anything but strings.
 func yamlString(s string) string { return strconv.Quote(s) }
 
-// Render writes Headscale's config.yaml.
+// Render writes Headscale's config.yaml, with the keys of the pinned
+// release's config-example.yaml, which a new pin is checked against.
 func (c HeadscaleConfig) Render() ([]byte, error) {
 	if err := c.Check(); err != nil {
 		return nil, err
