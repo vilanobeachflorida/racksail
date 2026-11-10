@@ -382,7 +382,7 @@ The panel installs an add-on from an archive that holds its program, an executab
 
 ## The SDK packages
 
-The SDKs in [sdk/](https://github.com/vilanobeachflorida/racksail/tree/main/sdk) follow the protocol's hook API versions: each lists the versions it speaks, newest first, and says whether it speaks one. They have nothing else, so the examples above don't need them.
+The SDKs in [sdk/](https://github.com/vilanobeachflorida/racksail/tree/main/sdk) follow the protocol's hook API versions: each lists the versions it speaks, newest first, and says whether it speaks one. The examples above need none of them.
 
 | Language | Package | The versions it speaks | Whether it speaks one |
 |---|---|---|---|
@@ -391,3 +391,30 @@ The SDKs in [sdk/](https://github.com/vilanobeachflorida/racksail/tree/main/sdk)
 | Python | `racksail-addon`, imported as `racksail_addon` | `racksail_addon.API_VERSIONS` | `racksail_addon.supports("v1")` |
 
 When the hook API gets a new version, every SDK speaks it in the same release, and deprecated versions keep working for a published period.
+
+### The Go SDK
+
+The Go package serves everything above for you. An add-on starts from its manifest and registers what it answers, and each registration adds itself to the manifest with the hook level it needs, so `go run . manifest` always prints the `addon.yaml` that matches what the program serves:
+
+```go
+a := addon.New(addon.Manifest{ID: "deploy-guard", Name: "Deploy guard", Version: "1.0.0", ...})
+a.Validate(addon.Hook{Point: "web.site.deploy.validate"}, func(ctx context.Context, c *addon.ValidateCall) error {
+	if c.Change.Labels["deploy-freeze"] == "true" {
+		return addon.Deny("Deploys of this site are frozen.")
+	}
+	return nil
+})
+a.Main()
+```
+
+| What | The Go SDK |
+|---|---|
+| Hooks | `Validate`, `Modify`, `Observe` and `System`, with `addon.Deny` for a refusal. Observe hooks answer at once and run in the background, so a slow one never trips the circuit breaker |
+| Capabilities | `ProvideDNS`, `ProvideSignIn`, `ProvideSecondStep`, `ProvideNotifier`, and `Provide` for any method |
+| Kinds an add-on adds | `Kind`, with the steps a plan may use: `addon.WriteFile`, `addon.EnsureDir`, `addon.RemovePath`, `addon.ReadFile`, `addon.StatPath` and `addon.ListDir` |
+| Routes and screens | `Route` and `Screens`, with `addon.RequestActor` and `addon.FrameOf` for who asks and the frame's address |
+| The panel's API | `addon.Panel`, which `Main` connects from the environment, with `List`, `All`, `Get`, `Create`, `Update`, `Delete`, `Action` and `Secret` |
+
+Its `addontest` package fakes the panel for an add-on's tests: it checks the manifest as the panel does, calls the add-on's hooks, capabilities, kinds and routes with only what its permissions let it read, serves the API the add-on calls back and holds those calls to the same permissions. A modify hook that changes a field it may not write, a plan whose steps leave the add-on's directory and a DNS provider that answers with records outside the zone fail there as the panel would refuse them.
+
+The official [Cloudflare DNS](https://github.com/vilanobeachflorida/racksail/tree/main/addons/cloudflare-dns), [deploy guard](https://github.com/vilanobeachflorida/racksail/tree/main/addons/deploy-guard) and [chat notifier](https://github.com/vilanobeachflorida/racksail/tree/main/addons/chat-notifier) add-ons are built with it, and are worth reading as examples of a provider, a validate hook, and observe hooks with a kind of their own.
