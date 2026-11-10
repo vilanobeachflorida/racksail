@@ -8,6 +8,8 @@ import re
 _RESERVED = re.compile(
     r"^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO|on|On|ON|off|Off|OFF|y|Y|n|N)$"
 )
+# Characters YAML reads as line breaks or a byte order mark.
+_BREAKS = tuple(chr(c) for c in (0x0A, 0x0D, 0x09, 0x85, 0x2028, 0x2029, 0xFEFF))
 _NUMBER = re.compile(r"^[-+]?(?:\.?[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][-+]?[0-9]+)?|0x[0-9a-fA-F_]+|0o[0-7_]+|\.inf|\.nan)$", re.I)
 
 
@@ -19,7 +21,7 @@ def _plain(s, in_flow):
         return False
     if first in "-?:" and (len(s) == 1 or s[1] == " " or first == ":"):
         return False
-    if ": " in s or " #" in s or s.endswith(":") or any(c in s for c in "\n\r\t\x85  ﻿"):
+    if ": " in s or " #" in s or s.endswith(":") or any(c in s for c in _BREAKS):
         return False
     if in_flow and any(c in s for c in ",[]{}"):
         return False

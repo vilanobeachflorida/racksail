@@ -135,4 +135,4 @@ tar -czf deploy-guard-1.0.0-linux-amd64.tar.gz addon
 
 ## In other languages
 
-The add-on protocol is HTTP and JSON on a Unix socket, so an add-on can be written in any language that serves HTTP. The TypeScript and Python SDK packages say which hook API versions they speak; [SDKs](../sdks/) shows a whole add-on in Go, Python and TypeScript with nothing but each language's standard library.
+The Python and TypeScript SDKs have the same parts under the names their languages expect: an `Addon` whose decorators or methods register hooks, capabilities, kinds and routes, a client of the panel's API, and a fake panel for tests, `racksail_addon.testing.FakePanel` and `FakePanel` from `@racksail/addon-sdk/testing`. The protocol is HTTP and JSON on a Unix socket, so an add-on can also be written in any language that serves HTTP; [SDKs](../sdks/) shows a whole add-on in Go, Python and TypeScript with nothing but each language's standard library.
