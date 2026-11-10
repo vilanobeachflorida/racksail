@@ -25,6 +25,7 @@ import {
 import { StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { useLiveQuery } from "@/lib/live";
 import type { ChangeSet } from "@/lib/changes";
 import {
   kindNames,
@@ -49,6 +50,7 @@ import {
 } from "./parts";
 
 type CatalogItem = Schemas["ListedItem"];
+type Progress = Schemas["AiProgress"];
 
 /** The memory each size class of model needs, in MB, as the server recommends by. */
 export const sizeClassMB: Record<SizeClass, number> = { small: 4096, medium: 8192, large: 16384 };
@@ -114,12 +116,16 @@ function ModelRow({
   const api = useApi();
   const allowed = usePermission();
   const verified = model.status?.verified ?? false;
-  const progress = useQuery({
+  const progress = useLiveQuery<Progress, Progress>({
     queryKey: ["ai", "progress", model.id],
     queryFn: () =>
       unwrap(api.GET("/api/v1/ai/models/{id}/progress", { params: { path: { id: model.id } } })),
     enabled: !verified,
-    refetchInterval: (query) => (query.state.data?.done ? false : 2000),
+    stream: {
+      url: `/api/v1/ai/models/${encodeURIComponent(model.id)}/progress/stream`,
+      types: ["progress"],
+    },
+    apply: (_, event) => event.data,
   });
   const title = model.spec.title || model.spec.name;
   return (
@@ -184,12 +190,17 @@ function ModelRow({
             {intl.formatMessage(m("ai.models.speedTest"))}
           </Button>
         ) : null}
-        {allowed("ai.model.delete") ? (
+        {!inUse && allowed("ai.model.delete") ? (
           <Button size="sm" variant="ghost" onClick={onDelete}>
             {intl.formatMessage(m("ai.models.delete"))}
           </Button>
         ) : null}
       </div>
+      {inUse && allowed("ai.model.delete") ? (
+        <p className="text-muted-foreground text-xs">
+          {intl.formatMessage(m("ai.models.inUseKeep"))}
+        </p>
+      ) : null}
     </li>
   );
 }

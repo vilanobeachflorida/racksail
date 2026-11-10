@@ -109,6 +109,7 @@
   "ai.models.noneYet": "No model downloaded yet. Pick one from the catalog below.",
   "ai.models.size": "{size, select, small {Small} medium {Medium} other {Large}}",
   "ai.models.inUse": "In use",
+  "ai.models.inUseKeep": "The local model service answers with this model. Use another one, or turn the service off, to delete it.",
   "ai.models.ready": "Downloaded and verified",
   "ai.models.downloading": "Downloading",
   "ai.models.facts": "{size}, license {license}.",

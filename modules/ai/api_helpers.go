@@ -60,6 +60,34 @@ type progressInput struct {
 
 type progressOutput struct{ Body Progress }
 
+// progressEventName names the download stream's one event, and
+// progressEvery is how often it looks at the file.
+const (
+	progressEventName = "progress"
+	progressEvery     = 2 * time.Second
+)
+
+// progressOf is how far a model's download got.
+func progressOf(ctx context.Context, svc *modules.Services, id store.ID) (Progress, error) {
+	mod, err := Model.Get(ctx, svc.Store, id)
+	if err != nil {
+		return Progress{}, err
+	}
+	out := Progress{Size: mod.Spec.SizeBytes}
+	if mod.Status.Verified {
+		out.Bytes, out.Done = mod.Spec.SizeBytes, true
+	} else if svc.Agent != nil {
+		p, err := StatModel.Call(ctx, svc.Agent, ModelFile{Path: modelPath(mod.Spec.Name)}, agent.CallOptions{})
+		if err == nil {
+			out.Bytes, out.Done = p.Bytes, p.Done
+		}
+	}
+	if out.Size > 0 {
+		out.Percent = min(100, float64(out.Bytes)*100/float64(out.Size))
+	}
+	return out, nil
+}
+
 type diagnosisInput struct {
 	Check  string `path:"check" enum:"site-down,site-slow,mail-delivery,dns,certificates,disk,migration" doc:"What to diagnose"`
 	Target string `query:"target" maxLength:"300" doc:"The site, domain or mail domain, by ID or name, where the check needs one"`
@@ -99,23 +127,59 @@ func (m *Module) registerHelpers(a huma.API, svc *modules.Services, base string)
 		if err := api.Authorize(ctx, svc.Authorizer, api.ReadPermission(Model.Name()), auth.Target{Scope: store.ServerScope()}); err != nil {
 			return nil, err
 		}
-		mod, err := Model.Get(ctx, svc.Store, in.ID)
+		out, err := progressOf(ctx, svc, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		out := Progress{Size: mod.Spec.SizeBytes}
-		if mod.Status.Verified {
-			out.Bytes, out.Done = mod.Spec.SizeBytes, true
-		} else if svc.Agent != nil {
-			p, err := StatModel.Call(ctx, svc.Agent, ModelFile{Path: modelPath(mod.Spec.Name)}, agent.CallOptions{})
-			if err == nil {
-				out.Bytes, out.Done = p.Bytes, p.Done
-			}
-		}
-		if out.Size > 0 {
-			out.Percent = min(100, float64(out.Bytes)*100/float64(out.Size))
-		}
 		return &progressOutput{Body: out}, nil
+	})
+
+	op = huma.Operation{OperationID: "streamAiModelProgress", Method: http.MethodGet, Path: base + "/models/{id}/progress/stream", Tags: []string{apiTag},
+		Security: api.Protected, Summary: "Follow a model's download",
+		Description: "Sends how much of a local model's file is on the server as Server-Sent Events, every two seconds while it downloads and once more " +
+			"when it is verified, then ends.",
+		Responses: map[string]*huma.Response{"200": streamResponse[Progress](a, progressEventName, "AiModelProgress",
+			"A stream of Server-Sent Events, one for each step of the download", "How far the download got")}}
+	api.Describe(&op, api.Info{Kind: Model.Name(), Operation: "follow-progress", Permission: string(api.ReadPermission(Model.Name())), Risk: store.RiskRead, Stream: true})
+	huma.Register(a, op, func(ctx context.Context, in *progressInput) (*huma.StreamResponse, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, api.ReadPermission(Model.Name()), auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		first, err := progressOf(ctx, svc, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &huma.StreamResponse{Body: func(hc huma.Context) {
+			w := startStream(hc)
+			ctx, stop := api.Following(hc.Context())
+			defer stop()
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+			defer cancel()
+			tick := time.NewTicker(progressEvery)
+			defer tick.Stop()
+			last, p := Progress{Bytes: -1}, first
+			for {
+				if p != last {
+					if w.send(progressEventName, "", p) != nil {
+						return
+					}
+					last = p
+				}
+				if p.Done {
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-tick.C:
+				}
+				next, err := progressOf(ctx, svc, in.ID)
+				if err != nil {
+					return
+				}
+				p = next
+			}
+		}}, nil
 	})
 
 	op = huma.Operation{OperationID: "runAiDiagnosis", Method: http.MethodGet, Path: base + "/diagnostics/{check}", Tags: []string{apiTag}, Security: api.Protected,
