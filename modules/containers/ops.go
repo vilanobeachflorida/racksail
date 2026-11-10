@@ -1098,6 +1098,13 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			return ContainerResult{}, err
 		}
 		c := env.System.Containers
+		// What answers on an account's socket must say it runs rootless
+		// before it is given a container and its mounts to make.
+		if e.Rootless() && !env.Check {
+			if _, err := c.Ping(ctx, e); err != nil {
+				return ContainerResult{}, engineErr(e, err)
+			}
+		}
 		spec := in.Spec
 		if !e.Rootless() && slices.ContainsFunc(spec.Devices, func(d string) bool { return d == "/dev/dri" || strings.HasPrefix(d, "/dev/dri/") }) {
 			for _, g := range gpuGroups {

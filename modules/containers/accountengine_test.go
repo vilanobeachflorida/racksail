@@ -3,6 +3,7 @@ package containers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 	"testing"
@@ -104,5 +105,54 @@ func TestAccountsEnginesAreTheirOwn(t *testing.T) {
 	}
 	if _, err := EngineInfo.Call(ctx, e.Agent, EngineInput{Engine: system.EngineRef{Runtime: system.RuntimePodman, User: slug, UID: 20001}}, agent.CallOptions{}); err == nil {
 		t.Error("an engine named with its user's ID was taken")
+	}
+}
+
+// rootful stands for an engine running as root that answers for an
+// account's Podman: it doesn't say it runs rootless.
+type rootful struct{ system.Containers }
+
+func (r rootful) Ping(ctx context.Context, e system.EngineRef) (system.EngineInfo, error) {
+	info, err := r.Containers.Ping(ctx, e)
+	if err == nil && e.Rootless() {
+		err = fmt.Errorf("%s doesn't run rootless: %w", e, system.ErrInvalid)
+	}
+	return info, err
+}
+
+// An account's Podman must say it runs rootless before it is given a
+// container to make, so whatever else answers on the account's socket
+// never makes one with root's privileges and the account's mounts.
+func TestAccountsContainersNeedRootlessEngines(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	scope := accountOnServer(t, e, 20001)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create(t, e, AppKind.Name(), scope, AppSpec{Name: "notes", Image: "ghcr.io/example/notes:2"}, nil)
+	named := system.EngineRef{Runtime: system.RuntimePodman, User: acct.Spec.Slug}
+	b := *e.Machine.Backend()
+	b.Containers = rootful{b.Containers}
+	local := agent.NewLocal(&b, nil)
+
+	tool := EnsureContainerInput{Engine: named, Name: "tool", Running: true, Spec: system.ContainerSpec{Name: "tool", Image: "alpine:3.20", Network: "none"}}
+	if _, err := EnsureContainer.Call(ctx, local, tool, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "rootless") {
+		t.Errorf("making a container in an engine that doesn't run rootless: %v", err)
+	}
+	if _, ok := e.Machine.ContainerState(named, "tool"); ok {
+		t.Error("the container was made all the same")
+	}
+	// A preview asks nothing of the engine but what it has.
+	if res, err := EnsureContainer.Call(ctx, local, tool, agent.CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Errorf("previewing it: %+v, %v", res, err)
+	}
+	// The server's engine is asked as it always is.
+	web := EnsureContainerInput{Engine: docker, Name: "tool", Running: true, Spec: system.ContainerSpec{Name: "tool", Image: "alpine:3.20", Network: "none"}}
+	if _, err := EnsureContainer.Call(ctx, local, web, agent.CallOptions{}); err != nil {
+		t.Errorf("making the server's container: %v", err)
 	}
 }

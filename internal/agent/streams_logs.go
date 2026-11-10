@@ -56,9 +56,17 @@ type ContainerLogFollower interface {
 
 // engineFor fills in the user ID of an account's rootless engine, which
 // callers name by user, as the operations on engines do: only an account's
-// user has an engine the agent reaches.
+// user has an engine the agent reaches, and what answers on its socket
+// must say it runs rootless before a shell or its output is handed over.
 func engineFor(ctx context.Context, env *Env, e system.EngineRef) (system.EngineRef, error) {
-	return system.ResolveEngine(ctx, env.System.Users, e)
+	e, err := system.ResolveEngine(ctx, env.System.Users, e)
+	if err != nil || !e.Rootless() {
+		return e, err
+	}
+	if _, err := env.System.Containers.Ping(ctx, e); err != nil {
+		return e, err
+	}
+	return e, nil
 }
 
 // followLogs validates, runs and audits a follow.

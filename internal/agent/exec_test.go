@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -157,3 +158,77 @@ func TestStreamsReachOnlyAccountsEngines(t *testing.T) {
 		t.Errorf("following a container in the account's engine: %v", err)
 	}
 }
+
+// notRootless stands for an engine running as root behind an account's
+// socket: it doesn't say it runs rootless, and notes what is asked of it
+// all the same.
+type notRootless struct {
+	system.Containers
+	asked []string
+}
+
+func (n *notRootless) Ping(ctx context.Context, e system.EngineRef) (system.EngineInfo, error) {
+	info, err := n.Containers.Ping(ctx, e)
+	if err == nil && e.Rootless() {
+		err = fmt.Errorf("%s doesn't run rootless: %w", e, system.ErrInvalid)
+	}
+	return info, err
+}
+
+func (n *notRootless) Exec(ctx context.Context, e system.EngineRef, name string, spec system.ExecSpec) (system.ExecSession, error) {
+	n.asked = append(n.asked, "a shell in "+e.String())
+	return n.Containers.Exec(ctx, e, name, spec)
+}
+
+func (n *notRootless) FollowLogs(ctx context.Context, e system.EngineRef, name string, opts system.LogOptions, fn func(system.LogLine) error) error {
+	n.asked = append(n.asked, "the output of "+e.String())
+	return n.Containers.FollowLogs(ctx, e, name, opts, fn)
+}
+
+// What answers on an account's socket must say it runs rootless before a
+// stream hands over a shell or a container's output, as the operations
+// hold it to before they make containers.
+func TestStreamsNeedAccountsEnginesRootless(t *testing.T) {
+	ctx := context.Background()
+	m := runningContainer(t)
+	b := *m.Backend()
+	if err := b.Users.CreateUser(ctx, system.User{Name: "acme", UID: 20001, Home: system.AccountDir("acme"), Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "podman"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Containers.EnableRootless(ctx, system.RootlessSetup{User: "acme", UID: 20001, Slice: system.AccountSlice("acme")}); err != nil {
+		t.Fatal(err)
+	}
+	engine := &notRootless{Containers: b.Containers}
+	b.Containers = engine
+	local := NewLocal(&b, nil)
+	acme := system.EngineRef{Runtime: system.RuntimePodman, User: "acme"}
+	err := local.FollowContainerLogs(ctx, FollowContainerLogsInput{Engine: acme, Name: "web"}, func(system.LogLine) error { return nil })
+	if !errors.Is(err, system.ErrInvalid) || !strings.Contains(err.Error(), "rootless") {
+		t.Errorf("following a container: %v", err)
+	}
+	s, err := local.ExecContainer(ctx, ExecContainerInput{Engine: acme, Name: "web", Command: []string{"sh"}})
+	if s != nil {
+		s.Close()
+	}
+	if !errors.Is(err, system.ErrInvalid) || !strings.Contains(err.Error(), "rootless") {
+		t.Errorf("a shell: %v", err)
+	}
+	if len(engine.asked) > 0 {
+		t.Errorf("the engine was asked for %v", engine.asked)
+	}
+	// The server's engine is asked as it is.
+	follow, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := local.FollowContainerLogs(follow, FollowContainerLogsInput{Engine: system.EngineRef{Runtime: system.RuntimeDocker}, Name: "web", Tail: 1}, func(system.LogLine) error { return errStop }); err != nil && !errors.Is(err, errStop) {
+		t.Errorf("following the server's container: %v", err)
+	}
+	if len(engine.asked) != 1 {
+		t.Errorf("the server's engine was asked for %v", engine.asked)
+	}
+}
+
+// errStop ends a follow once it has a line.
+var errStop = errors.New("enough")
