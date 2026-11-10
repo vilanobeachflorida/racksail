@@ -38,6 +38,7 @@
   "ai.card.noLines": "The log had no lines.",
   "ai.card.pickLine": "Pick a line to have it explained.",
   "ai.card.explainLine": "Explain this line",
+  "ai.log.explain": "{lines, plural, one {Explain this line} other {Explain these lines}}",
   "ai.card.evidence": "See the evidence",
   "ai.card.source": "Source: {title}",
   "ai.chart.series": "{name}, {value} last",

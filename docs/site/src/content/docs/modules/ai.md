@@ -152,7 +152,7 @@ The assistant is a click away where problems show up:
 
 - **The inbox**: every item has **Explain this**, and failures, such as a failed deploy, **Fix it**.
 - **The command bar**, about the resource on screen or one you searched for: **Ask the assistant about** it, for any resource; **Fix the failed deploy** and **Explain the errors in the logs** of sites and apps; **Suggest indexes** for databases.
-- **A log line**: pick it in a log the assistant showed and choose **Explain this line**, or copy it from anywhere and send it after `/explain`.
+- **A log line**: select it in any of the panel's logs, such as a job's or a site's, or pick it in a log the assistant showed, and choose **Explain this line**. Selecting a word takes in its whole line, and selecting several lines asks about all of them. A line copied from anywhere else can be sent after `/explain`.
 
 Each opens the dock with the question asked. Modules of the panel ask the same way, by sending a `racksail:assistant-ask` event to the window, with the question as its detail's `question`.
 

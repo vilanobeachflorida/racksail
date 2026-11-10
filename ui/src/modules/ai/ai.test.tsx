@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { dockQuery } from "@/app/shell-state";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { accessSpec } from "./access";
 import type { ConversationDetail, Message, Status, StreamEvent } from "./api";
-import { askAssistant } from "./ask";
+import { type AskDetail, askAssistant, askEvent } from "./ask";
 import { mentionsOf } from "./composer";
 import ai from "./index";
+import { LogSelection } from "./log-selection";
 import { blocks, Markdown, safeHref } from "./markdown";
 import catalog from "./messages/en.json";
 import { recommendedItem } from "./models";
@@ -280,6 +281,82 @@ describe("the assistant's parts", () => {
     const all = { ...catalog, ...screenCatalog };
     for (const name of ["ai.slash.mode", "ai.prompt.fix", "ai.history.retention"]) {
       expect(all).toHaveProperty([name]);
+    }
+  });
+
+  it("explain the lines picked in any of the panel's logs", async () => {
+    const user = userEvent.setup();
+    const box = Range.prototype.getBoundingClientRect;
+    // jsdom lays nothing out, so a selection has no box of its own.
+    Range.prototype.getBoundingClientRect = () =>
+      ({ top: 40, bottom: 52, left: 20, right: 90, width: 70, height: 12 }) as DOMRect;
+    const asked: string[] = [];
+    const onAsk = (event: Event) => asked.push((event as CustomEvent<AskDetail>).detail.question);
+    window.addEventListener(askEvent, onAsk);
+    const select = (from: Node, to: Node = from, end = to.textContent?.length ?? 0) => {
+      const range = document.createRange();
+      range.setStart(from, 0);
+      range.setEnd(to, end);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      act(() => {
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+    };
+    try {
+      renderWithProviders(
+        <>
+          <div role="log" aria-label="Deploy shop">
+            <p>
+              <time>10:00:01</time>
+              <span>INFO</span>
+              <span>npm ci</span>
+            </p>
+            <p>
+              <time>10:00:09</time>
+              <span>ERROR</span>
+              <span>npm ERR! missing script: build</span>
+            </p>
+          </div>
+          <p>Not a log</p>
+          <div role="dialog" aria-label="Apply changes">
+            <div role="log" aria-label="Apply changes">
+              <p>Reloading nginx</p>
+            </div>
+          </div>
+          <LogSelection />
+        </>,
+        { messages },
+      );
+      select(screen.getByText("Not a log").firstChild as Node);
+      expect(screen.queryByRole("button", { name: /Explain/ })).not.toBeInTheDocument();
+      // A word picked in a line asks about the whole line.
+      select(screen.getByText("ERROR").firstChild as Node);
+      await user.click(await screen.findByRole("button", { name: "Explain this line" }));
+      expect(asked).toEqual([
+        "/explain Deploy shop:\n10:00:09 ERROR npm ERR! missing script: build",
+      ]);
+      expect(screen.queryByRole("button", { name: /Explain/ })).not.toBeInTheDocument();
+      select(
+        screen.getByText("INFO").firstChild as Node,
+        screen.getByText("ERROR").firstChild as Node,
+      );
+      expect(
+        await screen.findByRole("button", { name: "Explain these lines" }),
+      ).toBeInTheDocument();
+      // A triple click takes in a line up to the start of the next one.
+      const lineOf = (text: string) => screen.getByText(text).parentElement as Node;
+      select(lineOf("INFO"), lineOf("ERROR"), 0);
+      await user.click(await screen.findByRole("button", { name: "Explain this line" }));
+      expect(asked.at(-1)).toBe("/explain Deploy shop:\n10:00:01 INFO npm ci");
+      // A dialog takes the clicks outside it, so the offer shows inside.
+      select(screen.getByText("Reloading nginx").firstChild as Node);
+      const dialog = screen.getByRole("dialog", { name: "Apply changes" });
+      await user.click(await within(dialog).findByRole("button", { name: "Explain this line" }));
+      expect(asked.at(-1)).toBe("/explain Apply changes:\nReloading nginx");
+    } finally {
+      window.removeEventListener(askEvent, onAsk);
+      Range.prototype.getBoundingClientRect = box;
     }
   });
 });
