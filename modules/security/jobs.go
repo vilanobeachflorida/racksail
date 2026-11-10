@@ -420,12 +420,18 @@ func (sr *scanRun) found(ctx context.Context, f Finding) error {
 			if old.State == StateIgnored && old.SHA256 == f.SHA256 {
 				f.State, f.By = StateIgnored, old.By
 			}
-			if old.State == StateOpen && old.Engine == "rules" && f.Engine == "clamav" {
-				f.Title, f.Rule, f.Engine = old.Title+"; "+f.Title, old.Rule+", "+f.Rule, "clamav"
+			if sr.seen[f.ID] {
+				// ClamAV found what the rules found in this run already:
+				// the finding says both, and counts once.
+				if old.State == StateOpen && old.Engine == "rules" && f.Engine == "clamav" {
+					old.Title, old.Rule, old.Engine = old.Title+"; "+f.Title, old.Rule+", "+f.Rule, "clamav"
+					return sr.m.putFinding(ctx, old)
+				}
+				return nil
 			}
 		}
 	}
-	if sr.seen[f.ID] && f.Engine == "rules" {
+	if sr.seen[f.ID] {
 		return nil
 	}
 	sr.seen[f.ID] = true
@@ -463,7 +469,8 @@ func (sr *scanRun) resolveGone(ctx context.Context) {
 		if sr.seen[f.ID] || !sr.covered[f.Account] || !sr.underRoots(f.Path) {
 			continue
 		}
-		if sr.scan.Spec.Malware != (f.Engine == "clamav") && !sr.scan.Spec.WebShells {
+		// Only what this run's engines could have found again.
+		if (f.Engine == "clamav" && !sr.scan.Spec.Malware) || (f.Engine == "rules" && !sr.scan.Spec.WebShells) {
 			continue
 		}
 		f.State, f.By = StateResolved, "scan "+sr.scan.Spec.Name

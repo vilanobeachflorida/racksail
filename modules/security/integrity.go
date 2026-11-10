@@ -36,6 +36,19 @@ func (m *Module) enqueueIntegrity(ctx context.Context, scope store.Scope, args i
 	if err := m.handleJobs(svc); err != nil {
 		return "", err
 	}
+	// The same work already waiting or running isn't started twice.
+	for _, state := range []jobs.State{jobs.StateQueued, jobs.StateRunning} {
+		list, _, err := svc.Jobs.List(ctx, jobs.Filter{Type: jobIntegrity, State: state, Resource: args.Integrity, Limit: 20})
+		if err != nil {
+			return "", err
+		}
+		for _, j := range list {
+			var other integrityArgs
+			if json.Unmarshal(j.Args, &other) == nil && other.Baseline == args.Baseline {
+				return j.ID, nil
+			}
+		}
+	}
 	title := "Check system files against the baseline"
 	if args.Baseline {
 		title = "Record a new baseline of system files"

@@ -84,7 +84,10 @@ func (m *Module) tick(ctx context.Context) {
 			last = in.Status.Baseline.Taken
 		}
 		due := in.Spec.Schedule.due(last, in.Spec.Hour, now)
-		if in.Status.Baseline == nil || (!due.IsZero() && !due.After(now)) {
+		// The first baseline is recorded at once, and tried again hourly
+		// while it fails.
+		first := in.Status.Baseline == nil && (in.Status.Last == nil || !in.Status.Last.Failed || now.Sub(in.Status.Last.At) >= time.Hour)
+		if first || (!due.IsZero() && !due.After(now)) {
 			if _, err := m.enqueueIntegrity(ctx, in.Scope, integrityArgs{Integrity: in.ID}); err != nil {
 				m.log().Warn("starting a check of the system files", "error", err)
 			}
