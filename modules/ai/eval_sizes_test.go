@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // What models of each size tend to do, scripted, and what the assistant
@@ -68,6 +71,61 @@ func TestEvalSmallModels(t *testing.T) {
 		}
 		if c, body := te.do("admin", http.MethodGet, "/api/v1/ai/conversations/"+string(conv.ID), nil); c != http.StatusOK {
 			t.Errorf("reading the conversation = %d %s", c, body)
+		}
+	})
+
+	t.Run("a small context", func(t *testing.T) {
+		te := newTestEnv(t)
+		spec := testModel(te.e)
+		model := store.NewID(Model.Info().Prefix)
+		te.e.MustApply(t, changeset.Request{Title: "Answer with a local model", Changes: []changeset.Change{
+			{Op: changeset.OpCreate, Kind: Model.Name(), ID: model, Scope: store.ServerScope(), Spec: mustRaw(spec)},
+			{Op: changeset.OpCreate, Kind: Local.Name(), Scope: store.ServerScope(), Spec: mustRaw(LocalSpec{Model: model})},
+		}})
+		te.settings(map[string]any{"defaultModel": "local"})
+		conv := te.conversation("admin", ModeAsk)
+		// A long conversation came before, with what its tools returned.
+		rows := wrapData("tool listCoreAccounts answered 200", strings.Repeat("an account and its limits\n", 400))
+		for i := range 8 {
+			call := ToolCall{ID: "call_" + itoa(i), Name: "listCoreAccounts", Arguments: json.RawMessage(`{}`)}
+			for _, m := range []Message{
+				{Role: RoleUser, Text: "How many accounts are there?"},
+				{Role: RoleAssistant, ToolCalls: []ToolCall{call}},
+				{Role: RoleTool, Text: rows, Tool: &ToolResult{CallID: call.ID, Name: call.Name, Risk: "read", State: CallDone}},
+				{Role: RoleAssistant, Text: "There is one."},
+			} {
+				m.Created = te.m.clock()
+				if _, err := te.m.records().AppendMessage(ctx, conv.ID, m); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		// The test model keeps 4096 tokens: a quarter for the answer.
+		fits := func(req ChatRequest) {
+			n := tokens(len(req.System)) + historyTokens(req.Messages)
+			for _, s := range req.Tools {
+				n += specTokens(s)
+			}
+			if n > 3072 || req.MaxTokens != 1024 {
+				t.Errorf("the request takes %d tokens and its answer %d, of 4096", n, req.MaxTokens)
+			}
+			if !strings.Contains(lastSent(req).Content, "Test account") && lastSent(req).Role == RoleTool {
+				t.Errorf("the latest result was cut away: %q", lastSent(req).Content)
+			}
+		}
+		te.chat.script(func(req ChatRequest) ChatResult {
+			fits(req)
+			if len(req.Tools) == 0 || req.Tools[0].Name != toolFindTools {
+				t.Errorf("the tools offered = %v", toolNames(req.Tools))
+			}
+			return use("listCoreAccounts", map[string]any{})(req)
+		}, func(req ChatRequest) ChatResult {
+			fits(req)
+			return say("Still one.")(req)
+		})
+		d := te.ask("admin", conv.ID, map[string]any{"text": "And now?", "context": accountsPage})
+		if lastText(d) != "Still one." || te.chat.models[0].Context != 4096 {
+			t.Errorf("the answer = %q, from %+v", lastText(d), te.chat.models[0])
 		}
 	})
 

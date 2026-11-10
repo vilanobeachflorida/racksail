@@ -202,6 +202,9 @@ type resolvedModel struct {
 	BaseURL  string
 	APIKey   string
 	Local    bool
+	// Context is how many tokens of context the model keeps, when Racksail
+	// decides it: the local model's.
+	Context int
 }
 
 // resolveModel picks the model for a job: the one asked for, the job's
@@ -245,7 +248,8 @@ func (m *Module) resolveModel(ctx context.Context, svc *modules.Services, p part
 			if err != nil {
 				return resolvedModel{}, ErrLocalUnavailable.New()
 			}
-			return resolvedModel{Ref: localProvider + "/" + mod.Spec.Name, Provider: localProvider, Model: mod.Spec.Name, Type: localProvider, Local: true}, nil
+			return resolvedModel{Ref: localProvider + "/" + mod.Spec.Name, Provider: localProvider, Model: mod.Spec.Name, Type: localProvider, Local: true,
+				Context: contextLength(local.Spec, mod.Spec)}, nil
 		}
 		for _, pr := range provs {
 			if pr.Spec.Name != provider || pr.Deleted() || pr.Spec.Disabled {

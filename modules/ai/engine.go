@@ -271,6 +271,7 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 	red := newRedactor()
 	all := permittedTools(ctx, svc.Authorizer, t.person, e.cat.Tools(e.apiDoc()))
 	groups := pageGroups(t.page, svc)
+	fit := budgetFor(t.model)
 	var enabled []string
 	var used Usage
 	var called []string
@@ -282,9 +283,27 @@ func (e *engine) run(ctx context.Context, t *turn, st *convStream) {
 			break
 		}
 		offered := scopedTools(all, groups, enabled, t.conv.Mode)
+		if fit.prompt > 0 {
+			offered = pageFirst(offered, t.page, enabled)
+		}
 		specs := e.toolSpecs(offered, t, set)
+		system := e.systemPrompt(ctx, t, set, offered)
+		messages := chatHistory(history, red)
+		if fit.prompt > 0 {
+			// The tools take what the system prompt leaves, keeping at least
+			// half of it for the conversation, which takes the rest.
+			room := fit.prompt - tokens(len(system))
+			specs = fitTools(specs, room-min(historyTokens(messages), room/2))
+			offered = offeredIn(offered, specs)
+			system = e.systemPrompt(ctx, t, set, offered)
+			room = fit.prompt - tokens(len(system))
+			for _, s := range specs {
+				room -= specTokens(s)
+			}
+			messages = fitHistory(messages, room)
+		}
 		st.publish(StreamEvent{Type: "state", State: "thinking", Model: t.model.Ref})
-		req := ChatRequest{Model: t.model.Model, System: e.systemPrompt(ctx, t, set, offered), Messages: chatHistory(history, red), Tools: specs}
+		req := ChatRequest{Model: t.model.Model, System: system, Messages: messages, Tools: specs, MaxTokens: fit.answer}
 		res, err := chatter.Chat(ctx, req, func(s string) { st.publish(StreamEvent{Type: "delta", Text: s}) })
 		if err != nil {
 			fail(err)

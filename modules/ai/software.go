@@ -86,15 +86,21 @@ const (
 	contextPerToken = 160 << 10
 )
 
+// contextLength is how many tokens of context the local model service
+// keeps: its settings', or 8192, or the model's own when that is shorter.
+func contextLength(spec LocalSpec, model ModelSpec) int {
+	if spec.ContextLength > 0 {
+		return spec.ContextLength
+	}
+	if model.ContextLength > 0 && model.ContextLength < 8192 {
+		return model.ContextLength
+	}
+	return 8192
+}
+
 // settingsFor fills in a service's settings.
 func settingsFor(spec LocalSpec, model ModelSpec, facts system.MachineFacts) serviceSettings {
-	s := serviceSettings{ModelPath: modelPath(model.Name), CPUPercent: spec.CPUPercent, Threads: spec.Threads, ContextLength: spec.ContextLength}
-	if s.ContextLength <= 0 {
-		s.ContextLength = 8192
-		if model.ContextLength > 0 && model.ContextLength < s.ContextLength {
-			s.ContextLength = model.ContextLength
-		}
-	}
+	s := serviceSettings{ModelPath: modelPath(model.Name), CPUPercent: spec.CPUPercent, Threads: spec.Threads, ContextLength: contextLength(spec, model)}
 	if spec.MemoryMaxMB > 0 {
 		s.MemoryMax = int64(spec.MemoryMaxMB) << 20
 	} else {
