@@ -444,6 +444,14 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
 		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
 
+		// The multi-server module: adding servers and their join tokens
+		// are for who may join servers; the ranking and the hub are for who
+		// may read the cluster's servers.
+		"addClusterServer":      {body: map[string]any{"name": "web2"}},
+		"newClusterServerToken": {path: map[string]string{"id": string(store.NewID("srv"))}, body: map[string]any{}},
+		"rankClusterServers":    {},
+		"getClusterHub":         {},
+
 		// The home extras module: reading a UPS, a peer's configuration or
 		// a mesh user's keys, adding a peer and making keys act on that
 		// resource, whose permissions decide; the mesh network's devices,

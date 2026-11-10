@@ -1,28 +1,33 @@
 # Module manifest. See spec/schemas/module.schema.json.
 id: cluster
 name: Multi-server
-description: "Servers, roles, placement, account moves, standby pairs, failover and a standby panel."
+description: >-
+  Joins other servers to the panel with a one-time token, over connections their agents open to the
+  panel with mutual TLS; gives them roles and labels, places new accounts by the room each has, shows
+  their health and capacity, and checks their Racksail release against the panel's.
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
-dependencies: {}
+dependencies:
+  uses: [network]
+  note: >-
+    With the network module, the firewall lets each server reach the panel's hub, and the panel's
+    Incus on port 8446 while virtual machines move, from that server's address only.
 profiles: []
 hardware:
   arch: [amd64, arm64]
 cost:
   idleMemoryMB: 5
-  activeMemoryMB: 40
-  diskMB: 30
-  notes: Each joined server runs its own agent.
-upstream:
-  - id: litestream
-    name: Litestream
-    license: Apache-2.0
-    homepage: https://litestream.io/
-    source:
-      type: vendor-archive
-      url: https://github.com/benbjohnson/litestream/releases
-      verification: SHA-256 checksums published with each release.
-    install: When a standby panel is set up.
+  activeMemoryMB: 30
+  diskMB: 1
+  notes: >-
+    Nothing is installed: the hub runs inside the panel while the cluster has servers. Each joined
+    server runs Racksail's agent, which keeps a few connections open to the hub.
+upstream: []
+ports:
+  - {port: 8444, protocol: tcp, description: "The hub, where servers join and their agents connect, once the cluster has servers"}
 capabilities:
-  provides: [cluster.servers, cluster.placement, cluster.standby, monitoring.targets]
+  provides: [cluster.servers, monitoring.targets]
+permissions:
+  - name: cluster.server.join
+    description: "Add servers to the cluster and make the one-time tokens they join with, which are shown once."

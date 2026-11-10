@@ -1,0 +1,328 @@
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
+)
+
+var tags = []string{"Multi-server"}
+
+// PermJoin lets someone add servers to the cluster and give them join
+// tokens, which are shown once.
+var PermJoin = auth.RegisterPermission("cluster.server.join",
+	"Add servers to the cluster and make the one-time tokens they join with, which are shown once.", store.ScopeServer)
+
+// AddServerBody is what adding a server takes.
+type AddServerBody struct {
+	Name        string            `json:"name" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"What the cluster calls the server" example:"web2"`
+	Address     string            `json:"address,omitempty" maxLength:"45" doc:"Where the cluster's other servers reach it, such as its address on a private network" example:"10.0.0.12"`
+	Roles       []string          `json:"roles,omitempty" maxItems:"7" enum:"web,database,mail,dns,storage,vms,backups" doc:"What the server is for"`
+	Labels      map[string]string `json:"labels,omitempty" doc:"Labels placement can ask for, such as region=eu"`
+	MaxAccounts int               `json:"maxAccounts,omitempty" minimum:"0" maximum:"100000" doc:"The most accounts placement puts on the server"`
+	Hours       int               `json:"hours,omitempty" minimum:"0" maximum:"168" doc:"How many hours the join token works for; 24 when left out"`
+}
+
+// JoinTicket answers adding a server or giving it a new token: the change
+// set and, once it is applied, the token with the command that joins the
+// server, shown this once.
+type JoinTicket struct {
+	ChangeSet *changeset.ChangeSet `json:"changeSet" doc:"The change set that adds the server or keeps its new token's hash"`
+	Server    store.ID             `json:"server,omitempty" doc:"The server's ID"`
+	// Token is kept nowhere, only its hash.
+	Token       string     `json:"token,omitempty" doc:"The one-time join token, which isn't kept anywhere and isn't shown again; empty for a dry run"`
+	Expires     *time.Time `json:"expires,omitempty" doc:"When the token stops working"`
+	Hub         string     `json:"hub,omitempty" doc:"Where the server joins and then connects: the panel's hub, host and port"`
+	Fingerprint string     `json:"fingerprint,omitempty" doc:"The SHA-256 fingerprint of the panel's CA, which the server checks before it hands over the token"`
+	Command     string     `json:"command,omitempty" doc:"The command to run as root on the new server, which joins it"`
+}
+
+type addServerInput struct {
+	DryRun bool `query:"dryRun" doc:"Plan the change and return its change set without applying it or making a token"`
+	Body   AddServerBody
+}
+
+type tokenInput struct {
+	DryRun bool     `query:"dryRun" doc:"Plan the change and return its change set without applying it or making a token"`
+	ID     store.ID `path:"id" doc:"The server's ID"`
+	Body   struct {
+		Hours int `json:"hours,omitempty" minimum:"0" maximum:"168" doc:"How many hours the join token works for; 24 when left out"`
+	}
+}
+
+type ticketOutput struct {
+	Status int
+	Body   JoinTicket
+}
+
+// PlacementRanking is how placement sees the cluster now.
+type PlacementRanking struct {
+	Policy PlacementSpec `json:"policy" doc:"The placement settings in force, with their defaults filled in"`
+	// Next is the server the next account goes to.
+	Next    *Ranked  `json:"next,omitempty" doc:"The server the next account goes to; left out when none can take it"`
+	Reason  string   `json:"reason,omitempty" doc:"Why no server can take a new account"`
+	Servers []Ranked `json:"servers" doc:"Every server, the eligible first and best first, with why the others can't take an account"`
+}
+
+type rankingInput struct {
+	Role string `query:"role" enum:"web,database,mail,dns,storage,vms,backups" doc:"The role the new resource needs; web, for an account, when left out"`
+}
+
+type rankingOutput struct {
+	Body PlacementRanking
+}
+
+// HubInfo is the cluster's hub as it runs now.
+type HubInfo struct {
+	Running     bool         `json:"running" doc:"Whether the hub listens"`
+	Address     string       `json:"address,omitempty" doc:"Where it listens"`
+	Join        string       `json:"join,omitempty" doc:"The host and port new servers join at"`
+	Fingerprint string       `json:"fingerprint,omitempty" doc:"The SHA-256 fingerprint of the panel's CA"`
+	Error       string       `json:"error,omitempty" doc:"Why the hub isn't running, when it should"`
+	Version     string       `json:"version" doc:"The panel's Racksail release, which the servers should run too"`
+	Connected   []Connection `json:"connected" doc:"The servers whose agents are connected"`
+}
+
+// Connection is a server whose agent is connected to the hub.
+type Connection struct {
+	Server   store.ID  `json:"server" doc:"The server's ID"`
+	Idle     int       `json:"idle" doc:"How many of its agent's connections wait for work"`
+	LastSeen time.Time `json:"lastSeen" doc:"When its agent last connected"`
+}
+
+type hubOutput struct {
+	Body HubInfo
+}
+
+// RegisterAPI implements modules.APIProvider.
+func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
+	m.use(svc)
+
+	op := huma.Operation{
+		OperationID: "addClusterServer", Method: http.MethodPost, Path: api.Prefix + "/cluster/servers/add", Tags: tags, Security: api.Protected,
+		Summary: "Add a server to the cluster with a join token",
+		Description: "Adds a server to the cluster and makes its one-time join token, as a change you can preview and undo. " +
+			"Once the change set is applied, the answer holds the token, the panel's CA fingerprint and the command that joins the server: " +
+			"run it as root on the new server, where Racksail is installed, and its agent connects out to the panel over mutual TLS. " +
+			"Only the token's hash is kept, so it is shown this once; give the server a new token if it is lost.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[JoinTicket](), "The change set without applying it or making a token, for a dry run",
+			"The change set, applied, with the join token shown once"),
+	}
+	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "add", Permission: string(PermJoin), Risk: store.RiskMedium, DryRun: true, Reversible: true})
+	huma.Register(a, op, func(ctx context.Context, in *addServerInput) (*ticketOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, PermJoin, auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		existing, err := listServers(ctx, svc.Store)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range existing {
+			if s.Spec.Name == in.Body.Name && !s.Deleted() {
+				return nil, ErrServerTaken.New("value", in.Body.Name)
+			}
+		}
+		token, kept, expires, err := newToken(lifetime(in.Body.Hours), time.Now())
+		if err != nil {
+			return nil, err
+		}
+		spec := ServerSpec{Name: in.Body.Name, Address: in.Body.Address, Roles: in.Body.Roles, Labels: in.Body.Labels, MaxAccounts: in.Body.MaxAccounts}
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			return nil, err
+		}
+		id := store.NewID(Server.Info().Prefix)
+		cs, err := api.Submit(ctx, svc.Pipeline, api.ChangeParams{DryRun: in.DryRun}, changeset.Request{
+			Title: "Add " + in.Body.Name + " to the cluster",
+			Changes: []changeset.Change{{
+				Op: changeset.OpCreate, Kind: Server.Name(), ID: id, Scope: store.ServerScope(), Spec: raw,
+				Secrets: map[string]string{"joinToken": kept},
+			}},
+		})
+		if err != nil {
+			return nil, err
+		}
+		return m.ticket(ctx, cs, id, token, expires)
+	})
+
+	op = huma.Operation{
+		OperationID: "newClusterServerToken", Method: http.MethodPost, Path: api.Prefix + "/cluster/servers/{id}/token", Tags: tags, Security: api.Protected,
+		Summary: "Give a server a new join token",
+		Description: "Makes a new one-time join token for a server that hasn't joined yet, as when the first one expired or was lost, as a change you can preview and undo. " +
+			"The old token stops working once the change set is applied, and the answer holds the new one with the command that joins the server, shown this once.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[JoinTicket](), "The change set without applying it or making a token, for a dry run",
+			"The change set, applied, with the new join token shown once"),
+	}
+	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "token", Permission: string(PermJoin), Risk: store.RiskMedium, DryRun: true, Reversible: true})
+	huma.Register(a, op, func(ctx context.Context, in *tokenInput) (*ticketOutput, error) {
+		s, err := Server.Get(ctx, svc.Store, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := api.Authorize(ctx, svc.Authorizer, PermJoin, auth.Target{Scope: s.Scope, Object: s.ID}); err != nil {
+			return nil, err
+		}
+		if s.Status.JoinedAt != nil {
+			return nil, ErrAlreadyJoined.New("server", s.Spec.Name)
+		}
+		token, kept, expires, err := newToken(lifetime(in.Body.Hours), time.Now())
+		if err != nil {
+			return nil, err
+		}
+		spec := s.Spec
+		spec.JoinToken = ""
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			return nil, err
+		}
+		cs, err := api.Submit(ctx, svc.Pipeline, api.ChangeParams{DryRun: in.DryRun}, changeset.Request{
+			Title: "Give " + s.Spec.Name + " a new join token",
+			Changes: []changeset.Change{{
+				Op: changeset.OpUpdate, Kind: Server.Name(), ID: s.ID, Revision: s.Revision, Spec: raw, Labels: s.Labels,
+				Secrets: map[string]string{"joinToken": kept},
+			}},
+		})
+		if err != nil {
+			return nil, err
+		}
+		return m.ticket(ctx, cs, s.ID, token, expires)
+	})
+
+	op = huma.Operation{
+		OperationID: "rankClusterServers", Method: http.MethodGet, Path: api.Prefix + "/cluster/placement/ranking", Tags: tags, Security: api.Protected,
+		Summary: "See where the next account goes",
+		Description: "Ranks the cluster's servers for a new account, or another resource needing a role, by the placement settings: " +
+			"the eligible first, best first, then the others with why they can't take it, such as too little free memory or disk, a drain, " +
+			"an agent that doesn't answer or a release too far from the panel's.",
+	}
+	api.Describe(&op, api.Info{Kind: Placement.Name(), Operation: "ranking", Permission: string(auth.KindPermission(Server.Name(), "read")), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *rankingInput) (*rankingOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Server.Name(), "read"), auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		role := in.Role
+		if role == "" {
+			role = RoleWeb
+		}
+		policy, err := placementPolicy(ctx, svc.Store)
+		if err != nil {
+			return nil, err
+		}
+		out := &rankingOutput{Body: PlacementRanking{Policy: policy}}
+		next, ranked, err := m.Suggest(ctx, svc.Store, role)
+		out.Body.Servers = ranked
+		if out.Body.Servers == nil {
+			out.Body.Servers = []Ranked{}
+		}
+		if err != nil {
+			out.Body.Reason = err.Error()
+			return out, nil
+		}
+		out.Body.Next = &next
+		return out, nil
+	})
+
+	op = huma.Operation{
+		OperationID: "getClusterHub", Method: http.MethodGet, Path: api.Prefix + "/cluster/hub", Tags: tags, Security: api.Protected,
+		Summary: "See the cluster's hub",
+		Description: "Says whether the hub the servers' agents join and connect to is listening, where, the panel's CA fingerprint they check, " +
+			"and which servers are connected now.",
+	}
+	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "hub", Permission: string(auth.KindPermission(Server.Name(), "read")), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*hubOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Server.Name(), "read"), auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		out := &hubOutput{}
+		out.Body.Version = updates.Build().Version
+		out.Body.Connected = []Connection{}
+		h, addr := m.running()
+		if h != nil {
+			out.Body.Running, out.Body.Address = true, addr
+			out.Body.Join = m.joinAddress(ctx, addr)
+			m.hub.mu.Lock()
+			if m.hub.ca != nil {
+				out.Body.Fingerprint = m.hub.ca.Fingerprint()
+			}
+			m.hub.mu.Unlock()
+			for _, c := range h.Connected() {
+				out.Body.Connected = append(out.Body.Connected, Connection{Server: store.ID(c.Server), Idle: c.Idle, LastSeen: c.LastSeen})
+			}
+		} else if err := m.hubError(); err != nil {
+			out.Body.Error = err.Error()
+		}
+		return out, nil
+	})
+}
+
+// lifetime is how long a token asked for with hours works.
+func lifetime(hours int) time.Duration {
+	if hours <= 0 {
+		return TokenLifetime
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// ticket answers a change that gave a server a join token: the token and
+// how to join, once the change set was applied.
+func (m *Module) ticket(ctx context.Context, cs *api.ChangeSetOutput, id store.ID, token string, expires time.Time) (*ticketOutput, error) {
+	out := &ticketOutput{Status: cs.Status, Body: JoinTicket{ChangeSet: cs.Body, Server: id}}
+	if cs.Body.DryRun || cs.Body.State == changeset.StateFailed {
+		return out, nil
+	}
+	_, ca, err := m.ensureHub(ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, addr := m.running()
+	out.Body.Token, out.Body.Expires = token, &expires
+	out.Body.Hub, out.Body.Fingerprint = m.joinAddress(ctx, addr), ca.Fingerprint()
+	out.Body.Command = "sudo racksail agent join " + out.Body.Hub + " " + token + " --fingerprint " + out.Body.Fingerprint
+	return out, nil
+}
+
+// joinAddress is the host and port new servers join at: the panel's name
+// when it has one, else the address the hub listens on, or the panel's
+// own address on the network the servers share.
+func (m *Module) joinAddress(ctx context.Context, listening string) string {
+	svc := m.services()
+	_, port, err := net.SplitHostPort(listening)
+	if err != nil {
+		port = strconv.Itoa(agent.DefaultHubPort)
+	}
+	host, _, _ := net.SplitHostPort(listening)
+	if svc != nil && svc.Config.Panel.Hostname != "" {
+		host = svc.Config.Panel.Hostname
+	} else if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
+		host = ""
+		if svc != nil && svc.Agent != nil {
+			if state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{}); err == nil {
+				if a := clusterAddress(state.Interfaces); a.IsValid() {
+					host = a.String()
+				}
+			}
+		}
+		if host == "" {
+			host = "localhost"
+		}
+	}
+	if port == strconv.Itoa(agent.DefaultHubPort) && !strings.Contains(host, ":") {
+		return host
+	}
+	return net.JoinHostPort(host, port)
+}

@@ -1,0 +1,75 @@
+package cluster
+
+import (
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// TestLifecycle turns the module on, adds a server waiting to join and
+// placement settings, and removes the module with its data: the hub stops,
+// the firewall closes again and nothing is left on the machine.
+func TestLifecycle(t *testing.T) {
+	m := testModule()
+	fw := capabilitiestest.NewFirewall()
+	modulestest.Lifecycle(t, m, modulestest.Use{
+		// The network module, which keeps the firewall, is always on.
+		Setup: func(t *testing.T, e *modulestest.Env) { e.TurnOn(t, "network") },
+		Changes: func(e *modulestest.Env) []changeset.Change {
+			_, kept, _, err := newToken(time.Hour, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return []changeset.Change{
+				{Op: changeset.OpCreate, Kind: Server.Name(), Scope: store.ServerScope(),
+					Spec: modulestest.JSON(t, ServerSpec{Name: "web2", Address: "10.0.0.12", Roles: []string{RoleWeb, RoleDNS},
+						Labels: map[string]string{"region": "eu"}}),
+					Secrets: map[string]string{"joinToken": kept}},
+				{Op: changeset.OpCreate, Kind: Placement.Name(), Scope: store.ServerScope(),
+					Spec: modulestest.JSON(t, PlacementSpec{Strategy: StrategyPacked, IncludePanel: true})},
+			}
+		},
+		Check: func(t *testing.T, e *modulestest.Env) {
+			if h, _ := m.running(); h == nil {
+				t.Error("the hub doesn't run while a server waits to join")
+			}
+			list, _, err := Server.List(t.Context(), e.Store, store.Query{})
+			if err != nil || len(list) != 1 || list[0].Status.Phase != store.PhasePending {
+				t.Fatalf("servers = %+v, %v", list, err)
+			}
+			p, _, err := Placement.List(t.Context(), e.Store, store.Query{})
+			if err != nil || len(p) != 1 || p[0].Status.Phase != store.PhaseReady {
+				t.Fatalf("placement = %+v, %v", p, err)
+			}
+			if !fw.Opened("tcp", agent.DefaultHubPort) || !fw.Opened("tcp", system.MigrationPort) {
+				t.Error("the firewall doesn't let the server reach the hub and Incus")
+			}
+			openings, _ := fw.Openings(t.Context(), e.Store, list[0].ID)
+			for _, o := range openings {
+				if len(o.From) != 1 || o.From[0].String() != "10.0.0.12/32" {
+					t.Errorf("opening %s lets in %v, want the server's address alone", o.Name, o.From)
+				}
+			}
+		},
+	}, modulestest.StandIn("network", capabilities.Firewall.Provide(fw)))
+	if h, _ := m.running(); h != nil {
+		t.Error("the hub still runs after the module was removed")
+	}
+}
+
+func TestOpeningsFor(t *testing.T) {
+	if got := openingsFor(ServerSpec{Name: "web2"}); len(got) != 1 || got[0].Port != agent.DefaultHubPort || len(got[0].From) != 0 {
+		t.Errorf("a server without an address: %+v", got)
+	}
+	got := openingsFor(ServerSpec{Name: "web2", Address: "fd00::12"})
+	if len(got) != 2 || got[1].Port != system.MigrationPort || got[1].From[0].String() != "fd00::12/128" {
+		t.Errorf("a server with an address: %+v", got)
+	}
+}

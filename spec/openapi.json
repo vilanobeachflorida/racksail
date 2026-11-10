@@ -6239,6 +6239,963 @@
         ],
         "type": "object"
       },
+      "ClusterAddServerBody": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Where the cluster's other servers reach it, such as its address on a private network",
+            "examples": [
+              "10.0.0.12"
+            ],
+            "maxLength": 45,
+            "type": "string"
+          },
+          "hours": {
+            "description": "How many hours the join token works for; 24 when left out",
+            "format": "int64",
+            "maximum": 168,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels placement can ask for, such as region=eu",
+            "type": "object"
+          },
+          "maxAccounts": {
+            "description": "The most accounts placement puts on the server",
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "What the cluster calls the server",
+            "examples": [
+              "web2"
+            ],
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "roles": {
+            "description": "What the server is for",
+            "items": {
+              "enum": [
+                "web",
+                "database",
+                "mail",
+                "dns",
+                "storage",
+                "vms",
+                "backups"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ClusterConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "idle": {
+            "description": "How many of its agent's connections wait for work",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastSeen": {
+            "description": "When its agent last connected",
+            "format": "date-time",
+            "type": "string"
+          },
+          "server": {
+            "description": "The server's ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "idle",
+          "lastSeen"
+        ],
+        "type": "object"
+      },
+      "ClusterHubInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Where it listens",
+            "type": "string"
+          },
+          "connected": {
+            "description": "The servers whose agents are connected",
+            "items": {
+              "$ref": "#/components/schemas/ClusterConnection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Why the hub isn't running, when it should",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "The SHA-256 fingerprint of the panel's CA",
+            "type": "string"
+          },
+          "join": {
+            "description": "The host and port new servers join at",
+            "type": "string"
+          },
+          "running": {
+            "description": "Whether the hub listens",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The panel's Racksail release, which the servers should run too",
+            "type": "string"
+          }
+        },
+        "required": [
+          "running",
+          "version",
+          "connected"
+        ],
+        "type": "object"
+      },
+      "ClusterJoinTicket": {
+        "additionalProperties": false,
+        "properties": {
+          "changeSet": {
+            "$ref": "#/components/schemas/ChangeSet",
+            "description": "The change set that adds the server or keeps its new token's hash"
+          },
+          "command": {
+            "description": "The command to run as root on the new server, which joins it",
+            "type": "string"
+          },
+          "expires": {
+            "description": "When the token stops working",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "The SHA-256 fingerprint of the panel's CA, which the server checks before it hands over the token",
+            "type": "string"
+          },
+          "hub": {
+            "description": "Where the server joins and then connects: the panel's hub, host and port",
+            "type": "string"
+          },
+          "server": {
+            "description": "The server's ID",
+            "type": "string"
+          },
+          "token": {
+            "description": "The one-time join token, which isn't kept anywhere and isn't shown again; empty for a dry run",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changeSet"
+        ],
+        "type": "object"
+      },
+      "ClusterPlacement": {
+        "additionalProperties": false,
+        "description": "Placement: How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ClusterPlacementSpec",
+            "description": "What the placement should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ClusterPlacementStatus",
+            "description": "What Racksail last saw of the placement, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ClusterPlacementCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new placement.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with placement_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ClusterPlacementSpec",
+            "description": "The new placement's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "ClusterPlacementList": {
+        "additionalProperties": false,
+        "description": "One page of placement.",
+        "properties": {
+          "items": {
+            "description": "The placement on this page",
+            "items": {
+              "$ref": "#/components/schemas/ClusterPlacement"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ClusterPlacementRanking": {
+        "additionalProperties": false,
+        "properties": {
+          "next": {
+            "$ref": "#/components/schemas/ClusterRanked",
+            "description": "The server the next account goes to; left out when none can take it"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ClusterPlacementSpec",
+            "description": "The placement settings in force, with their defaults filled in"
+          },
+          "reason": {
+            "description": "Why no server can take a new account",
+            "type": "string"
+          },
+          "servers": {
+            "description": "Every server, the eligible first and best first, with why the others can't take an account",
+            "items": {
+              "$ref": "#/components/schemas/ClusterRanked"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "policy",
+          "servers"
+        ],
+        "type": "object"
+      },
+      "ClusterPlacementSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "diskReserve": {
+            "description": "The share of each server's disk, in percent, kept free. 15 when left out",
+            "format": "int64",
+            "maximum": 90,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "includePanel": {
+            "description": "Let new accounts go on the panel's own server too, as on a small cluster",
+            "type": "boolean"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels a server must have to take new accounts, such as region=eu",
+            "type": "object"
+          },
+          "maxAccounts": {
+            "description": "The most accounts on any one server, unless the server says otherwise; no cap when left out",
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memoryReserve": {
+            "description": "The share of each server's memory, in percent, kept free: a server with less available takes no new accounts. 10 when left out",
+            "format": "int64",
+            "maximum": 90,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "strategy": {
+            "description": "balanced puts each new account on the server with the most room left; packed fills one server before the next, keeping others free for large accounts. balanced when left out",
+            "enum": [
+              "balanced",
+              "packed"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ClusterPlacementStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "eligible": {
+            "description": "How many servers can take new accounts now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "next": {
+            "description": "The server the next account would go on; empty for the panel's own",
+            "type": "string"
+          },
+          "nextName": {
+            "description": "That server's name",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "eligible"
+        ],
+        "type": "object"
+      },
+      "ClusterPlacementUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a placement.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ClusterPlacementSpec",
+            "description": "The placement's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "ClusterRanked": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "description": "Accounts placed on the server",
+            "format": "int64",
+            "type": "integer"
+          },
+          "diskBytes": {
+            "description": "The size of its data filesystem, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "diskFreeBytes": {
+            "description": "Free space there, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "drain": {
+            "description": "Whether the server is drained",
+            "type": "boolean"
+          },
+          "eligible": {
+            "description": "Whether the server can take a new account now",
+            "type": "boolean"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The server's labels",
+            "type": "object"
+          },
+          "maxAccounts": {
+            "description": "The server's own cap on accounts",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryAvailableBytes": {
+            "description": "Memory it can still give out, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryBytes": {
+            "description": "The server's memory, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The server's name",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether the server's agent answers",
+            "type": "boolean"
+          },
+          "panel": {
+            "description": "Whether this is the server the panel runs on",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the server can't take a new account",
+            "type": "string"
+          },
+          "roles": {
+            "description": "The server's roles",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "score": {
+            "description": "How well the server fits, from 0 to 1; the highest takes the next account",
+            "format": "double",
+            "type": "number"
+          },
+          "server": {
+            "description": "The server; empty for the panel's own",
+            "type": "string"
+          },
+          "skew": {
+            "description": "How the server's release stands to the panel's",
+            "type": "string"
+          }
+        },
+        "required": [
+          "eligible",
+          "score",
+          "name",
+          "online",
+          "accounts"
+        ],
+        "type": "object"
+      },
+      "ClusterServer": {
+        "additionalProperties": false,
+        "description": "Server: Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ClusterServerSpec",
+            "description": "What the server should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ClusterServerStatus",
+            "description": "What Racksail last saw of the server, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ClusterServerCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new server.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with srv_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: joinToken",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ClusterServerSpec",
+            "description": "The new server's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "ClusterServerList": {
+        "additionalProperties": false,
+        "description": "One page of servers.",
+        "properties": {
+          "items": {
+            "description": "The servers on this page",
+            "items": {
+              "$ref": "#/components/schemas/ClusterServer"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ClusterServerSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "address": {
+            "description": "Where the cluster's other servers reach this one, such as its address on a private network; virtual machines and standby copies move between servers over it",
+            "examples": [
+              "10.0.0.12"
+            ],
+            "maxLength": 45,
+            "type": "string"
+          },
+          "drain": {
+            "description": "Place nothing new on the server, as before maintenance or removing it; what runs there keeps running",
+            "type": "boolean"
+          },
+          "joinToken": {
+            "description": "A reference to the hash of the server's one-time join token, which the panel makes when the server is added or given a new token",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels placement can ask for, such as region=eu or disk=ssd",
+            "examples": [
+              {
+                "region": "eu"
+              }
+            ],
+            "type": "object"
+          },
+          "maxAccounts": {
+            "description": "The most accounts placement puts on the server; the placement settings decide when left out",
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "What the cluster calls the server: lowercase letters, digits and dashes",
+            "examples": [
+              "web2"
+            ],
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "roles": {
+            "description": "What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role, and DNS servers copy every zone as secondaries",
+            "items": {
+              "enum": [
+                "web",
+                "database",
+                "mail",
+                "dns",
+                "storage",
+                "vms",
+                "backups"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ClusterServerStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "description": "How many accounts are placed on the server",
+            "format": "int64",
+            "type": "integer"
+          },
+          "arch": {
+            "description": "amd64 or arm64",
+            "type": "string"
+          },
+          "checkedAt": {
+            "description": "When the panel last read the server's capacity",
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cpu": {
+            "description": "The model of the server's processor",
+            "type": "string"
+          },
+          "cpus": {
+            "description": "How many CPU threads the server has",
+            "format": "int64",
+            "type": "integer"
+          },
+          "diskBytes": {
+            "description": "The size of the filesystem accounts' data is kept on, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "diskFreeBytes": {
+            "description": "Free space on that filesystem, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hostname": {
+            "description": "The host name the server joined with",
+            "type": "string"
+          },
+          "joinedAt": {
+            "description": "When the server joined the cluster",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kvm": {
+            "description": "Whether the server can run virtual machines",
+            "type": "boolean"
+          },
+          "lastSeen": {
+            "description": "When the server's agent last connected",
+            "format": "date-time",
+            "type": "string"
+          },
+          "load": {
+            "description": "The server's load averaged over the last minute",
+            "format": "double",
+            "type": "number"
+          },
+          "memoryAvailableBytes": {
+            "description": "Memory the server can still give out, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryBytes": {
+            "description": "The server's memory, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "online": {
+            "description": "Whether the server's agent is connected to the panel",
+            "type": "boolean"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "skew": {
+            "description": "How the server's release stands to the panel's: the same, one minor release behind (fine while a rolling upgrade goes on), ahead, or too far apart to work",
+            "enum": [
+              "same",
+              "behind",
+              "ahead",
+              "unsupported"
+            ],
+            "type": "string"
+          },
+          "tokenExpires": {
+            "description": "When the server's join token stops working",
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "The Racksail release the server runs",
+            "type": "string"
+          }
+        },
+        "required": [
+          "online",
+          "accounts"
+        ],
+        "type": "object"
+      },
+      "ClusterServerUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a server.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: joinToken",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ClusterServerSpec",
+            "description": "The server's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "ClusterUpgradeOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The release the server ran before",
+            "type": "string"
+          },
+          "to": {
+            "description": "The release it runs now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "type": "object"
+      },
       "CodeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -49750,6 +50707,19 @@
         ],
         "type": "object"
       },
+      "TokenInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "hours": {
+            "description": "How many hours the join token works for; 24 when left out",
+            "format": "int64",
+            "maximum": 168,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "TokenView": {
         "additionalProperties": false,
         "properties": {
@@ -66332,6 +67302,1499 @@
         ],
         "x-racksail-dry-run": true,
         "x-racksail-operation": "undo",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/cluster/hub": {
+      "get": {
+        "description": "Says whether the hub the servers' agents join and connect to is listening, where, the panel's CA fingerprint they check, and which servers are connected now.",
+        "operationId": "getClusterHub",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterHubInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "See the cluster's hub",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "hub",
+        "x-racksail-permission": "cluster.server.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/cluster/placement": {
+      "get": {
+        "description": "How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules. Lists the placement you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listClusterPlacement",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterPlacementList"
+                }
+              }
+            },
+            "description": "A page of placement"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List placement",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.placement",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "cluster.placement.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createClusterPlacement",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterPlacementCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a placement",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.placement",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "cluster.placement.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/cluster/placement/ranking": {
+      "get": {
+        "description": "Ranks the cluster's servers for a new account, or another resource needing a role, by the placement settings: the eligible first, best first, then the others with why they can't take it, such as too little free memory or disk, a drain, an agent that doesn't answer or a release too far from the panel's.",
+        "operationId": "rankClusterServers",
+        "parameters": [
+          {
+            "description": "The role the new resource needs; web, for an account, when left out",
+            "explode": false,
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "description": "The role the new resource needs; web, for an account, when left out",
+              "enum": [
+                "web",
+                "database",
+                "mail",
+                "dns",
+                "storage",
+                "vms",
+                "backups"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterPlacementRanking"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "See where the next account goes",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.placement",
+        "x-racksail-operation": "ranking",
+        "x-racksail-permission": "cluster.server.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/cluster/placement/{id}": {
+      "delete": {
+        "description": "Deletes the placement and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteClusterPlacement",
+        "parameters": [
+          {
+            "description": "The placement's ID, which starts with placement_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the placement since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the placement from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a placement",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.placement",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "cluster.placement.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "high"
+      },
+      "get": {
+        "description": "Returns one placement: its settings (spec), and what Racksail last saw of it (status). How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules.",
+        "operationId": "getClusterPlacement",
+        "parameters": [
+          {
+            "description": "The placement's ID, which starts with placement_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterPlacement"
+                }
+              }
+            },
+            "description": "The placement"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a placement",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.placement",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "cluster.placement.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the placement's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateClusterPlacement",
+        "parameters": [
+          {
+            "description": "The placement's ID, which starts with placement_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterPlacementUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a placement",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.placement",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "cluster.placement.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/cluster/placement/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the placement's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getClusterPlacementHistory",
+        "parameters": [
+          {
+            "description": "The placement's ID, which starts with placement_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a placement's history",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.placement",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "cluster.placement.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/cluster/servers": {
+      "get": {
+        "description": "Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity. Lists the servers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listClusterServers",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value, in any case",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterServerList"
+                }
+              }
+            },
+            "description": "A page of servers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List servers",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "cluster.server.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createClusterServer",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterServerCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a server",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "cluster.server.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/cluster/servers/add": {
+      "post": {
+        "description": "Adds a server to the cluster and makes its one-time join token, as a change you can preview and undo. Once the change set is applied, the answer holds the token, the panel's CA fingerprint and the command that joins the server: run it as root on the new server, where Racksail is installed, and its agent connects out to the panel over mutual TLS. Only the token's hash is kept, so it is shown this once; give the server a new token if it is lost.",
+        "operationId": "addClusterServer",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it or making a token",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Plan the change and return its change set without applying it or making a token",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterAddServerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterJoinTicket"
+                }
+              }
+            },
+            "description": "The change set without applying it or making a token, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterJoinTicket"
+                }
+              }
+            },
+            "description": "The change set, applied, with the join token shown once"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a server to the cluster with a join token",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "add",
+        "x-racksail-permission": "cluster.server.join",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/cluster/servers/{id}": {
+      "delete": {
+        "description": "Deletes the server and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteClusterServer",
+        "parameters": [
+          {
+            "description": "The server's ID, which starts with srv_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the server since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the server from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a server",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "cluster.server.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "high"
+      },
+      "get": {
+        "description": "Returns one server: its settings (spec), and what Racksail last saw of it (status). Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity.",
+        "operationId": "getClusterServer",
+        "parameters": [
+          {
+            "description": "The server's ID, which starts with srv_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterServer"
+                }
+              }
+            },
+            "description": "The server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a server",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "cluster.server.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateClusterServer",
+        "parameters": [
+          {
+            "description": "The server's ID, which starts with srv_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterServerUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a server",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "cluster.server.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/cluster/servers/{id}/actions/refresh": {
+      "post": {
+        "description": "Asks the server's agent for its release, processor, memory, disk and load now, rather than at the next regular check. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "refreshClusterServer",
+        "parameters": [
+          {
+            "description": "The server's ID, which starts with srv_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Read the server's health and capacity now",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "refresh",
+        "x-racksail-permission": "cluster.server.refresh",
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/cluster/servers/{id}/actions/upgrade": {
+      "post": {
+        "description": "Has the server's agent install the release the panel runs, checked against Racksail's signature, with a snapshot first and an automatic rollback if it doesn't come back healthy. A rolling upgrade does this one server at a time; the version-skew policy lets a server be one minor release behind the panel meanwhile. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
+        "operationId": "upgradeClusterServer",
+        "parameters": [
+          {
+            "description": "The server's ID, which starts with srv_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Install the panel's Racksail release on the server",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-long": true,
+        "x-racksail-operation": "upgrade",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/ClusterUpgradeOutput"
+        },
+        "x-racksail-permission": "cluster.server.upgrade",
+        "x-racksail-risk": "high"
+      }
+    },
+    "/api/v1/cluster/servers/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the server's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getClusterServerHistory",
+        "parameters": [
+          {
+            "description": "The server's ID, which starts with srv_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a server's history",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "cluster.server.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/cluster/servers/{id}/token": {
+      "post": {
+        "description": "Makes a new one-time join token for a server that hasn't joined yet, as when the first one expired or was lost, as a change you can preview and undo. The old token stops working once the change set is applied, and the answer holds the new one with the command that joins the server, shown this once.",
+        "operationId": "newClusterServerToken",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it or making a token",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Plan the change and return its change set without applying it or making a token",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The server's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The server's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterJoinTicket"
+                }
+              }
+            },
+            "description": "The change set without applying it or making a token, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterJoinTicket"
+                }
+              }
+            },
+            "description": "The change set, applied, with the new join token shown once"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a server a new join token",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.server",
+        "x-racksail-operation": "token",
+        "x-racksail-permission": "cluster.server.join",
         "x-racksail-reversible": true,
         "x-racksail-risk": "medium"
       }

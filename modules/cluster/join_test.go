@@ -1,0 +1,173 @@
+package cluster
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
+)
+
+// testModule is the module with its hub on a free loopback port.
+func testModule() *Module {
+	m := New()
+	m.listen = "127.0.0.1:0"
+	return m
+}
+
+// addServer adds a server with a join token and returns the token.
+func addServer(t *testing.T, e *modulestest.Env, id store.ID, spec ServerSpec) string {
+	t.Helper()
+	token, kept, _, err := newToken(time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Add " + spec.Name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Server.Name(), ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"joinToken": kept},
+	}}})
+	return token
+}
+
+// TestJoinConnectAndPlace joins a simulated server through the module's
+// real hub: the token works once, the agent connects out over mutual TLS,
+// the panel reads the server's capacity through it, and placement then
+// sends accounts there and refuses unsuitable servers.
+func TestJoinConnectAndPlace(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m := testModule()
+	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), m)
+	e.TurnOn(t, "network")
+	e.TurnOn(t, "cluster")
+
+	id := store.NewID(Server.Info().Prefix)
+	token := addServer(t, e, id, ServerSpec{Name: "web2", Roles: []string{RoleWeb}, Address: "10.0.0.12"})
+	e.Settle(t)
+	s, err := Server.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Status.Phase != store.PhasePending || s.Status.TokenExpires == nil {
+		t.Fatalf("before joining: phase %s, token expires %v, %q", s.Status.Phase, s.Status.TokenExpires, s.Status.Message)
+	}
+	h, addr := m.running()
+	if h == nil {
+		t.Fatal("the hub doesn't run while the cluster has a server")
+	}
+	m.hub.mu.Lock()
+	fingerprint := m.hub.ca.Fingerprint()
+	m.hub.mu.Unlock()
+
+	if _, err := agent.Join(ctx, addr, "not-the-token", fingerprint, "web2.example.net"); err == nil {
+		t.Fatal("a wrong token joined")
+	}
+	creds, err := agent.Join(ctx, addr, token, fingerprint, "web2.example.net")
+	if err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if ident, _ := creds.Identity(); ident.Server != string(id) {
+		t.Fatalf("joined as %+v, want server %s", ident, id)
+	}
+	if _, err := agent.Join(ctx, addr, token, fingerprint, "web2.example.net"); err == nil {
+		t.Fatal("a join token worked twice")
+	}
+
+	machine := sim.New(sim.Options{Hostname: "web2"})
+	conn := &agent.Connector{Addr: addr, Credentials: creds, Server: agent.NewServer(machine.Backend(), updates.Build().Version, nil), Conns: 2}
+	connDone := make(chan error, 1)
+	go func() { connDone <- conn.Run(ctx) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if ok, _ := m.online(id); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server's agent never connected")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	s, err = Server.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Status.JoinedAt == nil || s.Status.Hostname != "web2.example.net" || s.Spec.JoinToken != "" {
+		t.Fatalf("after joining: joined %v as %q, token %q", s.Status.JoinedAt, s.Status.Hostname, s.Spec.JoinToken)
+	}
+	if !s.Status.Online || s.Status.Phase != store.PhaseReady || s.Status.MemoryBytes == 0 || s.Status.Skew != SkewSame {
+		t.Fatalf("after connecting: online %v, phase %s %q, memory %d, skew %q",
+			s.Status.Online, s.Status.Phase, s.Status.Message, s.Status.MemoryBytes, s.Status.Skew)
+	}
+	if joined, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventJoined}}); err != nil || len(joined) != 1 {
+		t.Errorf("%d joined events, want 1 (%v)", len(joined), err)
+	}
+
+	// Calls reach the server's agent through the cluster.servers
+	// capability, which is how reconcilers of placed resources run there.
+	c := &servers{m: m}
+	client, err := c.Agent(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
+	if err != nil || facts.Hostname != "web2" {
+		t.Fatalf("facts through the hub = %+v, %v", facts, err)
+	}
+	list, err := c.Servers(ctx, e.Store)
+	if err != nil || len(list) != 2 || list[1].ID != id || !list[1].Online || list[1].Address.String() != "10.0.0.12" {
+		t.Fatalf("cluster servers = %+v, %v", list, err)
+	}
+
+	// Placement keeps accounts off the panel's own server, so web2 takes
+	// the next one.
+	next, ranked, err := m.Suggest(ctx, e.Store, RoleWeb)
+	if err != nil || next.ID != id {
+		t.Fatalf("next = %+v, ranked %+v, %v", next, ranked, err)
+	}
+
+	// Something placed by hand on a server that isn't in the cluster, or
+	// on a drained one, is refused.
+	ghost := store.ID("srv_ghost")
+	acct := e.Account(t)
+	_, err = e.Submit(t, changeset.Request{Title: "Misplaced", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Server.Name(), Scope: acct, Server: ghost, Spec: modulestest.JSON(t, ServerSpec{Name: "ghost"}),
+	}}})
+	if err == nil {
+		t.Error("a resource placed on a server outside the cluster was accepted")
+	}
+	drained := s.Spec
+	drained.Drain = true
+	e.MustApply(t, changeset.Request{Title: "Drain web2", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Server.Name(), ID: id, Revision: s.Revision, Spec: modulestest.JSON(t, drained),
+	}}})
+	e.Settle(t)
+	if _, _, err := m.Suggest(ctx, e.Store, RoleWeb); err == nil {
+		t.Error("a drained server still takes accounts")
+	}
+
+	// Removing the server cuts it off and stops the hub, the cluster
+	// having no server left.
+	s, _ = Server.Get(ctx, e.Store, id)
+	e.MustApply(t, changeset.Request{Title: "Remove web2", Changes: []changeset.Change{{
+		Op: changeset.OpDelete, Kind: Server.Name(), ID: id, Revision: s.Revision,
+	}}})
+	e.Settle(t)
+	if h, _ := m.running(); h != nil {
+		t.Error("the hub still runs with no server in the cluster")
+	}
+	cancel()
+	<-connDone
+}

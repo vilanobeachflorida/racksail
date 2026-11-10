@@ -1800,6 +1800,270 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cluster/hub": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See the cluster's hub
+         * @description Says whether the hub the servers' agents join and connect to is listening, where, the panel's CA fingerprint they check, and which servers are connected now.
+         */
+        get: operations["getClusterHub"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List placement
+         * @description How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules. Lists the placement you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listClusterPlacement"];
+        put?: never;
+        /**
+         * Create a placement
+         * @description How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createClusterPlacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/placement/ranking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See where the next account goes
+         * @description Ranks the cluster's servers for a new account, or another resource needing a role, by the placement settings: the eligible first, best first, then the others with why they can't take it, such as too little free memory or disk, a drain, an agent that doesn't answer or a release too far from the panel's.
+         */
+        get: operations["rankClusterServers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/placement/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a placement
+         * @description Returns one placement: its settings (spec), and what Racksail last saw of it (status). How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules.
+         */
+        get: operations["getClusterPlacement"];
+        /**
+         * Change a placement
+         * @description Replaces the placement's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateClusterPlacement"];
+        post?: never;
+        /**
+         * Delete a placement
+         * @description Deletes the placement and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteClusterPlacement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/placement/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a placement's history
+         * @description Returns every recorded version of the placement's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getClusterPlacementHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List servers
+         * @description Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity. Lists the servers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listClusterServers"];
+        put?: never;
+        /**
+         * Create a server
+         * @description Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createClusterServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/servers/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a server to the cluster with a join token
+         * @description Adds a server to the cluster and makes its one-time join token, as a change you can preview and undo. Once the change set is applied, the answer holds the token, the panel's CA fingerprint and the command that joins the server: run it as root on the new server, where Racksail is installed, and its agent connects out to the panel over mutual TLS. Only the token's hash is kept, so it is shown this once; give the server a new token if it is lost.
+         */
+        post: operations["addClusterServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a server
+         * @description Returns one server: its settings (spec), and what Racksail last saw of it (status). Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity.
+         */
+        get: operations["getClusterServer"];
+        /**
+         * Change a server
+         * @description Replaces the server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateClusterServer"];
+        post?: never;
+        /**
+         * Delete a server
+         * @description Deletes the server and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteClusterServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/servers/{id}/actions/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read the server's health and capacity now
+         * @description Asks the server's agent for its release, processor, memory, disk and load now, rather than at the next regular check. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["refreshClusterServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/servers/{id}/actions/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install the panel's Racksail release on the server
+         * @description Has the server's agent install the release the panel runs, checked against Racksail's signature, with a snapshot first and an automatic rollback if it doesn't come back healthy. A rolling upgrade does this one server at a time; the version-skew policy lets a server be one minor release behind the panel meanwhile. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["upgradeClusterServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/servers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a server's history
+         * @description Returns every recorded version of the server's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getClusterServerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/servers/{id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a server a new join token
+         * @description Makes a new one-time join token for a server that hasn't joined yet, as when the first one expired or was lost, as a change you can preview and undo. The old token stops working once the change set is applied, and the answer holds the new one with the command that joins the server, shown this once.
+         */
+        post: operations["newClusterServerToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/containers/apps": {
         parameters: {
             query?: never;
@@ -17664,6 +17928,509 @@ export interface components {
             name: string;
             /** @description The server the copy goes on, of the same family; the original's when left out */
             server?: string;
+        };
+        ClusterAddServerBody: {
+            /**
+             * @description Where the cluster's other servers reach it, such as its address on a private network
+             * @example 10.0.0.12
+             */
+            address?: string;
+            /**
+             * Format: int64
+             * @description How many hours the join token works for; 24 when left out
+             */
+            hours?: number;
+            /** @description Labels placement can ask for, such as region=eu */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The most accounts placement puts on the server
+             */
+            maxAccounts?: number;
+            /**
+             * @description What the cluster calls the server
+             * @example web2
+             */
+            name: string;
+            /** @description What the server is for */
+            roles?: ("web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups")[] | null;
+        };
+        ClusterConnection: {
+            /**
+             * Format: int64
+             * @description How many of its agent's connections wait for work
+             */
+            idle: number;
+            /**
+             * Format: date-time
+             * @description When its agent last connected
+             */
+            lastSeen: string;
+            /** @description The server's ID */
+            server: string;
+        };
+        ClusterHubInfo: {
+            /** @description Where it listens */
+            address?: string;
+            /** @description The servers whose agents are connected */
+            connected: components["schemas"]["ClusterConnection"][] | null;
+            /** @description Why the hub isn't running, when it should */
+            error?: string;
+            /** @description The SHA-256 fingerprint of the panel's CA */
+            fingerprint?: string;
+            /** @description The host and port new servers join at */
+            join?: string;
+            /** @description Whether the hub listens */
+            running: boolean;
+            /** @description The panel's Racksail release, which the servers should run too */
+            version: string;
+        };
+        ClusterJoinTicket: {
+            /** @description The change set that adds the server or keeps its new token's hash */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The command to run as root on the new server, which joins it */
+            command?: string;
+            /**
+             * Format: date-time
+             * @description When the token stops working
+             */
+            expires?: string;
+            /** @description The SHA-256 fingerprint of the panel's CA, which the server checks before it hands over the token */
+            fingerprint?: string;
+            /** @description Where the server joins and then connects: the panel's hub, host and port */
+            hub?: string;
+            /** @description The server's ID */
+            server?: string;
+            /** @description The one-time join token, which isn't kept anywhere and isn't shown again; empty for a dry run */
+            token?: string;
+        };
+        /** @description Placement: How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules. */
+        ClusterPlacement: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the placement should be: its settings */
+            spec: components["schemas"]["ClusterPlacementSpec"];
+            /** @description What Racksail last saw of the placement, as its reconciler reports */
+            status?: components["schemas"]["ClusterPlacementStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new placement. */
+        ClusterPlacementCreateRequest: {
+            /** @description An ID chosen up front, starting with placement_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new placement's settings */
+            spec: components["schemas"]["ClusterPlacementSpec"];
+        };
+        /** @description One page of placement. */
+        ClusterPlacementList: {
+            /** @description The placement on this page */
+            items: components["schemas"]["ClusterPlacement"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        ClusterPlacementRanking: {
+            /** @description The server the next account goes to; left out when none can take it */
+            next?: components["schemas"]["ClusterRanked"];
+            /** @description The placement settings in force, with their defaults filled in */
+            policy: components["schemas"]["ClusterPlacementSpec"];
+            /** @description Why no server can take a new account */
+            reason?: string;
+            /** @description Every server, the eligible first and best first, with why the others can't take an account */
+            servers: components["schemas"]["ClusterRanked"][] | null;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ClusterPlacementSpec: {
+            /**
+             * Format: int64
+             * @description The share of each server's disk, in percent, kept free. 15 when left out
+             */
+            diskReserve?: number;
+            /** @description Let new accounts go on the panel's own server too, as on a small cluster */
+            includePanel?: boolean;
+            /** @description Labels a server must have to take new accounts, such as region=eu */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The most accounts on any one server, unless the server says otherwise; no cap when left out
+             */
+            maxAccounts?: number;
+            /**
+             * Format: int64
+             * @description The share of each server's memory, in percent, kept free: a server with less available takes no new accounts. 10 when left out
+             */
+            memoryReserve?: number;
+            /**
+             * @description balanced puts each new account on the server with the most room left; packed fills one server before the next, keeping others free for large accounts. balanced when left out
+             * @enum {string}
+             */
+            strategy?: "balanced" | "packed";
+        };
+        ClusterPlacementStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many servers can take new accounts now
+             */
+            eligible: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The server the next account would go on; empty for the panel's own */
+            next?: string;
+            /** @description That server's name */
+            nextName?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a placement. */
+        ClusterPlacementUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The placement's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ClusterPlacementSpec"];
+        };
+        ClusterRanked: {
+            /**
+             * Format: int64
+             * @description Accounts placed on the server
+             */
+            accounts: number;
+            /**
+             * Format: int64
+             * @description The size of its data filesystem, in bytes
+             */
+            diskBytes?: number;
+            /**
+             * Format: int64
+             * @description Free space there, in bytes
+             */
+            diskFreeBytes?: number;
+            /** @description Whether the server is drained */
+            drain?: boolean;
+            /** @description Whether the server can take a new account now */
+            eligible: boolean;
+            /** @description The server's labels */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The server's own cap on accounts
+             */
+            maxAccounts?: number;
+            /**
+             * Format: int64
+             * @description Memory it can still give out, in bytes
+             */
+            memoryAvailableBytes?: number;
+            /**
+             * Format: int64
+             * @description The server's memory, in bytes
+             */
+            memoryBytes?: number;
+            /** @description The server's name */
+            name: string;
+            /** @description Whether the server's agent answers */
+            online: boolean;
+            /** @description Whether this is the server the panel runs on */
+            panel?: boolean;
+            /** @description Why the server can't take a new account */
+            reason?: string;
+            /** @description The server's roles */
+            roles?: string[] | null;
+            /**
+             * Format: double
+             * @description How well the server fits, from 0 to 1; the highest takes the next account
+             */
+            score: number;
+            /** @description The server; empty for the panel's own */
+            server?: string;
+            /** @description How the server's release stands to the panel's */
+            skew?: string;
+        };
+        /** @description Server: Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity. */
+        ClusterServer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the server should be: its settings */
+            spec: components["schemas"]["ClusterServerSpec"];
+            /** @description What Racksail last saw of the server, as its reconciler reports */
+            status?: components["schemas"]["ClusterServerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new server. */
+        ClusterServerCreateRequest: {
+            /** @description An ID chosen up front, starting with srv_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: joinToken */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new server's settings */
+            spec: components["schemas"]["ClusterServerSpec"];
+        };
+        /** @description One page of servers. */
+        ClusterServerList: {
+            /** @description The servers on this page */
+            items: components["schemas"]["ClusterServer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ClusterServerSpec: {
+            /**
+             * @description Where the cluster's other servers reach this one, such as its address on a private network; virtual machines and standby copies move between servers over it
+             * @example 10.0.0.12
+             */
+            address?: string;
+            /** @description Place nothing new on the server, as before maintenance or removing it; what runs there keeps running */
+            drain?: boolean;
+            /** @description A reference to the hash of the server's one-time join token, which the panel makes when the server is added or given a new token */
+            joinToken?: string;
+            /**
+             * @description Labels placement can ask for, such as region=eu or disk=ssd
+             * @example {
+             *       "region": "eu"
+             *     }
+             */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The most accounts placement puts on the server; the placement settings decide when left out
+             */
+            maxAccounts?: number;
+            /**
+             * @description What the cluster calls the server: lowercase letters, digits and dashes
+             * @example web2
+             */
+            name: string;
+            /** @description What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role, and DNS servers copy every zone as secondaries */
+            roles?: ("web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups")[] | null;
+        };
+        ClusterServerStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts are placed on the server
+             */
+            accounts: number;
+            /** @description amd64 or arm64 */
+            arch?: string;
+            /**
+             * Format: date-time
+             * @description When the panel last read the server's capacity
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The model of the server's processor */
+            cpu?: string;
+            /**
+             * Format: int64
+             * @description How many CPU threads the server has
+             */
+            cpus?: number;
+            /**
+             * Format: int64
+             * @description The size of the filesystem accounts' data is kept on, in bytes
+             */
+            diskBytes?: number;
+            /**
+             * Format: int64
+             * @description Free space on that filesystem, in bytes
+             */
+            diskFreeBytes?: number;
+            /** @description The host name the server joined with */
+            hostname?: string;
+            /**
+             * Format: date-time
+             * @description When the server joined the cluster
+             */
+            joinedAt?: string;
+            /** @description Whether the server can run virtual machines */
+            kvm?: boolean;
+            /**
+             * Format: date-time
+             * @description When the server's agent last connected
+             */
+            lastSeen?: string;
+            /**
+             * Format: double
+             * @description The server's load averaged over the last minute
+             */
+            load?: number;
+            /**
+             * Format: int64
+             * @description Memory the server can still give out, in bytes
+             */
+            memoryAvailableBytes?: number;
+            /**
+             * Format: int64
+             * @description The server's memory, in bytes
+             */
+            memoryBytes?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Whether the server's agent is connected to the panel */
+            online: boolean;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * @description How the server's release stands to the panel's: the same, one minor release behind (fine while a rolling upgrade goes on), ahead, or too far apart to work
+             * @enum {string}
+             */
+            skew?: "same" | "behind" | "ahead" | "unsupported";
+            /**
+             * Format: date-time
+             * @description When the server's join token stops working
+             */
+            tokenExpires?: string;
+            /** @description The Racksail release the server runs */
+            version?: string;
+        };
+        /** @description New settings for a server. */
+        ClusterServerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: joinToken */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The server's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ClusterServerSpec"];
+        };
+        ClusterUpgradeOutput: {
+            /** @description The release the server ran before */
+            from?: string;
+            /** @description The release it runs now */
+            to: string;
         };
         CodeInputBody: {
             /** @description A code from the authenticator app */
@@ -38064,6 +38831,13 @@ export interface components {
             /** @description What the token may do, as permission names or patterns such as web.* or *.read; leave it out for whatever you may do */
             permissions?: string[] | null;
         };
+        TokenInputBody: {
+            /**
+             * Format: int64
+             * @description How many hours the join token works for; 24 when left out
+             */
+            hours?: number;
+        };
         TokenView: {
             /** @description The accounts the token may act on; empty means wherever its user may */
             accounts: string[] | null;
@@ -46205,6 +46979,786 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterHub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterHubInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listClusterPlacement: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of placement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPlacementList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createClusterPlacement: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterPlacementCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rankClusterServers: {
+        parameters: {
+            query?: {
+                /** @description The role the new resource needs; web, for an account, when left out */
+                role?: "web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPlacementRanking"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterPlacement: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The placement's ID, which starts with placement_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The placement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPlacement"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateClusterPlacement: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The placement's ID, which starts with placement_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterPlacementUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteClusterPlacement: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the placement since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The placement's ID, which starts with placement_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the placement from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterPlacementHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The placement's ID, which starts with placement_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listClusterServers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterServerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createClusterServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterServerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addClusterServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it or making a token */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterAddServerBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it or making a token, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterJoinTicket"];
+                };
+            };
+            /** @description The change set, applied, with the join token shown once */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterJoinTicket"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterServer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The server's ID, which starts with srv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterServer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateClusterServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The server's ID, which starts with srv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterServerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteClusterServer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the server since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The server's ID, which starts with srv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the server from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshClusterServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The server's ID, which starts with srv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upgradeClusterServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The server's ID, which starts with srv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterServerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The server's ID, which starts with srv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    newClusterServerToken: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it or making a token */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The server's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it or making a token, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterJoinTicket"];
+                };
+            };
+            /** @description The change set, applied, with the new join token shown once */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterJoinTicket"];
                 };
             };
             /** @description A problem; its code says what went wrong */
