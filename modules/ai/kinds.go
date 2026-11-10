@@ -74,7 +74,7 @@ type ModelStatus struct {
 // priority.
 type LocalSpec struct {
 	Model         store.ID `json:"model,omitempty" doc:"The downloaded model it answers with; the service is stopped and removed without one"`
-	MemoryMaxMB   int      `json:"memoryMaxMB,omitempty" minimum:"0" maximum:"1048576" doc:"The most memory it may take, in MB; the model's size and 1 GB more when left out"`
+	MemoryMaxMB   int      `json:"memoryMaxMB,omitempty" minimum:"0" maximum:"1048576" doc:"The most memory it may take, in MB; when left out, the model's size, 512 MB and 160 KB for each token of context"`
 	CPUPercent    int      `json:"cpuPercent,omitempty" minimum:"0" maximum:"409600" doc:"The CPU it may take, as a share of one core: 200 is two cores; half the server's cores when left out"`
 	Threads       int      `json:"threads,omitempty" minimum:"0" maximum:"256" doc:"How many threads it computes with; as many as its CPU share allows when left out"`
 	ContextLength int      `json:"contextLength,omitempty" minimum:"0" maximum:"262144" doc:"How many tokens of context it keeps; 8192 or the model's own when shorter, when left out"`

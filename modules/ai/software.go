@@ -76,13 +76,29 @@ type serviceSettings struct {
 	Idle          time.Duration
 }
 
+// What a local model needs past its file when no memory cap is set:
+// llama.cpp's compute buffers, and its context's cache, which takes up to
+// about 144 KiB a token for the catalog's models. A cap below that would
+// push the model's own pages out of memory and read them back from disk
+// for every token.
+const (
+	computeBytes    = 512 << 20
+	contextPerToken = 160 << 10
+)
+
 // settingsFor fills in a service's settings.
 func settingsFor(spec LocalSpec, model ModelSpec, facts system.MachineFacts) serviceSettings {
 	s := serviceSettings{ModelPath: modelPath(model.Name), CPUPercent: spec.CPUPercent, Threads: spec.Threads, ContextLength: spec.ContextLength}
+	if s.ContextLength <= 0 {
+		s.ContextLength = 8192
+		if model.ContextLength > 0 && model.ContextLength < s.ContextLength {
+			s.ContextLength = model.ContextLength
+		}
+	}
 	if spec.MemoryMaxMB > 0 {
 		s.MemoryMax = int64(spec.MemoryMaxMB) << 20
 	} else {
-		s.MemoryMax = model.SizeBytes + 1<<30
+		s.MemoryMax = model.SizeBytes + computeBytes + int64(s.ContextLength)*contextPerToken
 	}
 	cores := facts.CPU.Cores
 	if cores < 1 {
@@ -93,12 +109,6 @@ func settingsFor(spec LocalSpec, model ModelSpec, facts system.MachineFacts) ser
 	}
 	if s.Threads <= 0 {
 		s.Threads = max(1, s.CPUPercent/100)
-	}
-	if s.ContextLength <= 0 {
-		s.ContextLength = 8192
-		if model.ContextLength > 0 && model.ContextLength < s.ContextLength {
-			s.ContextLength = model.ContextLength
-		}
 	}
 	s.Idle = 10 * time.Minute
 	if spec.IdleMinutes > 0 {

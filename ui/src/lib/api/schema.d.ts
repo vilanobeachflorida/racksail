@@ -13266,7 +13266,7 @@ export interface components {
             idleMinutes?: number;
             /**
              * Format: int64
-             * @description The most memory it may take, in MB; the model's size and 1 GB more when left out
+             * @description The most memory it may take, in MB; when left out, the model's size, 512 MB and 160 KB for each token of context
              */
             memoryMaxMB?: number;
             /** @description The downloaded model it answers with; the service is stopped and removed without one */

@@ -127,7 +127,7 @@
   "ai.local.save": "Preview the change",
   "ai.local.auto": "Automatic",
   "ai.local.field": "{field, select, memoryMaxMB {Memory cap (MB)} cpuPercent {CPU cap (%)} threads {Threads} contextLength {Context length} other {Stop after idle (minutes)}}",
-  "ai.local.fieldHelp": "{field, select, memoryMaxMB {The model's size and 1 GB when empty.} cpuPercent {Half of the cores when empty.} threads {One per 100% of CPU when empty.} contextLength {8192, or less if the model takes less, when empty.} other {10 minutes when empty.}}",
+  "ai.local.fieldHelp": "{field, select, memoryMaxMB {The model's size and what its context needs when empty.} cpuPercent {Half of the cores when empty.} threads {One per 100% of CPU when empty.} contextLength {8192, or less if the model takes less, when empty.} other {10 minutes when empty.}}",
   "ai.catalog.title": "Catalog",
   "ai.catalog.description": "Models from the catalog, pinned by checksum and size.",
   "ai.catalog.memory": "This server has {memory} of memory, which fits {size, select, small {a small model} medium {a medium model} large {a large model} other {no local model}} best.",
