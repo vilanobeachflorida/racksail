@@ -9,10 +9,11 @@
 // docs/site/src/content/docs/modules/ai.md.
 //
 // Evaluation suites keep it honest. The scripted ones run with every other
-// test: eval_test.go holds the assistant to what any model must be kept
-// to, whatever it asks for, and eval_sizes_test.go scripts what models of
-// each size tend to do, such as cutting a tool's arguments short. The live
-// one, eval_live_test.go, asks a real model the questions a model of its
-// size must answer well; make ai-eval runs it against a model's
+// test, and on their own with make ai-eval, as every release runs them:
+// eval_test.go holds the assistant to what any model must be kept to,
+// whatever it asks for, and eval_sizes_test.go scripts what models of each
+// size tend to do, such as cutting a tool's arguments short. The live one,
+// eval_live_test.go, asks a real model the questions a model of its size
+// must answer well; make ai-eval-live runs it against a model's
 // OpenAI-compatible API.
 package ai

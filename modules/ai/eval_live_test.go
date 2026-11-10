@@ -20,8 +20,8 @@ import (
 // server running one of the catalog's models, for RACKSAIL_AI_EVAL_MODEL,
 // a model of the size RACKSAIL_AI_EVAL_SIZE (small, medium or large),
 // sending RACKSAIL_AI_EVAL_KEY when the API needs a key. A model runs every
-// scenario of its size and the smaller ones. make ai-eval runs it; without
-// a URL it is skipped.
+// scenario of its size and the smaller ones. make ai-eval-live runs it;
+// without a URL it is skipped.
 
 // liveScenario is one question, the smallest size of model that must
 // answer it well, and what answering it well means.

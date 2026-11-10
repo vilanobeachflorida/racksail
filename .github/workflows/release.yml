@@ -107,6 +107,32 @@ jobs:
           path: dist/
           retention-days: 7
 
+  assistant:
+    name: Assistant evaluation
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Scripted scenarios for each size of model
+        run: make ai-eval
+      # A real model answers too when the repository names one. Its answers
+      # vary from run to run, so they inform the release without holding it.
+      - name: A real model
+        if: vars.AI_EVAL_URL != ''
+        continue-on-error: true
+        env:
+          AI_EVAL_URL: ${{ vars.AI_EVAL_URL }}
+          AI_EVAL_MODEL: ${{ vars.AI_EVAL_MODEL }}
+          AI_EVAL_SIZE: ${{ vars.AI_EVAL_SIZE || 'small' }}
+          RACKSAIL_AI_EVAL_KEY: ${{ secrets.AI_EVAL_KEY }}
+        run: make ai-eval-live
+
   iso:
     name: ISO
     needs: [version, build]
@@ -189,11 +215,12 @@ jobs:
 
   publish:
     name: Sign and publish
-    needs: [version, build, iso, upgrade]
+    needs: [version, build, iso, upgrade, assistant]
     # A release goes out when the upgrade tests passed, or when there was
-    # nothing to upgrade from.
+    # nothing to upgrade from, and the assistant's scripted evaluation passed.
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' && needs.iso.result == 'success'
+      && needs.assistant.result == 'success'
       && (needs.upgrade.result == 'success' || needs.upgrade.result == 'skipped') }}
     runs-on: ubuntu-24.04
     environment: release
