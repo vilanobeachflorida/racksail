@@ -440,6 +440,29 @@ describe("the migrations", () => {
     });
   });
 
+  it("cap how fast copies read from the old server", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${mapped.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old VPS" });
+    await user.click(screen.getByRole("tab", { name: "Copies" }));
+    const cap = await screen.findByRole("textbox", { name: /Bandwidth cap/ });
+    expect(cap).toHaveAttribute("placeholder", "No cap");
+    await user.type(cap, "2048");
+    await user.click(screen.getByRole("button", { name: "Save the cap" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const body = sent[0]?.body as { spec: { bandwidthKiB?: number; name: string } };
+    expect(sent[0]?.path).toContain("dryRun=true");
+    expect(body.spec.bandwidthKiB).toBe(2048);
+    expect(body.spec.name).toBe("Old VPS");
+  });
+
   it("say where to lower the TTLs when the switch was prepared by hand", async () => {
     const { api } = panel();
     const user = userEvent.setup();

@@ -290,7 +290,7 @@ function Detail({ kind }: { kind: Kind }) {
           </TabsContent>
         ) : null}
         <TabsContent value="copies">
-          <CopiesPanel mig={mig} />
+          <CopiesPanel mig={mig} kind={kind} change={change} editable={canChange} />
         </TabsContent>
         <TabsContent value="previews">
           <PreviewsPanel mig={mig} />

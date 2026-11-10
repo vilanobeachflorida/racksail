@@ -1,8 +1,12 @@
 import { ExternalLink } from "lucide-react";
+import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
 import type { Kind } from "@/app/screens/resources/kinds";
+import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Badge } from "@/design/components/ui/display";
+import { Field } from "@/design/components/ui/field";
+import { Input } from "@/design/components/ui/input";
 import { EmptyState } from "@/design/components/ui/states";
 import {
   Table,
@@ -44,8 +48,47 @@ const importWords = {
   rolled_back: m("migration.import.state.rolled_back"),
 } as const;
 
+/** How fast copies may read from the source, so it keeps serving meanwhile. */
+function Bandwidth({ mig, kind, change, editable }: PanelProps) {
+  const intl = useIntl();
+  const [kib, setKib] = useState(mig.spec.bandwidthKiB ? String(mig.spec.bandwidthKiB) : "");
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    const { bandwidthKiB: _, ...spec } = mig.spec;
+    const n = Number.parseInt(kib, 10);
+    change.update({ title: intl.formatMessage(m("migration.copies.bandwidthChange")) }, kind, mig, {
+      ...spec,
+      ...(n > 0 ? { bandwidthKiB: n } : {}),
+    });
+  };
+  return (
+    <form onSubmit={save} className="flex flex-wrap items-end gap-3">
+      <Field
+        label={intl.formatMessage(m("migration.copies.bandwidth"))}
+        description={intl.formatMessage(m("migration.copies.bandwidthDescription"))}
+        className="max-w-prose"
+      >
+        <Input
+          value={kib}
+          disabled={!editable}
+          inputMode="numeric"
+          placeholder={intl.formatMessage(m("migration.copies.bandwidthNone"))}
+          className="max-w-40"
+          onChange={(e) => setKib(e.target.value.replace(/\D/g, ""))}
+        />
+      </Field>
+      {editable ? (
+        <Button type="submit" variant="outline" disabled={change.busy}>
+          {intl.formatMessage(m("migration.copies.bandwidthSave"))}
+        </Button>
+      ) : null}
+    </form>
+  );
+}
+
 /** The copies of what comes over, and the imports made from them. */
-export function CopiesPanel({ mig }: { mig: Migration }) {
+export function CopiesPanel(props: PanelProps) {
+  const { mig } = props;
   const intl = useIntl();
   const format = useFormat();
   const itemWords = useItemWords();
@@ -53,8 +96,10 @@ export function CopiesPanel({ mig }: { mig: Migration }) {
   const items = itemsByKey(mig);
   const transfers = list(mig.status?.transfers);
   const imports = list(mig.status?.imports);
+  const stage = mig.status?.stage ?? "new";
   return (
     <div className="mt-4 flex flex-col gap-6">
+      {stage !== "finished" ? <Bandwidth {...props} /> : null}
       {transfers.length === 0 ? (
         <EmptyState title={intl.formatMessage(m("migration.copies.empty"))} />
       ) : (
