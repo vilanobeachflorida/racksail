@@ -43,6 +43,8 @@
   "performance.slow.count": "Slow requests",
   "performance.slow.average": "Average",
   "performance.slow.slowest": "Slowest",
+  "performance.slow.memory": "Most memory",
+  "performance.slow.memoryUnknown": "Not known",
   "performance.slow.lastSeen": "Last seen",
   "performance.unit.rpm": "{value} a minute",
   "performance.unit.qps": "{value} a second",

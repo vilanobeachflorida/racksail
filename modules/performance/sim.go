@@ -156,7 +156,7 @@ func simPoolStatus(ctx context.Context, m *sim.Machine, req system.FastCGIReques
 			state = "Running"
 		}
 		status.Processes = append(status.Processes, PoolProcess{
-			State: state, Requests: accepted / max(status.TotalProcesses, 1), DurationUS: int64(40_000 + (seed>>uint(i))%160_000),
+			PID: 2000 + int64(seed%1000)*8 + i, State: state, Requests: accepted / max(status.TotalProcesses, 1), DurationUS: int64(40_000 + (seed>>uint(i))%160_000),
 			LastRequestCPU: float64(5 + (seed>>uint(i+3))%30), LastRequestMem: int64(24+(seed>>uint(i+5))%40) << 20,
 			RequestURI: "/index.php", RequestMethod: "GET", StartSince: int64(p.uptime()),
 		})

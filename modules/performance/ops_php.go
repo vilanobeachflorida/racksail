@@ -78,6 +78,7 @@ func (in PHPInput) runDir() string { return path.Join(sitesRunDir, in.Account+"-
 
 // PoolProcess is one PHP-FPM worker, as the status page lists it.
 type PoolProcess struct {
+	PID            int64   `json:"pid" doc:"The worker's process ID"`
 	State          string  `json:"state" doc:"What the worker does: Idle, Running and so on"`
 	Requests       int64   `json:"requests" doc:"How many requests the worker answered"`
 	DurationUS     int64   `json:"request duration" doc:"How long its current or last request took, in microseconds"`
@@ -101,7 +102,6 @@ type PoolStatus struct {
 	TotalProcesses     int64         `json:"total processes" doc:"Workers running"`
 	MaxActiveProcesses int64         `json:"max active processes" doc:"The most workers busy at once since the pool started"`
 	MaxChildrenReached int64         `json:"max children reached" doc:"How many times every worker was busy since the pool started"`
-	SlowRequests       int64         `json:"slow requests" doc:"Requests that took longer than the pool's slow log threshold"`
 	Processes          []PoolProcess `json:"processes,omitempty" doc:"Each worker"`
 }
 

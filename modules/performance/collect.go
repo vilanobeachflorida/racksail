@@ -320,6 +320,7 @@ func (m *Module) measureSite(ctx context.Context, w *world, s *site, settings Se
 	state := stateMeasured
 	var readErr error
 	phpRequests := -1.0
+	var phpSlow []RequestDigest
 	elapsed := now.Sub(prev.At)
 	if prev.At.IsZero() || elapsed <= 0 || elapsed > 24*time.Hour {
 		elapsed = settings.interval()
@@ -332,13 +333,14 @@ func (m *Module) measureSite(ctx context.Context, w *world, s *site, settings Se
 		case !reading.Running:
 			state = stateAsleep
 		default:
-			phpRequests = recordPHP(&sample, &st, prev, reading, s, slowMS, elapsed)
+			phpRequests, phpSlow = recordPHP(&sample, &st, prev, reading, s, slowMS, elapsed)
 			if reading.Pool == nil {
 				state = statePartial
 			}
 		}
 	}
-	m.recordEdge(ctx, &sample, &st, prev, s, slowMS, phpRequests, now)
+	logged := m.recordEdge(ctx, &sample, &st, prev, s, slowMS, phpRequests, now)
+	sample.Slow = withPHPSlow(sample.Slow, phpSlow, logged)
 	if len(sample.Values) == 0 && readErr == nil && state == stateMeasured {
 		state = stateAsleep
 	}
@@ -354,11 +356,13 @@ func (m *Module) measureSite(ctx context.Context, w *world, s *site, settings Se
 
 // recordPHP turns a reading of a site's pool into the sample's values and
 // returns how many requests PHP answered since the last reading, or -1
-// when the status page didn't say.
-func recordPHP(sample *Sample, st *collectorState, prev collectorState, r PHPReading, s *site, slowMS int, elapsed time.Duration) float64 {
+// when the status page didn't say, and the slow last requests of the
+// pool's idle workers that the last reading didn't see.
+func recordPHP(sample *Sample, st *collectorState, prev collectorState, r PHPReading, s *site, slowMS int, elapsed time.Duration) (float64, []RequestDigest) {
 	v := sample.Values
 	v[mWorkersLimit] = float64(s.workers())
 	requests := -1.0
+	var slow []RequestDigest
 	if p := r.Pool; p != nil {
 		started := strconv.FormatInt(p.StartTime, 10)
 		restarted := prev.Started != started
@@ -400,8 +404,15 @@ func recordPHP(sample *Sample, st *collectorState, prev collectorState, r PHPRea
 				cpuN++
 			}
 			if ms := float64(pr.DurationUS) / 1000; strings.EqualFold(pr.State, "Idle") && ms > float64(slowMS) {
+				// An idle worker shows its last request until it answers
+				// another, so one a reading saw isn't counted again.
+				seen := fmt.Sprintf("slow:%d:%d:%d", pr.PID, pr.Requests, pr.DurationUS)
+				st.Counters[seen] = 1
+				if _, ok := prev.Counters[seen]; ok && !restarted {
+					continue
+				}
 				if d, ok := slowDigest(pr.RequestMethod, pr.RequestURI, ms, float64(pr.LastRequestMem)/(1<<20), sample.At); ok {
-					sample.Slow = mergeDigests(sample.Slow, []RequestDigest{d})
+					slow = append(slow, d)
 				}
 			}
 		}
@@ -421,7 +432,29 @@ func recordPHP(sample *Sample, st *collectorState, prev collectorState, r PHPRea
 		v[mRequests] = requests
 		v[mRPM] = round(requests / elapsed.Minutes())
 	}
-	return requests
+	return requests, mergeDigests(slow)
+}
+
+// withPHPSlow adds what PHP-FPM said of a round's slow requests to what
+// the edge logged of them. The edge logs every request the site answers,
+// so PHP-FPM's workers only add the memory their last requests used;
+// without the edge's log, those last requests are all there is to go on.
+func withPHPSlow(logged, php []RequestDigest, edgeLogged bool) []RequestDigest {
+	if !edgeLogged {
+		return mergeDigests(logged, php)
+	}
+	memory := map[string]float64{}
+	for _, d := range php {
+		key := d.Method + " " + d.Path
+		memory[key] = max(memory[key], d.MemoryMB)
+	}
+	out := slices.Clone(logged)
+	for i := range out {
+		if mb, ok := memory[out[i].Method+" "+out[i].Path]; ok {
+			out[i].MemoryMB = max(out[i].MemoryMB, mb)
+		}
+	}
+	return out
 }
 
 // recordOPcache turns what the OPcache said into the sample's values.
@@ -500,12 +533,12 @@ const edgeReadLimit = 5000
 // recordEdge adds what the edge answered for a site since the last reading
 // to the sample: how much it answered itself, its page cache's hit rate,
 // and the response times, errors and slow requests of the pages the site's
-// application answered.
-func (m *Module) recordEdge(ctx context.Context, sample *Sample, st *collectorState, prev collectorState, s *site, slowMS int, phpRequests float64, now time.Time) {
+// application answered. It says whether the edge's log was read.
+func (m *Module) recordEdge(ctx context.Context, sample *Sample, st *collectorState, prev collectorState, s *site, slowMS int, phpRequests float64, now time.Time) bool {
 	svc := m.services()
 	reader, ok := svc.Edge.(edge.AccessLogReader)
 	if !ok || svc.Edge == nil {
-		return
+		return false
 	}
 	since := prev.Edge
 	if since.IsZero() || now.Sub(since) > 24*time.Hour {
@@ -514,12 +547,12 @@ func (m *Module) recordEdge(ctx context.Context, sample *Sample, st *collectorSt
 	entries, err := reader.AccessLog(ctx, s.res.ID, edge.AccessQuery{Since: since, Limit: edgeReadLimit})
 	if err != nil {
 		m.log().Warn("reading a site's access log", "site", s.res.ID, "error", err)
-		return
+		return false
 	}
 	st.Edge = now
 	summary := summarizeEdge(entries, since, now, slowMS)
 	if summary.total == 0 {
-		return
+		return true
 	}
 	v := sample.Values
 	v[mEdgeRequests] = summary.total
@@ -547,6 +580,7 @@ func (m *Module) recordEdge(ctx context.Context, sample *Sample, st *collectorSt
 		v[mRPM] = round(summary.dynamic / minutes)
 	}
 	sample.Slow = mergeDigests(sample.Slow, summary.slowPages)
+	return true
 }
 
 // edgeSummary is what a site's access log said of a while.

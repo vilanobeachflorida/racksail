@@ -362,6 +362,9 @@ export function SlowRequests({ digests }: { digests: readonly RequestDigest[] })
           <TableHead className="text-end">
             {intl.formatMessage(m("performance.slow.slowest"))}
           </TableHead>
+          <TableHead className="text-end">
+            {intl.formatMessage(m("performance.slow.memory"))}
+          </TableHead>
           <TableHead>{intl.formatMessage(m("performance.slow.lastSeen"))}</TableHead>
         </TableRow>
       </TableHeader>
@@ -378,6 +381,11 @@ export function SlowRequests({ digests }: { digests: readonly RequestDigest[] })
               {formatMs(intl, d.count > 0 ? d.totalMs / d.count : 0)}
             </TableCell>
             <TableCell className="text-end tabular-nums">{formatMs(intl, d.maxMs)}</TableCell>
+            <TableCell className="text-end tabular-nums">
+              {d.memoryMB
+                ? format.bytes(d.memoryMB * 1024 * 1024, { binary: true })
+                : intl.formatMessage(m("performance.slow.memoryUnknown"))}
+            </TableCell>
             <TableCell>{format.relative(new Date(d.lastSeen))}</TableCell>
           </TableRow>
         ))}

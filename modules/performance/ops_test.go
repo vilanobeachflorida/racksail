@@ -207,19 +207,22 @@ func TestRecordPHP(t *testing.T) {
 	}
 	st := newState(collectorState{}, at)
 	first := Sample{At: at, Values: map[string]float64{}}
-	recordPHP(&first, &st, collectorState{}, reading(1000, 2, 100), s, 1000, 5*time.Minute)
+	_, slow := recordPHP(&first, &st, collectorState{}, reading(1000, 2, 100), s, 1000, 5*time.Minute)
 	if _, ok := first.Values[mRequests]; !ok || first.Values[mSaturated] != 2 {
 		t.Errorf("first reading: %v", first.Values)
+	}
+	if len(slow) != 1 || slow[0].Path != "/report" || slow[0].MaxMS != 2500 || slow[0].MemoryMB != 64 {
+		t.Errorf("slow: %+v", slow)
 	}
 	second := Sample{At: at.Add(5 * time.Minute), Values: map[string]float64{}}
 	prev := st
 	st = newState(prev, second.At)
-	recordPHP(&second, &st, prev, reading(1600, 5, 100), s, 1000, 5*time.Minute)
+	_, slow = recordPHP(&second, &st, prev, reading(1600, 5, 100), s, 1000, 5*time.Minute)
 	if second.Values[mRequests] != 600 || second.Values[mRPM] != 120 || second.Values[mSaturated] != 3 || second.Values[mMemoryP95] != 64 {
 		t.Errorf("second reading: %v", second.Values)
 	}
-	if len(second.Slow) != 1 || second.Slow[0].Path != "/report" || second.Slow[0].MaxMS != 2500 {
-		t.Errorf("slow: %+v", second.Slow)
+	if len(slow) != 0 {
+		t.Errorf("a worker's last request the first reading saw was counted again: %+v", slow)
 	}
 	third := Sample{At: at.Add(10 * time.Minute), Values: map[string]float64{}}
 	prev = st
@@ -227,6 +230,53 @@ func TestRecordPHP(t *testing.T) {
 	recordPHP(&third, &st, prev, reading(30, 0, 200), s, 1000, 5*time.Minute)
 	if third.Values[mRequests] != 30 || third.Values[mSaturated] != 0 {
 		t.Errorf("after a restart: %v", third.Values)
+	}
+}
+
+// A slow request is counted once: by the edge, which logs every request,
+// with the memory PHP-FPM says it used, and by PHP-FPM's workers only when
+// the edge's log couldn't be read; a worker's last request counts once,
+// however many readings see it.
+func TestSlowRequestsCountedOnce(t *testing.T) {
+	s := testPHPSite(`{"name":"shop","stack":"php"}`).site
+	at := time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
+	worker := func(pid, requests, us int64) PoolProcess {
+		return PoolProcess{PID: pid, State: "Idle", Requests: requests, DurationUS: us, RequestMethod: "POST", RequestURI: "/checkout", LastRequestMem: 80 << 20}
+	}
+	read := func(prev collectorState, at time.Time, procs ...PoolProcess) (collectorState, []RequestDigest) {
+		st := newState(prev, at)
+		sample := Sample{At: at, Values: map[string]float64{}}
+		_, slow := recordPHP(&sample, &st, prev, PHPReading{Running: true, Pool: &PoolStatus{StartTime: 100, Processes: procs}}, s, 1000, 5*time.Minute)
+		return st, slow
+	}
+	st, slow := read(collectorState{}, at, worker(11, 7, 2_000_000), worker(12, 3, 1_500_000))
+	if len(slow) != 1 || slow[0].Count != 2 || slow[0].MemoryMB != 80 {
+		t.Fatalf("two workers' slow last requests: %+v", slow)
+	}
+	// One worker answered another slow request since; the other didn't.
+	st, slow = read(st, at.Add(5*time.Minute), worker(11, 8, 3_000_000), worker(12, 3, 1_500_000))
+	if len(slow) != 1 || slow[0].Count != 1 || slow[0].MaxMS != 3000 {
+		t.Fatalf("the next reading: %+v", slow)
+	}
+	// A worker with the same process ID later is another request.
+	if _, slow = read(st, at.Add(10*time.Minute), worker(12, 1, 1_200_000)); len(slow) != 1 || slow[0].Count != 1 {
+		t.Fatalf("a new worker's slow request: %+v", slow)
+	}
+
+	edgeSlow := []RequestDigest{{Method: "POST", Path: "/checkout", Count: 1, TotalMS: 3000, MaxMS: 3000, LastSeen: at}}
+	php := []RequestDigest{
+		{Method: "POST", Path: "/checkout", Count: 1, TotalMS: 3000, MaxMS: 3000, MemoryMB: 80, LastSeen: at},
+		{Method: "GET", Path: "/report", Count: 1, TotalMS: 1500, MaxMS: 1500, MemoryMB: 40, LastSeen: at},
+	}
+	got := withPHPSlow(edgeSlow, php, true)
+	if len(got) != 1 || got[0].Count != 1 || got[0].MemoryMB != 80 {
+		t.Errorf("with the edge's log: %+v", got)
+	}
+	if edgeSlow[0].MemoryMB != 0 {
+		t.Error("the edge's digests were changed in place")
+	}
+	if got := withPHPSlow(nil, php, false); len(got) != 2 {
+		t.Errorf("without the edge's log: %+v", got)
 	}
 }
 
