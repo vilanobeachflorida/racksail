@@ -11,12 +11,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 )
 
 // A server joins a cluster without opening a management port: its agent
@@ -344,6 +348,50 @@ type Hub struct {
 	busy    map[string]map[*hubConn]bool
 	waiters map[string][]chan *hubConn
 	seen    map[string]time.Time
+
+	// joins are the recent join attempts of each address, which
+	// allowJoin limits.
+	joinMu sync.Mutex
+	joins  map[string][]time.Time
+}
+
+// An address may try to join joinLimit times in joinWindow. Tokens are too
+// long to guess, but each attempt has the panel look through every
+// server's token, which the hub's open port would let anyone repeat.
+const (
+	joinLimit  = 10
+	joinWindow = time.Minute
+)
+
+// allowJoin records a join attempt from a remote address and says whether
+// it is within the limit, or else how long until the next one is.
+func (h *Hub) allowJoin(remote string) (bool, time.Duration) {
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		host = remote
+	}
+	now := h.now()
+	h.joinMu.Lock()
+	defer h.joinMu.Unlock()
+	if h.joins == nil {
+		h.joins = map[string][]time.Time{}
+	}
+	// Forgetting old attempts keeps the map to the addresses of the last
+	// window.
+	for addr, at := range h.joins {
+		recent := slices.DeleteFunc(at, func(t time.Time) bool { return now.Sub(t) >= joinWindow })
+		if len(recent) == 0 {
+			delete(h.joins, addr)
+		} else {
+			h.joins[addr] = recent
+		}
+	}
+	recent := h.joins[host]
+	if len(recent) >= joinLimit {
+		return false, recent[0].Add(joinWindow).Sub(now)
+	}
+	h.joins[host] = append(recent, now)
+	return true, 0
 }
 
 // hubConn is a connection an agent opened. Once a client takes it, it is
@@ -640,9 +688,23 @@ func (h *Hub) Connected() []ConnectedServer {
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/join", func(w http.ResponseWriter, r *http.Request) {
+		if ok, wait := h.allowJoin(r.RemoteAddr); !ok {
+			secs := max(1, int(math.Ceil(wait.Seconds())))
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			h.log.Warn("refused a server joining: too many attempts", "remote", r.RemoteAddr)
+			writeProblem(w, i18n.ErrRateLimited.New("retryAfter", secs))
+			return
+		}
 		var req JoinRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil || req.Token == "" {
 			writeProblem(w, ErrInvalidInput.New("op", "join", "reason", "a token and a certificate request are needed"))
+			return
+		}
+		// A request the CA couldn't sign is refused before the token is
+		// spent on it, which would leave the server joined without a
+		// certificate.
+		if err := CheckCSR(req.CSR); err != nil {
+			writeProblem(w, ErrInvalidInput.Wrap(err, "op", "join", "reason", err.Error()))
 			return
 		}
 		server, err := h.check(r.Context(), req.Token, req.Hostname)
