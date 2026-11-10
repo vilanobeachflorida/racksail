@@ -278,7 +278,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 		case hooks.TransferDump:
 			var s *remote.Session
 			if s, err = o.dial(ctx, t.SSH); err == nil {
-				st.SizeBytes, err = s.Dump(ctx, t.Command, dest)
+				st.SizeBytes, err = s.Dump(ctx, t.Command, dest, mig.Spec.BandwidthKiB)
 				st.Files, st.Copied = 1, 1
 			}
 		case hooks.TransferIMAP:
@@ -531,6 +531,15 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 			return nil, 0, err
 		}
 		transfers = append(transfers, passwordTransfers(mig, data)...)
+	}
+	sizes := map[string]int64{}
+	for _, it := range data {
+		for _, d := range it.Data {
+			sizes[it.Key+" "+d.Name] = d.SizeBytes
+		}
+	}
+	if err := m.stagingRoom(ctx).fits(toCopy(sizes, transfers, mig.Status.Transfers), ErrNoRoomToCopy); err != nil {
+		return nil, 0, err
 	}
 	states, failed := m.copyAll(ctx, o, c, transfers, rep)
 	if err := jobs.Stopped(ctx); err != nil {

@@ -234,18 +234,36 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 	}
 	engine := ""
 	var dbKeys []string
+	// The sizes say how much the copies bring, which the server checks it
+	// has room for.
+	dbSizes := map[string]int64{}
+	for _, q := range []struct {
+		name string
+		run  func(context.Context, string, int) ([][]string, error)
+		pg   bool
+	}{{"databases", im.query, false}, {"pgDatabases", im.pgQuery, true}} {
+		if !slices.ContainsFunc(m.Databases, func(d source.DatabaseMapping) bool { return (d.Engine == "postgresql") == q.pg }) {
+			continue
+		}
+		if rows, err := q.run(ctx, q.name, 2); err == nil {
+			for _, r := range rows {
+				dbSizes[q.name+" "+r[0]] = source.Int(r[1])
+			}
+		}
+	}
 	for _, d := range m.Databases {
 		e := d.Engine
+		size := dbSizes["pgDatabases "+d.Name]
 		if e != "postgresql" {
 			if engine == "" {
 				engine = im.mysqlEngine(ctx)
 			}
-			e = engine
+			e, size = engine, dbSizes["databases "+d.Name]
 		}
 		it := capabilities.ArchiveItem{
 			Type: capabilities.ItemDatabase, Key: source.Key(capabilities.ItemDatabase, d.Name), Title: d.Name,
 			Database: &capabilities.DatabaseItem{Engine: e, Name: d.Name},
-			Data:     []capabilities.ItemData{{Name: "dump", Type: capabilities.ContentDatabase, Format: capabilities.FormatSQL, Engine: e}},
+			Data:     []capabilities.ItemData{{Name: "dump", Type: capabilities.ContentDatabase, Format: capabilities.FormatSQL, Engine: e, SizeBytes: size}},
 		}
 		if keep(it) {
 			dbKeys = append(dbKeys, it.Key)
@@ -260,7 +278,15 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		roots = append(roots, path.Join(s.Path, s.Root))
 	}
 	found := map[string][]htaccess.File{}
+	sizes := map[string]int64{}
 	if len(roots) > 0 {
+		var dirs []string
+		for _, s := range m.Sites {
+			dirs = append(dirs, s.Path)
+		}
+		if res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, dirs...)...); err == nil {
+			sizes = source.ParseDu(res.Stdout)
+		}
 		res, err := im.s.Run(ctx, slices.Concat([]string{"/usr/bin/find"}, roots, []string{"-maxdepth", "4", "-type", "f", "-name", ".htaccess", "-size", "-256k", "-print0"})...)
 		if err != nil {
 			return nil, err
@@ -290,7 +316,7 @@ func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		it := capabilities.ArchiveItem{
 			Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, domain), Title: domain,
 			Site: &capabilities.SiteItem{Domain: domain, Aliases: s.Aliases, Root: s.Root, Runtime: runtime, RuntimeVersion: version},
-			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar, SizeBytes: sizes[s.Path]}},
 		}
 		for _, name := range s.Databases {
 			if k := source.Key(capabilities.ItemDatabase, name); slices.Contains(dbKeys, k) {
