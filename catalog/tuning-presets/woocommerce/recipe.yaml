@@ -10,7 +10,8 @@ description: >-
   exports, and 10000 form fields fit products with many variations. An OPcache of 256 MiB holding 32531
   scripts keeps WordPress, WooCommerce and its extensions compiled, checking for changes as plugins update
   in place. The page cache answers visitors without a cart or a sign-in for ten minutes and never caches
-  the cart, the checkout, the account pages or WooCommerce's own AJAX requests.
+  the cart, the checkout or the account pages. WooCommerce answers its own AJAX requests with headers
+  that say not to cache them, which the edge follows.
 license: MIT
 licenseClass: open-source
 homepage: https://woocommerce.com/document/server-requirements/
@@ -38,7 +39,7 @@ resources:
         enabled: true
         ttlSeconds: 600
         bypassCookies: [wordpress_logged_in_, wp-postpass_, comment_author_, woocommerce_items_in_cart, woocommerce_cart_hash, wp_woocommerce_session_]
-        exclude: [/wp-admin, /wp-login.php, /wp-json, /xmlrpc.php, /cart, /checkout, /my-account, "/?wc-ajax"]
+        exclude: [/wp-admin, /wp-login.php, /wp-json, /xmlrpc.php, /cart, /checkout, /my-account]
 health:
   - {type: resource, target: preset}
 tests:

@@ -6,7 +6,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -125,15 +127,26 @@ func validatePreset(ctx context.Context, obj, old *presetObj) error {
 	return nil
 }
 
-// checkPageCache holds a preset's page cache to what the edge takes.
+// checkPageCache holds a preset's page cache to what the edge takes, by
+// asking the edge's own rules about each setting: a site given what the
+// edge refuses would be refused with it.
 func checkPageCache(f *fieldErrors, path string, pc PresetPageCache) {
+	takes := func(c edge.CacheRule) bool {
+		if c.TTL == 0 {
+			c.TTL = time.Minute
+		}
+		return (&edge.Rules{Cache: &c}).Validate() == nil
+	}
+	if !takes(edge.CacheRule{TTL: time.Duration(pc.TTLSeconds) * time.Second}) {
+		f.bad(path+".ttlSeconds", "keep pages for at most a week")
+	}
 	for i, p := range pc.Exclude {
-		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\r\n") || len(p) > 256 {
-			f.bad(fmt.Sprintf("%s.exclude[%d]", path, i), "use a path that starts with /")
+		if !takes(edge.CacheRule{Exclude: []string{p}}) {
+			f.bad(fmt.Sprintf("%s.exclude[%d]", path, i), "use a path that starts with /, without a query, which the edge matches pages by")
 		}
 	}
 	for i, c := range pc.BypassCookies {
-		if c == "" || len(c) > 128 || strings.ContainsAny(c, " \t\r\n;,=") {
+		if !takes(edge.CacheRule{BypassCookies: []string{c}}) {
 			f.bad(fmt.Sprintf("%s.bypassCookies[%d]", path, i), "use the start of a cookie's name")
 		}
 	}

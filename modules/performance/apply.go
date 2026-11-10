@@ -351,7 +351,9 @@ func suggestionRequest(ctx context.Context, rd store.Reader, s Suggestion, sourc
 
 // pageCacheFor are the page cache's settings that suit an app: the cookies
 // that mark visitors who are signed in or have a cart, and the pages that
-// are never the same for two visitors.
+// are never the same for two visitors. The edge matches pages by path
+// alone; requests such as WooCommerce's ?wc-ajax= calls are kept out by
+// their answers, which say not to cache them.
 func pageCacheFor(app string) PresetPageCache {
 	switch app {
 	case "wordpress":
@@ -361,7 +363,7 @@ func pageCacheFor(app string) PresetPageCache {
 	case "woocommerce":
 		return PresetPageCache{Enabled: true, TTLSeconds: 600,
 			BypassCookies: []string{"wordpress_logged_in_", "wp-postpass_", "comment_author_", "woocommerce_items_in_cart", "woocommerce_cart_hash", "wp_woocommerce_session_"},
-			Exclude:       []string{"/wp-admin", "/wp-login.php", "/wp-json", "/xmlrpc.php", "/cart", "/checkout", "/my-account", "/?wc-ajax"}}
+			Exclude:       []string{"/wp-admin", "/wp-login.php", "/wp-json", "/xmlrpc.php", "/cart", "/checkout", "/my-account"}}
 	case "magento":
 		return PresetPageCache{Enabled: true, TTLSeconds: 900,
 			BypassCookies: []string{"admin", "X-Magento-Vary", "mage-messages", "PHPSESSID"},
