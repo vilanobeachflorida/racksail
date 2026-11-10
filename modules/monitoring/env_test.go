@@ -59,7 +59,9 @@ type testEnv struct {
 	plans   *capabilitiestest.Plans
 	targets *fakeTargets
 	// mail is what the mail module says it runs and counts.
-	mail  *fakeTargets
+	mail *fakeTargets
+	// sites is web hosting's archive of sites.
+	sites *capabilitiestest.Archive
 	sent  *fakeSender
 	scope store.Scope
 
@@ -79,7 +81,10 @@ func newTestEnv(t *testing.T) *testEnv {
 // notification channels.
 func newTestEnvWith(t *testing.T, kinds ...store.Kind) *testEnv {
 	t.Helper()
-	te := &testEnv{edge: newFakeEdge(), plans: capabilitiestest.NewPlans(), targets: &fakeTargets{}, mail: &fakeTargets{}, sent: &fakeSender{}, now: start}
+	te := &testEnv{
+		edge: newFakeEdge(), plans: capabilitiestest.NewPlans(), targets: &fakeTargets{}, mail: &fakeTargets{}, sent: &fakeSender{}, now: start,
+		sites: capabilitiestest.NewArchive([]string{webSiteKind}, capabilities.ItemSite),
+	}
 	m := New()
 	m.background = false
 	m.dir = t.TempDir()
@@ -88,7 +93,7 @@ func newTestEnvWith(t *testing.T, kinds ...store.Kind) *testEnv {
 	te.m = m
 	machine := sim.New(sim.Options{Clock: te.clock})
 	e := modulestest.New(t, modulestest.Options{Machine: machine, Kinds: append([]store.Kind{siteKind}, kinds...)},
-		modulestest.StandIn("web", capabilities.Monitoring.Provide(te.targets)),
+		modulestest.StandIn("web", capabilities.Monitoring.Provide(te.targets), capabilities.Archive.Provide(te.sites)),
 		modulestest.StandIn("mail", capabilities.Monitoring.Provide(te.mail)),
 		modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
 		m,

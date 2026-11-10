@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
@@ -174,6 +175,13 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 	m.bind(svc)
 	return m.inboxSources()
+}
+
+// Capabilities implements modules.CapabilityProvider: an account's checks
+// and alert rules travel in its portable archive.
+func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
+	m.bind(svc)
+	return []capabilities.Provision{capabilities.Archive.Provide(accountArchive{m: m})}
 }
 
 // bind keeps the services the module's reconcilers, hooks and operations

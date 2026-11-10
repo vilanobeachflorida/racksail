@@ -3,11 +3,16 @@ package capabilities
 import (
 	"errors"
 	"fmt"
+	"math"
+	"net"
 	"net/netip"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -90,6 +95,12 @@ const (
 	maxVMNetworks    = 32
 	maxDefinition    = 1 << 20
 	maxDNSTTL        = 1<<31 - 1
+	maxCheckName     = 80
+	maxCheckTarget   = 2048
+	maxCheckExpect   = 253
+	maxCheckText     = 256
+	maxNote          = 4096
+	maxRuleEvents    = 20
 )
 
 // cleanRelative reports whether p is a clean path relative to the item's
@@ -536,6 +547,107 @@ func (v *VMItem) validateNetworks() error {
 	for _, n := range v.Networks {
 		if !slices.Contains(VMNetworks, n) {
 			return fmt.Errorf("the virtual machine %s has a network card on %q; cards are on lan, nat or isolated", v.Name, n)
+		}
+	}
+	return nil
+}
+
+// Validate checks a check: its name, a type an account's checks have, a
+// target of that type's shape, what passes, and its timings within what
+// the monitoring module takes.
+func (c *CheckItem) Validate() error {
+	switch {
+	case !lineOf(c.Name, maxCheckName):
+		return fmt.Errorf("the check needs a name of one line, up to %d characters", maxCheckName)
+	case !slices.Contains(CheckTypes, c.Type):
+		return fmt.Errorf("the check %s is of the type %q; checks are http, tcp, tls or dns", c.Name, c.Type)
+	case !lineOf(c.Target, maxCheckTarget) || strings.ContainsFunc(c.Target, unicode.IsSpace):
+		return fmt.Errorf("the check %s needs a target of one word, up to %d characters", c.Name, maxCheckTarget)
+	case !textOf(c.Expect, maxCheckExpect) || strings.ContainsFunc(c.Expect, unicode.IsSpace):
+		return fmt.Errorf("the check %s expects %q, which isn't one word of up to %d characters", c.Name, c.Expect, maxCheckExpect)
+	case !textOf(c.Contains, maxCheckText):
+		return fmt.Errorf("the check %s looks for text that isn't one line of up to %d characters", c.Name, maxCheckText)
+	case c.Contains != "" && c.Type != "http":
+		return fmt.Errorf("the check %s looks for text on a page, which only http checks read", c.Name)
+	case c.IntervalSeconds < 0 || c.IntervalSeconds > 86400 || c.TimeoutSeconds < 0 || c.TimeoutSeconds > 60 ||
+		c.Failures < 0 || c.Failures > 20 || c.CertificateDays < 0 || c.CertificateDays > 365:
+		return fmt.Errorf("the check %s runs at most daily, waits up to a minute, counts up to 20 failures and looks up to a year ahead", c.Name)
+	case c.Resource != "" && !ValidItemKey(c.Resource):
+		return fmt.Errorf("the check %s watches %q, which isn't an item's key", c.Name, c.Resource)
+	case !proseOf(c.Note, maxNote):
+		return fmt.Errorf("the check %s has a note of more than %d bytes, or with control characters", c.Name, maxNote)
+	}
+	switch c.Type {
+	case "http":
+		u, err := url.Parse(c.Target)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+			return fmt.Errorf("the check %s needs an http or https address without a password, not %q", c.Name, c.Target)
+		}
+	case "tcp", "tls":
+		host, port, err := net.SplitHostPort(c.Target)
+		if n, perr := strconv.Atoi(port); err != nil || host == "" || perr != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("the check %s needs host:port, not %q", c.Name, c.Target)
+		}
+	case "dns":
+		if !ValidDNSName(strings.TrimSuffix(c.Target, ".")) {
+			return fmt.Errorf("the check %s needs a name to resolve, not %q", c.Name, c.Target)
+		}
+	}
+	return nil
+}
+
+// CheckTypes are the types of check an account's archive holds.
+var CheckTypes = []string{"http", "tcp", "tls", "dns"}
+
+var (
+	ruleMetricPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`)
+	eventPatternPattern = regexp.MustCompile(`^[a-z0-9_*?-]+(\.[a-z0-9_*?-]+)*$`)
+)
+
+// Validate checks an alert rule: its name, a condition an account's rules
+// have, with the fields that condition takes, and the check or resource it
+// watches by its item's key.
+func (r *AlertRuleItem) Validate() error {
+	conditions := []string{"metric", "check", "service", "warning", "event"}
+	switch {
+	case !lineOf(r.Name, maxCheckName):
+		return fmt.Errorf("the alert rule needs a name of one line, up to %d characters", maxCheckName)
+	case !slices.Contains(conditions, r.Condition):
+		return fmt.Errorf("the alert rule %s fires on %q; rules fire on a metric, a check, a service, a warning or events", r.Name, r.Condition)
+	case r.Metric != "" && (len(r.Metric) > 128 || !ruleMetricPattern.MatchString(r.Metric)):
+		return fmt.Errorf("the alert rule %s compares %q, which isn't a metric's name", r.Name, r.Metric)
+	case r.Condition == "metric" && (r.Metric == "" || (r.Check == "") == (r.Resource == "")):
+		return fmt.Errorf("the alert rule %s compares a metric, and needs the metric and either the check or the resource it is about", r.Name)
+	case r.Check != "" && r.Condition != "metric" && r.Condition != "check":
+		return fmt.Errorf("the alert rule %s watches a check, which only metric and check conditions do", r.Name)
+	case r.Resource != "" && r.Condition != "metric" && r.Condition != "service":
+		return fmt.Errorf("the alert rule %s watches a resource, which only metric and service conditions do", r.Name)
+	case r.Resource != "" && !ValidItemKey(r.Resource):
+		return fmt.Errorf("the alert rule %s watches %q, which isn't an item's key", r.Name, r.Resource)
+	case r.Aggregate != "" && !slices.Contains([]string{"avg", "max", "min", "last"}, r.Aggregate):
+		return fmt.Errorf("the alert rule %s sums its window up as %q", r.Name, r.Aggregate)
+	case r.Operator != "" && r.Operator != "above" && r.Operator != "below":
+		return fmt.Errorf("the alert rule %s compares with %q; use above or below", r.Name, r.Operator)
+	case math.IsNaN(r.Threshold) || math.IsInf(r.Threshold, 0):
+		return fmt.Errorf("the alert rule %s has a threshold that isn't a number", r.Name)
+	case r.WindowMinutes < 0 || r.WindowMinutes > 1440 || r.ForMinutes < 0 || r.ForMinutes > 1440 || r.Count < 0 || r.Count > 100000:
+		return fmt.Errorf("the alert rule %s looks at most a day back and counts up to 100000 events", r.Name)
+	case r.Check != "" && !ValidItemKey(r.Check):
+		return fmt.Errorf("the alert rule %s watches %q, which isn't an item's key", r.Name, r.Check)
+	case r.Warning != "" && !slices.Contains([]string{"disk_full", "memory_creep", "restart_loop", "error_spike", "login_attack", "mail_volume"}, r.Warning):
+		return fmt.Errorf("the alert rule %s fires on the early warning %q", r.Name, r.Warning)
+	case r.Condition == "event" && len(r.Events) == 0, len(r.Events) > maxRuleEvents:
+		return fmt.Errorf("the alert rule %s counts events, and needs up to %d of their types", r.Name, maxRuleEvents)
+	case r.MinSeverity != "" && !slices.Contains([]string{"info", "notice", "warning", "error", "critical"}, r.MinSeverity):
+		return fmt.Errorf("the alert rule %s counts events at least %q", r.Name, r.MinSeverity)
+	case r.Severity != "" && !slices.Contains([]string{"notice", "warning", "error", "critical"}, r.Severity):
+		return fmt.Errorf("the alert rule %s is %q; use notice, warning, error or critical", r.Name, r.Severity)
+	case !proseOf(r.Note, maxNote):
+		return fmt.Errorf("the alert rule %s has a note of more than %d bytes, or with control characters", r.Name, maxNote)
+	}
+	for _, p := range r.Events {
+		if len(p) > 128 || !eventPatternPattern.MatchString(p) {
+			return fmt.Errorf("the alert rule %s counts events of %q, which isn't an event type or a pattern of them", r.Name, p)
 		}
 	}
 	return nil

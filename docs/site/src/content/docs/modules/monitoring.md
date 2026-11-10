@@ -140,7 +140,9 @@ What monitoring keeps is in the server's backups:
 
 - **Access logs**: every site's are kept with monitoring's settings, which monitoring makes for you with every default if nobody has saved any, so they are in the server's backups whether or not a site's visitors are counted. A site's analytics carry that site's access logs in its own backups too.
 - **A site's figures**: its traffic by hour and its visitors, pages, referrers, countries, devices and bots by day are dumped with the backup of the site's analytics. Restoring it brings back what was lost and keeps what was counted since: for an hour, or a day's page or country, both have, whichever counted more stays.
-- **Checks, alert rules, metrics, warnings and when alerts fired**: they are part of the panel's own state, which the server's backups keep and restoring the whole server brings back. An account's checks and alert rules don't travel in its [account archive](../backups/#account-archives).
+- **Checks, alert rules, metrics, warnings and when alerts fired**: they are part of the panel's own state, which the server's backups keep and restoring the whole server brings back.
+
+An account's checks and alert rules also travel in its [account archive](../backups/#account-archives), so an account moved to another server, or brought back from its archive, is watched as it was. A check comes back with the site it watches when the site comes back too, and on its own otherwise. An alert rule comes back watching the same check, site or service. A rule whose check or site isn't in the archive, or didn't come back, is left out, and the import lists it, so it never comes back watching everything instead. How things went stays with the server they ran on: checks start their uptime over, alerts start unmuted and not firing, and a site's analytics and figures stay in the server's backups.
 
 ## Events
 

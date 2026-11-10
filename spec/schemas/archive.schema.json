@@ -162,7 +162,7 @@
       "required": ["type", "key", "title"],
       "properties": {
         "type": {
-          "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share_group", "share", "app", "vm"]
+          "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share_group", "share", "app", "vm", "check", "alert_rule"]
         },
         "key": { "$ref": "#/$defs/key" },
         "title": { "description": "What the item is called, for people.", "$ref": "#/$defs/text", "maxLength": 255 },
@@ -200,7 +200,9 @@
         "shareGroup": { "$ref": "#/$defs/shareGroup" },
         "share": { "$ref": "#/$defs/share" },
         "app": { "$ref": "#/$defs/app" },
-        "vm": { "$ref": "#/$defs/vm" }
+        "vm": { "$ref": "#/$defs/vm" },
+        "check": { "$ref": "#/$defs/check" },
+        "alertRule": { "$ref": "#/$defs/alertRule" }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "plan" } } }, "then": { "required": ["plan"] } },
@@ -219,7 +221,9 @@
         { "if": { "properties": { "type": { "const": "share_group" } } }, "then": { "required": ["shareGroup"] } },
         { "if": { "properties": { "type": { "const": "share" } } }, "then": { "required": ["share"] } },
         { "if": { "properties": { "type": { "const": "app" } } }, "then": { "required": ["app"] } },
-        { "if": { "properties": { "type": { "const": "vm" } } }, "then": { "required": ["vm"] } }
+        { "if": { "properties": { "type": { "const": "vm" } } }, "then": { "required": ["vm"] } },
+        { "if": { "properties": { "type": { "const": "check" } } }, "then": { "required": ["check"] } },
+        { "if": { "properties": { "type": { "const": "alert_rule" } } }, "then": { "required": ["alertRule"] } }
       ]
     },
     "plan": {
@@ -560,6 +564,56 @@
         },
         "networks": { "type": "array", "maxItems": 32, "items": { "enum": ["lan", "nat", "isolated"] } },
         "definition": { "description": "The source's own description of the VM, such as libvirt's XML.", "$ref": "#/$defs/prose", "maxLength": 1048576 }
+      }
+    },
+    "check": {
+      "description": "A check the panel runs on a schedule: that a page answers, a port takes connections, a certificate is valid or a name resolves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "target"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text", "maxLength": 80 },
+        "type": { "enum": ["http", "tcp", "tls", "dns"] },
+        "target": { "description": "A URL for http, host:port for tcp and tls, or a name for dns.", "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]+$" },
+        "expect": { "description": "What passes: a status code, an address or a certificate's name.", "type": "string", "maxLength": 253, "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f]*$" },
+        "contains": { "description": "Text the page of an http check must contain.", "$ref": "#/$defs/line", "maxLength": 256 },
+        "intervalSeconds": { "type": "integer", "minimum": 0, "maximum": 86400 },
+        "timeoutSeconds": { "type": "integer", "minimum": 0, "maximum": 60 },
+        "failures": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "certificateDays": { "type": "integer", "minimum": 0, "maximum": 365 },
+        "paused": { "type": "boolean" },
+        "resource": { "description": "The key of the item whose resource it watches, such as a site's.", "$ref": "#/$defs/key" },
+        "note": { "$ref": "#/$defs/prose", "maxLength": 4096 }
+      }
+    },
+    "alertRule": {
+      "description": "A rule that fires an alert, which reaches the account's people by their notification settings. What it watches is a check or another resource, such as a site, by the key of its item, or the account's checks and services as a whole.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "condition"],
+      "properties": {
+        "name": { "$ref": "#/$defs/text", "maxLength": 80 },
+        "condition": { "enum": ["metric", "check", "service", "warning", "event"] },
+        "metric": { "description": "The metric a metric condition compares, one of a check's or a resource's, such as check.latency.", "type": "string", "maxLength": 128, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$" },
+        "aggregate": { "enum": ["avg", "max", "min", "last"] },
+        "operator": { "enum": ["above", "below"] },
+        "threshold": { "type": "number" },
+        "windowMinutes": { "type": "integer", "minimum": 0, "maximum": 1440 },
+        "check": { "description": "The key of the check item a metric or check condition watches.", "$ref": "#/$defs/key" },
+        "resource": { "description": "The key of the item whose resource a metric condition reads or a service condition watches, such as a site's.", "$ref": "#/$defs/key" },
+        "warning": { "enum": ["disk_full", "memory_creep", "restart_loop", "error_spike", "login_attack", "mail_volume"] },
+        "events": {
+          "description": "The event types an event condition counts, as patterns such as backups.run.failed or *.failed.",
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9_*?-]+(\\.[a-z0-9_*?-]+)*$" }
+        },
+        "minSeverity": { "enum": ["info", "notice", "warning", "error", "critical"] },
+        "count": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "forMinutes": { "type": "integer", "minimum": 0, "maximum": 1440 },
+        "severity": { "enum": ["notice", "warning", "error", "critical"] },
+        "disabled": { "type": "boolean" },
+        "note": { "$ref": "#/$defs/prose", "maxLength": 4096 }
       }
     }
   }
