@@ -1,0 +1,67 @@
+package security
+
+import (
+	"bytes"
+	"fmt"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// commandLine writes a command as its program and its arguments, one a
+// line, as a golden file keeps it.
+func commandLine(cmd system.Command) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "%s\n", cmd.Path)
+	for _, a := range cmd.Args {
+		fmt.Fprintf(&b, "  %s\n", a)
+	}
+	fmt.Fprintf(&b, "timeout %s, output up to %d bytes\n", cmd.Timeout, cmd.MaxOutput)
+	return b.Bytes()
+}
+
+// What ClamAV's scanner is asked to scan, never through a shell.
+func TestClamdscanCommand(t *testing.T) {
+	in := ClamScanInput{Paths: []string{system.AccountDir("alice") + "/sites", system.AccountDir("bob")}}
+	if err := in.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "clamdscan.txt", commandLine(clamdscanCommand(in.Paths)))
+}
+
+// The ops refuse what would reach past an account's files, the
+// quarantine or the system folders integrity monitoring watches.
+func TestOpInputsRefuseEscapes(t *testing.T) {
+	const id = "q0123456789abcdef01234567"
+	for _, in := range []interface{ Validate() error }{
+		ClamScanInput{},
+		ClamScanInput{Paths: []string{"/etc"}},
+		ClamScanInput{Paths: []string{system.AccountDir("alice") + "/../bob"}},
+		QuarantineInput{ID: id, Account: "alice", Path: "../bob/x.php"},
+		QuarantineInput{ID: id, Account: "alice", Path: "/etc/passwd"},
+		QuarantineInput{ID: "../../etc", Account: "alice", Path: "x.php"},
+		QuarantineInput{ID: id, Account: "Alice", Path: "x.php"},
+		QuarantineInput{ID: id, Account: "alice", Path: "x.php", SHA256: "abc"},
+		ReleaseInput{ID: id, Account: "alice", Path: "sites/../../x"},
+		ReleaseInput{ID: id, Account: "alice", Path: "x.php", Mode: 0o4755},
+		PurgeInput{ID: "q../x"},
+		ScanReleaseInput{Account: "alice", Path: "../x.zip", Format: "zip"},
+		HashInput{Paths: []string{system.AccountsDir}},
+		HashInput{Paths: []string{"/etc/../srv"}},
+		HashInput{Paths: []string{"/etc"}, Exclude: []string{"["}},
+	} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("%T %+v was accepted", in, in)
+		}
+	}
+	for _, in := range []interface{ Validate() error }{
+		QuarantineInput{ID: id, Account: "alice", Path: "sites/blog/x.php"},
+		ReleaseInput{ID: id, Account: "alice", Path: "sites/blog/x.php", Mode: 0o644},
+		PurgeInput{ID: id},
+		HashInput{Paths: []string{"/etc", "/usr/bin"}, Exclude: []string{"*.log"}},
+	} {
+		if err := in.Validate(); err != nil {
+			t.Errorf("%T %+v: %v", in, in, err)
+		}
+	}
+}

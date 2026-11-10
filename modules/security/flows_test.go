@@ -71,16 +71,16 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 	if _, err := e.Submit(t, changeset.Request{Title: "Scan", DryRun: true, Changes: []changeset.Change{scan}}); err == nil {
 		t.Fatal("a malware scan was planned before ClamAV was allowed")
 	}
-	id, _ := e.Manager.Resource("security")
-	mod, err := modules.Kind.Get(ctx, e.Store, id)
-	if err != nil {
-		t.Fatal(err)
+	if info, err := ClamAVInfo.Call(ctx, e.Agent, ClamInfoInput{}, agent.CallOptions{}); err != nil || info.Installed {
+		t.Fatalf("ClamAV before it was allowed = %+v, %v", info, err)
 	}
-	spec := mod.Spec
-	spec.OptIn = append(spec.OptIn, "clamav")
-	e.MustApply(t, changeset.Request{Title: "Allow ClamAV", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: mustJSON(spec)}}})
+	allowClamAV(t, e)
 	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{scan}})
 
+	info, err := ClamAVInfo.Call(ctx, e.Agent, ClamInfoInput{}, agent.CallOptions{})
+	if err != nil || !info.Installed || info.Version != "1.4.3" || info.Signatures != "27460" || info.Updated == nil || info.Updater != "active" || info.Scanner == "active" {
+		t.Fatalf("ClamAV = %+v, %v", info, err)
+	}
 	backend := e.Machine.Backend()
 	conf, err := backend.Files.ReadFile(ctx, clamdConf, 0)
 	if err != nil || !strings.Contains(string(conf), "FollowDirectorySymlinks false") {

@@ -128,8 +128,7 @@ var ClamScan = agent.Register(agent.Def[ClamScanInput, ClamScanOutput]{
 				return ClamScanOutput{}, fmt.Errorf("starting ClamAV's scanner: %w", err)
 			}
 		}
-		args := append([]string{"--fdpass", "--multiscan", "--infected", "--no-summary", "--stdout"}, in.Paths...)
-		out, err := env.System.Exec.Run(ctx, system.Command{Path: clamdscan, Args: args, Timeout: 6 * time.Hour, MaxOutput: 8 << 20})
+		out, err := env.System.Exec.Run(ctx, clamdscanCommand(in.Paths))
 		var exit *system.ExitError
 		if err != nil && (!errors.As(err, &exit) || exit.ExitCode > 1) {
 			if exit != nil && len(out.Stdout) > 0 {
@@ -145,6 +144,15 @@ var ClamScan = agent.Register(agent.Def[ClamScanInput, ClamScanOutput]{
 		return parseClamOutput(out.Stdout), nil
 	},
 })
+
+// clamdscanCommand has the scanner scan the paths, each file passed to it
+// open so it reads only what the agent opened, with every core and
+// printing only what it finds or can't read. It never goes through a
+// shell.
+func clamdscanCommand(paths []string) system.Command {
+	args := append([]string{"--fdpass", "--multiscan", "--infected", "--no-summary", "--stdout"}, paths...)
+	return system.Command{Path: clamdscan, Args: args, Timeout: 6 * time.Hour, MaxOutput: 8 << 20}
+}
 
 // parseClamOutput reads clamdscan's lines: "<path>: <signature> FOUND"
 // for malware and "<path>: <reason> ERROR" for a file it couldn't read.
