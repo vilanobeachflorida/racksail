@@ -35,8 +35,10 @@ type Module struct {
 	// twice at once.
 	running map[string]bool
 	// lastScan is when ClamAV's scanner last scanned, so it stops once
-	// it has been idle a while.
+	// it has been idle a while, and clamBusy counts the scans using it
+	// now, which a long scan can do for longer than that.
 	lastScan time.Time
+	clamBusy int
 	// clamInfo is what was last learned of ClamAV, at clamAt.
 	clamInfo *ClamInfo
 	clamAt   time.Time

@@ -148,9 +148,9 @@ func (m *Module) purge(ctx context.Context, q QuarantinedFile, by string) error 
 // while.
 func (m *Module) stopIdleClam(ctx context.Context, now time.Time) {
 	m.mu.Lock()
-	last := m.lastScan
+	last, busy := m.lastScan, m.clamBusy
 	m.mu.Unlock()
-	if last.IsZero() || now.Sub(last) < clamIdle {
+	if busy > 0 || last.IsZero() || now.Sub(last) < clamIdle {
 		return
 	}
 	svc := m.services()

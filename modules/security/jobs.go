@@ -365,9 +365,9 @@ func (sr *scanRun) clamScan(ctx context.Context, acct store.ID, scope store.Scop
 	if sr.svc.Agent == nil {
 		return i18n.ErrUnavailable.New("what", "The agent")
 	}
-	sr.m.touchClam()
+	sr.m.useClam(true)
 	out, err := ClamScan.Call(ctx, sr.svc.Agent, ClamScanInput{Paths: paths}, agent.CallOptions{Owner: sr.scan.ID})
-	sr.m.touchClam()
+	sr.m.useClam(false)
 	if err != nil {
 		return fmt.Errorf("ClamAV: %w", err)
 	}
@@ -612,11 +612,24 @@ func (m *Module) quarantine(ctx context.Context, f *Finding, by string) (Quarant
 	return qf, nil
 }
 
-// touchClam notes that ClamAV's scanner is in use.
-func (m *Module) touchClam() {
+// useClam notes that a scan starts or stops using ClamAV's scanner.
+func (m *Module) useClam(busy bool) {
 	m.mu.Lock()
+	if busy {
+		m.clamBusy++
+	} else if m.clamBusy > 0 {
+		m.clamBusy--
+	}
 	m.lastScan = m.now()
 	m.mu.Unlock()
+}
+
+// clamInUse reports whether a scan uses ClamAV's scanner now or did
+// lately, so it is left running for the next one.
+func (m *Module) clamInUse(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.clamBusy > 0 || (!m.lastScan.IsZero() && now.Sub(m.lastScan) < clamIdle)
 }
 
 // severityOf is how urgent a finding's event is.

@@ -40,8 +40,9 @@ func malwareElsewhere(ctx context.Context, rd store.Reader, id store.ID) (bool, 
 // clamSteps sets ClamAV up for malware scans: installed on first use,
 // configured from the module's settings, with the signature updater
 // running and the scanner left to start when a scan needs it rather
-// than at boot.
-func clamSteps(ctx context.Context, rd store.Reader, s settings) ([]agent.Step, error) {
+// than at boot. stopScanner also stops the scanner, which its package
+// starts when it is installed, unless a scan is using it.
+func clamSteps(ctx context.Context, rd store.Reader, s settings, stopScanner bool) ([]agent.Step, error) {
 	man, err := modules.ParseManifest(manifest)
 	if err != nil {
 		return nil, err
@@ -53,7 +54,7 @@ func clamSteps(ctx context.Context, rd store.Reader, s settings) ([]agent.Step, 
 	return append(steps,
 		agent.WriteFile.Titled("Configure ClamAV's scanner", agent.WriteFileInput{Path: clamdConf, Content: renderClamd(s), Mode: 0o644}),
 		agent.WriteFile.Titled("Configure ClamAV's signature updates", agent.WriteFileInput{Path: freshclamConf, Content: renderFreshclam(s), Mode: 0o644}),
-		agent.DisableUnits.Titled("Start ClamAV's scanner only when a scan needs it", agent.UnitsInput{Names: []string{clamdUnit}, IfPresent: true}),
+		agent.DisableUnits.Titled("Start ClamAV's scanner only when a scan needs it", agent.UnitsInput{Names: []string{clamdUnit}, Now: stopScanner, IfPresent: true}),
 		agent.EnableUnits.Titled("Keep ClamAV's signatures current", agent.UnitsInput{Names: []string{freshclamUnit}, Now: true, IfPresent: true}),
 	), nil
 }
@@ -84,7 +85,7 @@ func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, S
 		}
 		return reconcile.Plan{Steps: clamOffSteps()}, nil
 	}
-	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read))
+	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read), !r.m.clamInUse(r.m.clock()))
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
