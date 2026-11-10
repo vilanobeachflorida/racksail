@@ -259,6 +259,9 @@ func TestWorseChangesSaidByKind(t *testing.T) {
 			"Letting main take 150 connections made things worse", "rule", "db_connections_near_limit"},
 		{ComparisonSpec{Source: SourceManual, Title: "Moved the uploads"}, "shop", "Moved the uploads made things worse", "manual", ""},
 		{ComparisonSpec{Source: SourceSuggestion, Rule: "some-future-rule"}, "shop", "A change to shop made things worse", "rule", "some_future_rule"},
+		// Without the values its rule's words name, a change is said as one.
+		{ComparisonSpec{Source: SourceAutoTune, Rule: "php-workers-saturated"}, "shop", "A change to shop made things worse", "change", "php_workers_saturated"},
+		{ComparisonSpec{Source: SourceManual, Rule: "opcache-off", Title: "Turned the OPcache on"}, "shop", "Turned the OPcache on made things worse", "manual", "opcache_off"},
 	} {
 		p := worseParams(&comparisonObj{Spec: c.spec}, c.target)
 		if got := worseTitle(p); got != c.want || p["what"] != c.wantWhat || p["rule"] != c.wantSel {

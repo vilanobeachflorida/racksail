@@ -259,12 +259,17 @@ func worseParams(c *comparisonObj, target string) map[string]string {
 	p := c.Spec.Params
 	what := "change"
 	switch {
-	case c.Spec.Source == SourcePreset:
+	case c.Spec.Source == SourcePreset && p["app"] != "":
 		what = "preset"
 	case c.Spec.Source == SourceOneClick && (c.Spec.Rule == "page-cache" || c.Spec.Rule == "object-cache"):
 		what = selector(c.Spec.Rule)
-	case c.Spec.Rule != "":
+	case c.Spec.Rule != "" && c.Spec.Source != SourceManual:
 		what = "rule"
+		for _, k := range worseValues[c.Spec.Rule] {
+			if p[k] == "" {
+				what = "change"
+			}
+		}
 	case c.Spec.Source == SourceManual:
 		what = "manual"
 	}
@@ -273,6 +278,16 @@ func worseParams(c *comparisonObj, target string) map[string]string {
 	}
 	return map[string]string{"what": what, "rule": selector(c.Spec.Rule), "target": target, "title": c.Spec.Title,
 		"app": appTitle(p["app"]), "from": p["from"], "to": p["to"], "server": p["server"]}
+}
+
+// worseValues are the values a rule's words for a change that made things
+// worse name; a comparison that lacks them is said as a change to its
+// target.
+var worseValues = map[string][]string{
+	"php-workers-saturated": {"from", "to"}, "php-workers-idle": {"from", "to"},
+	"opcache-memory-full": {"to"}, "opcache-keys-full": {"to"}, "php-memory-tight": {"to"},
+	"db-buffer-small": {"server", "to"}, "db-buffer-oversized": {"server", "to"}, "db-memory-default": {"server", "to"},
+	"db-connections-near-limit": {"server", "to"}, "db-tmp-disk": {"server", "to"}, "cache-evictions": {"server", "to"},
 }
 
 // selector is a rule's name as a message chooses by it, which can't hold
