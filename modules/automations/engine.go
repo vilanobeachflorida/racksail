@@ -915,7 +915,7 @@ func (m *Module) notifyStep(ctx context.Context, svc *modules.Services, run *Run
 		sev = events.SeverityInfo
 	}
 	if run.DryRun {
-		m.logStep(run, "info", fmt.Sprintf("A dry run doesn't notify anyone; it would tell %d recipients: %s", len(n.To), title))
+		m.logStep(run, "info", fmt.Sprintf("A dry run doesn't notify anyone; it would tell %s: %s", recipients(len(n.To)), title))
 		return done(map[string]any{"title": title, "body": body, "sent": 0})
 	}
 	if svc.Notify == nil {
@@ -933,7 +933,7 @@ func (m *Module) notifyStep(ctx context.Context, svc *modules.Services, run *Run
 		}
 		sent++
 	}
-	m.logStep(run, "info", fmt.Sprintf("Sent %q to %d of %d recipients.", title, sent, len(n.To)))
+	m.logStep(run, "info", fmt.Sprintf("Sent %q to %d of %s.", title, sent, recipients(len(n.To))))
 	if sent == 0 && len(errs) > 0 {
 		return failed(errors.New(strings.Join(errs, "; ")))
 	}
@@ -1125,7 +1125,9 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, wf *store.Ob
 	if run.State != RunWaiting || run.Waiting == nil || run.Waiting.Reason != "approval" {
 		return ErrNotWaiting.New("run", string(in.Run))
 	}
-	if len(run.Waiting.Approvers) > 0 && (actor == nil || !slices.Contains(run.Waiting.Approvers, actor.Person())) {
+	// Planning the decision checked the approvers for whoever asked; an
+	// apply whose asker can't be found again goes by that check.
+	if actor != nil && len(run.Waiting.Approvers) > 0 && !slices.Contains(run.Waiting.Approvers, actor.Person()) {
 		return ErrNotApprover.New()
 	}
 	now := m.clock()
@@ -1169,6 +1171,14 @@ func (m *Module) cancel(ctx context.Context, svc *modules.Services, wf *store.Ob
 	}
 	m.logStep(run, "warning", "Canceled by "+actorName(actor)+".")
 	return m.finish(ctx, svc, run, wf, RunCanceled, "canceled by "+actorName(actor))
+}
+
+// recipients counts the recipients a notification has, in words.
+func recipients(n int) string {
+	if n == 1 {
+		return "1 recipient"
+	}
+	return fmt.Sprintf("%d recipients", n)
 }
 
 func actorName(a *auth.Actor) string {

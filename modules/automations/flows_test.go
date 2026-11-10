@@ -473,6 +473,40 @@ func TestMetrics(t *testing.T) {
 
 // A later step reads what an action returned: here the run another
 // workflow's run action started.
+// A run names who started it and who approved it, and an approval step
+// that names its approvers takes their decision, though the pipeline
+// applies actions without the actor in the context.
+func TestNamedApprovers(t *testing.T) {
+	e := newEnv(t)
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name: "Ship it",
+		Steps: []Step{
+			{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Approvers: []store.ID{e.Admin.ID}}},
+			{ID: "after", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}},
+		},
+	})
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if run.State != RunWaiting || run.Trigger.By != "admin" {
+		t.Fatalf("the run = %s, started by %q", run.State, run.Trigger.By)
+	}
+	someone := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "someone else", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	if _, err := e.action(t, someone, wf.ID, "approve", DecisionInput{Run: run.ID}); !ErrNotApprover.Is(err) {
+		t.Fatalf("someone not named approved: %v", err)
+	}
+	cs, err := e.action(t, e.Admin, wf.ID, "approve", DecisionInput{Run: run.ID, Comment: "Go"})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("approving: %v %+v", err, cs)
+	}
+	run = e.settle(t, run.ID)
+	if run.State != RunSucceeded {
+		t.Fatalf("the run = %s %s: %s", run.State, run.Error, steps(run))
+	}
+	if d := run.Steps[0].Decision; d == nil || !d.Approved || d.By != "admin" || d.Comment != "Go" {
+		t.Errorf("the decision = %+v", d)
+	}
+}
+
 func TestActionOutput(t *testing.T) {
 	e := newEnv(t)
 	server := store.ServerScope()

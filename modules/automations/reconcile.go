@@ -1,11 +1,15 @@
 package automations
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"reflect"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -153,7 +157,10 @@ func (r *workflowReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 	if svc == nil {
 		return nil, i18n.ErrUnavailable.New("what", "Automations")
 	}
-	actor, _ := auth.ActorFrom(ctx)
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		actor = asker(ctx, svc, wf.ID, req.Action, req.Input)
+	}
 	switch req.Action {
 	case "run":
 		var in RunInput
@@ -185,6 +192,37 @@ func (r *workflowReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 		return RunOutput(in), nil
 	}
 	return nil, nil
+}
+
+// asker finds who asked for an action being applied. The pipeline applies
+// changes without the actor in the context, but the change set applying
+// the action names them, so runs say who started, approved or canceled
+// them. It is nil when no change set being applied holds the action.
+func asker(ctx context.Context, svc *modules.Services, id store.ID, action string, input json.RawMessage) *auth.Actor {
+	if svc.Pipeline == nil {
+		return nil
+	}
+	sets, _, err := svc.Pipeline.List(ctx, changeset.ListQuery{State: changeset.StateApplying, Resource: id, Limit: 50})
+	if err != nil {
+		return nil
+	}
+	for _, cs := range sets {
+		for _, c := range cs.Changes {
+			if c.ID == id && c.Op == changeset.OpAction && c.Action == action && c.State == changeset.ChangeStarted && sameJSON(c.Input, input) {
+				return cs.Actor
+			}
+		}
+	}
+	return nil
+}
+
+// sameJSON reports whether two JSON documents hold the same value.
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return bytes.Equal(a, b)
+	}
+	return reflect.DeepEqual(x, y)
 }
 
 func decodeInput(raw json.RawMessage, v any) error {
