@@ -1,12 +1,29 @@
-import { type KeyboardEvent, lazy, type PointerEvent, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useIntl } from "react-intl";
-import { PanelBody } from "./assistant-panel";
+import { Skeleton } from "@/design/components/ui/skeleton";
 import { messages } from "./messages";
-import { dockLimits, useShell } from "./shell-state";
+import { useShell } from "./shell-state";
 
-// The bottom sheet phones show the assistant in loads the first time it
-// opens.
+// What the dock holds and the bottom sheet phones show the assistant in
+// load the first time they show. A dock left open shows on the first
+// screen, so its frame is here and holds its place until then.
+const DockContent = lazy(() => import("./assistant-dock-content"));
 const AssistantSheet = lazy(() => import("./assistant-sheet"));
+
+/** What the assistant shows while its panel loads. */
+export function AssistantLoading() {
+  const intl = useIntl();
+  return (
+    <div
+      role="status"
+      aria-label={intl.formatMessage(messages.assistantLoading)}
+      className="flex flex-col gap-3 p-4"
+    >
+      <Skeleton className="h-6 w-1/2" />
+      <Skeleton className="h-24 w-full" />
+    </div>
+  );
+}
 
 /**
  * The assistant dock: the right third of the screen, resizable and
@@ -16,7 +33,6 @@ const AssistantSheet = lazy(() => import("./assistant-sheet"));
 export function AssistantDock() {
   const intl = useIntl();
   const shell = useShell();
-  const dragging = useRef<{ startX: number; startShare: number } | null>(null);
   // Once the sheet has opened it stays, so it closes smoothly.
   const [sheetShown, setSheetShown] = useState(false);
   if (!shell.docked && shell.assistantOpen && !sheetShown) {
@@ -38,39 +54,6 @@ export function AssistantDock() {
   if (!shell.assistantOpen) {
     return null;
   }
-
-  const rtl = document.documentElement.dir === "rtl";
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragging.current = { startX: e.clientX, startShare: shell.dockWidth };
-  };
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    const d = dragging.current;
-    if (!d) {
-      return;
-    }
-    // Dragging toward the content makes the dock wider.
-    const delta = (d.startX - e.clientX) * (rtl ? -1 : 1);
-    shell.setDockWidth(d.startShare + delta / window.innerWidth);
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.shiftKey ? 0.05 : 0.01;
-    const toward = rtl ? "ArrowRight" : "ArrowLeft";
-    const away = rtl ? "ArrowLeft" : "ArrowRight";
-    if (e.key === toward) {
-      shell.setDockWidth(shell.dockWidth + step);
-    } else if (e.key === away) {
-      shell.setDockWidth(shell.dockWidth - step);
-    } else if (e.key === "Home") {
-      shell.setDockWidth(dockLimits.min);
-    } else if (e.key === "End") {
-      shell.setDockWidth(dockLimits.max);
-    } else {
-      return;
-    }
-    e.preventDefault();
-  };
-
   return (
     <aside
       id="assistant"
@@ -79,24 +62,9 @@ export function AssistantDock() {
       className="relative flex min-h-0 flex-col border-border border-s bg-card outline-none"
       style={{ width: `${(shell.dockWidth * 100).toFixed(2)}vw` }}
     >
-      {/* biome-ignore lint/a11y/useSemanticElements: a focusable separator is the ARIA pattern for a resizable pane */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={intl.formatMessage(messages.assistantResize)}
-        aria-valuemin={Math.round(dockLimits.min * 100)}
-        aria-valuemax={Math.round(dockLimits.max * 100)}
-        aria-valuenow={Math.round(shell.dockWidth * 100)}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={() => {
-          dragging.current = null;
-        }}
-        onKeyDown={onKeyDown}
-        className="absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize hover:bg-primary/30 focus-visible:bg-primary focus-visible:outline-none"
-      />
-      <PanelBody assistant={assistant} onClose={close} />
+      <Suspense fallback={<AssistantLoading />}>
+        <DockContent assistant={assistant} onClose={close} />
+      </Suspense>
     </aside>
   );
 }
