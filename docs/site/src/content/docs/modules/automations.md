@@ -1,6 +1,154 @@
 ---
 title: "Automations"
-description: "Workflows, triggers, runs and templates."
+description: "Workflows that run on a schedule, on events, from a signed webhook or by hand, with approvals, dry runs and a full history."
 ---
 
-Workflows, triggers, runs and templates.
+The automations module runs workflows for you. A workflow has triggers, which start a run, and steps, which the run takes one after another: actions on the panel's resources, reads, conditions, waits, approvals, notifications and recipe runs. Every change a step makes goes through the change pipeline like a change made on a screen, so it's previewed, recorded and can be undone, and every run is in the audit log.
+
+The module runs inside the panel and installs nothing on the server. It works with whatever modules are on: a step can take any action the panel offers. With the assistant module on, you can describe a workflow in plain words and have it drafted for you, and with the marketplace on, you can start from a template.
+
+## Making a workflow
+
+**Automations → New automation** opens the step editor. Give the workflow a name, choose whom it belongs to when you can choose, and then:
+
+- **Triggers**: what starts a run, described below. A workflow can always be run by hand as well.
+- **Inputs and variables**: the values a run asks for when someone starts it, and values worked out when a run starts.
+- **Steps**: added with the buttons under the list, reordered with the arrows, and each set up in its own card.
+- **How it runs**: what its runs may do, how many may run at once, how long a run may take and who hears when one fails.
+
+**Preview and add** checks every step, expression and schedule before anything is saved, and shows the change. A workflow with a mistake isn't saved; the preview says which field is wrong and why. Editing a workflow later works the same way, from **Edit steps** on its page.
+
+Workflows are resources like any other, so the API, the command line and the assistant make and change them too, as `automations.workflow` resources.
+
+### Describing it in plain words
+
+With the assistant module on, the automations screen has a box to describe what should happen and when, such as *every night at 2, optimise the shop's database, and email me if it fails*. The assistant drafts the workflow with the panel's own actions as its steps and only the permissions they need, previews it as a dry run and shows it to you, and saves it only once you agree. Nothing is saved without that preview.
+
+### Templates
+
+With the marketplace on, the automations screen lists the workflow templates the catalogs offer. Choosing one opens it in the marketplace, which asks for what it needs, such as the database to optimise or the address to email, and installs the workflow. The official catalog has:
+
+| Template | What it does |
+|---|---|
+| Backup failure alerts | Emails you when a backup fails or only partly works, a repository check or restore test fails, or a copy to a standby doesn't arrive |
+| Weekly database optimisation | Optimises a database every week at the hour you choose, tries again after ten minutes, and emails you when it still fails |
+| Monthly restore test | On the first of each month, asks you to approve a check of a backup destination, then checks it and test-restores its newest backup |
+| Site down alerts | Emails you when a site is found unreachable, at most once every ten minutes |
+
+Installed templates are ordinary workflows: change them in the step editor like any other.
+
+## Triggers
+
+- **By hand**: someone presses **Run now**, or takes the workflow's `run` action through the API or the command line. Every workflow can be run by hand.
+- **Schedule**: cron's five fields, minute, hour, day of the month, month and day of the week, such as `0 6 * * 1-5` for 6 in the morning on weekdays. Names such as `mon` and `jan`, ranges, steps such as `*/15` and lists work, as do `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` and `@every 15m`, which is at least a minute. A time zone such as `Europe/Madrid` can be given; the server's own is used otherwise. A schedule missed while the panel was down fires once when it's back, not once for each time it missed. The workflow's page shows when each schedule runs next.
+- **Event**: events on the panel's timeline, by type, such as `backups.run.failed`; `*` stands for one part, so `backups.*.failed` matches every backup failure. A minimum severity and a filter narrow it down: the filter is an expression over `event`, such as `event.subject == "site_01..."`. A workflow never starts on events about itself or caused by its own runs, and events start at most as many runs of one workflow in a minute as the module's settings allow, so workflows that set each other off stay bounded.
+- **Webhook**: an address anything can post to, shown on the workflow's page once it's saved, with a button to copy it. The address carries a signature, which is the credential: keep it secret. Each post starts a run and is answered with `202 Accepted` and the run's ID. The body is in the run as `trigger.data.body`, parsed when it's JSON, with its content type, user agent and `X-Event-Type` header in `trigger.data.headers`. Bodies over the module's limit are refused. **New address** replaces a webhook's address; the old one stops working at once.
+
+```sh
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"ref": "refs/heads/main"}' \
+  'https://panel.example.com/api/v1/automations/webhooks/auwf_01.../push?signature=...'
+```
+
+## Steps
+
+| Step | What it does |
+|---|---|
+| Action | Adds, changes or removes a resource, or takes one of its actions, such as a site's deploy or a database's optimize. A change merges the settings given into the resource's current ones. The step waits until its change set is applied, and its result is the action's output, or the resource |
+| Read | Reads one resource, or a kind's resources with the labels given, for later steps to look at |
+| Condition | Goes on when an expression holds. Otherwise it ends the run, fails it, or goes on anyway, as you choose; when it holds, it can skip ahead to a later step |
+| Wait | Waits for a while, such as `10m` or `1d`, until a time, or until an expression holds, checked again and again up to a limit |
+| Approval | Asks people to approve or reject the run before it goes on, with a message. Only the people it names may decide, or anyone allowed to approve when it names nobody. The run fails when nobody decides in time, a day unless set otherwise |
+| Notify | Sends a notification to people, email addresses or notification channels, with a title, a message and a severity |
+| Recipe | Runs a recipe from a catalog or a module, with its inputs, as installing it would |
+
+Each step also has, under **When it runs, retries and time limits**:
+
+- **Only if**: an expression; the step is skipped when it's false.
+- **Then set variables**: variables to set once the step is done, from its result.
+- **Tries** and **seconds before trying again**: a step that fails is tried again, waiting twice as long each time, before the run fails.
+- **A time limit**, waiting included.
+- **Go on when it fails**: the run carries on to the next step rather than failing.
+
+### Expressions
+
+Text fields may hold expressions between `{{` and `}}`, written in CEL, such as `{{ inputs.site }}` or `{{ steps.check.result.status == 200 ? "up" : "down" }}`. Conditions, filters and **Only if** are expressions without the braces. A field that is one expression keeps its value's type, so `{{ inputs.count + 1 }}` is a number. Expressions read:
+
+| Name | What it holds |
+|---|---|
+| `inputs` | The run's inputs |
+| `vars` | The workflow's variables, as steps have set them |
+| `steps.<id>` | An earlier step's `state`, `result`, `error` and `changeSet` |
+| `trigger` | What started the run: its `type`, `id`, who started it as `by`, and `data` |
+| `event` | The event that started the run, with its `type`, `message`, `subject`, `kind`, `severity`, `time` and `data`; `null` for a run that didn't start from an event |
+| `run`, `workflow`, `now` | The run's ID and whether it is a dry run, the workflow's ID and name, and the time |
+
+Expressions are checked when the workflow is saved, and a run can't spend unbounded time on one.
+
+## What runs act as
+
+A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
+
+Steps can't approve, reject or cancel runs: decisions are for people.
+
+## Running it
+
+**Run now** asks for the run's inputs, and whether it's a **dry run**. A dry run previews every change and sends no notification: each action step's preview shows what it would do, and nothing changes. Try a new workflow as a dry run first.
+
+**Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
+
+**Pause** stops the workflow's triggers until **Resume**; a paused workflow can't be run by hand either.
+
+## Run history
+
+Each workflow's page lists its runs, and **Automations → Run history** lists every run you may see, newest first, with a filter by state. A run's page shows what started it, each step's state, how long it took, how many tries it needed, what it logged, its result and a link to its change set, and the run's inputs and variables. Runs waiting for approval are listed at the top of the automations screen, and approved or rejected from the run's page, with a comment kept with the decision. **Cancel run** stops a run before its next step; what its finished steps changed stays, and each change can be undone from its change set.
+
+The run history is kept for as many days as the module's settings say.
+
+### Failure alerts
+
+**When a run fails, tell** names who hears about failed runs: people, email addresses or notification channels. The message says why it failed and links to the run. Failed dry runs tell nobody. Failures are also on the event timeline as `automations.run.failed`, which notification rules and other workflows can follow.
+
+## Import and export
+
+**Export as YAML** on a workflow's page downloads it as a file. **Automations → Import** takes such a file back, from this panel or another, and shows the change before anything is saved; a workflow of the same name where it goes is updated rather than added twice. Webhook addresses aren't exported, and imported webhooks get new ones.
+
+```yaml
+# A Racksail workflow.
+format: 1
+kind: automations.workflow
+workflow:
+  name: Nightly optimise
+  triggers:
+    - {id: nightly, type: schedule, schedule: "0 2 * * *"}
+  identity: {permissions: [databases.database.optimize]}
+  onFailure: [{email: ops@example.com}]
+  steps:
+    - id: optimize
+      type: action
+      action: {kind: databases.database, op: action, resource: db_01..., name: optimize}
+      retry: {attempts: 2, delaySeconds: 600}
+```
+
+## Settings
+
+The module's settings, under **Settings → Modules → Automations**:
+
+| Setting | What it does |
+|---|---|
+| `maxRunning` | How many runs may go on at once across every workflow, waiting ones included, from 1 to 100; more wait for their turn. 10 unless changed |
+| `keepDays` | How long the history of runs that ended is kept, from 1 to 365 days; 30 unless changed |
+| `eventsPerMinute` | How many runs events may start for one workflow in a minute, from 1 to 600; 30 unless changed |
+| `webhookKB` | The largest body a webhook takes, in KB, up to 4096; 256 unless changed |
+
+## Health, metrics and events
+
+The module's health check says whether runs are being moved on, and warns when a run has been due for more than ten minutes without moving. Its metrics give the number of workflows, active and paused, the runs going on by state, the runs waiting for approval, and the runs that ended in the last day by how they ended. It sends events when a run starts, succeeds, fails, is canceled or skipped, and when an approval is asked for or expires without a decision.
+
+## For add-ons
+
+Two hook points let add-ons take part in runs. `automations.run.before` runs before a run is recorded, with the workflow, what started it and whether it is a dry run; a validate hook can hold the run back, such as during a maintenance window, and the run is recorded as skipped. `automations.run.after` runs once a run ended, with how it ended and why. Changes runs make reach the hook points of the kinds they change, as every change does.
+
+## Turning the module off
+
+Turning the module off stops every trigger and pauses runs where they are, and keeps the workflows and their history. Webhooks stop answering while it is off. Turning it on again carries on the runs that were going on; schedules missed meanwhile fire once, and events that happened meanwhile don't start runs. Removing the module deletes the workflows and their run history unless you choose to keep them.
