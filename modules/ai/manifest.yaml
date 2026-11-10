@@ -23,9 +23,9 @@ cost:
   activeMemoryMB: 30
   diskMB: 0
   notes: >-
-    Without local models. A local model takes its file's size on disk, and about as much memory as
-    its file while it answers; its service is stopped when idle, capped and at the lowest CPU and disk
-    priority.
+    Without local models. A local model takes its file's size on disk, and while it answers its file's
+    size in memory and what its context needs, about a gigabyte more at the default context; its
+    service is stopped when idle, capped and at the lowest CPU and disk priority.
 services:
   - unit: racksail-ai-llama.socket
     description: Holds the local model service's socket, which starts it when the assistant asks something.

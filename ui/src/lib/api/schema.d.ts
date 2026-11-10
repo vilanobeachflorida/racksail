@@ -467,7 +467,7 @@ export interface paths {
         put?: never;
         /**
          * Measure how fast the model answers on this server
-         * @description Has llama.cpp's benchmark read a prompt and write an answer with the model on this server, within the local service's caps, and keeps how many tokens a second it read and wrote. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Has llama.cpp's benchmark read a prompt and write an answer with the model on this server, as the local service's user and with its threads, and keeps how many tokens a second it read and wrote. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["speedTestAiModel"];
         delete?: never;
