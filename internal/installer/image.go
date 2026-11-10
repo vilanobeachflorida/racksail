@@ -165,6 +165,27 @@ func mkdirAll(ctx context.Context, f system.Files, p string) error {
 	return nil
 }
 
+// installedMarker is left in the installer image's memory once an install
+// has finished. The image starts the installer again on its consoles
+// whenever it exits, and the marker keeps it from installing a second time
+// before the machine restarts.
+const installedMarker = "/run/racksail/installed"
+
+// MarkInstalled records that this image has finished an install.
+func MarkInstalled(ctx context.Context, f system.Files) error {
+	if err := mkdirAll(ctx, f, path.Dir(installedMarker)); err != nil {
+		return err
+	}
+	return f.WriteFile(ctx, installedMarker, []byte("installed\n"), 0o644, system.Owner{})
+}
+
+// Installed reports whether this image has finished an install since it
+// started.
+func Installed(ctx context.Context, f system.Files) bool {
+	_, err := f.Stat(ctx, installedMarker)
+	return err == nil
+}
+
 // usbMount is where a USB stick is mounted while the log is written to it.
 const usbMount = "/run/racksail/usb"
 

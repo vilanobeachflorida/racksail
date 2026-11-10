@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -40,11 +44,73 @@ func findImageAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 	return data, nil
 }
 
+// installerLock is held by the installer that is installing. The image runs
+// the installer on its screen and on every serial console, and only one of
+// them may change the disks.
+const installerLock = "/run/racksail/installer.lock"
+
+// lockInstaller waits until no other console's installer is installing.
+func lockInstaller(out io.Writer) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(installerLock), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(installerLock, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		fmt.Fprintln(out, "The installer is running on another console. This one shows how it went once it's done.")
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+			f.Close()
+			return nil, err
+		}
+	}
+	return func() { f.Close() }, nil
+}
+
+// waitForEnter asks the person at the console to press Enter, and reports
+// whether they did: false when nobody can, as when the installer runs
+// without a terminal.
+func waitForEnter(cmd *cobra.Command, prompt string) bool {
+	fmt.Fprintln(cmd.OutOrStdout(), prompt)
+	_, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	return err == nil
+}
+
+// installed says the install is done and restarts the machine, at once when
+// the answers say to, or when the person at the console presses Enter.
+func installed(cmd *cobra.Command, b *system.Backend, a *installer.Answers, simulated bool) error {
+	out := cmd.OutOrStdout()
+	fmt.Fprintln(out, "Racksail is installed. Remove the installer's USB stick or disc; after the reboot, the server's screen shows the panel's address.")
+	switch {
+	case simulated && a.Reboot:
+		fmt.Fprintln(out, "The server would reboot now.")
+		return nil
+	case simulated:
+		return nil
+	case !a.Reboot && !waitForEnter(cmd, "Press Enter to restart the server."):
+		return nil
+	}
+	_, err := b.Exec.Run(cmd.Context(), system.Command{Path: "/usr/bin/systemctl", Args: []string{"reboot"}})
+	return err
+}
+
 // imageInstall carries out the install an answers file describes, on the
 // installer image or on the simulated one, or shows its plan with dryRun.
-// When it fails, the log goes to a USB stick if one is plugged in.
+// When it fails, the log goes to a USB stick if one is plugged in, and the
+// person at the console can try again.
 func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, source string, simulated, dryRun bool) error {
 	ctx := cmd.Context()
+	if !simulated && !dryRun {
+		unlock, err := lockInstaller(cmd.OutOrStdout())
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+	if !dryRun && installer.Installed(ctx, b.Files) {
+		return installed(cmd, b, a, simulated)
+	}
 	var log bytes.Buffer
 	out := io.MultiWriter(cmd.OutOrStdout(), &log)
 	fail := func(err error) error {
@@ -92,22 +158,37 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	if a.Disks.KeepData {
 		verb = "Reinstalling Racksail, keeping its data, on"
 	}
-	fmt.Fprintf(out, "%s %s as %s.\n", verb, strings.Join(a.Disks.Devices, " and "), name)
-	err = installer.RunSteps(ctx, agent.NewLocal(b, nil), steps, func(i int, s installer.Step) {
-		fmt.Fprintf(out, "[%d/%d] %s\n", i+1, len(steps), s.Title)
-	})
-	if err != nil {
+	client := agent.NewLocal(b, nil)
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			// The disks have changed since the first plan, so the new one
+			// erases what the failed attempt left on them.
+			if disks, err = b.Disks.List(ctx); err != nil {
+				return fail(err)
+			}
+			if steps, err = installer.InstallSteps(a, disks, opts); err != nil {
+				return fail(err)
+			}
+		}
+		fmt.Fprintf(out, "%s %s as %s.\n", verb, strings.Join(a.Disks.Devices, " and "), name)
+		err = installer.RunSteps(ctx, client, steps, func(i int, s installer.Step) {
+			fmt.Fprintf(out, "[%d/%d] %s\n", i+1, len(steps), s.Title)
+		})
+		if err == nil {
+			break
+		}
 		fmt.Fprintln(out, installer.Explain(err))
-		return fail(err)
+		// The new system is unmounted so the disks can be partitioned
+		// again, and trying again starts from the top.
+		if releaseErr := installer.ReleaseTarget(ctx, client); releaseErr != nil {
+			fmt.Fprintf(out, "Unmounting the new system didn't work either: %v\n", releaseErr)
+		}
+		if err := fail(err); !waitForEnter(cmd, "Press Enter to try again.") {
+			return err
+		}
 	}
-	fmt.Fprintln(out, "Racksail is installed. Remove the installer's USB stick or disc; after the reboot, the server's screen shows the panel's address.")
-	switch {
-	case !a.Reboot:
-		return nil
-	case simulated:
-		fmt.Fprintln(out, "The server would reboot now.")
-		return nil
+	if err := installer.MarkInstalled(ctx, b.Files); err != nil {
+		return err
 	}
-	_, err = b.Exec.Run(ctx, system.Command{Path: "/usr/bin/systemctl", Args: []string{"reboot"}})
-	return err
+	return installed(cmd, b, a, simulated)
 }

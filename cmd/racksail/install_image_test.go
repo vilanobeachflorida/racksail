@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,14 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 	}
 	if _, err := run(t, "install", "--sim"); !errors.Is(err, errNoAnswers) {
 		t.Errorf("no answers on the image: %v", err)
+	}
+	for in, want := range map[string]bool{"\n": true, "": false} {
+		cmd := newInstallCommand()
+		cmd.SetIn(strings.NewReader(in))
+		cmd.SetOut(io.Discard)
+		if got := waitForEnter(cmd, "Press Enter to try again."); got != want {
+			t.Errorf("waitForEnter(%q) = %v", in, got)
+		}
 	}
 
 	missing := filepath.Join(dir, "missing.yaml")

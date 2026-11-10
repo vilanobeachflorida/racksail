@@ -209,6 +209,16 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if !layout.KeepData {
 		var ops []agent.Step
 		for _, d := range layout.Disks {
+			// The new partitions start where an earlier install's did, so
+			// the filesystems on the old ones are erased first: mkfs would
+			// otherwise find them again and refuse.
+			if found, ok := system.FindDevice(inv, "/dev/"+d.Name); ok {
+				for _, p := range found.Disk.Partitions {
+					if p.FSType != "" {
+						ops = append(ops, agent.WipeDevice.Titled("Erase "+p.Path, agent.DeviceInput{Device: p.Path}))
+					}
+				}
+			}
 			ops = append(ops,
 				agent.WipeDevice.Titled("Erase "+d.Device, agent.DeviceInput{Device: "/dev/" + d.Name}),
 				agent.PartitionDisk.Titled("Partition "+d.Device, agent.PartitionInput{Disk: d.Name, Partitions: d.Partitions}))
@@ -330,6 +340,13 @@ func systemFiles(a *Answers) ([]agent.TargetFile, error) {
 		files = append(files, agent.TargetFile{Path: in.Path, Content: in.Content, Mode: 0o600})
 	}
 	return files, nil
+}
+
+// ReleaseTarget unmounts whatever a failed install left mounted below the
+// target, so the install can be tried again from its first step.
+func ReleaseTarget(ctx context.Context, c agent.Client) error {
+	_, err := agent.ReleaseInstallTarget.Call(ctx, c, agent.Empty{}, agent.CallOptions{})
+	return err
 }
 
 // RunSteps runs planned steps through the agent client, reporting each as

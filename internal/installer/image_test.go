@@ -42,6 +42,20 @@ func TestImageVariant(t *testing.T) {
 	}
 }
 
+func TestInstalledMarker(t *testing.T) {
+	ctx := context.Background()
+	f := installerMachine(t).Backend().Files
+	if Installed(ctx, f) {
+		t.Fatal("a fresh image hasn't installed anything")
+	}
+	if err := MarkInstalled(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if !Installed(ctx, f) {
+		t.Error("the image forgot its install")
+	}
+}
+
 func TestAnswersURL(t *testing.T) {
 	cases := map[string]struct {
 		cmdline, want string

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -218,6 +219,32 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 	found := Existing(disks)
 	if len(found) != 1 || !found[0].Racksail || len(found[0].Devices) != 2 {
 		t.Fatalf("found = %+v", found)
+	}
+
+	// After a failure halfway, ReleaseTarget unmounts what the install
+	// mounted, and a new plan erases the filesystems it made first.
+	if _, err := agent.PrepareInstallTarget.Call(ctx, client, steps[2].Ops[0].Input.(agent.InstallTargetInput), agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseTarget(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	if mounts, _ := b.Mounts.List(ctx); slices.ContainsFunc(mounts, func(mt system.Mount) bool { return strings.HasPrefix(mt.Target, system.InstallTarget) }) {
+		t.Error("the target is still mounted after ReleaseTarget")
+	}
+	again, err := InstallSteps(a, inventory(t, m), Options{Arch: "amd64", Source: ImageSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var erased []string
+	for _, op := range again[0].Ops {
+		if in, ok := op.Input.(agent.DeviceInput); ok {
+			erased = append(erased, in.Device)
+		}
+	}
+	// The BIOS boot partitions hold no filesystem to erase.
+	if want := []string{"/dev/vda2", "/dev/vda3", "/dev/vda", "/dev/vdb2", "/dev/vdb3", "/dev/vdb"}; !slices.Equal(erased, want) {
+		t.Errorf("erased %q, want %q", erased, want)
 	}
 
 	// A reinstall keeps the data subvolumes and makes the root afresh.
