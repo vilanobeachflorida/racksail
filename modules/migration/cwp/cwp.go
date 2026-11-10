@@ -895,7 +895,7 @@ func (srv *server) ftpItems(a account, items *[]capabilities.ArchiveItem, keep k
 		key := source.Key(capabilities.ItemSFTPUser, u.Login)
 		if keep(items, capabilities.ArchiveItem{Type: capabilities.ItemSFTPUser, Key: key, Title: u.Login,
 			SFTPUser: &capabilities.SFTPUserItem{Username: u.Login, Home: rel}}) {
-			srv.warn(key, "%s used FTP, which Racksail doesn't serve; it signs in over SFTP with the same password", u.Login)
+			srv.warn(key, "%s used FTP, which Racksail doesn't serve; it can come over as an SFTP user with the same password once a module here imports SFTP users", u.Login)
 		}
 	}
 }

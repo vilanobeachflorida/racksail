@@ -26,7 +26,7 @@ Choose **CentOS Web Panel** when you start the migration, and sign in as `root`,
 
 Passwords keep working: mailboxes and database users come over with the hashes CWP keeps, written as `{SHA512-CRYPT}`, `{MD5-CRYPT}` and the like. A hash Racksail can't use is listed in the plan, and its owner sets a new password.
 
-The scan reads certificates and FTP users too, and the plan lists them, but they stay behind: no module here imports them. Racksail issues certificates for the sites itself once their domains point here, and the people who used FTP get SFTP access through the account's users.
+The scan reads certificates and FTP users too, and the plan lists them, but they stay behind: no module here imports them yet, and the plan says so. Racksail issues certificates for the sites itself once their domains point here. FTP users are read as SFTP users with their password hashes, since Racksail doesn't serve FTP, so they come over with the same passwords once a module here takes SFTP users.
 
 ## What the plan tells you
 
