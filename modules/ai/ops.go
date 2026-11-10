@@ -87,6 +87,17 @@ const (
 // run after the connection broke.
 const downloadAttempts = 5
 
+// downloadEffect is a model's download as the change preview shows it,
+// with the bytes it fetches and the disk it takes, so the preview's
+// estimate counts gigabytes a model may need.
+func downloadEffect(in DownloadInput) system.Effect {
+	return system.Effect{
+		Type: system.EffectDownload, Action: "download", Target: in.Path, Source: in.URL,
+		DownloadBytes: in.Size, DiskBytes: in.Size,
+		Detail: "checked against its SHA-256 before it is used; an interrupted download picks up where it stopped",
+	}
+}
+
 // DownloadModel downloads a model file where it doesn't exist yet,
 // picking up where an earlier download stopped, and checks it against its
 // checksum before it takes the file's place.
@@ -97,14 +108,14 @@ var DownloadModel = agent.Register(agent.Def[DownloadInput, agent.Result]{
 		"download stopped, checks the whole file against its SHA-256 and size, and only then puts it in place. A file that doesn't " +
 		"match is thrown away. Nothing happens when the verified file is there already.",
 	Effects: func(in DownloadInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Path, Detail: fmt.Sprintf("%d bytes from %s", in.Size, in.URL)}}
+		return []system.Effect{downloadEffect(in)}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in DownloadInput) (agent.Result, error) {
 		files := env.System.Files
 		if verified(ctx, files, in.Path, in.SHA256, in.Size) {
 			return agent.Unchanged(), nil
 		}
-		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: in.Path, Detail: fmt.Sprintf("%d bytes from %s", in.Size, in.URL)}
+		effect := downloadEffect(in)
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
