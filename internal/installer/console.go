@@ -177,7 +177,9 @@ func QRCode(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	const quiet = 2
+	// The QR standard asks for a margin of four modules; phones miss
+	// codes with less.
+	const quiet = 4
 	size := code.Bounds().Dx()
 	light := func(x, y int) bool {
 		x, y = x-quiet, y-quiet

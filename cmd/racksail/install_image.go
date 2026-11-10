@@ -131,6 +131,10 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 	out := io.MultiWriter(cmd.OutOrStdout(), &log)
 	fail := func(err error) error {
 		fmt.Fprintf(&log, "error: %v\n", err)
+		if dryRun {
+			// A dry run changes nothing, the USB stick included.
+			return err
+		}
 		if dev, exportErr := installer.ExportLog(ctx, b, log.Bytes()); exportErr == nil {
 			fmt.Fprintf(cmd.OutOrStdout(), "The log is on %s as %s.\n", dev, installer.LogFile)
 		}

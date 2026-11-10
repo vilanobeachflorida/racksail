@@ -61,9 +61,9 @@ func TestQRCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSuffix(code, "\n"), "\n")
-	// A version 2 code is 25 modules wide, with two of quiet zone each side.
+	// A version 2 code is 25 modules wide, with four of quiet zone each side.
 	width := len([]rune(lines[0]))
-	if width != 29 || len(lines) != 15 {
+	if width != 33 || len(lines) != 17 {
 		t.Errorf("the code is %d wide and %d lines tall:\n%s", width, len(lines), code)
 	}
 	if strings.Trim(lines[0], "█") != "" {

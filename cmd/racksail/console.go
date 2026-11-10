@@ -32,12 +32,12 @@ type consoleStatus struct {
 	SetupCode string
 }
 
-func gatherStatus(cmd *cobra.Command, configPath string, simulated bool) (consoleStatus, error) {
+// gatherStatus reads the status through b. The console keeps one backend
+// for as long as it runs: each linux backend holds its own system bus
+// connections, and a new one per refresh would use up the bus's
+// per-user connection limit within minutes.
+func gatherStatus(cmd *cobra.Command, b *system.Backend, configPath string) (consoleStatus, error) {
 	cfg, err := loadConfig(configPath)
-	if err != nil {
-		return consoleStatus{}, err
-	}
-	b, err := statusBackend(cmd, simulated)
 	if err != nil {
 		return consoleStatus{}, err
 	}
@@ -83,8 +83,12 @@ func newConsoleCommand() *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
+			b, err := statusBackend(cmd, simulated)
+			if err != nil {
+				return err
+			}
 			for {
-				s, err := gatherStatus(cmd, configPath, simulated)
+				s, err := gatherStatus(cmd, b, configPath)
 				if err != nil {
 					return err
 				}
@@ -121,7 +125,11 @@ func newMotdCommand() *cobra.Command {
 			"Debian's pam_motd runs it at every SSH login, through /etc/update-motd.d/50-racksail.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			s, err := gatherStatus(cmd, configPath, simulated)
+			b, err := statusBackend(cmd, simulated)
+			if err != nil {
+				return err
+			}
+			s, err := gatherStatus(cmd, b, configPath)
 			if err != nil {
 				return err
 			}
