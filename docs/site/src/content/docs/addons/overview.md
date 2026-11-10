@@ -77,4 +77,4 @@ Everything an add-on adds to a change is labelled with its name and version in t
 
 ## Write your own
 
-[SDKs](../sdks/) shows a complete add-on in Go, Python and TypeScript, and what it serves on its socket. [Publishing add-ons](../publishing/) says how to package it and offer it in a catalog.
+[Write an add-on](../develop/) builds one with the Go SDK, from its manifest to its tests. [SDKs](../sdks/) shows a complete add-on in Go, Python and TypeScript, and what it serves on its socket. [Publishing add-ons](../publishing/) says how to package it and offer it in a catalog.

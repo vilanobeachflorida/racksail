@@ -1,0 +1,138 @@
+---
+title: "Write an add-on"
+description: "Build, test and run an add-on with the Go SDK, from its manifest to a catalog item, using the official add-ons as examples."
+---
+
+This guide builds an add-on with the Go SDK, step by step: the deploy guard, which refuses deploys of sites labelled `deploy-freeze`. It is one of the official add-ons, so its whole source is in [addons/deploy-guard](https://github.com/vilanobeachflorida/racksail/tree/main/addons/deploy-guard), next to two more to read once this one makes sense: the [chat notifier](https://github.com/vilanobeachflorida/racksail/tree/main/addons/chat-notifier), which reacts to deploys and backups and adds a kind of its own, and [Cloudflare DNS](https://github.com/vilanobeachflorida/racksail/tree/main/addons/cloudflare-dns), which provides a capability.
+
+Before writing one, check that a [rule](../rules/) can't do the job: a line of CEL needs no program to trust, approve and keep up to date.
+
+## Choose what it does
+
+An add-on takes part in the panel in a few ways, and most do one or two of them:
+
+| To | Use | The SDK's |
+|---|---|---|
+| Allow or refuse a change, with a reason | A validate hook | `Validate` |
+| Add to a change before it's previewed | A modify hook | `Modify` |
+| React once something happened | An observe hook | `Observe` |
+| Patch a service's generated configuration | A system hook | `System` |
+| Sign people in, keep DNS zones elsewhere, send notifications | A capability | `ProvideSignIn`, `ProvideDNS`, `ProvideNotifier`, `Provide` |
+| Keep resources of its own | A [kind](../hooks/#kinds-an-add-on-adds) | `Kind` |
+| Show screens and serve API routes | [UI extensions](../ui-extensions/) | `Screens`, `Route` |
+
+The deploy guard needs one validate hook, at `web.site.deploy.validate`, the point every deploy of a site passes before anything is planned. [Hooks](../hooks/) lists the points and the order hooks run in.
+
+## Start from the manifest
+
+Make a Go module for the add-on and add the SDK to it:
+
+```sh
+mkdir deploy-guard && cd deploy-guard
+go mod init example.com/deploy-guard
+go get github.com/vilanobeachflorida/racksail/sdk/go
+```
+
+An add-on starts from its [manifest](../manifest/): its id, name, version, license, where its source is, and the [permissions](../permissions/) it asks for. Ask for as little as the job takes, since the person installing it approves every permission and the panel sends the add-on nothing more. The guard reads nothing of a site but its labels:
+
+```go
+a := addon.New(addon.Manifest{
+	ID: "deploy-guard", Name: "Deploy guard", Version: "1.0.0", License: "AGPL-3.0-or-later",
+	Source: "https://github.com/example/deploy-guard", Author: "Example Hosting",
+	Description: "Refuses deploys of sites labelled deploy-freeze.",
+	Permissions: addon.Permissions{
+		Read:      []addon.DataScope{{Kind: "web.site", Labels: true}},
+		Resources: &addon.Resources{CPU: "5%", MemoryMB: 32},
+	},
+})
+```
+
+The hooks, capabilities, kinds and routes aren't written in the manifest by hand: each registration adds itself, with the hook level it needs, so the manifest the program prints always matches what it serves.
+
+## Register the hook
+
+A validate hook returns nothing to let the change through, and `addon.Deny` to refuse it. The reason is shown to the person deploying, so write it as the panel writes, in plain words that say what to do:
+
+```go
+a.Validate(addon.Hook{Point: "web.site.deploy.validate"}, func(ctx context.Context, c *addon.ValidateCall) error {
+	if v, ok := c.Change.Labels["deploy-freeze"]; ok && (v == "" || v == "true") {
+		return addon.Deny("Deploys of this site are frozen. Take the deploy-freeze label off to deploy.")
+	}
+	return nil
+})
+a.Main()
+```
+
+Any other error is a failure rather than a refusal: the hook's failure mode decides what happens to the change, `allow` unless the hook is marked as a security policy, and five failures in a row switch it off. Validate and modify hooks answer within their deadline, two seconds unless `Hook.Deadline` asks for more, ten at most. Observe hooks answer the panel at once and do their work in the background, so a chat service that is slow to answer never trips the [circuit breaker](../hooks/#the-circuit-breaker).
+
+## Test it against a fake panel
+
+The SDK's `addontest` package fakes the panel. It checks the manifest as the panel does when the add-on is installed, serves the add-on on a Unix socket and calls it there with only what its permissions let it read, so a test also proves the permissions are enough:
+
+```go
+func TestFrozenSitesWait(t *testing.T) {
+	p := addontest.New(t, guard())
+	change := addon.ResourceChange{Op: addon.OpAction, Action: "deploy", Kind: "web.site", ID: "site_01",
+		Labels: map[string]string{"deploy-freeze": "true"}}
+	d, err := p.Validate("web.site.deploy.validate", change)
+	if err != nil || !d.Denied {
+		t.Errorf("the deploy went through: %+v, %v", d, err)
+	}
+}
+```
+
+The harness has a method for each call the panel makes: `Validate`, `Modify`, `Observe` and `System` for hooks, `Notify` and `Check` for points outside the change pipeline such as `backups.run.after`, `Provide` and `DNS` for capabilities, `Plan` and `Apply` for kinds, and `Request` and `Screen` for routes and screens. It also serves the panel's API to the add-on's own client: `Put` gives it resources to read, `Submitted` says what it changed, and every call is held to the add-on's permissions. A modify hook that changes a field it may not write, a plan whose steps leave the add-on's directory and a DNS provider answering with records outside the zone all fail, as the panel would refuse them.
+
+## Run it by hand
+
+Run the add-on on a socket of your choosing and call it as the panel does:
+
+```sh
+go run . --socket /tmp/guard.sock
+curl --unix-socket /tmp/guard.sock http://addon/health
+```
+
+[SDKs](../sdks/#what-an-add-on-serves) describes every call the panel makes on the socket, with the JSON it sends and expects back, so you can call a hook with `curl` too.
+
+## Call the panel
+
+An add-on that needs more than a hook is sent, such as the chat notifier listing its rooms, calls the panel's API with `a.Panel`, which `Main` connects from what systemd hands the add-on. Its calls are made as the add-on, with a token limited to its permissions:
+
+```go
+rooms, err := a.Panel.All(ctx, "chat.room", addon.ListOptions{})
+```
+
+`Get` and `List` read, `Create`, `Update`, `Delete` and `Action` change resources through the change pipeline as anyone's changes go, with a preview when `addon.Change{DryRun: true}` asks for one, and `Secret` reads a secret of a resource the add-on may read, when it was allowed to read secrets.
+
+## Provide a capability
+
+A capability is an interface the panel already knows, so the add-on only implements it. The Cloudflare add-on implements `addon.DNSProvider`, three methods that list zones, list a zone's records and replace the records of one name and type, and hands the SDK a function that opens it with the settings an admin saved:
+
+```go
+a.ProvideDNS(func(ctx context.Context, settings json.RawMessage) (addon.DNSProvider, error) {
+	var s struct {
+		Secret string `json:"secret"`
+	}
+	if err := addon.DecodeSettings(settings, &s); err != nil {
+		return nil, err
+	}
+	return newCloudflare(s.Secret), nil
+})
+```
+
+The panel sends the settings with every call, the connection's secret filled in as `secret`, so a provider keeps nothing of its own. `addon.DecodeSettings` refuses settings it doesn't know, so a misspelt one is reported to the admin instead of ignored.
+
+## Package and publish it
+
+`go run . manifest > addon.yaml` writes the manifest the catalog item holds. A release of the add-on is an archive with the program, called `addon`, built for Linux:
+
+```sh
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o addon .
+tar -czf deploy-guard-1.0.0-linux-amd64.tar.gz addon
+```
+
+[Publishing add-ons](../publishing/) says how to put the archive, its checksum and the manifest in a catalog, and what panels check before they install it. The official add-ons follow the same path from [addons/](https://github.com/vilanobeachflorida/racksail/tree/main/addons): `make addons` builds their archives, and a test of each keeps its catalog item's `addon.yaml` the same as the manifest it prints.
+
+## In other languages
+
+The add-on protocol is HTTP and JSON on a Unix socket, so an add-on can be written in any language that serves HTTP. The TypeScript and Python SDK packages say which hook API versions they speak; [SDKs](../sdks/) shows a whole add-on in Go, Python and TypeScript with nothing but each language's standard library.

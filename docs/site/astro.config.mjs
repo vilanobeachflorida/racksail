@@ -89,6 +89,7 @@ const sidebar = [
       "addons/manifest",
       "addons/permissions",
       "addons/ui-extensions",
+      "addons/develop",
       "addons/sdks",
       "addons/publishing",
     ],
