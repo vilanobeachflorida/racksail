@@ -31,13 +31,13 @@ Change the names and the accounts that come over, untick single items that stay 
 
 ## 3. Copy the data
 
-**Copy the data** copies each site's files and each mailbox with rsync, and each database with `mysqldump` or `pg_dump` on the old server, into the staging directory, and keeps the password hashes the items need as the migration's own secret. **Copies** lists every piece with its size and when it was copied. Copy again as often as you like: only what changed comes over. To spare the old server, give the migration a bandwidth cap, `bandwidthKiB`, through the API or the `racksail` command: it caps each copy of files and each database dump, though not mail copied over IMAP.
+**Copy the data** copies each site's files and each mailbox with rsync, and each database with `mysqldump` or `pg_dump` on the old server, into the staging directory, and keeps the password hashes the items need as the migration's own secret. **Copies** lists every piece with its size and when it was copied. Copy again as often as you like: only what changed comes over. To spare the old server, give the migration a bandwidth cap on the **Copies** tab: it caps each copy of files and each database dump, though not mail copied over IMAP.
 
 ## 4. Import
 
 **Import the accounts** previews one change with every account, plan, site, database, mailbox and zone it makes, and a user for each account's owner when the old server has the owner's email. Applying it makes them, then a job puts the data in place: files copied into each site, dumps loaded and mail imported, messages the mailbox has already left out. The preview can be applied later from **Changes** too; the migration notices and puts the data in place all the same. Accounts that are already imported aren't imported again, so you can import some accounts now and the rest later.
 
-Zones come over with the records that pointed at the old server pointing here, so they are ready once the domains are delegated to this server.
+Zones come over with the records that pointed at the old server pointing here, and with SPF policies that let this server send the domains' mail, so they are ready once the domains are delegated to this server.
 
 ## 5. Check the previews
 
@@ -49,9 +49,9 @@ A day or so before, **Prepare the switch**. When the migration may change the ol
 
 **Switch to this server** copies what changed once more and puts it in place, then:
 
-- with **Change the zones on the old server too**, points the names that pointed at the old server here, on the old server's own zones, so visitors and mail come here even before the domains' name servers change;
+- with **Change the zones on the old server too**, points the names that pointed at the old server here, on the old server's own zones, along with the SPF policies that named it, so visitors and mail come here even before the domains' name servers change;
 - lists the name servers to delegate the domains to at their registrar, for the zones this server serves, with any records those zones don't have yet;
-- lists the records to change by hand where neither server serves a domain: the sites' names and the names the domains' mail goes to, pointing here, and the records to remove that would still lead to the old server, such as an IPv6 address when this server has none.
+- lists the records to change by hand where neither server serves a domain: the sites' names and the names the domains' mail goes to, pointing here, the SPF policies with this server's addresses in place of the old server's, and the records to remove that would still lead to the old server, such as an IPv6 address when this server has none.
 
 Mail sent while the records move may still reach the old server. **Catch up mail** copies the mailboxes again and adds what arrived since; run it until nothing new comes.
 
