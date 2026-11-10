@@ -1249,7 +1249,7 @@ func (s simDisks) Partition(ctx context.Context, disk string, parts []system.Par
 	var out []system.Partition
 	for i, ps := range parts {
 		switch ps.Type {
-		case "efi", "linux", "raid", "swap":
+		case "bios", "efi", "linux", "raid", "swap":
 		default:
 			return invalid("partition type %q", ps.Type)
 		}

@@ -1860,6 +1860,115 @@
         ],
         "type": "object"
       },
+      "BootloaderInput": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "amd64 or arm64",
+            "type": "string"
+          },
+          "biosDisks": {
+            "description": "Whole disks that get GRUB for BIOS firmware",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "esps": {
+            "description": "The EFI system partitions, the one mounted at /boot/efi first",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "uefi": {
+            "description": "Whether the machine booted with UEFI, so its boot entries can be written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "arch"
+        ],
+        "type": "object"
+      },
+      "BootstrapInput": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "amd64 or arm64",
+            "type": "string"
+          },
+          "mirrors": {
+            "description": "Debian mirrors, tried in order until one answers",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "packages": {
+            "description": "Packages to install besides Debian's important ones",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "securityMirror": {
+            "description": "Where Debian's security updates come from",
+            "type": "string"
+          },
+          "suite": {
+            "description": "The Debian release, such as trixie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "arch",
+          "mirrors",
+          "securityMirror",
+          "packages"
+        ],
+        "type": "object"
+      },
+      "BootstrapResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mirror": {
+            "description": "The mirror Debian was installed from",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
       "BtrfsDeviceInput": {
         "additionalProperties": false,
         "properties": {
@@ -10410,6 +10519,44 @@
         ],
         "type": "object"
       },
+      "InstallTargetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "description": "The devices of the system's Btrfs filesystem",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "esp": {
+            "description": "The EFI system partition mounted at /boot/efi",
+            "type": "string"
+          },
+          "keepData": {
+            "description": "Keep the data subvolumes of the filesystem that is there",
+            "type": "boolean"
+          },
+          "subvolumes": {
+            "description": "The subvolumes, the root's first",
+            "items": {
+              "$ref": "#/components/schemas/SystemSubvolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "devices",
+          "subvolumes"
+        ],
+        "type": "object"
+      },
       "Instance": {
         "additionalProperties": false,
         "properties": {
@@ -18165,6 +18312,170 @@
         ],
         "type": "object"
       },
+      "SystemSetupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "admin": {
+            "$ref": "#/components/schemas/TargetAdmin",
+            "description": "The admin's login on the server"
+          },
+          "binary": {
+            "description": "Where the installed system keeps the racksail executable",
+            "type": "string"
+          },
+          "enable": {
+            "description": "The units the installed system starts at boot",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "handover": {
+            "description": "The file the panel reads its first admin from",
+            "type": "string"
+          },
+          "source": {
+            "description": "The racksail executable on the installer image that is copied",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binary",
+          "source",
+          "admin",
+          "enable"
+        ],
+        "type": "object"
+      },
+      "SystemSubvolume": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "Whether a reinstall that keeps data keeps it",
+            "type": "boolean"
+          },
+          "mount": {
+            "description": "Where the installed system mounts it",
+            "type": "string"
+          },
+          "name": {
+            "description": "The subvolume's name at the top of the filesystem, such as @log",
+            "type": "string"
+          },
+          "noCow": {
+            "description": "Whether copy-on-write is off for its files, as for databases",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "mount"
+        ],
+        "type": "object"
+      },
+      "TargetAdmin": {
+        "additionalProperties": false,
+        "properties": {
+          "passwordHash": {
+            "description": "A yescrypt or SHA-512 crypt hash of their password, never the password",
+            "type": "string"
+          },
+          "sshKeys": {
+            "description": "Their SSH public keys",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "username": {
+            "description": "Their login name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "type": "object"
+      },
+      "TargetFile": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "contentEncoding": "base64",
+            "description": "The file's contents",
+            "type": "string"
+          },
+          "mode": {
+            "description": "The file's permissions",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "The file's path in the installed system, such as /etc/hostname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "TargetFilesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "The files to write",
+            "items": {
+              "$ref": "#/components/schemas/TargetFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "TargetFstabInput": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "A device of the system's Btrfs filesystem",
+            "type": "string"
+          },
+          "esp": {
+            "description": "The EFI system partition mounted at /boot/efi",
+            "type": "string"
+          },
+          "subvolumes": {
+            "description": "The subvolumes, the root's first",
+            "items": {
+              "$ref": "#/components/schemas/SystemSubvolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "device",
+          "subvolumes"
+        ],
+        "type": "object"
+      },
       "TimeSync": {
         "additionalProperties": false,
         "properties": {
@@ -21742,6 +22053,119 @@
           }
         },
         "summary": "Convert a Btrfs pool's profiles",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/BootstrapDebian": {
+      "post": {
+        "description": "Finds the first of the mirrors that serves the release and installs Debian's important packages and the ones given below /target with mmdebstrap, which checks everything it downloads against Debian's archive keys. The new system's apt sources name the same mirror and Debian's security archive. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "BootstrapDebian",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Install Debian onto the new system",
         "tags": [
           "core"
         ]
@@ -28622,6 +29046,119 @@
         ]
       }
     },
+    "/v1/ops/InstallBootloader": {
+      "post": {
+        "description": "Installs GRUB with Debian's signed shim into every EFI system partition, so Secure Boot works and the server boots from any disk of a mirror, and into the BIOS boot partitions of the disks given, then writes GRUB's menu and the initial RAM disk. The firmware's boot entry is written only when the installer booted with UEFI. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "InstallBootloader",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootloaderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Install the new system's bootloader",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/InstallCertificate": {
       "post": {
         "operationId": "InstallCertificate",
@@ -31207,6 +31744,119 @@
         ]
       }
     },
+    "/v1/ops/PrepareInstallTarget": {
+      "post": {
+        "description": "Creates the subvolumes of the system's Btrfs filesystem, turns copy-on-write off where databases live, and mounts them and the EFI system partition below /target. A reinstall that keeps data keeps the data subvolumes and makes the root afresh. Whatever was mounted below /target before is unmounted first, so the step can be run again. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "PrepareInstallTarget",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallTargetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Lay out and mount the system being installed",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/QueryPackages": {
       "post": {
         "operationId": "QueryPackages",
@@ -32103,6 +32753,119 @@
           }
         },
         "summary": "Report whether the server needs a reboot",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/ReleaseInstallTarget": {
+      "post": {
+        "description": "Unmounts everything below /target, deepest first, so the new system's filesystems are clean when the machine restarts. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "ReleaseInstallTarget",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Unmount the system being installed",
         "tags": [
           "core"
         ]
@@ -35481,6 +36244,119 @@
         ]
       }
     },
+    "/v1/ops/SetUpInstalledSystem": {
+      "post": {
+        "description": "Copies the installer's racksail executable into the system mounted at /target, creates Racksail's system users and directories from the sysusers.d and tmpfiles.d files written there, creates the admin's login with their password hash and SSH keys and a place among the sudoers, hands the admin's account to the panel and enables the units that start at boot. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "SetUpInstalledSystem",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemSetupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set up Racksail on the new system",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/SignalProcess": {
       "post": {
         "operationId": "SignalProcess",
@@ -38065,6 +38941,232 @@
           }
         },
         "summary": "Write a file",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/WriteTargetFiles": {
+      "post": {
+        "description": "Writes files the installer rendered, such as the hostname, the network's configuration and Racksail's settings, into the system mounted at /target, owned by root, creating the directories above them. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "WriteTargetFiles",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetFilesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write the new system's configuration",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/WriteTargetFstab": {
+      "post": {
+        "description": "Writes /etc/fstab of the system mounted at /target, naming its Btrfs filesystem and its EFI system partition by their UUIDs, which only exist once they are formatted. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "WriteTargetFstab",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetFstabInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write the new system's file systems table",
         "tags": [
           "core"
         ]
