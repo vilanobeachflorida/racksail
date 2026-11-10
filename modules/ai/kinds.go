@@ -187,7 +187,21 @@ var Local = store.Define[LocalSpec, LocalStatus](store.KindInfo{
 			"model": {Widget: "resource", Kind: "ai.model"},
 		},
 	},
+}).WithValidator(func(ctx context.Context, obj, old *store.Object[LocalSpec, LocalStatus]) error {
+	return validateLocal(obj.Spec)
 })
+
+// minContext is the shortest context the local model service may keep.
+// The assistant's instructions and its own tools come with every question,
+// and a quarter of the context is kept for the answer.
+const minContext = 2048
+
+func validateLocal(s LocalSpec) error {
+	if s.ContextLength > 0 && s.ContextLength < minContext {
+		return ErrContextShort.New("tokens", s.ContextLength)
+	}
+	return nil
+}
 
 // Access is the ai.access kind.
 var Access = store.Define[AccessSpec, AccessStatus](store.KindInfo{

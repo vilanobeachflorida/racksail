@@ -32,6 +32,7 @@ var (
 	ErrModelInUse         = i18n.Define("ai.model_in_use", http.StatusConflict, "{model} is the local model service's model. Switch to another one first.")
 	ErrModelNotReady      = i18n.Define("ai.model_not_ready", http.StatusConflict, "{model} isn't downloaded and verified yet.")
 	ErrArchitecture       = i18n.Define("ai.architecture", http.StatusUnprocessableEntity, "llama.cpp publishes no build for {arch} servers.")
+	ErrContextShort       = i18n.Define("ai.context_short", http.StatusUnprocessableEntity, "A context of {tokens} tokens can't hold the assistant's instructions, its tools and a question. Keep at least 2048, or leave it empty.")
 	ErrShellOff           = i18n.Define("ai.shell_off", http.StatusForbidden, "The assistant's shell tool is turned off.")
 	ErrEmptyMessage       = i18n.Define("ai.empty_message", http.StatusUnprocessableEntity, "Write something for the assistant to answer.")
 	ErrShellConfirm       = i18n.Define("ai.shell_confirm", http.StatusConflict, "Shell commands run from their own approval, which asks you to confirm it's you.")

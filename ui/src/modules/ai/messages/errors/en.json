@@ -6,6 +6,7 @@
   "error.ai.base_url": "{url} isn't the http or https address of an API.",
   "error.ai.budget_spent": "The account used its {budget} assistant tokens for this month.",
   "error.ai.busy": "The assistant is still answering in this conversation. Wait for it, or stop it.",
+  "error.ai.context_short": "A context of {tokens} tokens can't hold the assistant's instructions, its tools and a question. Keep at least 2048, or leave it empty.",
   "error.ai.conversation_not_found": "There is no such conversation.",
   "error.ai.diagnosis_unknown": "{check} isn't a diagnosis the assistant runs.",
   "error.ai.empty_message": "Write something for the assistant to answer.",

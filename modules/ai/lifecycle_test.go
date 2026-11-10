@@ -64,6 +64,26 @@ func TestLifecycle(t *testing.T) {
 	modulestest.Lifecycle(t, New(), lifecycleUse(), standIns(capabilitiestest.NewPlans())...)
 }
 
+// A context too short for the assistant's instructions and tools is
+// refused; left empty, it is the service's default.
+func TestLocalContextLength(t *testing.T) {
+	te := newTestEnv(t)
+	local := func(n int) error {
+		_, err := te.e.Submit(t, changeset.Request{Title: "Answer with a local model", DryRun: true, Changes: []changeset.Change{
+			{Op: changeset.OpCreate, Kind: Local.Name(), Scope: store.ServerScope(), Spec: mustRaw(LocalSpec{ContextLength: n})},
+		}})
+		return err
+	}
+	if err := local(1000); !ErrContextShort.Is(err) {
+		t.Errorf("a context of 1000 tokens: %v", err)
+	}
+	for _, n := range []int{0, minContext} {
+		if err := local(n); err != nil {
+			t.Errorf("a context of %d tokens: %v", n, err)
+		}
+	}
+}
+
 // A download that broke picks up where it stopped, and one that doesn't
 // match its checksum is thrown away.
 func TestModelDownloadResumesAndVerifies(t *testing.T) {

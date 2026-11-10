@@ -46,7 +46,7 @@ The local model service is llama.cpp answering with one of the models you downlo
 
 **Turn the service off** removes it; the downloaded models stay.
 
-Each request to the local model fits in its context length, with a quarter of it, up to 4,096 tokens, kept for the answer. The tools the model found with `find_tools` and those for the kind of resource on your screen are offered first, without their parameters' descriptions when they take too much room, and the model finds the rest when it needs them. In a long conversation, what tools answered earlier is left out first, and then the earliest exchanges. A longer context keeps more of the conversation, and takes more memory.
+Each request to the local model fits in its context length, with a quarter of it, up to 4,096 tokens, kept for the answer. The tools the model found with `find_tools` and those for the kind of resource on your screen are offered first, without their parameters' descriptions when they take too much room, and the model finds the rest when it needs them. In a long conversation, what tools answered earlier is left out first, and then the earliest exchanges. A longer context keeps more of the conversation, and takes more memory; one shorter than 2,048 tokens is refused, since the assistant's instructions and tools come with every question.
 
 A local model answers more slowly than a provider's, and faster on more cores. The **Test its speed** button of a downloaded model runs llama.cpp's benchmark with it on this server, as the service's user and with its threads, and keeps how many tokens a second it read and wrote, which the screen shows beside the model.
 
