@@ -583,6 +583,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"searchAiDocs":          {query: url.Values{"q": {"backups"}}},
 		"callAiMcp":             {body: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}},
 		"getAiModelProgress":    {path: map[string]string{"id": string(store.NewID("aimodel"))}},
+		"streamAiModelProgress": {path: map[string]string{"id": string(store.NewID("aimodel"))}},
 		"getAiUsage":            {},
 	}
 
