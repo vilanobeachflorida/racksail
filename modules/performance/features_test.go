@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -270,6 +271,60 @@ func TestCapacityTestRuns(t *testing.T) {
 	}
 	if !ran {
 		t.Error("oha didn't run")
+	}
+}
+
+// oha is installed when its program isn't there, even where its release's
+// directory is, as one emptied by hand; a program that can run is left as
+// it is, and one without its mode gets it.
+func TestLoadTesterInstalledAgain(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	bin, dest := ohaPath(ohaVersion), path.Dir(ohaPath(ohaVersion))
+	install := func() bool {
+		t.Helper()
+		res, err := InstallLoadTester.Call(ctx, e.Agent, LoadTesterInput{Version: ohaVersion}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Changed
+	}
+	installs := func() int {
+		n := 0
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "packages" && c.Op == "install_archive" && c.Target == dest {
+				n++
+			}
+		}
+		return n
+	}
+	if !install() || installs() != 1 {
+		t.Fatalf("installing oha: %d installs", installs())
+	}
+	if _, err := files.Stat(ctx, dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.Stat(ctx, bin); err == nil {
+		if err := files.Remove(ctx, bin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !install() || installs() != 2 {
+		t.Fatalf("a release's directory without its program counts as installed: %d installs", installs())
+	}
+
+	if err := files.WriteFile(ctx, bin, []byte("oha"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if !install() || installs() != 2 {
+		t.Fatalf("a program without its mode: %d installs", installs())
+	}
+	if st, err := files.Stat(ctx, bin); err != nil || st.Mode&0o111 == 0 {
+		t.Fatalf("oha's program: %+v %v", st, err)
+	}
+	if install() || installs() != 2 {
+		t.Errorf("an installed oha was installed again: %d installs", installs())
 	}
 }
 

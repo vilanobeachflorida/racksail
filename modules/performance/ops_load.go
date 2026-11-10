@@ -76,7 +76,8 @@ var InstallLoadTester = agent.Register(agent.Def[LoadTesterInput, agent.Result]{
 	Name:    "performance.InstallLoadTester",
 	Summary: "Install the load generator capacity tests run",
 	Description: "Downloads the release of oha Racksail pins for the machine's architecture, checks it against its pinned SHA-256 " +
-		"and size, and installs it as a program in a versioned directory under /opt/racksail/runtimes/oha. An installed release is left as it is.",
+		"and size, and installs it as a program in a versioned directory under /opt/racksail/runtimes/oha. An installed release is left " +
+		"as it is; a release's directory without its program is installed again.",
 	Effects: loadTesterEffects,
 	Run: func(ctx context.Context, env *agent.Env, in LoadTesterInput) (agent.Result, error) {
 		files := env.System.Files.Beneath(system.RuntimesDir)
@@ -87,18 +88,19 @@ var InstallLoadTester = agent.Register(agent.Def[LoadTesterInput, agent.Result]{
 		if err != nil && !errors.Is(err, system.ErrNotFound) {
 			return agent.Result{}, err
 		}
-		// An installed release whose program can run is left as it is; one
-		// downloaded without its mode gets it.
+		// An installed release whose program can run is left as it is, and
+		// one downloaded without its mode gets it. A release's directory
+		// without the program, as one emptied by hand, is replaced, since
+		// installing leaves a versioned directory that is there alone.
 		st, err := files.Stat(ctx, bin)
+		program := err == nil && st.Mode.IsRegular()
 		switch {
 		case err == nil && st.IsSymlink():
 			return agent.Result{}, fmt.Errorf("%s is a link: %w", bin, system.ErrInvalid)
-		case err == nil && st.Mode&0o111 != 0:
+		case program && st.Mode&0o111 != 0:
 			return agent.Unchanged(), nil
 		case err != nil && !errors.Is(err, system.ErrNotFound):
 			return agent.Result{}, err
-		case installed && errors.Is(err, system.ErrNotFound):
-			return agent.Unchanged(), nil
 		}
 		facts, err := env.System.Facts.Facts(ctx)
 		if err != nil {
@@ -110,16 +112,25 @@ var InstallLoadTester = agent.Register(agent.Def[LoadTesterInput, agent.Result]{
 		}
 		effects := loadTesterEffects(in)
 		effects[0].Source, effects[0].DownloadBytes = f.URL, f.Size
+		if program {
+			effects = []system.Effect{{Type: system.EffectFile, Action: "chmod", Target: bin}}
+		}
 		if env.Check {
 			return agent.Changed(effects...), nil
 		}
-		if !installed {
+		if !program {
+			if installed {
+				if err := files.RemoveAll(ctx, dest); err != nil {
+					return agent.Result{}, err
+				}
+			}
 			if err := env.System.Packages.InstallArchive(ctx, system.Archive{
 				URL: f.URL, SHA256: f.SHA256, Size: f.Size, Format: system.FormatFile, File: "oha", Dest: dest,
 			}); err != nil {
 				return agent.Result{}, err
 			}
 		}
+		// The program is moved in as it was downloaded, without its mode.
 		if _, err := files.Stat(ctx, bin); err == nil {
 			if err := files.Chmod(ctx, bin, 0o755); err != nil {
 				return agent.Result{}, err
