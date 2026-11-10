@@ -17,6 +17,7 @@ import {
   newStep,
   newTrigger,
   objectOf,
+  problemPlace,
   retype,
   uniqueId,
 } from "./model";
@@ -197,6 +198,16 @@ describe("the step editor's model", () => {
     });
   });
 
+  it("places the fields a preview refused", () => {
+    expect(problemPlace("body.spec.steps[2].notify.title")).toEqual({
+      part: "step",
+      number: 3,
+      field: "notify.title",
+    });
+    expect(problemPlace("spec.triggers[0]")).toEqual({ part: "trigger", number: 1, field: "" });
+    expect(problemPlace("spec.name")).toEqual({ field: "name" });
+  });
+
   it("moves steps, reads maps and objects, and sends only what each step uses", () => {
     expect(move(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
     expect(move(["a", "b"], 0, 5)).toEqual(["a", "b"]);
@@ -251,6 +262,8 @@ describe("the automations screens", () => {
     let url = "";
     let body: unknown;
     const user = userEvent.setup();
+    const preview = changeSet({ id: "chg_run", title: "Run Deploy the shop" });
+    const applied = { ...preview, state: "applied", dryRun: false } as typeof preview;
     renderShell({
       modules: [automations],
       messages,
@@ -259,8 +272,24 @@ describe("the automations screens", () => {
         "POST /api/v1/automations/workflows/auwf_1/actions/run": async (request) => {
           url = request.url;
           body = await request.json();
-          return json(changeSet({ id: "chg_run", title: "Run Deploy the shop" }));
+          return json(preview);
         },
+        "POST /api/v1/changesets/chg_run/apply": () => json(applied),
+        "GET /api/v1/changesets/chg_run": () =>
+          json({
+            ...applied,
+            changes: [
+              {
+                op: "action",
+                kind: "automations.workflow",
+                id: "auwf_1",
+                action: "run",
+                scope: { level: "server" },
+                source: { type: "request" },
+                output: { run: "aurun_9" },
+              },
+            ],
+          }),
       }),
     });
     expect(
@@ -273,6 +302,12 @@ describe("the automations screens", () => {
     await user.click(screen.getByRole("button", { name: "Start the dry run" }));
     await waitFor(() => expect(body).toEqual({ inputs: {}, dryRun: true }));
     expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+    // Once the action has finished, the dialog links to the run it started.
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    expect(await screen.findByRole("link", { name: "Open the run" })).toHaveAttribute(
+      "href",
+      "/automations/auwf_1/runs/aurun_9",
+    );
   });
 
   it("show a run's steps and logs, and approve it through a preview", async () => {
@@ -325,5 +360,40 @@ describe("the automations screens", () => {
       }),
     );
     expect(body.scope).toEqual({ level: "server" });
+  });
+
+  it("show the fields a preview refused next to the button that sent it", async () => {
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/new",
+      api: api({
+        "POST /api/v1/automations/workflows": () =>
+          json(
+            {
+              type: "about:blank",
+              status: 422,
+              code: "core.invalid",
+              detail: "Some values aren't valid.",
+              errors: [
+                {
+                  location: "spec.steps[0].wait.duration",
+                  code: "core.bad_value",
+                  message: "Use a duration such as 10m.",
+                },
+              ],
+            },
+            422,
+          ),
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "Nightly check");
+    await user.click(screen.getByRole("button", { name: "Wait" }));
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    expect(await screen.findByText("The preview found these problems")).toBeInTheDocument();
+    expect(screen.getByText(/Use a duration such as 10m\./)).toHaveTextContent(
+      "Step 1, wait.duration: Use a duration such as 10m.",
+    );
   });
 });

@@ -255,6 +255,28 @@ export function blankSpec(): WorkflowSpec {
   return { name: "", triggers: [{ id: "manual", type: "manual" }], steps: [] };
 }
 
+/** Where in the editor a field the panel refused is: a step, trigger or input by its place, or the workflow. */
+export interface ProblemPlace {
+  part?: "step" | "trigger" | "input";
+  number?: number;
+  field: string;
+}
+
+/** Places a refused field's location, such as body.spec.steps[2].notify.title. */
+export function problemPlace(location: string): ProblemPlace {
+  const path = location.replace(/^body\./, "").replace(/^spec\./, "");
+  const match = /^(steps|triggers|inputs)\[(\d+)\]\.?(.*)$/.exec(path);
+  if (!match) {
+    return { field: path };
+  }
+  const parts = { steps: "step", triggers: "trigger", inputs: "input" } as const;
+  return {
+    part: parts[match[1] as keyof typeof parts],
+    number: Number(match[2]) + 1,
+    field: match[3] ?? "",
+  };
+}
+
 /** The step IDs a condition may go to: those after it, as runs only go forward. */
 export function laterSteps(steps: readonly Step[], index: number): string[] {
   return steps.slice(index + 1).map((s) => s.id);

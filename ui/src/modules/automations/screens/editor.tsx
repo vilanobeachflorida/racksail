@@ -8,6 +8,7 @@ import { type Kind, useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/design/components/ui/card";
 import {
+  Alert,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -21,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
+import { ApiError, type Problem } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import {
   ownerScope,
@@ -46,6 +48,7 @@ import {
   newStep,
   newTrigger,
   objectOf,
+  problemPlace,
   type RecipientType,
   recipient,
   recipientType,
@@ -1083,6 +1086,14 @@ function Part({
   );
 }
 
+type FieldProblem = NonNullable<Problem["errors"]>[number];
+
+const placeWords = {
+  step: "automations.editor.problemStep",
+  trigger: "automations.editor.problemTrigger",
+  input: "automations.editor.problemInput",
+} as const;
+
 /** The step editor's form, for a new workflow or one that exists. */
 function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
   const intl = useIntl();
@@ -1110,7 +1121,13 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
       return next;
     });
   }, []);
-  const change = useChange({ onApplied: () => void navigate({ to: paths.workflow(id) }) });
+  // The fields the last preview refused, shown by the button that sent it,
+  // since the dialog only says that some were.
+  const [refused, setRefused] = useState<FieldProblem[]>([]);
+  const change = useChange({
+    onApplied: () => void navigate({ to: paths.workflow(id) }),
+    onRefused: (error) => setRefused(error instanceof ApiError ? (error.problem.errors ?? []) : []),
+  });
   const steps = spec.steps ?? [];
   const triggers = spec.triggers ?? [];
   const inputs = spec.inputs ?? [];
@@ -1120,6 +1137,7 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
   const ready = spec.name.trim() !== "" && steps.length > 0 && Object.keys(problems).length === 0;
 
   const save = () => {
+    setRefused([]);
     const clean = cleanSpec(spec);
     if (workflow) {
       change.start(t("automations.editor.change", { name: clean.name }), undefined, {
@@ -1170,6 +1188,7 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
             <Input
               value={spec.name}
               maxLength={100}
+              placeholder={t("automations.editor.namePlaceholder")}
               onChange={(e) => set({ name: e.target.value })}
             />
           </Field>
@@ -1357,6 +1376,29 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
         </div>
       </Part>
 
+      {refused.length > 0 ? (
+        <Alert tone="danger" title={t("automations.editor.refused")}>
+          <ul className="flex flex-col gap-1 text-sm">
+            {refused.map((p) => {
+              const place = problemPlace(p.location ?? "");
+              return (
+                <li key={`${p.location}:${p.message}`}>
+                  {place.part
+                    ? `${t(placeWords[place.part], { number: place.number ?? 0 })}, `
+                    : null}
+                  {place.field ? (
+                    <code translate="no" className="font-mono">
+                      {place.field}
+                    </code>
+                  ) : null}
+                  {place.field ? ": " : null}
+                  {p.message}
+                </li>
+              );
+            })}
+          </ul>
+        </Alert>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3 border-border border-t pt-4">
         <Button onClick={save} disabled={!ready}>
           <Save aria-hidden="true" />

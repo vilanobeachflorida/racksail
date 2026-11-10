@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Check, Copy } from "lucide-react";
-import { type ComponentType, type ReactNode, useCallback, useId, useState } from "react";
+import { type ComponentType, type ReactNode, useCallback, useId, useRef, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { isOn, useModuleStates } from "@/app/modules";
 import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
@@ -22,7 +22,7 @@ import {
 } from "@/design/components/ui/select";
 import { ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
-import type { ChangeSet } from "@/lib/changes";
+import type { ChangeSet, ResourceChange } from "@/lib/changes";
 import {
   accountName,
   type RunState,
@@ -321,8 +321,18 @@ export interface ChangeConfirm {
 /**
  * Takes a change the module builds through its preview and applying it,
  * in the panel's change dialog: start opens the dialog on the preview.
+ * onRefused hears why a change couldn't be previewed, for a form to show
+ * the fields at fault. With renderOutput, the dialog stays open once the
+ * change is applied and shows what its actions returned when they finish,
+ * which onApplied is too early to see.
  */
-export function useChange(options: { onApplied?: (applied: ChangeSet) => void } = {}): {
+export function useChange(
+  options: {
+    onApplied?: (applied: ChangeSet) => void;
+    onRefused?: (error: unknown) => void;
+    renderOutput?: (change: ResourceChange) => ReactNode;
+  } = {},
+): {
   start: (
     title: string,
     description: string | undefined,
@@ -332,7 +342,12 @@ export function useChange(options: { onApplied?: (applied: ChangeSet) => void } 
   dialog: ReactNode;
 } {
   const labels = useKindLabels();
-  const flow = useChangeFlow(options.onApplied ? { onApplied: options.onApplied } : {});
+  const flow = useChangeFlow({
+    ...(options.onApplied ? { onApplied: options.onApplied } : {}),
+    ...(options.renderOutput ? { keep: true } : {}),
+  });
+  const refused = useRef(options.onRefused);
+  refused.current = options.onRefused;
   const [open, setOpen] = useState(false);
   const [what, setWhat] = useState<{
     title: string;
@@ -353,7 +368,7 @@ export function useChange(options: { onApplied?: (applied: ChangeSet) => void } 
       });
       setOpen(true);
       // What kept the change from planning shows in the dialog.
-      flow.preview(request).catch(() => {});
+      flow.preview(request).catch((error: unknown) => refused.current?.(error));
     },
     [flow],
   );
@@ -372,6 +387,7 @@ export function useChange(options: { onApplied?: (applied: ChangeSet) => void } 
       flow={flow}
       kindLabel={labels.kind}
       resourceName={labels.resourceName}
+      {...(options.renderOutput ? { renderOutput: options.renderOutput } : {})}
     />
   ) : null;
   return { start, dialog };

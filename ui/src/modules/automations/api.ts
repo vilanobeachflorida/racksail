@@ -7,7 +7,7 @@ import { useResource, useResourceList } from "@/app/screens/resources/queries";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { streams } from "@/lib/api/operations";
-import type { ChangeSet } from "@/lib/changes";
+import type { ChangeSet, ResourceChange } from "@/lib/changes";
 import { useLiveEvents } from "@/lib/live";
 import { kindNames } from "./links";
 
@@ -210,15 +210,10 @@ export function templatePath(item: Pick<ListedItem, "catalog" | "id">): string {
   return `/marketplace/items/${encodeURIComponent(item.catalog)}/${encodeURIComponent(item.id)}`;
 }
 
-/** The run an applied run action started, from the change set's output. */
-export function startedRun(applied: ChangeSet): string | undefined {
-  for (const change of applied.changes ?? []) {
-    const run = (change.output as { run?: unknown } | undefined)?.run;
-    if (typeof run === "string" && run !== "") {
-      return run;
-    }
-  }
-  return undefined;
+/** The run a finished run action started, from what it returned. */
+export function startedRun(change: Pick<ResourceChange, "output">): string | undefined {
+  const run = (change.output as { run?: unknown } | undefined)?.run;
+  return typeof run === "string" && run !== "" ? run : undefined;
 }
 
 /** The accounts the person may see, which workflows can belong to. */

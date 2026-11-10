@@ -244,12 +244,19 @@ function WorkflowScreen() {
   const { kind, workflow, isPending, error, refetch } = useWorkflow(workflowId);
   const runs = useRuns({ workflow: workflowId, limit: 50 });
   const [running, setRunning] = useState(false);
-  const change = useChange({
-    onApplied: (applied) => {
+  const change = useChange();
+  // A run's ID is known only once the action has finished, so its dialog
+  // stays open to link to it.
+  const starting = useChange({
+    renderOutput: (applied) => {
       const run = startedRun(applied);
-      if (run) {
-        void navigate({ to: paths.run(workflowId, run) });
-      }
+      return run ? (
+        <Button asChild variant="outline">
+          <Link to={paths.run(workflowId, run)}>
+            {intl.formatMessage(m("automations.workflow.openRun"))}
+          </Link>
+        </Button>
+      ) : null;
     },
   });
   const removal = useChange({ onApplied: () => void navigate({ to: paths.workflows }) });
@@ -262,7 +269,7 @@ function WorkflowScreen() {
     const spec = workflow.spec;
     const run = (inputs: Record<string, unknown>, dryRun: boolean) => {
       setRunning(false);
-      change.start(
+      starting.start(
         intl.formatMessage(
           m(dryRun ? "automations.workflow.dryRunTitle" : "automations.workflow.runTitle"),
           {
@@ -482,6 +489,7 @@ function WorkflowScreen() {
     >
       {body}
       {change.dialog}
+      {starting.dialog}
       {removal.dialog}
     </Gate>
   );
