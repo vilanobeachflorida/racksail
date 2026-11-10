@@ -39,10 +39,12 @@ export interface SiteDraft {
   version: string;
   databases: string[];
   exclude: string;
-  /** The user its files are read as on the source; empty for whoever owns its directory. */
+  /** The user its files are read as on the source; empty for the one the scan found. */
   user: string;
-  /** Who owns its directory, as the scan found. */
-  owner?: string;
+  /** Who the scan found its files are read as, unless people choose another. */
+  readAs?: string;
+  /** A directory others than root may change, which leaves the choice to people. */
+  shared?: string;
 }
 
 interface MailboxDraft {
@@ -72,7 +74,8 @@ export function siteDrafts(mig: Migration): SiteDraft[] {
     databases: list(s?.databases),
     exclude: list(s?.exclude).join("\n"),
     user: s?.user ?? "",
-    ...(found?.owner ? { owner: found.owner } : {}),
+    ...(found?.readAs ? { readAs: found.readAs } : {}),
+    ...(found?.shared ? { shared: found.shared } : {}),
   });
   const out = list(mig.status?.discovery?.directories).map((d) =>
     draft(
@@ -91,7 +94,8 @@ export function siteDrafts(mig: Migration): SiteDraft[] {
         databases: [],
         exclude: "",
         user: "",
-        ...(d.owner ? { owner: d.owner } : {}),
+        ...(d.readAs ? { readAs: d.readAs } : {}),
+        ...(d.shared ? { shared: d.shared } : {}),
       },
     ),
   );
@@ -397,17 +401,19 @@ export function MappingPanel({ mig, kind, change, editable }: PanelProps) {
                     label={intl.formatMessage(m("migration.mapping.user"))}
                     description={intl.formatMessage(
                       m(
-                        s.owner
-                          ? "migration.mapping.userOwnerDescription"
-                          : "migration.mapping.userDescription",
+                        s.shared
+                          ? "migration.mapping.userSharedDescription"
+                          : s.readAs
+                            ? "migration.mapping.userFoundDescription"
+                            : "migration.mapping.userDescription",
                       ),
-                      { owner: s.owner },
+                      { user: s.readAs, dir: s.shared },
                     )}
                   >
                     <Input
                       value={s.user}
                       disabled={!editable}
-                      placeholder={s.owner ?? ""}
+                      placeholder={s.readAs ?? ""}
                       className="max-w-48 font-mono"
                       spellCheck={false}
                       autoComplete="off"

@@ -386,3 +386,25 @@ func FuzzParseStat(f *testing.F) {
 		}
 	})
 }
+
+// What is root's all the way is read as root only while nobody else owns
+// or may change a directory below it; one user who does reads it all, and
+// more than one, or everyone, leaves no one to read it as.
+func TestTreeOf(t *testing.T) {
+	for out, want := range map[string]Reader{
+		"": {Path: "/p"},
+		"www-data www-data 755 /p/storage\nwww-data www-data 755 /p/storage/logs\n": {Path: "/p", As: "www-data"},
+		"root www-data 775 /p/uploads\n":                                            {Path: "/p", As: "www-data"},
+		"deploy www-data 775 /p/x\n":                                                {Path: "/p", Shared: "/p/x"},
+		"root root 1777 /p/tmp\nbob bob 700 /p/tmp/bob\n":                           {Path: "/p", As: "bob"},
+		"root root 777 /p/open\n":                                                   {Path: "/p", Shared: "/p/open"},
+		"1005 1005 755 /p/gone\n":                                                   {Path: "/p", Shared: "/p/gone"},
+		"www-data www-data 755 /p/a\nbob bob 755 /p/b\n":                            {Path: "/p", Shared: "/p/b"},
+		"root root 9x9 /p/odd\n":                                                    {Path: "/p", Shared: "/p/odd"},
+		"short line\n":                                                              {Path: "/p"},
+	} {
+		if got := treeOf(Reader{Path: "/p"}, []byte(out)); got != want {
+			t.Errorf("%q = %+v, want %+v", out, got, want)
+		}
+	}
+}

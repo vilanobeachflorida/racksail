@@ -687,64 +687,50 @@ func (s *SimSource) walk(dir string, fn func(p string, d fs.DirEntry, depth int)
 	})
 }
 
-// find answers the forms of find the importers use: start directories,
-// then -mindepth, -maxdepth, -type, -name, -size -Nk and -print0.
+// find answers find as the importers and Readers use it: start
+// directories, then an expression of -type, -name, -size -Nk, -uid, -gid
+// and -perm -MODE tests, joined by -a, -o, ! and parentheses, with
+// -mindepth and -maxdepth, and the -print, -print0, -printf and -prune
+// actions; -print when the expression has none.
 func (s *SimSource) find(args []string) SimOutput {
 	var dirs []string
 	i := 0
-	for ; i < len(args) && !strings.HasPrefix(args[i], "-"); i++ {
+	for ; i < len(args) && !strings.HasPrefix(args[i], "-") && args[i] != "(" && args[i] != "!"; i++ {
 		dirs = append(dirs, args[i])
 	}
-	minDepth, maxDepth, typ, name, maxSize, sep := 0, 1<<30, "", "", int64(-1), "\n"
-	for ; i < len(args); i++ {
-		next := func() string {
-			if i+1 < len(args) {
-				i++
-				return args[i]
+	f := &simFind{s: s, args: args[i:], maxDepth: 1 << 30}
+	expr, err := f.or()
+	if err == nil && f.pos < len(f.args) {
+		err = fmt.Errorf("unexpected %s", f.args[f.pos])
+	}
+	if err != nil {
+		return SimOutput{Code: 1, Stderr: []byte("find: " + err.Error() + "\n")}
+	}
+	if !f.acts {
+		inner := expr
+		expr = func(e simEntry) bool {
+			if inner(e) {
+				f.out = append(f.out, e.path+"\n"...)
 			}
-			return ""
-		}
-		switch args[i] {
-		case "-mindepth":
-			minDepth, _ = strconv.Atoi(next())
-		case "-maxdepth":
-			maxDepth, _ = strconv.Atoi(next())
-		case "-type":
-			typ = next()
-		case "-name":
-			name = next()
-		case "-size":
-			v := strings.TrimSuffix(strings.TrimPrefix(next(), "-"), "k")
-			n, _ := strconv.ParseInt(v, 10, 64)
-			maxSize = n << 10
-		case "-print0":
-			sep = "\x00"
+			return true
 		}
 	}
 	var out SimOutput
 	for _, dir := range dirs {
 		err := s.walk(dir, func(p string, d fs.DirEntry, depth int) error {
-			if depth > maxDepth {
+			if depth > f.maxDepth {
 				if d.IsDir() {
 					return fs.SkipDir
 				}
 				return nil
 			}
-			if depth < minDepth || typ == "f" && d.IsDir() || typ == "d" && !d.IsDir() {
-				return nil
+			f.prune = false
+			if depth >= f.minDepth {
+				expr(simEntry{path: p, d: d})
 			}
-			if name != "" {
-				if ok, _ := path.Match(name, path.Base(p)); !ok {
-					return nil
-				}
+			if f.prune && d.IsDir() {
+				return fs.SkipDir
 			}
-			if maxSize >= 0 && !d.IsDir() {
-				info, err := d.Info()
-				if err != nil || info.Size() >= maxSize {
-					return nil
-				}
-			}
-			out.Stdout = append(out.Stdout, p+sep...)
 			return nil
 		})
 		if err != nil {
@@ -752,7 +738,189 @@ func (s *SimSource) find(args []string) SimOutput {
 			out.Code = 1
 		}
 	}
+	out.Stdout = f.out
 	return out
+}
+
+// simEntry is what find looks at: a path of the source and its entry.
+type simEntry struct {
+	path string
+	d    fs.DirEntry
+}
+
+// simFind parses and runs one find expression.
+type simFind struct {
+	s                  *SimSource
+	args               []string
+	pos                int
+	minDepth, maxDepth int
+	// acts says the expression has an action of its own; prune that the
+	// entry looked at last is pruned.
+	acts, prune bool
+	out         []byte
+}
+
+type simTest func(simEntry) bool
+
+func (f *simFind) or() (simTest, error) {
+	left, err := f.and()
+	for err == nil && f.pos < len(f.args) && f.args[f.pos] == "-o" {
+		f.pos++
+		var right simTest
+		if right, err = f.and(); err == nil {
+			l := left
+			left = func(e simEntry) bool { return l(e) || right(e) }
+		}
+	}
+	return left, err
+}
+
+func (f *simFind) and() (simTest, error) {
+	left, err := f.unary()
+	for err == nil && f.pos < len(f.args) && f.args[f.pos] != "-o" && f.args[f.pos] != ")" {
+		if f.args[f.pos] == "-a" {
+			f.pos++
+		}
+		var right simTest
+		if right, err = f.unary(); err == nil {
+			l := left
+			left = func(e simEntry) bool { return l(e) && right(e) }
+		}
+	}
+	return left, err
+}
+
+func (f *simFind) unary() (simTest, error) {
+	if f.pos >= len(f.args) {
+		return nil, errors.New("expected an expression")
+	}
+	switch f.args[f.pos] {
+	case "!":
+		f.pos++
+		t, err := f.unary()
+		if err != nil {
+			return nil, err
+		}
+		return func(e simEntry) bool { return !t(e) }, nil
+	case "(":
+		f.pos++
+		t, err := f.or()
+		if err != nil {
+			return nil, err
+		}
+		if f.pos >= len(f.args) || f.args[f.pos] != ")" {
+			return nil, errors.New("expected )")
+		}
+		f.pos++
+		return t, nil
+	}
+	return f.primary()
+}
+
+func (f *simFind) primary() (simTest, error) {
+	op := f.args[f.pos]
+	f.pos++
+	arg := func() (string, error) {
+		if f.pos >= len(f.args) {
+			return "", fmt.Errorf("missing argument to %s", op)
+		}
+		f.pos++
+		return f.args[f.pos-1], nil
+	}
+	always := func(simEntry) bool { return true }
+	switch op {
+	case "-print", "-print0":
+		f.acts = true
+		sep := "\n"
+		if op == "-print0" {
+			sep = "\x00"
+		}
+		return func(e simEntry) bool { f.out = append(f.out, e.path+sep...); return true }, nil
+	case "-prune":
+		return func(simEntry) bool { f.prune = true; return true }, nil
+	}
+	v, err := arg()
+	if err != nil {
+		return nil, err
+	}
+	switch op {
+	case "-mindepth", "-maxdepth":
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, err
+		}
+		if op == "-mindepth" {
+			f.minDepth = n
+		} else {
+			f.maxDepth = n
+		}
+		return always, nil
+	case "-type":
+		return func(e simEntry) bool { return (v == "d") == e.d.IsDir() }, nil
+	case "-name":
+		return func(e simEntry) bool { ok, _ := path.Match(v, path.Base(e.path)); return ok }, nil
+	case "-size":
+		n, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(v, "-"), "k"), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		return func(e simEntry) bool {
+			info, err := e.d.Info()
+			return e.d.IsDir() || err == nil && info.Size() < n<<10
+		}, nil
+	case "-uid", "-gid":
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, err
+		}
+		// A user's group is their own, with the number of the user.
+		return func(e simEntry) bool { return f.s.uid(f.s.owner(e.path)) == n }, nil
+	case "-perm":
+		bits, err := strconv.ParseInt(strings.TrimPrefix(v, "-"), 8, 32)
+		if err != nil || !strings.HasPrefix(v, "-") {
+			return nil, fmt.Errorf("the simulation answers -perm -MODE alone")
+		}
+		return func(e simEntry) bool { return f.s.mode(e.path, e.d.IsDir())&bits == bits }, nil
+	case "-printf":
+		f.acts = true
+		return func(e simEntry) bool { f.out = append(f.out, f.printf(v, e)...); return true }, nil
+	}
+	return nil, fmt.Errorf("unknown predicate %s", op)
+}
+
+// printf writes an entry as find's -printf does, with %p, %u, %U, %g, %G
+// and %m, and the escapes \n, \t and \0.
+func (f *simFind) printf(format string, e simEntry) string {
+	owner := f.s.owner(e.path)
+	id := strconv.Itoa(f.s.uid(owner))
+	var b strings.Builder
+	for i := 0; i < len(format); i++ {
+		c := format[i]
+		if (c != '%' && c != '\\') || i+1 == len(format) {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		switch format[i-1 : i+1] {
+		case "%p":
+			b.WriteString(e.path)
+		case "%u", "%g":
+			b.WriteString(owner)
+		case "%U", "%G":
+			b.WriteString(id)
+		case "%m":
+			b.WriteString(strconv.FormatInt(f.s.mode(e.path, e.d.IsDir()), 8))
+		case "\\n":
+			b.WriteByte('\n')
+		case "\\t":
+			b.WriteByte('\t')
+		case "\\0":
+			b.WriteByte(0)
+		default:
+			b.WriteString(format[i-1 : i+1])
+		}
+	}
+	return b.String()
 }
 
 func (s *SimSource) du(args []string) SimOutput {

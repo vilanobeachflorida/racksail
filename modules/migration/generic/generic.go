@@ -149,13 +149,15 @@ func (im *Importer) Discover(ctx context.Context) (*source.Discovery, error) {
 	sizes := map[string]int64{}
 	php := map[string]bool{}
 	public := map[string]bool{}
-	owners := map[string]string{}
+	readers := map[string]remote.Reader{}
 	if len(dirs) > 0 {
 		if res, err := im.s.Run(ctx, append([]string{"/usr/bin/du", "-sb"}, dirs...)...); err == nil {
 			sizes = source.ParseDu(res.Stdout)
 		}
-		if res, err := im.s.Run(ctx, append([]string{"/usr/bin/stat", "-c", "%U %n", "--"}, dirs...)...); err == nil {
-			owners = ParseOwners(res.Stdout)
+		if rs, err := im.s.Readers(ctx, dirs...); err == nil {
+			for i, d := range dirs {
+				readers[d] = rs[i]
+			}
 		}
 		res, err := im.s.Run(ctx, slices.Concat([]string{"/usr/bin/find"}, dirs, []string{"-maxdepth", "2", "-type", "f", "-name", "*.php", "-print0"})...)
 		if err == nil {
@@ -172,7 +174,13 @@ func (im *Importer) Discover(ctx context.Context) (*source.Discovery, error) {
 		}
 	}
 	for _, d := range dirs {
-		f := source.FoundDirectory{Path: d, SizeBytes: sizes[d], Domain: GuessDomain(d), Runtime: "static", Owner: owners[d]}
+		f := source.FoundDirectory{Path: d, SizeBytes: sizes[d], Domain: GuessDomain(d), Runtime: "static"}
+		if rd, ok := readers[d]; ok {
+			f.ReadAs, f.Shared = rd.As, rd.Shared
+			if rd.As == "" && rd.Shared == "" {
+				f.ReadAs = im.s.User()
+			}
+		}
 		if php[d] {
 			f.Runtime = "php"
 		}
@@ -196,19 +204,6 @@ func (im *Importer) Discover(ctx context.Context) (*source.Discovery, error) {
 		}
 	}
 	return out, nil
-}
-
-// ParseOwners reads what stat -c '%U %n' printed: each path's owner, by
-// the path.
-func ParseOwners(out []byte) map[string]string {
-	owners := map[string]string{}
-	for line := range strings.SplitSeq(string(out), "\n") {
-		user, p, ok := strings.Cut(line, " ")
-		if ok && user != "" && user != "UNKNOWN" && path.IsAbs(p) {
-			owners[p] = user
-		}
-	}
-	return owners
 }
 
 // readers works out who each mapped site's files are read as, by its

@@ -122,8 +122,9 @@ const mapped: Migration = {
           domain: "blog.example.org",
           runtime: "static",
           sizeBytes: 4096,
-          owner: "www-data",
+          readAs: "www-data",
         },
+        { path: "/srv/shared", runtime: "static", shared: "/srv" },
       ],
       databases: [{ engine: "mariadb", name: "shop", sizeBytes: 8192 }],
     },
@@ -461,6 +462,12 @@ describe("the migrations", () => {
       "www-data",
     );
     await user.type(within(shop).getByRole("textbox", { name: /Read as/ }), "acme");
+    const shared = screen.getByRole("group", { name: "/srv/shared" });
+    await user.click(within(shared).getByRole("checkbox", { name: "/srv/shared" }));
+    expect(
+      within(shared).getByText(/Users other than root may change \/srv, so it doesn't come over/),
+    ).toBeInTheDocument();
+    await user.click(within(shared).getByRole("checkbox", { name: "/srv/shared" }));
     await user.click(screen.getByRole("checkbox", { name: /^shop \(mariadb/ }));
     await user.click(within(shop).getByRole("checkbox", { name: "shop" }));
     await user.click(screen.getByRole("button", { name: "Add a mailbox" }));

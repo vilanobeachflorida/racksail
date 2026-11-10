@@ -315,8 +315,11 @@ func (s *Session) Resolve(ctx context.Context, paths ...string) ([]string, error
 	return resolved, nil
 }
 
-// programStat runs on the source, as readlink does.
-const programStat = "/usr/bin/stat"
+// programStat and programFind run on the source, as readlink does.
+const (
+	programStat = "/usr/bin/stat"
+	programFind = "/usr/bin/find"
+)
 
 // Reader is who a path of the source is read as, so that a copy brings
 // nothing more than that user reads there: the owner of the first
@@ -377,8 +380,80 @@ func (s *Session) Readers(ctx context.Context, paths ...string) ([]Reader, error
 	out := make([]Reader, len(paths))
 	for i, r := range resolved {
 		out[i] = readerOf(r, info)
+		// What is root's all the way may hold directories others own or
+		// may change, below it.
+		if out[i].As == "" && out[i].Shared == "" {
+			if out[i], err = s.treeReader(ctx, out[i]); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, nil
+}
+
+// treeReader works out who reads a path whose way is root's alone: root,
+// unless directories below it are another user's, or others may change
+// them, who could then swap one for a link while the copy reads them and
+// have root read wherever it led.
+func (s *Session) treeReader(ctx context.Context, rd Reader) (Reader, error) {
+	argv := []string{programFind, rd.Path, "-mindepth", "1", "-type", "d",
+		"(", "!", "-uid", "0", "-o", "-perm", "-0020", "!", "-gid", "0", "-o", "-perm", "-0002", ")",
+		"-printf", `%u %g %m %p\n`}
+	res, err := Run.Call(ctx, s.client, RunInput{Conn: s.conn, Argv: argv, MaxOutput: defaultOutput}, s.opts())
+	if err != nil {
+		return rd, err
+	}
+	// find exits with 1 when the path isn't there, or a directory below
+	// it couldn't be read, and prints the rest.
+	if res.ExitCode > 1 {
+		return rd, &ExitError{Argv: argv[:1], Code: res.ExitCode, Stderr: res.Stderr}
+	}
+	if len(res.Stdout) >= defaultOutput {
+		// Too many to list may hold anyone's.
+		rd.Shared = rd.Path
+		return rd, nil
+	}
+	return treeOf(rd, res.Stdout), nil
+}
+
+// treeOf reads what find printed of the directories below a path that
+// others than root own or may change, as '%u %g %m %p' lines: one user
+// who owns or may change them all reads the path, and anyone else among
+// them, or everyone, leaves no one to read it as. A group that may change
+// one counts as the user of its name, whose own group it usually is.
+func treeOf(rd Reader, out []byte) Reader {
+	for line := range strings.SplitSeq(string(out), "\n") {
+		f := strings.SplitN(line, " ", 4)
+		if len(f) != 4 {
+			continue
+		}
+		mode, err := strconv.ParseInt(f[2], 8, 32)
+		if err != nil {
+			rd.As, rd.Shared = "", f[3]
+			return rd
+		}
+		sticky := mode&0o1000 != 0
+		if mode&0o002 != 0 && !sticky {
+			rd.As, rd.Shared = "", f[3]
+			return rd
+		}
+		var names []string
+		if f[0] != "root" {
+			names = append(names, f[0])
+		}
+		if mode&0o020 != 0 && f[1] != "root" && !sticky {
+			names = append(names, f[1])
+		}
+		for _, n := range names {
+			// A number is an owner without a name.
+			if !userPattern.MatchString(n) || rd.As != "" && n != rd.As {
+				rd.As, rd.Shared = "", f[3]
+				return rd
+			}
+			rd.As = n
+		}
+	}
+	return rd
 }
 
 // readerOf walks from the root down to p.

@@ -246,8 +246,11 @@ type FoundDirectory struct {
 	Path      string `json:"path" doc:"The directory on the source"`
 	SizeBytes int64  `json:"sizeBytes,omitempty" doc:"What its files take, in bytes"`
 	// Domain is a guess from its name, which people correct.
-	Domain  string `json:"domain,omitempty" doc:"The domain its name suggests"`
-	Owner   string `json:"owner,omitempty" doc:"Who owns it on the source"`
+	Domain string `json:"domain,omitempty" doc:"The domain its name suggests"`
+	// ReadAs and Shared say who its files are read as unless the mapping
+	// names someone, as remote.Reader works it out.
+	ReadAs  string `json:"readAs,omitempty" doc:"The user its files are read as on the source unless the mapping names another: who owns what is on the way to it, or below it"`
+	Shared  string `json:"shared,omitempty" doc:"A directory on the way to it, or below it, that users other than root may change, so the mapping has to name who its files are read as"`
 	Root    string `json:"root,omitempty" doc:"The document root it seems to have, within it"`
 	Runtime string `json:"runtime,omitempty" doc:"What seems to run it"`
 }

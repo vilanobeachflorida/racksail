@@ -25445,14 +25445,16 @@ export interface components {
         MigrationFoundDirectory: {
             /** @description The domain its name suggests */
             domain?: string;
-            /** @description Who owns it on the source */
-            owner?: string;
             /** @description The directory on the source */
             path: string;
+            /** @description The user its files are read as on the source unless the mapping names another: who owns what is on the way to it, or below it */
+            readAs?: string;
             /** @description The document root it seems to have, within it */
             root?: string;
             /** @description What seems to run it */
             runtime?: string;
+            /** @description A directory on the way to it, or below it, that users other than root may change, so the mapping has to name who its files are read as */
+            shared?: string;
             /**
              * Format: int64
              * @description What its files take, in bytes

@@ -27815,12 +27815,12 @@
             "description": "The domain its name suggests",
             "type": "string"
           },
-          "owner": {
-            "description": "Who owns it on the source",
-            "type": "string"
-          },
           "path": {
             "description": "The directory on the source",
+            "type": "string"
+          },
+          "readAs": {
+            "description": "The user its files are read as on the source unless the mapping names another: who owns what is on the way to it, or below it",
             "type": "string"
           },
           "root": {
@@ -27829,6 +27829,10 @@
           },
           "runtime": {
             "description": "What seems to run it",
+            "type": "string"
+          },
+          "shared": {
+            "description": "A directory on the way to it, or below it, that users other than root may change, so the mapping has to name who its files are read as",
             "type": "string"
           },
           "sizeBytes": {

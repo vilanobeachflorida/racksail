@@ -58,8 +58,8 @@ func TestMigrationFromAnyServer(t *testing.T) {
 	if !slices.Equal(dirs, want) {
 		t.Errorf("directories = %q", dirs)
 	}
-	if len(disc.Directories) == 3 && (disc.Directories[1].Owner != "deploy" || disc.Directories[0].Owner != "root") {
-		t.Errorf("owners = %+v", disc.Directories)
+	if len(disc.Directories) == 3 && (disc.Directories[1].ReadAs != "deploy" || disc.Directories[0].ReadAs != "root") {
+		t.Errorf("read as = %+v", disc.Directories)
 	}
 	if len(disc.Databases) != 3 || disc.Databases[0].Engine != "mariadb" || disc.Databases[1].Name != "shop" ||
 		disc.Databases[2].Engine != "postgresql" || disc.Databases[2].Name != "analytics" {
@@ -175,6 +175,11 @@ func TestSharedDirectoryNotReadAsRoot(t *testing.T) {
 	}}})
 	f.act(t, id, ActionScan, nil)
 	mig := f.get(t, id)
+	if d := mig.Status.Discovery; d == nil || !slices.ContainsFunc(d.Directories, func(d source.FoundDirectory) bool {
+		return d.Path == "/var/www/blog.example.org" && d.Shared == "/var/www" && d.ReadAs == ""
+	}) {
+		t.Errorf("the scan didn't find the blog shared: %+v", mig.Status.Discovery)
+	}
 	if acc := mig.Status.Inventory.Accounts; len(acc) != 1 || find(acc[0].Items, "site:blog.example.org") != nil {
 		t.Fatalf("inventory = %+v", mig.Status.Inventory)
 	}

@@ -237,7 +237,9 @@ func TestReaders(t *testing.T) {
 	s := env.Dial(t, src, store.ID("mig_01h455vb4pex5vsknk084sn02r"))
 	src.Sim.Links = map[string]string{"/var/www/acme": "/home/acme/public_html"}
 	src.Sim.Modes["/var/spool"] = "777"
-	got, err := s.Readers(ctx, "/var/www/acme", "/home/acme/public_html/.htpasswd", "/etc/hostname", "/var/spool/cron", "/nowhere/x")
+	// Root's, with a directory of vmail's below it.
+	src.Sim.Owners["/var/vmail/example.com/jo"] = "vmail"
+	got, err := s.Readers(ctx, "/var/www/acme", "/home/acme/public_html/.htpasswd", "/etc/hostname", "/var/spool/cron", "/nowhere/x", "/var/vmail")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +249,7 @@ func TestReaders(t *testing.T) {
 		{Path: "/etc/hostname"},
 		{Path: "/var/spool/cron", Shared: "/var/spool"},
 		{Path: "/nowhere/x"},
+		{Path: "/var/vmail", As: "vmail"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("readers = %+v", got)
