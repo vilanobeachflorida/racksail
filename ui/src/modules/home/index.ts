@@ -1,8 +1,9 @@
 // The entry is part of what the shell loads before it renders, so it holds
 // only what the first screen shows of the module and stays small: its icons
-// are ones the shell or other modules load already; its screens and home
-// card load through lazy.ts, which it names once; and its rail is made by
-// the small function below. Everything else is in rest.ts.
+// but the app sign-in's are ones the shell or other modules load already;
+// its screens and home card load through lazy.ts, which it names once; and
+// its rail is made by the small function below. Everything else is in
+// rest.ts.
 import {
   AppWindow,
   Gauge,

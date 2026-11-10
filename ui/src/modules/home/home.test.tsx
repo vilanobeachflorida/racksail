@@ -25,22 +25,27 @@ import HomeCard from "./home-card";
 import home from "./index";
 import MeshDevices from "./mesh-devices";
 import MeshKeys from "./mesh-keys";
-import catalog from "./messages/en.json";
+import catalogEntry from "./messages/en.json";
 import errors from "./messages/errors/en.json";
+import catalogRest from "./messages/rest/en.json";
 import screensOwn from "./messages/screens/en.json";
 import Overview from "./overview";
 import Peer from "./peer";
+import homeRest from "./rest";
 import SensorSettings, { limitsProblem, typedNumber } from "./sensor-settings";
 import Sensors from "./sensors";
 import SignIn from "./sign-in";
 import UPS from "./ups";
 import Peers from "./vpn-peers";
 
+const catalog = { ...catalogEntry, ...catalogRest };
+
 const messages = { ...shellMessages, ...screensCatalog, ...catalog, ...screensOwn };
 
 /**
- * What the shell has loaded before any of the module's screens: the
- * module's own routes and settings pages bring the rest themselves.
+ * What the shell has loaded before any of the module's screens, the words
+ * of the module's entry and its rest: the module's own routes and settings
+ * pages bring their screens' words themselves.
  */
 const shellOnly = { ...shellMessages, ...catalog };
 
@@ -174,17 +179,21 @@ function item(code: string): InboxItemView {
   } as InboxItemView;
 }
 
-/** Every message the module's entry names, wherever it shows. */
+/** Every message the module's entry and its rest name, wherever it shows. */
 function descriptors(): MessageDescriptor[] {
-  const out: MessageDescriptor[] = [home.name, home.description];
+  const out: MessageDescriptor[] = [home.name, homeRest.description];
   for (const n of home.nav ?? []) out.push(n.label);
   for (const r of home.routes ?? []) out.push(r.title);
   for (const c of home.homeCards ?? []) out.push(c.title);
-  for (const c of home.commands ?? []) out.push(c.label);
-  for (const t of home.tabs ?? []) out.push(t.title);
-  for (const c of home.resourceCommands ?? []) out.push(c.label);
-  for (const h of home.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
-  for (const p of home.inbox ?? []) {
+  for (const s of homeRest.settings ?? []) {
+    out.push(s.title);
+    if (s.description) out.push(s.description);
+  }
+  for (const c of homeRest.commands ?? []) out.push(c.label);
+  for (const t of homeRest.tabs ?? []) out.push(t.title);
+  for (const c of homeRest.resourceCommands ?? []) out.push(c.label);
+  for (const h of homeRest.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
+  for (const p of homeRest.inbox ?? []) {
     for (const code of p.codes) {
       for (const a of p.actions(item(code))) out.push(a.label);
     }
@@ -193,7 +202,7 @@ function descriptors(): MessageDescriptor[] {
 }
 
 describe("the home extras module", () => {
-  it("has every message its entry names", () => {
+  it("has every message its entry and its rest name", () => {
     const missing = descriptors()
       .map((d) => String(d.id))
       .filter((id) => !Object.hasOwn(catalog, id));
@@ -207,6 +216,7 @@ describe("the home extras module", () => {
     for (const id of Object.keys(errors)) {
       expect(id.startsWith("error.home."), id).toBe(true);
     }
+    expect(Object.keys(catalogRest).filter((id) => Object.hasOwn(catalogEntry, id))).toEqual([]);
     expect(Object.keys(screensOwn).filter((id) => Object.hasOwn(catalog, id))).toEqual([]);
   });
 
@@ -234,13 +244,26 @@ describe("the home extras module", () => {
 
   it("opens the sensors from an alert about one of them", async () => {
     const navigate = vi.fn();
-    const alert = home.inbox?.find((p) => p.codes.includes("sensor_alert"));
+    const alert = homeRest.inbox?.find((p) => p.codes.includes("sensor_alert"));
     const actions = alert?.actions(item("sensor_alert")) ?? [];
     expect(actions).toHaveLength(1);
     await actions[0]?.run({ navigate, item: item("sensor_alert") });
     expect(navigate).toHaveBeenCalledWith("/home/sensor-readings");
     // The panel's own Open goes to the UPS or the name an item is about.
-    expect(home.inbox?.some((p) => p.codes.includes("on_battery"))).toBe(false);
+    expect(homeRest.inbox?.some((p) => p.codes.includes("on_battery"))).toBe(false);
+  });
+
+  it("loads every screen, card, page and tab its entry and its rest name", async () => {
+    const parts = [
+      ...(home.routes ?? []).map((r) => r.screen),
+      ...(home.homeCards ?? []).map((c) => c.card),
+      ...(homeRest.settings ?? []).map((s) => s.page),
+      ...(homeRest.tabs ?? []).map((t) => t.tab),
+    ];
+    expect(parts.length).toBeGreaterThan(0);
+    for (const load of parts) {
+      expect((await load()).default).toBeTypeOf("function");
+    }
   });
 });
 
