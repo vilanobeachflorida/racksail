@@ -35,7 +35,7 @@ const mcpPage = 100
 type mcpInput struct {
 	Version string   `header:"MCP-Protocol-Version" doc:"The protocol version agreed when the client initialized"`
 	Account store.ID `query:"account" doc:"The account whose plan the tools' use counts against, when the token's person is one of the people of several or resells it; the first of theirs when left out"`
-	RawBody []byte `contentType:"application/json"`
+	RawBody []byte   `contentType:"application/json"`
 }
 
 type mcpOutput struct {

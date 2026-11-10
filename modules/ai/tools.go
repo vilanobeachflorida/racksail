@@ -32,6 +32,9 @@ type Tool struct {
 	DryRun      bool       `json:"dryRun,omitempty" doc:"Whether it can be previewed as a change set first"`
 	Reversible  bool       `json:"reversible,omitempty" doc:"Whether what it does can be undone"`
 	Destructive bool       `json:"destructive,omitempty" doc:"Whether it removes data"`
+	// Approval says every call needs the person's approval, in auto mode
+	// too: it routes mail to addresses its arguments name.
+	Approval bool `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too, because it routes mail to addresses its arguments name"`
 	// Schema is what the tool takes: the operation's path and query
 	// parameters, and its body under body.
 	Schema json.RawMessage `json:"schema" doc:"What it takes, as a JSON schema: the operation's parameters, and its body under body"`
@@ -57,10 +60,26 @@ const (
 // requests to addresses of someone's choosing, or runs commands of their
 // choosing. The assistant has no free-form command, HTTP or email tool.
 var deniedTools = map[string]bool{
-	"sendHostingNotice": true, "sendTestMailServer": true, "sendTestNotification": true, "testCoreSmtpRelay": true,
-	"testCoreNotificationChannel": true, "testMyAlerts": true, "testCoreWebhook": true, "redeliverCoreWebhook": true,
-	"createCoreWebhook": true, "updateCoreWebhook": true, "runWebSite": true, "receiveWebSiteWebhook": true,
+	"sendHostingNotice": true, "notifyHostingCustomer": true, "sendTestMailServer": true, "sendTestNotification": true,
+	"testCoreSmtpRelay": true, "testCoreNotificationChannel": true, "testMyAlerts": true, "testCoreWebhook": true,
+	"redeliverCoreWebhook": true, "createCoreWebhook": true, "updateCoreWebhook": true, "runWebSite": true, "receiveWebSiteWebhook": true,
 }
+
+// deniedKinds are the kinds that say where the panel sends its events and
+// mail: notification channels, mail relays and webhooks. A change to one
+// could send them to an address a prompt injection chose, so no tool
+// changes them.
+var deniedKinds = map[string]bool{"core.notification_channel": true, "core.smtp_relay": true, "core.webhook": true}
+
+// deniedActions are actions that send a message, whatever their kind.
+var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": true, "test": true, "redeliver": true}
+
+// approvalKinds are the kinds whose changes route mail to addresses, or
+// fetch it from servers, that the change names: forwarding aliases,
+// filters that redirect, autoresponders and imports from other servers.
+// The assistant may propose them, but each needs the person's approval,
+// in auto mode too.
+var approvalKinds = map[string]bool{"mail.alias": true, "mail.filter": true, "mail.autoresponder": true, "mail.import": true}
 
 var deniedPattern = regexp.MustCompile(`(?i)(terminal|console|exec|shell)`)
 
@@ -193,7 +212,7 @@ func buildTools(doc *huma.OpenAPI) []Tool {
 		tools = append(tools, Tool{
 			Name: op.ID, Group: groupOf(op), Summary: op.Summary, Description: op.Description,
 			Method: op.Method, Path: op.Path, Kind: op.Kind, Permission: op.Permission, Risk: op.Risk, Mutating: op.Mutating,
-			DryRun: op.DryRun, Reversible: op.Reversible, Destructive: op.Destructive,
+			DryRun: op.DryRun, Reversible: op.Reversible, Destructive: op.Destructive, Approval: alwaysAsks(op),
 			Schema: rawSchema, params: params,
 		})
 	}
@@ -219,10 +238,18 @@ func allowedOperation(op api.Operation) bool {
 		return false
 	case deniedTools[op.ID] || deniedPattern.MatchString(op.ID) || deniedPattern.MatchString(op.Path):
 		return false
+	case op.Mutating && (deniedKinds[op.Kind] || deniedActions[op.Operation]):
+		return false
 	case op.Mutating && strings.Contains(strings.ToLower(op.ID), "webhook"):
 		return false
 	}
 	return true
+}
+
+// alwaysAsks reports whether every call of an operation needs the
+// person's approval, whatever the conversation's mode.
+func alwaysAsks(op api.Operation) bool {
+	return op.Mutating && approvalKinds[op.Kind]
 }
 
 // groupOf is the module an operation belongs to: the first part of its
