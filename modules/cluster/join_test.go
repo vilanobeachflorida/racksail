@@ -31,11 +31,31 @@ func addServer(t *testing.T, e *modulestest.Env, id store.ID, spec ServerSpec) s
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.MustApply(t, changeset.Request{Title: "Add " + spec.Name, Changes: []changeset.Change{{
+	applyGranted(t, e, changeset.Request{Title: "Add " + spec.Name, Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: Server.Name(), ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
 		Secrets: map[string]string{"joinToken": kept},
 	}}})
 	return token
+}
+
+// applyGranted applies a change set as the module's own API does when it
+// gives a server a join token.
+func applyGranted(t *testing.T, e *modulestest.Env, req changeset.Request) {
+	t.Helper()
+	req.Actor = e.Admin
+	cs, err := e.Pipeline.Submit(grantTokens(context.Background()), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := e.Queue.Wait(ctx, cs.Job); err != nil {
+		t.Fatal(err)
+	}
+	if final, err := e.Pipeline.Get(ctx, cs.ID); err != nil || final.State != changeset.StateApplied {
+		t.Fatalf("%s: %+v, %v", req.Title, final, err)
+	}
+	e.Settle(t)
 }
 
 // TestJoinConnectAndPlace joins a simulated server through the module's
@@ -60,6 +80,33 @@ func TestJoinConnectAndPlace(t *testing.T) {
 	if s.Status.Phase != store.PhasePending || s.Status.TokenExpires == nil {
 		t.Fatalf("before joining: phase %s, token expires %v, %q", s.Status.Phase, s.Status.TokenExpires, s.Status.Message)
 	}
+	// Join tokens come only from the module's own API, which checks the
+	// join permission and the lifetime: the generic endpoints can set none,
+	// on a server being added or one already there.
+	_, chosen, _, err := newToken(1000*time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.Submit(t, changeset.Request{Title: "Choose web2's token", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Server.Name(), ID: id, Revision: s.Revision, Spec: modulestest.JSON(t, s.Spec),
+		Secrets: map[string]string{"joinToken": chosen},
+	}}})
+	if !ErrTokenByHand.Is(err) {
+		t.Errorf("a join token set through a generic update: %v", err)
+	}
+	_, err = e.Submit(t, changeset.Request{Title: "Add web3 with a chosen token", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Server.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, ServerSpec{Name: "web3"}),
+		Secrets: map[string]string{"joinToken": chosen},
+	}}})
+	if !ErrTokenByHand.Is(err) {
+		t.Errorf("a join token set through a generic create: %v", err)
+	}
+	relabelled := s.Spec
+	relabelled.Labels = map[string]string{"region": "eu"}
+	e.MustApply(t, changeset.Request{Title: "Label web2", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Server.Name(), ID: id, Revision: s.Revision, Spec: modulestest.JSON(t, relabelled),
+	}}})
+
 	h, addr := m.running()
 	if h == nil {
 		t.Fatal("the hub doesn't run while the cluster has a server")
@@ -172,6 +219,30 @@ func TestJoinConnectAndPlace(t *testing.T) {
 	}
 	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
 		return tx.Purge(ctx, placed)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A resource of any other kind placed there holds it as well, as a
+	// virtual machine another module moved to it does.
+	other := store.NewID(Placement.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: other, Kind: Placement.Name(), Scope: store.ServerScope(), Server: id},
+			Spec: []byte(`{}`),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = Server.Get(ctx, e.Store, id)
+	_, err = e.Submit(t, changeset.Request{Title: "Remove web2", Changes: []changeset.Change{{
+		Op: changeset.OpDelete, Kind: Server.Name(), ID: id, Revision: s.Revision,
+	}}})
+	if !ErrServerHosts.Is(err) {
+		t.Errorf("removing a server another resource is placed on: %v", err)
+	}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Purge(ctx, other)
 	}); err != nil {
 		t.Fatal(err)
 	}

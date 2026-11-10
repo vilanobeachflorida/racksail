@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -154,6 +155,8 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	regs := []hooks.Registration{
 		validate("*.*.create.validate", m.checkPlacement),
 		validate("cluster.server.delete.validate", m.checkRemovable),
+		validate("cluster.server.create.validate", m.checkTokenSource),
+		validate("cluster.server.update.validate", m.checkTokenSource),
 	}
 	for _, op := range []string{"create", "update", "delete"} {
 		regs = append(regs, hooks.Registration{
@@ -218,29 +221,102 @@ func openingsFor(spec ServerSpec) []capabilities.FirewallOpening {
 	}}
 }
 
-// checkRemovable refuses removing a server that still hosts accounts: they
-// must be moved off it first.
+// checkRemovable refuses removing a server that anything is still placed
+// on, accounts or any other resource: once it is gone, their reconciles and
+// actions would go to a server that isn't there.
 func (m *Module) checkRemovable(ctx context.Context, c *hooks.Context) error {
 	ch := c.Change
 	if ch == nil || ch.Kind != Server.Name() {
 		return nil
 	}
-	rd := readerOf(ctx, m.services())
+	svc := m.services()
+	rd := readerOf(ctx, svc)
 	if rd == nil {
 		return nil
 	}
-	counts, err := accountCounts(ctx, rd)
-	if err != nil {
+	reg := store.Kinds()
+	if svc != nil && svc.Kinds != nil {
+		reg = svc.Kinds
+	}
+	n, example, err := placedOn(ctx, rd, reg, ch.ID)
+	if err != nil || n == 0 {
 		return err
 	}
-	if n := counts[ch.ID]; n > 0 {
-		name := string(ch.ID)
-		if s, err := Server.Get(ctx, rd, ch.ID); err == nil {
-			name = s.Spec.Name
+	name := string(ch.ID)
+	if s, err := Server.Get(ctx, rd, ch.ID); err == nil {
+		name = s.Spec.Name
+	}
+	return ErrServerHosts.New("server", name, "count", n, "example", example)
+}
+
+// placedOn counts the resources of every kind placed on a server, and
+// names one of them for the message.
+func placedOn(ctx context.Context, rd store.Reader, reg *store.KindRegistry, server store.ID) (int, string, error) {
+	n, example := 0, ""
+	for _, k := range reg.All() {
+		info := k.Info()
+		cursor := ""
+		for {
+			page, err := rd.List(ctx, store.Query{Kind: info.Name, Server: &server, Cursor: cursor, Limit: store.MaxLimit})
+			if err != nil {
+				return 0, "", err
+			}
+			for _, r := range page.Items {
+				if r.Deleted() || r.Server != server {
+					continue
+				}
+				if n == 0 {
+					example = strings.ToLower(info.Title) + " " + string(r.ID)
+				}
+				n++
+			}
+			if page.Next == "" {
+				break
+			}
+			cursor = page.Next
 		}
-		return ErrServerHosts.New("server", name, "count", n)
+	}
+	return n, example, nil
+}
+
+// checkTokenSource refuses join tokens set by anything but the module's own
+// API, which checks the join permission and the longest lifetime: through
+// the generic endpoints, anyone allowed to edit servers could otherwise
+// make a token of their own choosing that works for years.
+func (m *Module) checkTokenSource(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Kind != Server.Name() || tokensGranted(ctx) {
+		return nil
+	}
+	if after := tokenRef(ch.After); after != "" && after != tokenRef(ch.Before) {
+		return ErrTokenByHand.New()
 	}
 	return nil
+}
+
+// tokenRef reads the join token reference of a server's spec.
+func tokenRef(raw json.RawMessage) string {
+	var spec struct {
+		JoinToken string `json:"joinToken"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &spec) != nil {
+		return ""
+	}
+	return spec.JoinToken
+}
+
+// tokenGrant marks the context of the module's own API calls that give a
+// server a join token.
+type tokenGrant struct{}
+
+// grantTokens lets the change sets submitted with ctx set join tokens.
+func grantTokens(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tokenGrant{}, true)
+}
+
+func tokensGranted(ctx context.Context) bool {
+	ok, _ := ctx.Value(tokenGrant{}).(bool)
+	return ok
 }
 
 // Start implements modules.Starter: the hub starts when the cluster has

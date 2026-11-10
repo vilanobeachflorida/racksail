@@ -18,5 +18,6 @@ var (
 	ErrServerOffline  = i18n.Define("cluster.server_offline", http.StatusConflict, "{server} doesn't answer: its agent isn't connected to the panel.")
 	ErrSkew           = i18n.Define("cluster.version_skew", http.StatusConflict, "{server} runs Racksail {version}, which this panel ({panel}) doesn't work with: {reason}.")
 	ErrUpgrade        = i18n.Define("cluster.upgrade_failed", http.StatusConflict, "The panel can't upgrade {server}: {reason}.")
-	ErrServerHosts    = i18n.Define("cluster.server_hosts", http.StatusConflict, "{server} still runs {count} accounts or other resources. Move them to other servers first, or drain it and wait.")
+	ErrServerHosts    = i18n.Define("cluster.server_hosts", http.StatusConflict, "{count} resources are still placed on {server}, such as {example}. Remove them, or move those that can move to other servers, before removing it.")
+	ErrTokenByHand    = i18n.Define("cluster.token_by_hand", http.StatusForbidden, "Join tokens are made only by adding a server or giving it a new join token, which needs the cluster.server.join permission.")
 )

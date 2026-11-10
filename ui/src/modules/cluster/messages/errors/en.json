@@ -8,5 +8,6 @@
   "error.cluster.server_offline": "{server} doesn't answer: its agent isn't connected to the panel.",
   "error.cluster.version_skew": "{server} runs Racksail {version}, which this panel ({panel}) doesn't work with: {reason}.",
   "error.cluster.upgrade_failed": "The panel can't upgrade {server}: {reason}.",
-  "error.cluster.server_hosts": "{server} still runs {count} accounts or other resources. Move them to other servers first, or drain it and wait."
+  "error.cluster.server_hosts": "{count} resources are still placed on {server}, such as {example}. Remove them, or move those that can move to other servers, before removing it.",
+  "error.cluster.token_by_hand": "Join tokens are made only by adding a server or giving it a new join token, which needs the cluster.server.join permission."
 }

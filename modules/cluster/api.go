@@ -150,7 +150,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		id := store.NewID(Server.Info().Prefix)
-		cs, err := api.Submit(ctx, svc.Pipeline, api.ChangeParams{DryRun: in.DryRun}, changeset.Request{
+		cs, err := api.Submit(grantTokens(ctx), svc.Pipeline, api.ChangeParams{DryRun: in.DryRun}, changeset.Request{
 			Title: "Add " + in.Body.Name + " to the cluster",
 			Changes: []changeset.Change{{
 				Op: changeset.OpCreate, Kind: Server.Name(), ID: id, Scope: store.ServerScope(), Spec: raw,
@@ -193,7 +193,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		cs, err := api.Submit(ctx, svc.Pipeline, api.ChangeParams{DryRun: in.DryRun}, changeset.Request{
+		cs, err := api.Submit(grantTokens(ctx), svc.Pipeline, api.ChangeParams{DryRun: in.DryRun}, changeset.Request{
 			Title: "Give " + s.Spec.Name + " a new join token",
 			Changes: []changeset.Change{{
 				Op: changeset.OpUpdate, Kind: Server.Name(), ID: s.ID, Revision: s.Revision, Spec: raw, Labels: s.Labels,

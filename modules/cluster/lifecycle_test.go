@@ -2,7 +2,6 @@ package cluster
 
 import (
 	"testing"
-	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -22,16 +21,14 @@ func TestLifecycle(t *testing.T) {
 	modulestest.Lifecycle(t, m, modulestest.Use{
 		// The network module, which keeps the firewall, is always on.
 		Setup: func(t *testing.T, e *modulestest.Env) { e.TurnOn(t, "network") },
+		// A server added through the generic endpoints has no join token,
+		// which only the module's own API makes; it waits to join all the
+		// same.
 		Changes: func(e *modulestest.Env) []changeset.Change {
-			_, kept, _, err := newToken(time.Hour, time.Now())
-			if err != nil {
-				t.Fatal(err)
-			}
 			return []changeset.Change{
 				{Op: changeset.OpCreate, Kind: Server.Name(), Scope: store.ServerScope(),
 					Spec: modulestest.JSON(t, ServerSpec{Name: "web2", Address: "10.0.0.12", Roles: []string{RoleWeb, RoleDNS},
-						Labels: map[string]string{"region": "eu"}}),
-					Secrets: map[string]string{"joinToken": kept}},
+						Labels: map[string]string{"region": "eu"}})},
 				{Op: changeset.OpCreate, Kind: Placement.Name(), Scope: store.ServerScope(),
 					Spec: modulestest.JSON(t, PlacementSpec{Strategy: StrategyPacked, IncludePanel: true})},
 			}

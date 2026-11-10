@@ -35,7 +35,7 @@ type ServerSpec struct {
 	// Address is where the cluster's other servers reach it, such as its
 	// address on a private network between them.
 	Address string   `json:"address,omitempty" maxLength:"45" doc:"Where the cluster's other servers reach this one, such as its address on a private network; virtual machines and standby copies move between servers over it" example:"10.0.0.12"`
-	Roles   []string `json:"roles,omitempty" maxItems:"7" enum:"web,database,mail,dns,storage,vms,backups" doc:"What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role, and DNS servers copy every zone as secondaries"`
+	Roles   []string `json:"roles,omitempty" maxItems:"7" enum:"web,database,mail,dns,storage,vms,backups" doc:"What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role"`
 	// Labels are matched by placement rules, such as region=eu.
 	Labels map[string]string `json:"labels,omitempty" doc:"Labels placement can ask for, such as region=eu or disk=ssd" example:"{\"region\":\"eu\"}"`
 	// Drain keeps new resources off the server.
@@ -45,7 +45,7 @@ type ServerSpec struct {
 	MaxAccounts int `json:"maxAccounts,omitempty" minimum:"0" maximum:"100000" doc:"The most accounts placement puts on the server; the placement settings decide when left out"`
 	// JoinToken is a reference to the server's secret holding the hash and
 	// expiry of its one-time join token, never the token itself.
-	JoinToken string `json:"joinToken,omitempty" doc:"A reference to the hash of the server's one-time join token, which the panel makes when the server is added or given a new token"`
+	JoinToken string `json:"joinToken,omitempty" doc:"A reference to the hash of the server's one-time join token. Only adding the server or giving it a new join token sets it, which needs the cluster.server.join permission"`
 }
 
 // ServerStatus is what the panel last saw of a server.

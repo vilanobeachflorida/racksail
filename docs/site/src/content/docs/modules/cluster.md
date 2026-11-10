@@ -21,9 +21,11 @@ Nothing is installed when you turn the module on. The panel listens for servers 
 
 The command checks the panel's certificate authority against the fingerprint before it hands over the token, so nothing pretending to be the panel can take it. The token works once and for 24 hours unless you choose up to 168; only its hash is kept, and it is gone once the server joins. A server that didn't join in time gets **New join token** on its screen. The new server trades the token for a certificate from the panel's own certificate authority, and from then on its agent and the panel check each other's certificates on every connection: mutual TLS, with the server's identity in its certificate rather than its host name.
 
-With the Network module, the panel's firewall lets each server reach the hub, and Incus's port 8446 for virtual machines moving off the panel's server, from that server's address only; a server whose address you left out may reach the hub from anywhere, where it still needs its token or its certificate. The joined servers' own firewalls aren't opened to each other yet, so open port 8446 between them yourself to move virtual machines from one joined server to another.
+With the Network module, the panel's firewall lets each server reach the hub on port 8444, and Incus's port 8446 for virtual machines moving off the panel's server, from that server's address only. While a server's address is left out, the hub's port is open to every address, where joining still needs the token and connecting a certificate; give every server its address to close it to the rest. The joined servers' own firewalls aren't opened to each other yet, so open port 8446 between them yourself to move virtual machines from one joined server to another.
 
-Removing a server cuts its agent off at once. A server that still has accounts placed on it can't be removed; move them first.
+Removing a server cuts its agent off at once. A server that still has anything placed on it, accounts, virtual machines or any other resource, can't be removed; remove them or move those that can move first.
+
+Join tokens are made only by **Add a server** and **New join token**, which need the permission to add servers to the cluster; editing a server can't set one.
 
 ## Roles and labels
 
