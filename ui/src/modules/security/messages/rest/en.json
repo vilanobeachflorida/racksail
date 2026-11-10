@@ -14,6 +14,7 @@
   "security.inbox.integrity_changed.message": "{changed} changed, {added} appeared and {removed} went. Accept them if you expect them, as after an upgrade.",
   "security.inbox.signatures_outdated": "ClamAV's malware signatures are {days} days old",
   "security.inbox.signatures_outdated.message": "The signature updater may not reach ClamAV's mirrors. Check for new signatures now, or look at its log.",
+  "security.tab": "Security",
   "security.inbox.findings": "See the findings",
   "security.inbox.open": "Open security scanning",
   "security.inbox.changes": "See what changed",

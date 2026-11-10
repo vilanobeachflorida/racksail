@@ -64,6 +64,9 @@
   "security.integrity.change": "Change",
   "security.integrity.changeName": "{change, select, added {Appeared} removed {Went} other {Changed: {what}}}",
   "security.integrity.clean": "Every file matches the baseline",
+  "security.tab.empty": "Nothing found here",
+  "security.tab.emptyHelp": "Scans that read these files report web shells and malware they find here.",
+  "security.tab.open": "Open the findings",
   "security.card.open": "{count, plural, =0 {Nothing found that needs a look} one {# finding needs a look} other {# findings need a look}}",
   "security.card.link": "Open security scanning",
   "security.card.failed": "What scans found couldn't be read."

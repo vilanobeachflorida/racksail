@@ -1,6 +1,7 @@
 import { FileCheck, Plus, ShieldAlert, ShieldCheck } from "lucide-react";
 import { defineRest } from "../types";
 import { m } from "./ids";
+import { tab } from "./lazy";
 
 const go =
   (to: string) =>
@@ -42,6 +43,16 @@ export default defineRest({
       keywords: ["integrity", "tripwire", "aide", "system files", "baseline", "changed files"],
       permission: "security.integrity.read",
       run: go("/security/changes"),
+    },
+  ],
+  tabs: [
+    {
+      id: "findings",
+      kinds: ["web.site", "core.account"],
+      title: m("security.tab"),
+      tab,
+      order: 70,
+      permission: "security.finding.read",
     },
   ],
   inbox: [

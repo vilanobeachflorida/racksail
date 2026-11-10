@@ -30,6 +30,21 @@ export function useFindings(state?: FindingState) {
   });
 }
 
+/** What scans found in one account's files. */
+export function useAccountFindings(account: string | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...key, "findings", "account", account ?? ""],
+    enabled: account !== undefined,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/security/findings", {
+          params: { query: { account: account ?? "", limit: 500 } },
+        }),
+      ),
+  });
+}
+
 export function useQuarantine() {
   const api = useApi();
   return useQuery({
