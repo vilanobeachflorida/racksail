@@ -222,20 +222,16 @@ func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p st
 	return ErrPathOutsideData.New("path", p)
 }
 
-// checkShare holds the share a volume names to what its owner may reach:
-// a file share that is there, of the account for an account's app, and
-// any of the server's for the server's apps, which mount no account's
-// data. It reads only what every resource has, its kind, scope and whether
-// it is being deleted, never the share's settings, which are the shares
-// module's own.
-func checkShare(ctx context.Context, rd store.Reader, scope store.Scope, id store.ID) error {
+// checkShare holds the share a server app's volume names to one of the
+// server's file shares that is there, since the server's apps mount no
+// account's data. An account's apps mount no shares at all: they run in
+// the account's rootless Podman as the account's user, and a share's files
+// are for the shares' group alone. It reads only what every resource has,
+// its kind, scope and whether it is being deleted, never the share's
+// settings, which are the shares module's own.
+func checkShare(ctx context.Context, rd store.Reader, id store.ID) error {
 	r, err := rd.Get(ctx, id)
-	switch {
-	case err != nil, r.Kind != shareKind, r.Deleted():
-		return ErrNotAShare.New("share", string(id))
-	case scope.Level == store.ScopeAccount && r.Scope != scope:
-		return ErrNotAShare.New("share", string(id))
-	case scope.Level == store.ScopeServer && r.Scope.Level != store.ScopeServer:
+	if err != nil || r.Kind != shareKind || r.Deleted() || r.Scope.Level != store.ScopeServer {
 		return ErrNotAShare.New("share", string(id))
 	}
 	return nil
@@ -353,10 +349,13 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 			}
 			names[v.Name] = true
 		case VolumeShare:
-			if !v.Share.Valid() {
+			switch {
+			case !server:
+				fields = append(fields, ErrServerOnlyShares.New().At(at+".share"))
+			case !v.Share.Valid():
 				fields = append(fields, badValue(at+".share", "choose the share to mount"))
-			} else if rd != nil {
-				if err := checkShare(ctx, rd, obj.Scope, v.Share); err != nil {
+			case rd != nil:
+				if err := checkShare(ctx, rd, v.Share); err != nil {
 					fields = append(fields, field(at+".share", err))
 				}
 			}

@@ -36,7 +36,7 @@ var (
 	ErrDatabaseUnreachable = i18n.Define("containers.database_unreachable", http.StatusConflict, "The database of {name} is reached only through its server's socket, which containers aren't given. The Databases module has to offer it over the network.")
 	ErrDatabasesOff        = i18n.Define("containers.databases_off", http.StatusConflict, "{name} asks for a database, which the Databases module makes. Turn it on first.")
 	ErrShareUnavailable    = i18n.Define("containers.share_unavailable", http.StatusConflict, "Where the share {share} is isn't known, because the Storage module is off. Turn it on to mount shares.")
-	ErrNotAShare           = i18n.Define("containers.not_a_share", http.StatusUnprocessableEntity, "{share} isn't a file share this app may mount. Choose one of its owner's shares.")
+	ErrNotAShare           = i18n.Define("containers.not_a_share", http.StatusUnprocessableEntity, "{share} isn't a file share this app may mount. Choose one of the server's shares.")
 	ErrNotRunning          = i18n.Define("containers.not_running", http.StatusConflict, "{name} isn't running. Start it first.")
 	ErrServiceUnknown      = i18n.Define("containers.service_unknown", http.StatusNotFound, "The stack {stack} has no service called {service}.")
 	ErrWebSocket           = i18n.Define("containers.websocket_required", http.StatusUpgradeRequired, "This opens a terminal over a WebSocket. Connect with a WebSocket client, such as the panel's console.")
@@ -65,6 +65,7 @@ var (
 	ErrServerOnlySocket      = i18n.Define("containers.server_only_socket", http.StatusUnprocessableEntity, "Only the server's own apps can control the container engine; an account's apps run in its own rootless Podman.")
 	ErrServerOnlyLAN         = i18n.Define("containers.server_only_lan", http.StatusUnprocessableEntity, "Only the server's own apps can have networks on the LAN; an account's apps run in its own rootless Podman.")
 	ErrServerOnlyCapability  = i18n.Define("containers.server_only_capability", http.StatusUnprocessableEntity, "Only the server's own apps can get {capability}; an account's apps run in its own rootless Podman.")
+	ErrServerOnlyShares      = i18n.Define("containers.server_only_shares", http.StatusUnprocessableEntity, "Only the server's own apps can mount file shares; an account's apps run in its own rootless Podman, as the account's user, who can't reach a share's files.")
 )
 
 // Settings that weaken isolation, each with the risk acceptRisks names to

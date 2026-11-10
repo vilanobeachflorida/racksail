@@ -289,9 +289,9 @@ interface ShareChoice {
 }
 
 /**
- * What an app keeps and mounts, a row each. File shares are offered while
- * the module that keeps them is on. A field's problem shows once the
- * person has left it, or sent the form.
+ * What an app keeps and mounts, a row each. File shares are offered to the
+ * server's apps while the module that keeps them is on. A field's problem
+ * shows once the person has left it, or sent the form.
  */
 function VolumeRows({
   rows,
@@ -511,12 +511,14 @@ export function AppForm({
       ? [draft.database.family]
       : []),
   ];
-  // An account's apps mount the account's own shares; the server's any.
-  const shareChoices = shareKind
-    ? (shareList.data?.items ?? [])
-        .filter((r) => !r.deletedAt && (owner.level === "server" || r.scope.id === owner.id))
-        .map((r) => ({ id: r.id, title: resourceTitle(shareKind, r) }))
-    : undefined;
+  // The server's apps mount the server's shares. An account's apps mount
+  // none: they run as the account's user, who can't reach a share's files.
+  const shareChoices =
+    shareKind && owner.level === "server"
+      ? (shareList.data?.items ?? [])
+          .filter((r) => !r.deletedAt && r.scope.level === "server")
+          .map((r) => ({ id: r.id, title: resourceTitle(shareKind, r) }))
+      : undefined;
   const account = owner.level === "account";
   const flow = useChangeFlow({
     onApplied: (cs: ChangeSet) => {

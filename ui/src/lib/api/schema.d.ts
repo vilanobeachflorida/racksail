@@ -16396,7 +16396,7 @@ export interface components {
             path: string;
             /** @description Whether it is mounted read-only */
             readOnly?: boolean;
-            /** @description The file share a share volume mounts, one of the app's owner's shares.share resources */
+            /** @description The file share a share volume mounts, one of the server's shares.share resources; an account's apps mount none */
             share?: string;
             /**
              * Format: int64
@@ -16409,7 +16409,7 @@ export interface components {
              */
             source?: string;
             /**
-             * @description data: kept with the app and backed up with it; share: a file share; host: a directory of the server; tmpfs: memory; data when left out
+             * @description data: kept with the app and backed up with it; share: a file share, for the server's apps; host: a directory of the server; tmpfs: memory; data when left out
              * @enum {string}
              */
             type?: "data" | "share" | "host" | "tmpfs";

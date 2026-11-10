@@ -669,11 +669,39 @@ func accountPortReason(port uint16) string {
 // errSkip marks an item an import leaves out, with why in the plan.
 var errSkip = errors.New("skipped")
 
+// importedShares points the share volumes of an app's settings, as a
+// Racksail archive keeps them, at the shares imported for the items its
+// app item names them by, since the shares it mounted had other IDs where
+// it came from. It says why when one of them wasn't imported.
+func importedShares(spec *AppSpec, app *capabilities.AppItem, ids map[string]store.ID) (string, bool) {
+	for i, v := range spec.Volumes {
+		if v.Type != VolumeShare {
+			continue
+		}
+		key := ""
+		for _, iv := range app.Volumes {
+			if iv.Path == v.Path && iv.Share != "" {
+				key = iv.Share
+			}
+		}
+		id, ok := ids[key]
+		if key == "" || !ok {
+			return "it mounts a share at " + v.Path + ", which isn't imported", false
+		}
+		spec.Volumes[i].Share = id
+	}
+	return "", true
+}
+
 func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport, it capabilities.ArchiveItem, owner system.Owner, plan *capabilities.ArchivePlan) error {
 	var spec AppSpec
 	if res, ok := req.Resources[it.Resource]; ok && res.Kind == AppKind.Name() {
 		if err := json.Unmarshal(res.Spec, &spec); err != nil {
 			return err
+		}
+		if reason, ok := importedShares(&spec, it.App, req.IDs); !ok {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: reason})
+			return errSkip
 		}
 	} else {
 		app := it.App
@@ -713,6 +741,10 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 	}
 	if req.Scope.Level == store.ScopeAccount && (spec.Network.Mode == NetworkHost || spec.Privileged || spec.DockerSocket || spec.GPU || len(spec.Devices) > 0) {
 		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "it needs privileges only the server's own apps have"})
+		return errSkip
+	}
+	if req.Scope.Level == store.ScopeAccount && slices.ContainsFunc(spec.Volumes, func(v AppVolume) bool { return v.Type == VolumeShare }) {
+		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "it mounts a file share, which only the server's own apps can"})
 		return errSkip
 	}
 	if req.Scope.Level == store.ScopeAccount {

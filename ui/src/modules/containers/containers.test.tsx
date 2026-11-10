@@ -311,8 +311,7 @@ describe("installing an app from an image", () => {
     });
   });
 
-  it("mounts a file share while the module that keeps them is on", async () => {
-    const user = userEvent.setup();
+  const sharesPanel = () => {
     const shareKind = {
       ...containersKind("shares.share", "Share", "shares", "share"),
       module: "shares",
@@ -320,27 +319,37 @@ describe("installing an app from an image", () => {
       actions: [],
       ui: { icon: "folder", titleField: "name", columns: [] },
     } as Kind;
-    const { api, sent } = panel({
+    const share = (id: string, name: string, scope: { level: string; id?: string }) => ({
+      id,
+      kind: "shares.share",
+      scope,
+      generation: 1,
+      revision: 1,
+      createdAt: "2026-10-01T10:00:00Z",
+      updatedAt: "2026-10-01T10:00:00Z",
+      labels: {},
+      spec: { name },
+    });
+    return panel({
       "GET /api/v1/kinds": () =>
         json({ kinds: [appKind, stackKind, networkKind, engineKind, shareKind] }),
       "GET /api/v1/shares/shares": () =>
         json({
           items: [
-            {
-              id: "share_01jq0000000000000000000001",
-              kind: "shares.share",
-              scope: { level: "server" },
-              generation: 1,
-              revision: 1,
-              createdAt: "2026-10-01T10:00:00Z",
-              updatedAt: "2026-10-01T10:00:00Z",
-              labels: {},
-              spec: { name: "media" },
-            },
+            share("share_01jq0000000000000000000001", "media", { level: "server" }),
+            share("share_01jq0000000000000000000002", "notes", {
+              level: "account",
+              id: "acct_01jq0000000000000000000001",
+            }),
           ],
         }),
       "POST /api/v1/containers/apps": () => preview("chg_install"),
     });
+  };
+
+  it("mounts a file share while the module that keeps them is on", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = sharesPanel();
     render("/containers/install", api);
     await user.type(
       await screen.findByRole("textbox", { name: /^Image/ }),
@@ -356,6 +365,8 @@ describe("installing an app from an image", () => {
     await user.click(screen.getByRole("button", { name: "Review" }));
     expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
     await user.click(screen.getByRole("combobox", { name: "File share, row 1" }));
+    // The server's apps mount the server's shares, never an account's.
+    expect(screen.queryByRole("option", { name: "notes" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "media" }));
     await user.click(screen.getByRole("button", { name: "Review" }));
     await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
@@ -364,6 +375,17 @@ describe("installing an app from an image", () => {
         volumes: [{ type: "share", share: "share_01jq0000000000000000000001", path: "/media" }],
       },
     });
+  });
+
+  it("offers an account's apps no file shares, which its user can't reach", async () => {
+    const user = userEvent.setup();
+    const { api } = sharesPanel();
+    render("/containers/install?owner=acct_01jq0000000000000000000001", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
+    await user.click(screen.getByRole("button", { name: "Add a volume" }));
+    await user.click(screen.getByRole("combobox", { name: "Type, row 1" }));
+    expect(await screen.findByRole("option", { name: "App data" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "File share" })).not.toBeInTheDocument();
   });
 
   it("limits it and checks its health as More settings say", async () => {

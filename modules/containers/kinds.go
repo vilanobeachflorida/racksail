@@ -88,13 +88,13 @@ type AppVolume struct {
 	// Type is data for a directory the app keeps in its data directory,
 	// share for a file share, host for a directory of the server, and
 	// tmpfs for memory that is gone when the app stops.
-	Type string `json:"type,omitempty" enum:"data,share,host,tmpfs" doc:"data: kept with the app and backed up with it; share: a file share; host: a directory of the server; tmpfs: memory; data when left out"`
+	Type string `json:"type,omitempty" enum:"data,share,host,tmpfs" doc:"data: kept with the app and backed up with it; share: a file share, for the server's apps; host: a directory of the server; tmpfs: memory; data when left out"`
 	// Name names a data volume's directory.
 	Name string `json:"name,omitempty" maxLength:"64" pattern:"^([a-z0-9][a-z0-9._-]*)?$" doc:"The data volume's name, which names its directory in the app's data directory" example:"config"`
 	Path string `json:"path" minLength:"1" maxLength:"512" doc:"Where it is mounted in the container" example:"/config"`
 	// Share is the file share a share volume mounts, by its ID, as the
 	// field's resource hint names its kind.
-	Share store.ID `json:"share,omitempty" doc:"The file share a share volume mounts, one of the app's owner's shares.share resources"`
+	Share store.ID `json:"share,omitempty" doc:"The file share a share volume mounts, one of the server's shares.share resources; an account's apps mount none"`
 	// Source is a host volume's directory, or where a share is.
 	Source   string `json:"source,omitempty" maxLength:"512" doc:"The server's directory a host volume mounts; filled in with the share's directory for a share volume" example:"/mnt/racksail/tank/media"`
 	ReadOnly bool   `json:"readOnly,omitempty" doc:"Whether it is mounted read-only"`

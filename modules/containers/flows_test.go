@@ -751,14 +751,54 @@ func TestAppsMountShares(t *testing.T) {
 	if app.Spec.Volumes[0].Share != media {
 		t.Errorf("the app mounts %+v", app.Spec.Volumes)
 	}
-	// An account's app mounts the account's own shares only, and a volume
-	// names a share, not anything else.
-	scope := e.Account(t)
-	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
-		Name: "player", Image: "jellyfin/jellyfin:10.10", Volumes: []AppVolume{{Type: VolumeShare, Share: media, Path: "/media"}},
-	})})
-	if !has(err, ErrNotAShare) {
-		t.Errorf("an account's app mounted the server's share: %v", err)
+	// Imported from the archive, it mounts the share imported for the one
+	// it mounted, which has another ID here, or isn't imported without it.
+	f.shares.Exported(media, capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{{
+		Type: capabilities.ItemShare, Key: "share:media-library", Title: "Media library", Resource: media,
+		Share: &capabilities.ShareItem{Name: "Media library", Protocols: []string{"smb"}},
+	}}})
+	if out, err = archive.Export(ctx, e.Store, res, "/srv/racksail/archive"); err != nil {
+		t.Fatal(err)
+	}
+	req := capabilities.ArchiveImport{
+		Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail}, Items: out.Items,
+		Resources: map[store.ID]capabilities.ArchivedResource{id: {Kind: AppKind.Name(), ID: id, Spec: res.Spec}},
+	}
+	plan, err := archive.Import(ctx, e.Store, req)
+	if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || !strings.Contains(plan.Skipped[0].Reason, "/media") {
+		t.Errorf("importing it without its share: %+v, %v", plan, err)
+	}
+	imported := store.NewID("share")
+	req.IDs = map[string]store.ID{"share:media-library": imported}
+	if plan, err = archive.Import(ctx, e.Store, req); err != nil || len(plan.Changes) != 1 {
+		t.Fatalf("importing it with its share: %+v, %v", plan, err)
+	}
+	var made AppSpec
+	if err := json.Unmarshal(plan.Changes[0].Spec, &made); err != nil {
+		t.Fatal(err)
+	}
+	if len(made.Volumes) != 1 || made.Volumes[0].Share != imported || made.Volumes[0].Path != "/media" || !made.Volumes[0].ReadOnly {
+		t.Errorf("the imported app mounts %+v", made.Volumes)
+	}
+	// An account's import leaves it out: an account's apps mount no shares.
+	req.Scope = e.Account(t)
+	if plan, err = archive.Import(ctx, e.Store, req); err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || !strings.Contains(plan.Skipped[0].Reason, "file share") {
+		t.Errorf("an account's import of it: %+v, %v", plan, err)
+	}
+
+	// An account's apps run in its rootless Podman as the account's user,
+	// who can't reach a share's files, so they mount none, neither the
+	// server's nor the account's own; and a volume names a share, not
+	// anything else.
+	scope := req.Scope
+	own := create(t, e, shareKind, scope, shareSpec{Name: "notes"}, nil)
+	for _, share := range []store.ID{media, own} {
+		err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
+			Name: "player", Image: "jellyfin/jellyfin:10.10", Volumes: []AppVolume{{Type: VolumeShare, Share: share, Path: "/media"}},
+		})})
+		if !has(err, ErrServerOnlyShares) {
+			t.Errorf("an account's app mounted the share %s: %v", share, err)
+		}
 	}
 	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
 		Name: "other", Image: "nginx:1.27", Volumes: []AppVolume{{Type: VolumeShare, Share: id, Path: "/data"}},
