@@ -8,6 +8,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -160,5 +161,25 @@ func TestEngineKeepsPlaceholdersAndForgetsWhatIsGone(t *testing.T) {
 	e.mu.Unlock()
 	if streamA || redA || !streamB {
 		t.Errorf("after pruning: a's stream %v and placeholders %v, b's stream %v", streamA, redA, streamB)
+	}
+}
+
+// A model's address and size are checked on their own fields.
+func TestValidateModelFields(t *testing.T) {
+	cases := []struct {
+		spec  ModelSpec
+		field string
+	}{
+		{ModelSpec{URL: "http://models.example.com/a.gguf", SizeBytes: 10}, "spec.url"},
+		{ModelSpec{URL: "https://models.example.com/a.gguf"}, "spec.sizeBytes"},
+	}
+	for _, c := range cases {
+		e := i18n.From(validateModel(c.spec))
+		if e == nil || len(e.Fields) != 1 || e.Fields[0].Path != c.field {
+			t.Errorf("%+v: %+v doesn't name %s alone", c.spec, e, c.field)
+		}
+	}
+	if err := validateModel(ModelSpec{URL: "https://models.example.com/a.gguf", SizeBytes: 10}); err != nil {
+		t.Error(err)
 	}
 }

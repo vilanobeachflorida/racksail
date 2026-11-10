@@ -34,7 +34,7 @@ services:
   - unit: racksail-ai-llama.service
     description: >-
       llama.cpp serving the local model chosen in the assistant's settings, within its memory and CPU
-      caps, at the lowest CPU and disk priority.
+      caps, at the lowest CPU and disk priority, on a socket only its proxy reaches and no network port.
 upstream:
   - id: llama-cpp
     name: llama.cpp
