@@ -163,6 +163,30 @@ export function recipient(type: RecipientType, value: string): Recipient {
   return { [type]: value.trim() };
 }
 
+type ActionStep = NonNullable<Step["action"]>;
+
+/** What an action step sends for its operation: a field left from another operation would be refused. */
+export function actionFields(a: ActionStep): ActionStep {
+  const { resource, input, spec, name, scope, ...rest } = a;
+  const out: ActionStep = { ...rest };
+  if (a.op !== "create" && resource) {
+    out.resource = resource;
+  }
+  if (a.op === "create" && scope?.trim()) {
+    out.scope = scope.trim();
+  }
+  if (a.op === "action") {
+    out.name = name ?? "";
+    if (input && Object.keys(input).length > 0) {
+      out.input = input;
+    }
+  }
+  if ((a.op === "create" || a.op === "update") && spec) {
+    out.spec = spec;
+  }
+  return out;
+}
+
 /** Removes what a step's type doesn't use and settings left blank, before the change is sent. */
 export function cleanStep(step: Step): Step {
   const clean: Step = { id: step.id, type: step.type };
@@ -172,7 +196,7 @@ export function cleanStep(step: Step): Step {
   if (step.if?.trim()) {
     clean.if = step.if.trim();
   }
-  const own = step[step.type];
+  const own = step.type === "action" && step.action ? actionFields(step.action) : step[step.type];
   if (own) {
     Object.assign(clean, { [step.type]: own });
   }

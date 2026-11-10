@@ -220,7 +220,7 @@
   "automations.action.resource": "Resource",
   "automations.action.resourceHelp": "Its ID, or an expression such as '{{ inputs.site }}'.",
   "automations.action.scope": "Belongs to",
-  "automations.action.scopeHelp": "An account's ID; the automation's own owner when empty.",
+  "automations.action.scopeHelp": "Such as account:acct_01…; the automation's own owner when empty.",
   "automations.action.name": "Action",
   "automations.action.input": "Action input",
   "automations.action.inputHelp": "A JSON object; text in it may hold '{{ expressions }}'.",

@@ -9,7 +9,17 @@ import type { Run, RunSummary } from "./api";
 import automations from "./index";
 import catalogEntry from "./messages/en.json";
 import catalogRest from "./messages/rest/en.json";
-import { cleanSpec, mapOf, move, newStep, newTrigger, objectOf, retype, uniqueId } from "./model";
+import {
+  actionFields,
+  cleanSpec,
+  mapOf,
+  move,
+  newStep,
+  newTrigger,
+  objectOf,
+  retype,
+  uniqueId,
+} from "./model";
 
 const messages = { ...shellMessages, ...catalogEntry, ...catalogRest };
 
@@ -155,6 +165,35 @@ describe("the step editor's model", () => {
       if: "inputs.go",
       type: "notify",
       notify: { title: "", to: [] },
+    });
+  });
+
+  it("sends only the fields an action step's operation takes", () => {
+    const left = {
+      kind: "web.site",
+      resource: "site_1",
+      name: "deploy",
+      input: { ref: "main" },
+      spec: { name: "shop" },
+      scope: " account:acct_1 ",
+    };
+    expect(actionFields({ ...left, op: "create" })).toEqual({
+      kind: "web.site",
+      op: "create",
+      spec: { name: "shop" },
+      scope: "account:acct_1",
+    });
+    expect(actionFields({ ...left, op: "action" })).toEqual({
+      kind: "web.site",
+      op: "action",
+      resource: "site_1",
+      name: "deploy",
+      input: { ref: "main" },
+    });
+    expect(actionFields({ ...left, op: "delete" })).toEqual({
+      kind: "web.site",
+      op: "delete",
+      resource: "site_1",
     });
   });
 

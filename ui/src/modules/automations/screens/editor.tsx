@@ -340,6 +340,14 @@ function StepFields({
       const set = (patch: Partial<typeof a>) => onChange({ ...step, action: { ...a, ...patch } });
       const kind = kinds.find((k) => k.name === a.kind);
       const actions = kind?.actions?.map((x) => x.name) ?? [];
+      // The action list shows the kind's first action until one is chosen,
+      // so the step takes it too.
+      const firstAction = (kindName: string, op: string, current: string | undefined) => {
+        const names = kinds.find((k) => k.name === kindName)?.actions?.map((x) => x.name) ?? [];
+        return op === "action" && names[0] && !(current && names.includes(current))
+          ? { name: names[0] }
+          : {};
+      };
       return (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
@@ -349,7 +357,10 @@ function StepFields({
             <Input
               list={listId}
               value={a.kind}
-              onChange={(e) => set({ kind: e.target.value.trim() })}
+              onChange={(e) => {
+                const next = e.target.value.trim();
+                set({ kind: next, ...firstAction(next, a.op, a.name) });
+              }}
             />
           </Field>
           <KindList id={listId} kinds={kinds} />
@@ -358,7 +369,7 @@ function StepFields({
             value={a.op}
             options={["action", "create", "update", "delete"] as const}
             text={(op) => t("automations.action.opName", { op })}
-            onChange={(op) => set({ op })}
+            onChange={(op) => set({ op, ...firstAction(a.kind, op, a.name) })}
           />
           {a.op !== "create" ? (
             <Field
