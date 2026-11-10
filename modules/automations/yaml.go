@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -20,6 +21,24 @@ import (
 const fileFormat = 1
 
 const fileHeader = "# A Racksail workflow. Import it under Automations, or with importAutomationsWorkflow.\n"
+
+// exportFilename is the file a workflow is exported as: its name in
+// lowercase words joined by hyphens, as a name may hold anything.
+func exportFilename(name string) string {
+	var b strings.Builder
+	for _, word := range strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if b.Len() > 0 {
+			b.WriteByte('-')
+		}
+		b.WriteString(word)
+	}
+	if b.Len() == 0 {
+		b.WriteString("workflow")
+	}
+	return b.String() + ".workflow.yaml"
+}
 
 // exportYAML writes a workflow as a file.
 func exportYAML(spec WorkflowSpec) (string, error) {

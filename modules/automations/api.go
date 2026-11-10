@@ -211,7 +211,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		return &exportOutput{Body: Export{Filename: wf.Spec.Name + ".workflow.yaml", YAML: text}}, nil
+		return &exportOutput{Body: Export{Filename: exportFilename(wf.Spec.Name), YAML: text}}, nil
 	})
 
 	op = huma.Operation{

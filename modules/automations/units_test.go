@@ -140,7 +140,7 @@ func TestSignatures(t *testing.T) {
 // sample is a workflow with a step of every type.
 func sample() WorkflowSpec {
 	return WorkflowSpec{
-		Name: "nightly-updates", Description: "Updates the staging site, checks it and pushes it to production once approved.",
+		Name: "Nightly updates", Description: "Updates the staging site, checks it and pushes it to production once approved.",
 		Triggers: []Trigger{
 			{ID: "nightly", Type: TriggerSchedule, Schedule: "0 3 * * *", Timezone: "Europe/Lisbon"},
 			{ID: "down", Type: TriggerEvent, Events: []string{"web.site.unreachable"}, Filter: "event.data.status >= 500", MinSeverity: "warning"},
@@ -172,6 +172,8 @@ func TestValidate(t *testing.T) {
 	}
 	for name, change := range map[string]func(s *WorkflowSpec){
 		"no steps":           func(s *WorkflowSpec) { s.Steps = nil },
+		"spaced name":        func(s *WorkflowSpec) { s.Name = " Nightly updates" },
+		"two-line name":      func(s *WorkflowSpec) { s.Name = "Nightly\nupdates" },
 		"duplicate step":     func(s *WorkflowSpec) { s.Steps[1].ID = "site" },
 		"duplicate trigger":  func(s *WorkflowSpec) { s.Triggers[1].ID = "nightly" },
 		"bad schedule":       func(s *WorkflowSpec) { s.Triggers[0].Schedule = "every night" },
@@ -231,6 +233,16 @@ func TestExportAndImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "export.golden.yaml", []byte(text))
+	for name, want := range map[string]string{
+		"Nightly updates":          "nightly-updates.workflow.yaml",
+		"Back up / then check it!": "back-up-then-check-it.workflow.yaml",
+		"Café à 6h":                "café-à-6h.workflow.yaml",
+		"***":                      "workflow.workflow.yaml",
+	} {
+		if got := exportFilename(name); got != want {
+			t.Errorf("exportFilename(%q) = %q, want %q", name, got, want)
+		}
+	}
 	if strings.Contains(text, "abc") {
 		t.Error("the export holds a webhook's nonce")
 	}

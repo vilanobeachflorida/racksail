@@ -2,7 +2,7 @@
 format: 1
 kind: automations.workflow
 workflow:
-  name: nightly-updates
+  name: Nightly updates
   description: Updates the staging site, checks it and pushes it to production once approved.
   triggers:
     - id: nightly

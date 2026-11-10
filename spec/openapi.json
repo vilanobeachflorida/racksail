@@ -2016,13 +2016,12 @@
             ]
           },
           "name": {
-            "description": "The workflow's name, unique where it belongs, in lowercase letters, digits and hyphens",
+            "description": "What the workflow is called, unique where it belongs",
             "examples": [
-              "nightly-updates"
+              "Nightly updates"
             ],
-            "maxLength": 63,
+            "maxLength": 100,
             "minLength": 1,
-            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
             "type": "string"
           },
           "onFailure": {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -56,7 +57,7 @@ const (
 
 // WorkflowSpec is what a workflow does and when.
 type WorkflowSpec struct {
-	Name        string `json:"name" minLength:"1" maxLength:"63" pattern:"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" doc:"The workflow's name, unique where it belongs, in lowercase letters, digits and hyphens" example:"nightly-updates"`
+	Name        string `json:"name" minLength:"1" maxLength:"100" doc:"What the workflow is called, unique where it belongs" example:"Nightly updates"`
 	Description string `json:"description,omitempty" maxLength:"500" doc:"What the workflow is for, in a sentence"`
 	// Disabled pauses the workflow: its triggers start nothing and it
 	// can't be run by hand. Runs already going on carry on.
@@ -335,7 +336,7 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 			{Name: "limits", Fields: []string{"identity", "concurrency", "timeoutMinutes", "onFailure"}, Advanced: true},
 		},
 		Fields: map[string]store.FieldHint{
-			"name":           {CreateOnly: true, Placeholder: "nightly-updates"},
+			"name":           {Placeholder: "Nightly updates"},
 			"identity.owner": {Widget: "resource", Kind: "core.user"},
 		},
 	},
@@ -366,6 +367,11 @@ func validateSpec(scope store.Scope, s WorkflowSpec) error {
 	var fields []i18n.FieldError
 	bad := func(path, reason string) {
 		fields = append(fields, i18n.Field(path, i18n.ErrBadValue, "reason", reason))
+	}
+	// The name heads notifications, the audit log and run lists, so it is
+	// one line, and spaces at either end would let two names look the same.
+	if strings.TrimSpace(s.Name) != s.Name || strings.ContainsFunc(s.Name, unicode.IsControl) {
+		bad("name", "use one line, without spaces at either end")
 	}
 	if len(s.Steps) == 0 {
 		bad("steps", "a workflow needs at least one step")

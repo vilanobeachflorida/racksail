@@ -7,15 +7,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // TestCatalogTemplates checks that every workflow the official catalog's
-// automations make, with the values of their install tests, is one the kind
-// takes, and that their notifications read for a run started by hand as
-// well as for the events that start them.
+// automations make, with the values of their install tests, is one the
+// change pipeline takes, and that their notifications read for a run
+// started by hand as well as for the events that start them.
 func TestCatalogTemplates(t *testing.T) {
+	e := newEnv(t)
 	files, err := filepath.Glob(filepath.Join("..", "..", "catalog", "automations", "*", "recipe.yaml"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("templates = %v, %v", files, err)
@@ -58,6 +60,12 @@ func TestCatalogTemplates(t *testing.T) {
 		}
 		if err := validateSpec(store.ServerScope(), spec); err != nil {
 			t.Errorf("%s: %v", file, err)
+		}
+		// The pipeline checks the spec against the kind's schema as well,
+		// as installing the template does.
+		req.DryRun = true
+		if _, err := e.Submit(t, req); err != nil {
+			t.Errorf("%s: %v %+v", file, err, i18n.From(err).Fields)
 		}
 		for _, st := range spec.Steps {
 			if st.Notify == nil {

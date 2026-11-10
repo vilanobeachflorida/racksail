@@ -13275,8 +13275,8 @@ export interface components {
             /** @description Values a run asks for, which steps use as inputs.<name> */
             inputs?: components["schemas"]["AutomationsInput"][] | null;
             /**
-             * @description The workflow's name, unique where it belongs, in lowercase letters, digits and hyphens
-             * @example nightly-updates
+             * @description What the workflow is called, unique where it belongs
+             * @example Nightly updates
              */
             name: string;
             /** @description Who is told when a run fails, besides those whose notification preferences take the failure event */

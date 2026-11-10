@@ -64,10 +64,10 @@ func (m *Module) Hints() []modules.Hint {
 			"so the person sees the change set, and offer a dry run of the workflow before its first real run.",
 			Examples: []string{"Every night at 3, update WordPress on the staging site, check it, then push it to production after I approve",
 				"Tell me on the ops channel when a site goes down", "Restore last night's backup of the shop database into a scratch database every month and check it",
-				"Pause the nightly-updates workflow"}},
+				"Pause the nightly updates workflow"}},
 		{Kind: Workflow.Name(), Action: "run", Description: "Starts a run now with inputs; dryRun goes through every step without changing anything, " +
 			"previewing each change, passing waits and approvals at once and notifying nobody. listAutomationsRuns and getAutomationsRun show runs with their logs.",
-			Examples: []string{"Run nightly-updates now", "Do a dry run of the certificate watch", "Why did last night's run fail?"}},
+			Examples: []string{"Run the nightly updates now", "Do a dry run of the certificate watch", "Why did last night's run fail?"}},
 		{Kind: Workflow.Name(), Action: "approve", Description: "Lets a run waiting at an approval step go on; only the approvers it names may, when it names any.",
 			Examples: []string{"Approve the pending production push"}},
 		{Kind: Workflow.Name(), Action: "reject", Description: "Ends a run waiting at an approval step as rejected.",
@@ -78,7 +78,7 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"The webhook address leaked, give it a new one"}},
 		{Description: "Workflows are moved between panels as YAML: exportAutomationsWorkflow writes one, importAutomationsWorkflow brings one in " +
 			"as a change set to preview. The marketplace's automation templates install ready-made workflows.",
-			Examples: []string{"Export nightly-updates as YAML", "Which automation templates are there?"}},
+			Examples: []string{"Export the nightly updates workflow as YAML", "Which automation templates are there?"}},
 	}
 }
 
