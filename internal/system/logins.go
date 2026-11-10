@@ -168,7 +168,9 @@ func (l Login) Validate() error {
 		return fmt.Errorf("login %s has the home %q: %w", l.Name, l.Home, ErrInvalid)
 	case l.PasswordHash != "" && !ValidCryptHash(l.PasswordHash):
 		return fmt.Errorf("login %s has a password hash that isn't one crypt(3) reads: %w", l.Name, ErrInvalid)
-	case strings.ContainsAny(l.Comment, ":\n\x00") || len(l.Comment) > 128:
+	case strings.ContainsAny(l.Comment, ":,\n\x00") || len(l.Comment) > 128:
+		// A comma would end the comment's first field, the only one read
+		// back.
 		return fmt.Errorf("login %s has a comment passwd can't hold: %w", l.Name, ErrInvalid)
 	}
 	return nil

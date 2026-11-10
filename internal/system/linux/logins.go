@@ -321,14 +321,38 @@ func (l *logins) Unbind(ctx context.Context, target string) error {
 }
 
 // loginctlSession is a session as loginctl list-sessions writes it in
-// JSON.
+// JSON. uid is there from systemd 247 on.
 type loginctlSession struct {
 	Session string `json:"session"`
+	UID     *int   `json:"uid"`
 	User    string `json:"user"`
 }
 
+// Sessions lists the sessions of the logins named. logind keys a session's
+// user by its user ID, and every login of an account shares the account's
+// IDs, so it reports the account's own user for all of them. What tells
+// the logins apart is the SSH server's process that leads each session:
+// it runs as root and is titled after the login that signed in, such as
+// "sshd-session: acme-designer [priv]". A session whose leader doesn't say,
+// because it is gone or isn't the SSH server's, is the account's as a
+// whole: it is listed, under the account's own user, only when every login
+// of the account is named, as when the account is suspended.
 func (l *logins) Sessions(ctx context.Context, names []string) ([]system.LoginSession, error) {
 	if len(names) == 0 {
+		return nil, nil
+	}
+	db, err := l.h.accounts()
+	if err != nil {
+		return nil, err
+	}
+	// The logins named, by the user ID they share.
+	wanted := map[int][]string{}
+	for _, n := range names {
+		if login, ok := db.login(n, nil); ok && !slices.Contains(wanted[login.UID], n) {
+			wanted[login.UID] = append(wanted[login.UID], n)
+		}
+	}
+	if len(wanted) == 0 {
 		return nil, nil
 	}
 	out, err := l.h.exec(ctx, progLoginctl, "list-sessions", "--no-pager", "--output=json")
@@ -341,14 +365,136 @@ func (l *logins) Sessions(ctx context.Context, names []string) ([]system.LoginSe
 	}
 	var sessions []system.LoginSession
 	for _, s := range listed {
-		if !slices.Contains(names, s.User) || !sessionIDPattern(s.Session) {
+		uid, ok := s.uid(db)
+		if !ok || len(wanted[uid]) == 0 || !sessionIDPattern(s.Session) {
 			continue
 		}
-		from, _ := l.h.exec(ctx, progLoginctl, "show-session", "--property=RemoteHost", "--value", "--", s.Session)
-		sessions = append(sessions, system.LoginSession{ID: s.Session, Login: s.User, From: strings.TrimSpace(string(from))})
+		props, err := l.sessionProperties(ctx, s.Session)
+		if err != nil {
+			// The session ended since it was listed.
+			continue
+		}
+		name, known := l.signedIn(db, props["Leader"], uid)
+		switch {
+		case known && slices.Contains(wanted[uid], name):
+		case !known && db.everyLogin(uid, wanted[uid]):
+			if name = s.User; name == "" {
+				name = db.accountWith(uid)
+			}
+		default:
+			continue
+		}
+		sessions = append(sessions, system.LoginSession{ID: s.Session, Login: name, From: props["RemoteHost"]})
 	}
 	sort.Slice(sessions, func(i, j int) bool { return sessions[i].ID < sessions[j].ID })
 	return sessions, nil
+}
+
+// uid returns the user ID a session is of: the one loginctl lists, or for
+// a systemd too old to list it, that of the user it names.
+func (s loginctlSession) uid(db *accountDB) (int, bool) {
+	if s.UID != nil {
+		return *s.UID, true
+	}
+	u, ok := db.user(s.User)
+	return u.UID, ok
+}
+
+// sessionProperties reads the properties of a session that Sessions uses.
+func (l *logins) sessionProperties(ctx context.Context, id string) (map[string]string, error) {
+	out, err := l.h.exec(ctx, progLoginctl, "show-session", "--property=Leader,RemoteHost", "--", id)
+	if err != nil {
+		return nil, err
+	}
+	props := map[string]string{}
+	eachLine(out, func(line string) {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			props[k] = strings.TrimSpace(v)
+		}
+	})
+	return props, nil
+}
+
+// signedIn returns the login whose sign-in a session's leader is: the SSH
+// server's privileged process for it, which runs as root and is titled
+// after the login, and the login must share the session's user ID. A
+// process of the account's own could take any title, so only root's count.
+func (l *logins) signedIn(db *accountDB, leader string, uid int) (string, bool) {
+	pid, err := strconv.Atoi(leader)
+	if err != nil || pid <= 1 {
+		return "", false
+	}
+	status, err := os.ReadFile(l.h.path(path.Join("/proc", strconv.Itoa(pid), "status")))
+	if err != nil || !runsAsRoot(status) {
+		return "", false
+	}
+	cmdline, err := os.ReadFile(l.h.path(path.Join("/proc", strconv.Itoa(pid), "cmdline")))
+	if err != nil {
+		return "", false
+	}
+	name, ok := sshdLogin(cmdline)
+	if !ok {
+		return "", false
+	}
+	login, ok := db.login(name, nil)
+	return name, ok && login.UID == uid
+}
+
+// runsAsRoot reports whether /proc/<pid>/status says every user ID of the
+// process is root's.
+func runsAsRoot(status []byte) bool {
+	root := false
+	eachLine(status, func(line string) {
+		if rest, ok := strings.CutPrefix(line, "Uid:"); ok {
+			ids := strings.Fields(rest)
+			root = len(ids) > 0
+			for _, id := range ids {
+				root = root && id == "0"
+			}
+		}
+	})
+	return root
+}
+
+// sshdLogin returns the login the SSH server's privileged process for a
+// sign-in names in its title: "sshd-session: NAME [priv]", or before
+// OpenSSH 9.8 "sshd: NAME [priv]". The title takes the place of the
+// process's arguments, padded with NULs.
+func sshdLogin(cmdline []byte) (string, bool) {
+	title, _, _ := strings.Cut(string(cmdline), "\x00")
+	title = strings.TrimRight(title, " ")
+	rest, ok := strings.CutPrefix(title, "sshd-session: ")
+	if !ok {
+		rest, ok = strings.CutPrefix(title, "sshd: ")
+	}
+	if !ok {
+		return "", false
+	}
+	name, ok := strings.CutSuffix(rest, " [priv]")
+	if !ok || name == "" || strings.ContainsAny(name, " \t") {
+		return "", false
+	}
+	return name, true
+}
+
+// everyLogin reports whether names holds every login with the user ID uid.
+func (db *accountDB) everyLogin(uid int, names []string) bool {
+	for _, u := range db.users {
+		if login, ok := db.login(u.Name, nil); ok && login.UID == uid && !slices.Contains(names, u.Name) {
+			return false
+		}
+	}
+	return true
+}
+
+// accountWith returns the account's user that has the user ID uid.
+func (db *accountDB) accountWith(uid int) string {
+	for _, u := range db.users {
+		if u.UID == uid && u.Home == system.AccountDir(u.Name) {
+			return u.Name
+		}
+	}
+	return strconv.Itoa(uid)
 }
 
 // sessionIDPattern reports whether id looks like a logind session's ID,
