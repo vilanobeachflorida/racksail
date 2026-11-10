@@ -13,6 +13,8 @@ import { ContainersScreen } from "./i18n";
 import containers from "./index";
 import LogsTab from "./logs-tab";
 import catalog from "./messages/en.json";
+import catalogRest from "./messages/rest/en.json";
+import containersRest from "./rest";
 import UpdatesTab from "./updates-tab";
 import UsageTab from "./usage-tab";
 
@@ -43,7 +45,7 @@ vi.mock("@xterm/addon-fit", () => ({
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 
-const messages = { ...shellMessages, ...catalog };
+const messages = { ...shellMessages, ...catalog, ...catalogRest };
 
 const action = (name: string, title: string, extra: Record<string, unknown> = {}) => ({
   name,
@@ -1627,12 +1629,12 @@ describe("the module's entry", () => {
     );
     // The screens show their own tabs, so the module adds none to its kinds.
     expect(
-      (containers.tabs ?? []).filter((t) => t.kinds.some((k) => k.startsWith("containers."))),
+      (containersRest.tabs ?? []).filter((t) => t.kinds.some((k) => k.startsWith("containers."))),
     ).toEqual([]);
   });
 
   it("lets an update waiting in the inbox be applied from there", () => {
-    const [provider] = containers.inbox ?? [];
+    const [provider] = containersRest.inbox ?? [];
     const actions =
       provider?.actions({
         id: "containers:update:app_1",

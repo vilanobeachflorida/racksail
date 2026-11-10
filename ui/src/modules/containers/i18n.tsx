@@ -6,12 +6,14 @@ import { defaultLocale, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
 import { isPseudoLocale } from "@/lib/pseudo-locales";
 
-// The module's entry catalog, messages/en.json, loads with the shell, so it
-// holds only what the shell shows before a screen of the module opens:
-// names, routes, commands, hints, the inbox, the kinds' names and the home
-// card's title. The screens' words are in messages/screens/, which load
-// with the first of them, and the home card's in messages/card/, which
-// load with it, so the panel's first screen stays in its budget.
+// The shell loads the module's entry catalog, messages/en.json, before the
+// first screen, so it holds only what that screen shows: the module's name,
+// its rail entry, its routes' titles and the home card's title. The words
+// of its rest, such as its commands, hints, inbox actions and kinds' names,
+// are in messages/rest/, which the shell loads after the first screen. The
+// screens' words are in messages/screens/, which load with the first of
+// them, and the home card's in messages/card/, which load with it, so the
+// panel's first screen stays in its budget.
 const catalogs = {
   screens: import.meta.glob<Messages>("./messages/screens/*.json", { import: "default" }),
   card: import.meta.glob<Messages>("./messages/card/*.json", { import: "default" }),

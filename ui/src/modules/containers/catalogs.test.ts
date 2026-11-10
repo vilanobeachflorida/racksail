@@ -1,9 +1,9 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
 import { describe, expect, it } from "vitest";
 
-// The module's catalogs: the one that loads with the shell, the screens'
-// and the home card's, which load with them, and the errors', which other
-// languages load.
+// The module's catalogs: the entry's, which loads with the shell, the
+// rest's, which loads after the first screen, the screens' and the home
+// card's, which load with them, and the errors', which other languages load.
 const catalogs = import.meta.glob<Record<string, string>>(
   ["./messages/*.json", "./messages/*/*.json"],
   { eager: true, import: "default" },
@@ -24,6 +24,7 @@ describe("the module's catalogs", () => {
     expect(Object.keys(catalogs)).toEqual(
       expect.arrayContaining([
         "./messages/en.json",
+        "./messages/rest/en.json",
         "./messages/card/en.json",
         "./messages/errors/en.json",
         "./messages/screens/en.json",

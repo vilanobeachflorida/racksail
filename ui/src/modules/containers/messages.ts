@@ -1,12 +1,13 @@
 import { messageIds } from "@/lib/messages";
 import type card from "./messages/card/en.json";
 import type entry from "./messages/en.json";
+import type rest from "./messages/rest/en.json";
 import type screens from "./messages/screens/en.json";
 
-// The words of the entry catalog load with the shell, those of the screens'
-// catalog with the module's first screen and the home card's with it (see
-// i18n.tsx).
-const m = messageIds<typeof entry & typeof screens & typeof card>();
+// The words of the entry catalog load with the shell and those of the rest
+// right after the first screen, those of the screens' catalog with the
+// module's first screen and the home card's with it (see i18n.tsx).
+const m = messageIds<typeof entry & typeof rest & typeof screens & typeof card>();
 
 /** The words of the module's screens. */
 export const messages = {
