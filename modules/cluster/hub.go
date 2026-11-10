@@ -314,7 +314,7 @@ func (m *Module) redeem(ctx context.Context, token, hostname string) (string, er
 	now := time.Now()
 	for _, s := range servers {
 		hash, expires, ok := tokenOf(ctx, svc, s)
-		if !ok || subtle.ConstantTimeCompare([]byte(hash), []byte(offered)) != 1 {
+		if !ok || s.Deleted() || subtle.ConstantTimeCompare([]byte(hash), []byte(offered)) != 1 {
 			continue
 		}
 		if s.Status.JoinedAt != nil {
