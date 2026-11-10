@@ -5,12 +5,13 @@ import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Checkbox } from "@/design/components/ui/choice";
-import { Alert } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
-import { type JoinTicket, type Role, roles, useAddServer } from "../api";
+import { useApi } from "@/lib/api/context";
+import type { ChangeSet } from "@/lib/changes";
+import { type AddServerBody, addServer, type JoinTicket, type Role, roles } from "../api";
 import { m } from "../m";
-import { ClusterScreen, TicketView } from "../parts";
+import { ClusterScreen, TicketView, useChange } from "../parts";
 
 const namePattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -35,7 +36,8 @@ export function parseLabels(text: string): Record<string, string> | null {
 function AddServer() {
   const intl = useIntl();
   const t = intl.formatMessage;
-  const add = useAddServer();
+  const api = useApi();
+  const change = useChange();
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [chosen, setChosen] = useState<Role[]>(["web"]);
@@ -51,17 +53,26 @@ function AddServer() {
     if (!namePattern.test(name) || parsedLabels === null) {
       return;
     }
-    add.mutate(
-      {
-        name,
-        ...(address.trim() ? { address: address.trim() } : {}),
-        roles: chosen,
-        ...(Object.keys(parsedLabels).length ? { labels: parsedLabels } : {}),
-        ...(Number(maxAccounts) > 0 ? { maxAccounts: Number(maxAccounts) } : {}),
-        ...(Number(hours) > 0 ? { hours: Number(hours) } : {}),
+    const body: AddServerBody = {
+      name,
+      ...(address.trim() ? { address: address.trim() } : {}),
+      roles: chosen,
+      ...(Object.keys(parsedLabels).length ? { labels: parsedLabels } : {}),
+      ...(Number(maxAccounts) > 0 ? { maxAccounts: Number(maxAccounts) } : {}),
+      ...(Number(hours) > 0 ? { hours: Number(hours) } : {}),
+    };
+    change.start(t(m("cluster.add.changeTitle"), { name }), t(m("cluster.add.changeHelp")), {
+      send: async (options) => {
+        const out = await addServer(api, body, options.dryRun === true);
+        if (!options.dryRun) {
+          setTicket(out);
+        }
+        return out.changeSet as unknown as ChangeSet;
       },
-      { onSuccess: (answer) => setTicket(answer) },
-    );
+      // The token is made anew for each request, so applying sends it
+      // again rather than the preview.
+      carriesSecrets: true,
+    });
   };
 
   return (
@@ -171,16 +182,8 @@ function AddServer() {
                   />
                 </Field>
               </div>
-              {add.isError ? (
-                <Alert tone="danger" title={t(m("cluster.add.failed"))}>
-                  {add.error instanceof Error ? add.error.message : String(add.error)}
-                </Alert>
-              ) : null}
               <div>
-                <Button
-                  type="submit"
-                  disabled={add.isPending || nameBad || name === "" || parsedLabels === null}
-                >
+                <Button type="submit" disabled={nameBad || name === "" || parsedLabels === null}>
                   {t(m("cluster.add.submit"))}
                 </Button>
               </div>
@@ -188,6 +191,7 @@ function AddServer() {
           </CardContent>
         </Card>
       )}
+      {change.dialog}
     </div>
   );
 }

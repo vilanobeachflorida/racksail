@@ -1,7 +1,10 @@
 import { Copy } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { useIntl } from "react-intl";
 import { copyText } from "@/app/identity/util";
+import { ChangeDialog } from "@/app/screens/changes/dialog";
+import { type ChangeRequest, useChangeFlow } from "@/app/screens/changes/flow";
+import { useKindLabels } from "@/app/screens/resources/labels";
 import { When } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Alert, Badge, Progress } from "@/design/components/ui/display";
@@ -127,4 +130,44 @@ export function TicketView({ ticket }: { ticket: JoinTicket }) {
       </div>
     </Alert>
   );
+}
+
+/**
+ * Takes a change the module's own endpoints make, such as adding a server,
+ * through its preview and applying it in the panel's change dialog.
+ */
+export function useChange(): {
+  start: (title: string, description: string | undefined, request: ChangeRequest) => void;
+  dialog: ReactNode;
+} {
+  const labels = useKindLabels();
+  const flow = useChangeFlow();
+  const [open, setOpen] = useState(false);
+  const [what, setWhat] = useState<{ title: string; description?: string } | null>(null);
+  const start = useCallback(
+    (title: string, description: string | undefined, request: ChangeRequest) => {
+      setWhat(description ? { title, description } : { title });
+      setOpen(true);
+      // What kept the change from planning shows in the dialog.
+      flow.preview(request).catch(() => {});
+    },
+    [flow],
+  );
+  const dialog = what ? (
+    <ChangeDialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setWhat(null);
+        }
+      }}
+      title={what.title}
+      {...(what.description ? { description: what.description } : {})}
+      flow={flow}
+      kindLabel={labels.kind}
+      resourceName={labels.resourceName}
+    />
+  ) : null;
+  return { start, dialog };
 }

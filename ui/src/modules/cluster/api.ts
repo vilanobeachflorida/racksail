@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { type Kind, type Resource, useKinds } from "@/app/screens/resources/kinds";
 import { useResource, useResourceList } from "@/app/screens/resources/queries";
-import { type Schemas, unwrap } from "@/lib/api/client";
+import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 
 export type Server = Schemas["ClusterServer"];
@@ -83,32 +83,36 @@ export function useHub() {
 }
 
 /**
- * Adds a server with a join token. The answer holds the token once; it is
- * kept nowhere, so it isn't retried and is shown only from the answer.
+ * Adds a server with a join token: as a dry run for its preview, which
+ * makes no token, or applied, when the answer holds the token once. The
+ * token is kept nowhere, so it is shown only from that answer.
  */
-export function useAddServer() {
-  const api = useApi();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (body: AddServerBody) => unwrap(api.POST("/api/v1/cluster/servers/add", { body })),
-    onSettled: () => void client.invalidateQueries({ queryKey: ["resources"] }),
-  });
+export function addServer(
+  api: ApiClient,
+  body: AddServerBody,
+  dryRun: boolean,
+): Promise<JoinTicket> {
+  return unwrap(
+    api.POST("/api/v1/cluster/servers/add", {
+      body,
+      ...(dryRun ? { params: { query: { dryRun: true } } } : {}),
+    }),
+  );
 }
 
-/** Gives a server that hasn't joined yet a new join token, shown once. */
-export function useNewToken(id: string) {
-  const api = useApi();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (hours: number) =>
-      unwrap(
-        api.POST("/api/v1/cluster/servers/{id}/token", {
-          params: { path: { id } },
-          body: hours > 0 ? { hours } : {},
-        }),
-      ),
-    onSettled: () => void client.invalidateQueries({ queryKey: ["resources"] }),
-  });
+/** Gives a server that hasn't joined yet a new join token, previewed first and shown once. */
+export function newToken(
+  api: ApiClient,
+  id: string,
+  hours: number,
+  dryRun: boolean,
+): Promise<JoinTicket> {
+  return unwrap(
+    api.POST("/api/v1/cluster/servers/{id}/token", {
+      params: { path: { id }, ...(dryRun ? { query: { dryRun: true } } : {}) },
+      body: hours > 0 ? { hours } : {},
+    }),
+  );
 }
 
 /** The share of a total still free, from 0 to 1, or undefined when unknown. */

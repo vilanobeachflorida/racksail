@@ -10,9 +10,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
-import { asResource, type JoinTicket, useNewToken, useServer } from "../api";
+import { useApi } from "@/lib/api/context";
+import type { ChangeSet } from "@/lib/changes";
+import { asResource, type JoinTicket, newToken, useServer } from "../api";
 import { m } from "../m";
-import { ClusterScreen, Meter, OnlineBadge, SkewBadge, TicketView } from "../parts";
+import { ClusterScreen, Meter, OnlineBadge, SkewBadge, TicketView, useChange } from "../parts";
 
 /** A server of the cluster: whether it answers, its release, its room and what can be done with it. */
 function ServerDetail() {
@@ -23,7 +25,8 @@ function ServerDetail() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { kind, server, isPending, isError, error, refetch } = useServer(id);
   const changes = useResourceChanges();
-  const token = useNewToken(id);
+  const api = useApi();
+  const change = useChange();
   const [ticket, setTicket] = useState<JoinTicket | null>(null);
 
   if (isPending || !kind) {
@@ -94,8 +97,24 @@ function ServerDetail() {
           {!joined && allowed("cluster.server.join") ? (
             <Button
               variant="outline"
-              disabled={token.isPending}
-              onClick={() => token.mutate(24, { onSuccess: (answer) => setTicket(answer) })}
+              onClick={() =>
+                change.start(
+                  t(m("cluster.server.tokenTitle"), { name: server.spec.name }),
+                  t(m("cluster.server.tokenHelp")),
+                  {
+                    send: async (options) => {
+                      const out = await newToken(api, id, 24, options.dryRun === true);
+                      if (!options.dryRun) {
+                        setTicket(out);
+                      }
+                      return out.changeSet as unknown as ChangeSet;
+                    },
+                    // A new token is made for each request, so applying
+                    // sends it again rather than the preview.
+                    carriesSecrets: true,
+                  },
+                )
+              }
             >
               <KeyRound aria-hidden="true" />
               {t(m("cluster.server.newToken"))}
@@ -128,11 +147,6 @@ function ServerDetail() {
       </header>
       {st?.message ? (
         <Alert tone={st.phase === "ready" ? "info" : "warning"}>{st.message}</Alert>
-      ) : null}
-      {token.isError ? (
-        <Alert tone="danger" title={t(m("cluster.server.tokenFailed"))}>
-          {token.error instanceof Error ? token.error.message : String(token.error)}
-        </Alert>
       ) : null}
       {ticket ? <TicketView ticket={ticket} /> : null}
       <div className="grid gap-4 md:grid-cols-2">
@@ -217,6 +231,7 @@ function ServerDetail() {
         </Card>
       </div>
       {changes.dialog}
+      {change.dialog}
     </div>
   );
 }

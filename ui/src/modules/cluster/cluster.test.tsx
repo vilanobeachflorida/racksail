@@ -132,16 +132,25 @@ function panel(routes: Record<string, Route> = {}) {
     "GET /api/v1/cluster/hub": () => json(hub),
     "GET /api/v1/cluster/placement": () => json({ items: [] }),
     "GET /api/v1/cluster/placement/ranking": () => json(ranking),
-    "POST /api/v1/cluster/servers/add": () =>
-      json({
-        changeSet: { id: "cs_1", state: "applied", changes: [] },
-        server: "srv_01k70000000000000000000009",
-        token: "f".repeat(64),
-        expires: "2026-11-11T10:00:00Z",
-        hub: "panel.example.net",
-        fingerprint: "ab".repeat(32),
-        command: `sudo racksail agent join panel.example.net ${"f".repeat(64)} --fingerprint ${"ab".repeat(32)}`,
-      }),
+    "POST /api/v1/cluster/servers/add": (request: Request) =>
+      new URL(request.url).searchParams.get("dryRun") === "true"
+        ? json({
+            changeSet: changeSet({ title: "Add web4 to the cluster", dryRun: true }),
+            server: "srv_01k70000000000000000000009",
+          })
+        : json({
+            changeSet: changeSet({
+              title: "Add web4 to the cluster",
+              dryRun: false,
+              state: "applied",
+            }),
+            server: "srv_01k70000000000000000000009",
+            token: "f".repeat(64),
+            expires: "2026-11-11T10:00:00Z",
+            hub: "panel.example.net",
+            fingerprint: "ab".repeat(32),
+            command: `sudo racksail agent join panel.example.net ${"f".repeat(64)} --fingerprint ${"ab".repeat(32)}`,
+          }),
     ...routes,
   };
   const recorded: Record<string, Route> = {};
@@ -274,49 +283,66 @@ describe("a server's screen", () => {
     expect(screen.queryByRole("button", { name: /New join token/ })).toBeNull();
   });
 
-  it("offers a new join token to a server that hasn't joined", async () => {
+  it("offers a new join token to a server that hasn't joined, after its preview", async () => {
     const token = "e".repeat(64);
-    show(`/cluster/servers/${web3.id}`, {
-      [`POST /api/v1/cluster/servers/${web3.id}/token`]: () =>
-        json({
-          changeSet: { id: "cs_2", state: "applied", changes: [] },
-          server: web3.id,
-          token,
-          hub: "panel.example.net",
-          fingerprint: "ab".repeat(32),
-          command: `sudo racksail agent join panel.example.net ${token} --fingerprint ${"ab".repeat(32)}`,
-        }),
+    const { sent } = show(`/cluster/servers/${web3.id}`, {
+      [`POST /api/v1/cluster/servers/${web3.id}/token`]: (request: Request) =>
+        new URL(request.url).searchParams.get("dryRun") === "true"
+          ? json({ changeSet: changeSet({ title: "Give web3 a new join token" }), server: web3.id })
+          : json({
+              changeSet: changeSet({
+                title: "Give web3 a new join token",
+                dryRun: false,
+                state: "applied",
+              }),
+              server: web3.id,
+              token,
+              hub: "panel.example.net",
+              fingerprint: "ab".repeat(32),
+              command: `sudo racksail agent join panel.example.net ${token} --fingerprint ${"ab".repeat(32)}`,
+            }),
     });
     await userEvent.click(await screen.findByRole("button", { name: /New join token/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(screen.queryByText(/sudo racksail agent join/)).toBeNull();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Apply" }));
     expect(
       await screen.findByText(/sudo racksail agent join panel.example.net e+/),
     ).toBeInTheDocument();
+    // The token is made when the change applies, so it's sent again.
+    expect(
+      sent.filter(
+        (r) => r.method === "POST" && r.path === `/api/v1/cluster/servers/${web3.id}/token`,
+      ),
+    ).toHaveLength(2);
   });
 });
 
 describe("adding a server", () => {
-  it("sends what the form describes and shows the command once", async () => {
+  it("previews what the form describes, then shows the command once", async () => {
     const { sent } = show("/cluster/servers/new");
     await userEvent.type(await screen.findByLabelText(/^Name/), "web4");
     await userEvent.type(screen.getByLabelText(/Address in the cluster/), "10.0.0.14");
     await userEvent.click(screen.getByLabelText("DNS"));
     await userEvent.type(screen.getByLabelText(/^Labels/), "region=eu");
     await userEvent.click(screen.getByRole("button", { name: /Add and make a join token/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(screen.queryByText(/sudo racksail agent join/)).toBeNull();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Apply" }));
     expect(await screen.findByText(/sudo racksail agent join/)).toBeInTheDocument();
-    const add = await waitFor(() => {
-      const found = sent.find(
-        (r) => r.method === "POST" && r.path === "/api/v1/cluster/servers/add",
-      );
-      expect(found).toBeDefined();
-      return found as (typeof sent)[number];
-    });
-    expect(add.body).toEqual({
-      name: "web4",
-      address: "10.0.0.14",
-      roles: ["web", "dns"],
-      labels: { region: "eu" },
-      hours: 24,
-    });
+    const adds = sent.filter(
+      (r) => r.method === "POST" && r.path === "/api/v1/cluster/servers/add",
+    );
+    expect(adds).toHaveLength(2);
+    for (const add of adds) {
+      expect(add.body).toEqual({
+        name: "web4",
+        address: "10.0.0.14",
+        roles: ["web", "dns"],
+        labels: { region: "eu" },
+        hours: 24,
+      });
+    }
   });
 });
 

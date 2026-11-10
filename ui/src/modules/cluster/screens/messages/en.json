@@ -31,7 +31,6 @@
   "cluster.server.refresh": "Check now",
   "cluster.server.upgrade": "Upgrade",
   "cluster.server.newToken": "New join token",
-  "cluster.server.tokenFailed": "The server couldn't get a new join token",
   "cluster.server.edit": "Edit",
   "cluster.server.remove": "Remove",
   "cluster.server.about": "Server",
@@ -78,7 +77,6 @@
   "cluster.add.maxAccountsHelp": "Leave empty to follow the placement settings.",
   "cluster.add.hours": "Token works for (hours)",
   "cluster.add.hoursHelp": "Up to 168 hours; 24 by default.",
-  "cluster.add.failed": "The server couldn't be added",
   "cluster.add.submit": "Add and make a join token",
   "cluster.add.open": "Open the server",
   "cluster.add.done": "Back to the servers",
@@ -107,5 +105,9 @@
   "cluster.placement.fit": "Fit",
   "cluster.placement.why": "Why not",
   "cluster.placement.panelServer": "Panel",
-  "cluster.placement.ineligible": "Can't take it"
+  "cluster.placement.ineligible": "Can't take it",
+  "cluster.add.changeTitle": "Add {name} to the cluster",
+  "cluster.add.changeHelp": "Applying it makes the one-time join token and shows the command that joins the server, once.",
+  "cluster.server.tokenTitle": "Give {name} a new join token",
+  "cluster.server.tokenHelp": "The old token stops working once this is applied; the new one is shown once, in the command that joins the server."
 }
