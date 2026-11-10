@@ -1,0 +1,330 @@
+package ai
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Conversations, their messages and usage are kept in the panel's
+// database, and old conversations expire.
+func TestSQLRecords(t *testing.T) {
+	db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := db.Migrate(ctx, "ai", New().Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	for name, rec := range map[string]records{"sql": newSQLRecords(db), "memory": newMemoryRecords()} {
+		t.Run(name, func(t *testing.T) {
+			now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
+			c := Conversation{ID: "aiconv_1", User: "usr_1", Account: "acct_1", Title: "Mail", Mode: ModeAsk, Created: now, Updated: now}
+			if err := rec.PutConversation(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			old := Conversation{ID: "aiconv_2", User: "usr_1", Title: "Old", Mode: ModeAsk, Created: now.AddDate(0, -6, 0), Updated: now.AddDate(0, -6, 0)}
+			if err := rec.PutConversation(ctx, old); err != nil {
+				t.Fatal(err)
+			}
+			m1, err := rec.AppendMessage(ctx, c.ID, Message{Role: RoleUser, Text: "Why?", Created: now})
+			if err != nil || m1.Seq != 1 {
+				t.Fatalf("first message = %+v, %v", m1, err)
+			}
+			m2, _ := rec.AppendMessage(ctx, c.ID, Message{Role: RoleAssistant, Text: "Because.", ToolCalls: []ToolCall{{ID: "c1", Name: "x", Arguments: json.RawMessage(`{}`)}}, Created: now})
+			if m2.Seq != 2 {
+				t.Errorf("second seq = %d", m2.Seq)
+			}
+			msgs, err := rec.Messages(ctx, c.ID)
+			if err != nil || len(msgs) != 2 || msgs[1].ToolCalls[0].ID != "c1" {
+				t.Fatalf("messages = %+v, %v", msgs, err)
+			}
+			list, _ := rec.Conversations(ctx, "usr_1", 10)
+			if len(list) != 2 || list[0].ID != c.ID {
+				t.Errorf("conversations = %+v", list)
+			}
+			for _, u := range []UsageRecord{
+				{At: now, User: "usr_1", Account: "acct_1", Provider: "openai", Model: "gpt-4o-mini", Job: JobChat, Usage: Usage{Input: 10, Output: 5}},
+				{At: now, User: "usr_1", Account: "acct_1", Provider: "openai", Model: "gpt-4o-mini", Job: JobChat, Usage: Usage{Input: 20, Output: 5}},
+				{At: now.AddDate(0, -1, 0), User: "usr_1", Account: "acct_1", Provider: "openai", Model: "gpt-4o-mini", Usage: Usage{Input: 999}},
+			} {
+				if err := rec.AddUsage(ctx, u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n, _ := rec.Tokens(ctx, "acct_1", monthStart(now)); n != 40 {
+				t.Errorf("tokens this month = %d", n)
+			}
+			rows, _ := rec.Usage(ctx, monthStart(now), nil)
+			if len(rows) != 1 || rows[0].Answers != 2 || rows[0].Input != 30 {
+				t.Errorf("usage = %+v", rows)
+			}
+			if n, err := rec.Expire(ctx, now.AddDate(0, -1, 0)); err != nil || n != 1 {
+				t.Errorf("expired %d, %v", n, err)
+			}
+			if _, err := rec.Conversation(ctx, old.ID); err != errNoConversation {
+				t.Errorf("the old conversation = %v", err)
+			}
+			if err := rec.PutSpeed(ctx, "aimodel_1", SpeedResult{TokensPerSecond: 12.5, Threads: 4}, now); err != nil {
+				t.Fatal(err)
+			}
+			if s, _, ok, _ := rec.Speed(ctx, "aimodel_1"); !ok || s.TokensPerSecond != 12.5 {
+				t.Errorf("speed = %+v", s)
+			}
+			if n, _ := rec.DeleteConversationsOf(ctx, "usr_1"); n != 1 {
+				t.Errorf("deleted %d", n)
+			}
+			if msgs, _ := rec.Messages(ctx, c.ID); len(msgs) != 0 {
+				t.Errorf("messages outlived their conversation: %+v", msgs)
+			}
+		})
+	}
+}
+
+// Secrets never reach a model: keys, tokens, passwords in URLs and
+// private keys become placeholders, the same one for the same secret.
+func TestRedactor(t *testing.T) {
+	r := newRedactor()
+	in := "key sk-abcdefghijklmnopqrstuvwx and again sk-abcdefghijklmnopqrstuvwx, mysql://app:hunter2@db/app, " +
+		"Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345, -----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----"
+	out := r.Text(in)
+	for _, secret := range []string{"sk-abcdefghijklmnopqrstuvwx", "hunter2", "abcdefghijklmnopqrstuvwxyz012345", "MIIE"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("%s survived: %s", secret, out)
+		}
+	}
+	if m := regexp.MustCompile(`key (\[secret-\d+\]) and again (\[secret-\d+\])`).FindStringSubmatch(out); m == nil || m[1] != m[2] {
+		t.Errorf("the same secret got different placeholders: %s", out)
+	}
+	raw := r.JSON([]byte(`{"password":"swordfish","name":"blog","token":"abc"}`))
+	if strings.Contains(string(raw), "swordfish") || !strings.Contains(string(raw), "blog") || strings.Contains(string(raw), `"abc"`) {
+		t.Errorf("JSON = %s", raw)
+	}
+}
+
+// The documentation is searched by its sections, best first, with their
+// addresses.
+func TestDocsSearch(t *testing.T) {
+	d := &docsIndex{pages: fstest.MapFS{
+		"src/content/docs/modules/mail.md": {Data: []byte("---\ntitle: Mail\n---\n\nIntro.\n\n## Delivery problems\n\nCheck SPF, DKIM and DMARC records when mail lands in spam.\n\n## Quotas\n\nMailboxes have quotas.\n")},
+		"src/content/docs/modules/web.md":  {Data: []byte("---\ntitle: Web\n---\n\n## PHP versions\n\nSites choose a PHP version.\n")},
+	}}
+	hits, err := d.Search(ctx, "mail spam DKIM", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) == 0 || hits[0].Title != "Mail: Delivery problems" || hits[0].Link != docsBase+"modules/mail/#delivery-problems" {
+		t.Fatalf("hits = %+v", hits)
+	}
+	if hits, _ := d.Search(ctx, "   ", 5); len(hits) != 0 {
+		t.Errorf("an empty search found %+v", hits)
+	}
+	// The panel's own documentation is searchable.
+	real, err := newDocsIndex().Search(ctx, "assistant", 3)
+	if err != nil || len(real) == 0 {
+		t.Errorf("the documentation = %+v, %v", real, err)
+	}
+}
+
+// The MCP server lists the API's tools with their risks and calls them
+// with the token's permissions, previewing changes when asked.
+func TestMCPServer(t *testing.T) {
+	te := newTestEnv(t)
+	rpc := func(actor string, msg string) (int, map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/mcp", strings.NewReader(msg))
+		req.Header.Set("X-Test-Actor", actor)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		rec := httptest.NewRecorder()
+		te.h.ServeHTTP(rec, req)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	c, out := rpc("token", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	result, _ := out["result"].(map[string]any)
+	if c != http.StatusOK || result["protocolVersion"] != "2025-03-26" || result["capabilities"] == nil {
+		t.Fatalf("initialize = %d %v", c, out)
+	}
+	if c, _ := rpc("token", `{"jsonrpc":"2.0","method":"notifications/initialized"}`); c != http.StatusAccepted {
+		t.Errorf("a notification = %d", c)
+	}
+	var tools []any
+	cursor := ""
+	for {
+		params := `{}`
+		if cursor != "" {
+			params = `{"cursor":"` + cursor + `"}`
+		}
+		c, out = rpc("token", `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":`+params+`}`)
+		result, _ = out["result"].(map[string]any)
+		if c != http.StatusOK || result == nil {
+			t.Fatalf("tools/list = %d %v", c, out)
+		}
+		page, _ := result["tools"].([]any)
+		tools = append(tools, page...)
+		next, _ := result["nextCursor"].(string)
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	found := map[string]map[string]any{}
+	for _, raw := range tools {
+		tool := raw.(map[string]any)
+		found[tool["name"].(string)] = tool
+	}
+	list, update := found["listCoreAccounts"], found["updateCoreAccount"]
+	if list == nil || update == nil || found[toolSearchDocs] == nil || found[toolShell] != nil {
+		t.Fatalf("tools = %d, list %v update %v", len(tools), list != nil, update != nil)
+	}
+	if list["annotations"].(map[string]any)["readOnlyHint"] != true || update["annotations"].(map[string]any)["readOnlyHint"] != false {
+		t.Errorf("annotations = %v / %v", list["annotations"], update["annotations"])
+	}
+	if !strings.Contains(string(mustJSON(update["inputSchema"])), "dryRun") {
+		t.Errorf("updateCoreAccount can't be previewed: %s", mustJSON(update["inputSchema"]))
+	}
+
+	c, out = rpc("token", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"listCoreAccounts","arguments":{}}}`)
+	result, _ = out["result"].(map[string]any)
+	if c != http.StatusOK || result["isError"] != false || !strings.Contains(string(mustJSON(result["content"])), "Test account") {
+		t.Errorf("tools/call = %d %v", c, out)
+	}
+	current, err := account.Kind.Get(ctx, te.e.Store, te.account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct := `{"slug":"` + current.Spec.Slug + `","name":"Renamed"}`
+	c, out = rpc("token", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"updateCoreAccount","arguments":{"id":"`+string(te.account)+`","dryRun":true,"body":{"spec":`+acct+`}}}}`)
+	result, _ = out["result"].(map[string]any)
+	if c != http.StatusOK || !strings.Contains(string(mustJSON(result["content"])), "chg_") {
+		t.Errorf("a preview = %d %v", c, out)
+	}
+	if c, out = rpc("token", `{"jsonrpc":"2.0","id":5,"method":"resources/list"}`); out["error"] == nil {
+		t.Errorf("an unknown method = %d %v", c, out)
+	}
+	if c, _ = rpc("", `{"jsonrpc":"2.0","id":6,"method":"ping"}`); c != http.StatusUnauthorized {
+		t.Errorf("without a token = %d", c)
+	}
+}
+
+func mustJSON(v any) []byte {
+	raw, _ := json.Marshal(v)
+	return raw
+}
+
+// A conversation's stream sends the text as it is written, the messages
+// kept and where the answer is, and carries on from Last-Event-ID.
+func TestConversationStream(t *testing.T) {
+	te := newTestEnv(t)
+	conv := te.conversation("admin", ModeAsk)
+	te.chat.script(say("Everything is fine here."))
+	d := te.ask("admin", conv.ID, map[string]any{"text": "How is it going?"})
+	if lastText(d) != "Everything is fine here." {
+		t.Fatalf("answer = %q", lastText(d))
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ai/conversations/"+string(conv.ID)+"/stream", nil)
+	req.Header.Set("X-Test-Actor", "admin")
+	req.Header.Set("Last-Event-ID", "0")
+	rec := httptest.NewRecorder()
+	te.h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "event: update") || !strings.Contains(body, `"type":"delta"`) || !strings.Contains(body, `"state":"done"`) {
+		t.Fatalf("stream = %d %s", rec.Code, body)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/ai/conversations/"+string(conv.ID)+"/stream", nil)
+	req.Header.Set("X-Test-Actor", "admin")
+	req.Header.Set("Last-Event-ID", "100000")
+	rec = httptest.NewRecorder()
+	te.h.ServeHTTP(rec, req)
+	if strings.Contains(rec.Body.String(), "event: update") {
+		t.Errorf("events after the last were sent again: %s", rec.Body.String())
+	}
+	if c, _ := te.do("owner", http.MethodGet, "/api/v1/ai/conversations/"+string(conv.ID), nil); c != http.StatusNotFound {
+		t.Errorf("someone else read the conversation: %d", c)
+	}
+	if c, body := te.do("admin", http.MethodDelete, "/api/v1/ai/conversations/"+string(conv.ID), nil); c != http.StatusOK {
+		t.Errorf("deleting = %d %s", c, body)
+	}
+	if c, _ := te.do("admin", http.MethodGet, "/api/v1/ai/conversations/"+string(conv.ID), nil); c != http.StatusNotFound {
+		t.Errorf("the deleted conversation = %d", c)
+	}
+}
+
+// The status says what models there are, the default first, and how the
+// server's memory fits local models; diagnoses and the documentation are
+// there without a model.
+func TestStatusDiagnosesAndDocs(t *testing.T) {
+	te := newTestEnv(t)
+	c, body := te.do("admin", http.MethodGet, "/api/v1/ai/status", nil)
+	var st Status
+	if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil || len(st.Models) != 2 || !st.Models[0].Default || st.Mode != ModeAsk || st.MemoryMB == 0 || st.Recommended == "" {
+		t.Fatalf("status = %d %s", c, body)
+	}
+	c, body = te.do("admin", http.MethodGet, "/api/v1/ai/diagnostics/disk", nil)
+	var rep Report
+	if err := json.Unmarshal(body, &rep); c != http.StatusOK || err != nil || rep.Check != CheckDisk || rep.Status == "" || len(rep.Findings) == 0 {
+		t.Errorf("a disk diagnosis = %d %s", c, body)
+	}
+	if c, body := te.do("admin", http.MethodGet, "/api/v1/ai/diagnostics/teleport", nil); c != http.StatusUnprocessableEntity {
+		t.Errorf("an unknown diagnosis = %d %s", c, body)
+	}
+	if c, body := te.do("admin", http.MethodGet, "/api/v1/ai/docs?q=assistant", nil); c != http.StatusOK || !strings.Contains(string(body), "link") {
+		t.Errorf("searching the documentation = %d %s", c, body)
+	}
+	c, body = te.do("admin", http.MethodGet, "/api/v1/ai/tools?kind=core.account", nil)
+	var tools struct {
+		Items []Tool `json:"items"`
+	}
+	if err := json.Unmarshal(body, &tools); c != http.StatusOK || err != nil || len(tools.Items) == 0 || tools.Items[0].Group != "core" {
+		t.Errorf("tools = %d %d", c, len(tools.Items))
+	}
+}
+
+// Tools carry their group, risk and schema, with references inlined, and
+// those of the page come first.
+func TestToolCatalog(t *testing.T) {
+	te := newTestEnv(t)
+	all := te.m.chat.cat.Tools(te.m.chat.apiDoc())
+	update, ok := toolNamed(all, "updateCoreAccount")
+	if !ok || !update.Mutating || !update.DryRun || update.Group != "core" || update.Risk != store.RiskMedium {
+		t.Fatalf("updateCoreAccount = %+v", update)
+	}
+	if strings.Contains(string(update.Schema), "$ref") || !strings.Contains(string(update.Schema), `"body"`) || strings.Contains(string(update.Schema), "dryRun") {
+		t.Errorf("schema = %s", update.Schema)
+	}
+	scoped := scopedTools(all, []string{"core"}, nil, ModeReadOnly)
+	for _, tool := range scoped {
+		if tool.Mutating || tool.Group != "core" {
+			t.Errorf("read-only scoped %s", tool.Name)
+		}
+	}
+	if found := findTools(all, "accounts", ModeAsk, 3); len(found) == 0 || !strings.Contains(strings.ToLower(found[0].Name), "account") {
+		t.Errorf("found = %+v", found)
+	}
+	// Someone who may only read isn't offered changes.
+	reader := &auth.Actor{Type: auth.ActorUser, ID: "usr_reader", Name: "Rea", Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: store.AccountScope(te.account)}}}
+	offered := permittedTools(ctx, te.e.Services.Authorizer, reader, all)
+	if len(offered) == 0 || len(offered) >= len(all) {
+		t.Errorf("a reader is offered %d of %d tools", len(offered), len(all))
+	}
+	for _, tool := range offered {
+		// Operations that check each change themselves, such as applying a
+		// change set, are offered and refuse at the call.
+		if tool.Mutating && tool.Permission != "" {
+			t.Errorf("a reader is offered %s", tool.Name)
+		}
+	}
+}

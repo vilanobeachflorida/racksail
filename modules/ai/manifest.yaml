@@ -5,41 +5,145 @@ description: "Chat, providers, local models, model downloads, the MCP server and
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: assistant
-dependencies: {}
+dependencies:
+  uses: [hosting, web, mail, dns, databases, monitoring]
+  note: >-
+    The assistant works through the API with the permissions of whoever talks to it, so it can use
+    every module that is on. Accounts on a hosting plan get it only when their plan turns it on, within
+    the plan's assistant budget. Diagnostics look at sites, mail, DNS and certificates through the
+    modules that keep them, and leave out what isn't on.
 profiles: []
 hardware:
   arch: [amd64, arm64]
   notes: >-
-    Providers work on any server. Local models need memory: about 4 GB for the small model, 8 GB for
-    the medium and 16 GB for the large one.
+    Providers work on any server. Local models need memory: about 4 GB for a small model, 8 GB for a
+    medium one and 16 GB for a large one, and answer faster on more CPU cores.
 cost:
   idleMemoryMB: 10
   activeMemoryMB: 30
   diskMB: 0
   notes: >-
-    Without local models. A local model uses its own memory while it answers and is stopped when
-    idle.
+    Without local models. A local model takes its file's size on disk, and about as much memory as
+    its file while it answers; its service is stopped when idle, capped and at the lowest CPU and disk
+    priority.
+services:
+  - unit: racksail-ai-llama.socket
+    description: Holds the local model service's socket, which starts it when the assistant asks something.
+  - unit: racksail-ai-llama-proxy.service
+    description: Starts llama.cpp for the first question and stops it once nothing asked for a while.
+  - unit: racksail-ai-llama.service
+    description: >-
+      llama.cpp serving the local model chosen in the assistant's settings, within its memory and CPU
+      caps, at the lowest CPU and disk priority.
 upstream:
   - id: llama-cpp
     name: llama.cpp
     license: MIT
     homepage: https://github.com/ggml-org/llama.cpp
     source:
-      type: racksail-build
-      url: https://github.com/vilanobeachflorida/racksail/pkgs/container/runtimes
-      verification: Built from the official sources by Racksail CI and signed with Sigstore.
+      type: vendor-archive
+      url: https://github.com/ggml-org/llama.cpp/releases
+      verification: >-
+        The SHA-256 and size of the official Linux build for each architecture, pinned in Racksail
+        for the release it installs.
     install: >-
-      When the first local model is set up. It runs as a socket-activated, capped, lowest-priority
-      service.
+      When the local model service is set up, into a directory of its release under
+      /opt/racksail/runtimes/llama-cpp.
+    downloadMB: 23
+    diskMB: 80
   - id: models
     name: Model files
     license: NOASSERTION
-    homepage: https://github.com/vilanobeachflorida/racksail/tree/main/catalog
+    homepage: https://github.com/vilanobeachflorida/racksail/tree/main/catalog/models
     source:
       type: vendor-archive
-      verification: "Checksums from the catalog; each model's license is shown before it downloads."
+      url: https://huggingface.co
+      verification: >-
+        The SHA-256 and size of each file, from the catalog; each model's license is shown before it
+        downloads.
     install: >-
-      When you download a model from the catalog. Downloads run in the background, resume and are
-      verified.
+      When a model is downloaded, into /var/lib/racksail/ai/models. Downloads run in the
+      background, pick up where they stopped and are verified before the model can be used.
 capabilities:
   provides: [ai.chat, ai.mcp, ai.diagnostics, monitoring.targets, hosting.usage]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    permissionMode:
+      type: string
+      enum: [ask, auto, read-only]
+      default: ask
+      description: >-
+        What the assistant may do on its own in new conversations: ask before every change, apply
+        changes that can be undone, or only look.
+    retentionDays:
+      type: integer
+      minimum: 1
+      maximum: 3650
+      default: 90
+      description: How long conversations are kept after their last message, in days.
+    defaultModel:
+      type: string
+      maxLength: 200
+      default: ""
+      description: >-
+        The model jobs without a route of their own use, as provider/model, such as openai/gpt-4o-mini,
+        or local for the local model.
+    routing:
+      type: object
+      additionalProperties: false
+      description: The model each job uses, as provider/model or local; empty uses the default model.
+      properties:
+        command:
+          type: string
+          maxLength: 200
+          default: ""
+          description: Questions asked in the command bar.
+        chat:
+          type: string
+          maxLength: 200
+          default: ""
+          description: Conversations in the assistant dock.
+        diagnosis:
+          type: string
+          maxLength: 200
+          default: ""
+          description: Explaining errors, failed deploys and diagnostics reports.
+        automations:
+          type: string
+          maxLength: 200
+          default: ""
+          description: Writing automations from plain words.
+    localOnly:
+      type: boolean
+      default: false
+      description: Whether the assistant may only use local models, whatever providers are set up.
+    maxToolRounds:
+      type: integer
+      minimum: 1
+      maximum: 32
+      default: 12
+      description: How many rounds of tool calls one answer may take before the assistant stops and says so.
+    shellTool:
+      type: boolean
+      default: false
+      description: >-
+        Whether server admins' assistant may propose shell commands, each of which they approve on its
+        own before it runs as root.
+permissions:
+  - name: ai.chat.use
+    description: Talk to the assistant, keep conversations and delete them.
+  - name: ai.usage.read
+    description: See how many tokens the assistant used, by account, person and model.
+  - name: ai.mcp.use
+    description: Use the API's tools from outside assistant apps through the MCP server.
+  - name: ai.shell.run
+    description: Approve the shell commands the assistant proposes, which run as root.
+hooks:
+  - point: ai.turn.before
+    description: >-
+      Runs before the assistant answers a message, with the person, their account, the model and the
+      job. Validate hooks may refuse it, such as outside business hours.
+  - point: ai.turn.after
+    description: Runs once the assistant answered, with the tokens it used and the tools it called.

@@ -1,0 +1,336 @@
+package ai
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// The module's own permissions, beyond its kinds' operations.
+var (
+	PermChat = auth.RegisterPermission("ai.chat.use",
+		"Talk to the assistant, keep conversations and delete them.", store.ScopeServer, store.ScopeReseller, store.ScopeAccount)
+	PermUsage = auth.RegisterPermission("ai.usage.read",
+		"See how many tokens the assistant used, by account, person and model.", store.ScopeServer, store.ScopeReseller, store.ScopeAccount)
+	PermMCP = auth.RegisterPermission("ai.mcp.use",
+		"Use the API's tools from outside assistant apps through the MCP server.", store.ScopeServer, store.ScopeReseller, store.ScopeAccount)
+	PermShell = auth.RegisterPermission("ai.shell.run",
+		"Approve the shell commands the assistant proposes, which run as root.", store.ScopeServer)
+)
+
+// localProvider is the provider name local models go by.
+const localProvider = "local"
+
+// party is who talks to the assistant: the person, and the account whose
+// budget and plan they use, which is none for the server's admins and
+// resellers.
+type party struct {
+	Person store.ID
+	Name   string
+	// Account is the one account the person's grants are on, when they
+	// are one of an account's people.
+	Account store.ID
+	// Admin says the person runs the server.
+	Admin bool
+}
+
+func partyOf(a *auth.Actor) party {
+	p := party{Person: a.Person(), Name: a.Name}
+	if a.Type != auth.ActorUser && a.UserName != "" {
+		p.Name = a.UserName
+	}
+	var accounts []store.ID
+	for _, g := range a.Grants {
+		switch g.Scope.Level {
+		case store.ScopeServer:
+			if g.Role == auth.RoleAdmin {
+				p.Admin = true
+			}
+			return p
+		case store.ScopeReseller:
+			return p
+		case store.ScopeAccount:
+			if !slices.Contains(accounts, g.Scope.ID) {
+				accounts = append(accounts, g.Scope.ID)
+			}
+		}
+	}
+	if len(accounts) == 1 {
+		p.Account = accounts[0]
+	}
+	return p
+}
+
+// scope is where the person's use of the assistant is authorized.
+func (p party) scope() store.Scope {
+	if p.Account != "" {
+		return store.AccountScope(p.Account)
+	}
+	return store.ServerScope()
+}
+
+// authorize checks the person may use the assistant: the permission, the
+// account's plan, which must turn the assistant on, and the account's
+// access, which mustn't turn it off.
+func (m *Module) authorize(ctx context.Context, svc *modules.Services, perm auth.Permission) (*auth.Actor, party, error) {
+	actor, err := api.Actor(ctx)
+	if err != nil {
+		return nil, party{}, err
+	}
+	p := partyOf(actor)
+	if err := api.Authorize(ctx, svc.Authorizer, perm, auth.Target{Scope: p.scope()}); err != nil {
+		return nil, p, err
+	}
+	if err := m.allowedByPlan(ctx, svc, p); err != nil {
+		return nil, p, err
+	}
+	if p.Account != "" {
+		acc, err := accessOf(ctx, svc.Store, p.Account)
+		if err != nil {
+			return nil, p, err
+		}
+		if acc != nil && acc.Disabled {
+			return nil, p, ErrAccessDisabled.New()
+		}
+	}
+	return actor, p, nil
+}
+
+// allowedByPlan refuses the assistant to the people of an account whose
+// hosting plan doesn't turn it on. Without hosting, or for an account on
+// no plan, nothing is held back.
+func (m *Module) allowedByPlan(ctx context.Context, svc *modules.Services, p party) error {
+	if p.Account == "" {
+		return nil
+	}
+	plans, err := capabilities.Plans.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	plan, has, err := plans.Plan(ctx, svc.Store, p.Account)
+	if err != nil {
+		return err
+	}
+	if has && !plan.Has(capabilities.FeatureAssistant) {
+		return plan.NotInPlan(capabilities.FeatureAssistant)
+	}
+	return nil
+}
+
+// accessOf reads an account's assistant access, nil when it has none.
+func accessOf(ctx context.Context, rd store.Reader, account store.ID) (*AccessSpec, error) {
+	list, _, err := Access.List(ctx, rd, store.Query{Kind: Access.Name(), Index: map[string]string{"account": string(account)}, Limit: 1})
+	if err != nil || len(list) == 0 || list[0].Deleted() {
+		return nil, err
+	}
+	return &list[0].Spec, nil
+}
+
+// noBudget is the budget of an account nothing limits.
+const noBudget = -1
+
+// budget is how many tokens an account may use this month: the smaller
+// of its plan's and its access's, or noBudget. A plan's limit of 0 allows
+// none, as limits do.
+func (m *Module) budget(ctx context.Context, svc *modules.Services, account store.ID) (int64, error) {
+	limit := int64(noBudget)
+	if plans, err := capabilities.Plans.Get(svc.Capabilities); err == nil {
+		plan, has, err := plans.Plan(ctx, svc.Store, account)
+		if err != nil {
+			return 0, err
+		}
+		if n, ok := plan.Limits[meterTokens]; has && ok && n >= 0 {
+			limit = n
+		}
+	}
+	acc, err := accessOf(ctx, svc.Store, account)
+	if err != nil {
+		return 0, err
+	}
+	if acc != nil && acc.MonthlyTokens > 0 && (limit == noBudget || acc.MonthlyTokens < limit) {
+		limit = acc.MonthlyTokens
+	}
+	return limit, nil
+}
+
+// budgetOf is an account's budget as answers show it: none when nothing
+// limits it.
+func (m *Module) budgetOf(ctx context.Context, svc *modules.Services, account store.ID) (*int64, error) {
+	limit, err := m.budget(ctx, svc, account)
+	if err != nil || limit == noBudget {
+		return nil, err
+	}
+	return &limit, nil
+}
+
+// checkBudget refuses an account that used its tokens for the month.
+func (m *Module) checkBudget(ctx context.Context, svc *modules.Services, p party) error {
+	if p.Account == "" {
+		return nil
+	}
+	limit, err := m.budget(ctx, svc, p.Account)
+	if err != nil || limit == noBudget {
+		return err
+	}
+	used, err := m.records().Tokens(ctx, p.Account, monthStart(m.clock()))
+	if err != nil {
+		return err
+	}
+	if used >= limit {
+		return ErrBudgetSpent.New("budget", strconv.FormatInt(limit, 10))
+	}
+	return nil
+}
+
+// resolvedModel is a model a job runs on: a provider's, or a local one.
+type resolvedModel struct {
+	// Ref is how people choose it: provider/model, or local/name.
+	Ref      string
+	Provider string
+	Model    string
+	Type     string
+	BaseURL  string
+	APIKey   string
+	Local    bool
+}
+
+// resolveModel picks the model for a job: the one asked for, the job's
+// route, the default model, then the first provider's first model, then
+// the local model; within what the server and the account allow.
+func (m *Module) resolveModel(ctx context.Context, svc *modules.Services, p party, job, asked string) (resolvedModel, error) {
+	s := m.settingsOf(ctx)
+	var acc *AccessSpec
+	if p.Account != "" {
+		a, err := accessOf(ctx, svc.Store, p.Account)
+		if err != nil {
+			return resolvedModel{}, err
+		}
+		acc = a
+	}
+	localOnly := s.LocalOnly || (acc != nil && acc.LocalOnly)
+	allowed := func(provider string) bool {
+		if provider == localProvider {
+			return true
+		}
+		if localOnly {
+			return false
+		}
+		return acc == nil || len(acc.Providers) == 0 || slices.Contains(acc.Providers, provider)
+	}
+	provs, _, err := Provider.List(ctx, svc.Store, store.Query{Kind: Provider.Name(), Limit: 100})
+	if err != nil {
+		return resolvedModel{}, err
+	}
+	local, err := singleLocal(ctx, svc.Store)
+	if err != nil {
+		return resolvedModel{}, err
+	}
+	lookup := func(ref string) (resolvedModel, error) {
+		provider, model, _ := strings.Cut(ref, "/")
+		if provider == localProvider {
+			if local == nil || local.Spec.Model == "" {
+				return resolvedModel{}, ErrLocalUnavailable.New()
+			}
+			mod, err := Model.Get(ctx, svc.Store, local.Spec.Model)
+			if err != nil {
+				return resolvedModel{}, ErrLocalUnavailable.New()
+			}
+			return resolvedModel{Ref: localProvider + "/" + mod.Spec.Name, Provider: localProvider, Model: mod.Spec.Name, Type: localProvider, Local: true}, nil
+		}
+		for _, pr := range provs {
+			if pr.Spec.Name != provider || pr.Deleted() || pr.Spec.Disabled {
+				continue
+			}
+			if model == "" {
+				model = pr.Spec.Models[0]
+			}
+			if !slices.Contains(pr.Spec.Models, model) {
+				return resolvedModel{}, ErrModelRef.New("model", ref)
+			}
+			if !allowed(provider) {
+				if localOnly {
+					return resolvedModel{}, ErrLocalOnly.New("model", ref)
+				}
+				return resolvedModel{}, ErrProviderNotAllowed.New("provider", provider)
+			}
+			return resolvedModel{Ref: provider + "/" + model, Provider: provider, Model: model, Type: pr.Spec.Type,
+				BaseURL: pr.Spec.endpoint(), APIKey: pr.Spec.APIKey}, nil
+		}
+		return resolvedModel{}, ErrModelRef.New("model", ref)
+	}
+	for _, ref := range []string{asked, s.Routing.of(job), s.DefaultModel} {
+		if ref != "" {
+			return lookup(ref)
+		}
+	}
+	refused := ""
+	for _, pr := range provs {
+		if pr.Deleted() || pr.Spec.Disabled {
+			continue
+		}
+		if !allowed(pr.Spec.Name) {
+			if refused == "" {
+				refused = pr.Spec.Name
+			}
+			continue
+		}
+		return lookup(pr.Spec.Name + "/" + pr.Spec.Models[0])
+	}
+	if local != nil && local.Spec.Model != "" {
+		return lookup(localProvider)
+	}
+	switch {
+	case refused != "" && localOnly:
+		return resolvedModel{}, ErrLocalOnly.New("model", refused)
+	case refused != "":
+		return resolvedModel{}, ErrProviderNotAllowed.New("provider", refused)
+	}
+	return resolvedModel{}, ErrNoModel.New()
+}
+
+// chatterFor makes the client of a model.
+func (m *Module) chatterFor(ctx context.Context, r resolvedModel) (Chatter, error) {
+	m.mu.Lock()
+	custom := m.chatters
+	m.mu.Unlock()
+	if custom != nil {
+		return custom(ctx, r)
+	}
+	if r.Local {
+		return &openAI{name: "the local model", baseURL: "http://local/v1", client: localHTTP()}, nil
+	}
+	key := ""
+	if r.APIKey != "" {
+		svc := m.services()
+		if svc == nil || svc.Secrets == nil {
+			return nil, errors.New("the provider's API key can't be read")
+		}
+		raw, err := svc.Secrets.Get(ctx, secrets.Ref(r.APIKey))
+		if err != nil {
+			return nil, err
+		}
+		key = strings.TrimSpace(string(raw))
+	}
+	client := providerHTTP()
+	switch r.Type {
+	case TypeAnthropic:
+		return &anthropic{name: r.Provider, baseURL: r.BaseURL, apiKey: key, client: client}, nil
+	case TypeGemini:
+		return &gemini{name: r.Provider, baseURL: r.BaseURL, apiKey: key, client: client}, nil
+	}
+	return &openAI{name: r.Provider, baseURL: r.BaseURL, apiKey: key, client: client, usageOption: true}, nil
+}
+
+// localTimeout bounds how long the local service may take to start and
+// begin an answer: loading a large model from disk takes a while.
+const localTimeout = 3 * time.Minute
