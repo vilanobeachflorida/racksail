@@ -9,9 +9,10 @@ import { type Migration, nextStep } from "./api";
 import migration from "./index";
 import english from "./messages/en.json";
 import errors from "./messages/errors/en.json";
+import rest from "./messages/rest/en.json";
 import screens from "./screens/messages/en.json";
 
-const messages = { ...shellMessages, ...english };
+const messages = { ...shellMessages, ...english, ...rest };
 
 const migrationKind = {
   name: "migration.migration",
@@ -270,7 +271,7 @@ function panel() {
 
 describe("the module's catalogs", () => {
   it("are valid messages under the module's id, with no id in two", () => {
-    for (const catalog of [english, screens]) {
+    for (const catalog of [english, rest, screens]) {
       for (const [id, text] of Object.entries(catalog)) {
         expect(id.startsWith("migration."), id).toBe(true);
         expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
@@ -280,7 +281,7 @@ describe("the module's catalogs", () => {
       expect(id.startsWith("error.migration."), id).toBe(true);
       expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
     }
-    const ids = [english, screens, errors].flatMap((c) => Object.keys(c));
+    const ids = [english, rest, screens, errors].flatMap((c) => Object.keys(c));
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
 });
