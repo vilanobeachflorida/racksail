@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
@@ -53,21 +53,38 @@ type CatalogItem = Schemas["ListedItem"];
 /** The memory each size class of model needs, in MB, as the server recommends by. */
 export const sizeClassMB: Record<SizeClass, number> = { small: 4096, medium: 8192, large: 16384 };
 
+/** What a model's recipe says of it, for the picker. */
+export interface RecipeModel {
+  family?: string;
+  parameters?: string;
+  quantization?: string;
+  contextLength?: number;
+  size?: SizeClass;
+  capabilities?: string[];
+}
+
 /**
- * The catalog's model the picker recommends: the largest that fits the
- * size class the server's memory fits, if any.
+ * The catalog's model the picker recommends: of those of the size class
+ * the server's memory fits, or failing that of those that fit its room,
+ * the largest, open source first.
  */
 export function recommendedItem(
   items: readonly CatalogItem[],
   recommended: SizeClass | undefined,
+  sizeOf: (item: CatalogItem) => SizeClass | undefined = () => undefined,
 ): CatalogItem | undefined {
   if (!recommended) {
     return undefined;
   }
   const room = sizeClassMB[recommended];
-  return items
-    .filter((i) => (i.requires?.memoryMB ?? 0) <= room)
-    .sort((a, b) => (b.requires?.memoryMB ?? 0) - (a.requires?.memoryMB ?? 0))[0];
+  const ofClass = items.filter((i) => sizeOf(i) === recommended);
+  const fitting =
+    ofClass.length > 0 ? ofClass : items.filter((i) => (i.requires?.memoryMB ?? 0) <= room);
+  return [...fitting].sort(
+    (a, b) =>
+      Number(b.licenseClass === "open-source") - Number(a.licenseClass === "open-source") ||
+      (b.requires?.memoryMB ?? 0) - (a.requires?.memoryMB ?? 0),
+  )[0];
 }
 
 const sizes: readonly SizeClass[] = ["small", "medium", "large"];
@@ -317,9 +334,34 @@ function Models() {
       (await unwrap(api.GET("/api/v1/catalog/items", { params: { query: { kind: "model" } } })))
         .items ?? [],
   });
+  // Each model's recipe says its size class, parameters and context length.
+  const details = useQueries({
+    queries: (catalog.data ?? []).map((item) => ({
+      queryKey: ["ai", "catalog-model", item.catalog, item.id],
+      queryFn: () =>
+        unwrap(
+          api.GET("/api/v1/catalog/items/{catalog}/{item}", {
+            params: { path: { catalog: item.catalog, item: item.id } },
+          }),
+        ),
+      staleTime: 300_000,
+    })),
+  });
+  const recipeModels = new Map<string, RecipeModel>();
+  details.forEach((d, i) => {
+    const item = catalog.data?.[i];
+    const model = (d.data?.recipe as { model?: RecipeModel } | undefined)?.model;
+    if (item && model) {
+      recipeModels.set(`${item.catalog}/${item.id}`, model);
+    }
+  });
   const local = locals.items[0];
   const memoryMB = status.data?.memoryMB ?? 0;
-  const best = recommendedItem(catalog.data ?? [], status.data?.recommended);
+  const best = recommendedItem(
+    catalog.data ?? [],
+    status.data?.recommended,
+    (item) => recipeModels.get(`${item.catalog}/${item.id}`)?.size,
+  );
   const have = new Set(models.items.map((x) => x.spec.name));
 
   const download = (item: CatalogItem) =>
@@ -511,6 +553,7 @@ function Models() {
               const tooBig = memoryMB > 0 && need > memoryMB;
               const free = item.licenseClass === "open-source";
               const key = `${item.catalog}/${item.id}`;
+              const facts = recipeModels.get(key);
               return (
                 <li key={key} className="flex flex-col gap-2 rounded-md border border-border p-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -532,6 +575,16 @@ function Models() {
                     ) : null}
                   </div>
                   <p className="text-muted-foreground text-sm">{item.summary}</p>
+                  {facts ? (
+                    <p className="text-muted-foreground text-xs">
+                      {intl.formatMessage(m("ai.catalog.model"), {
+                        size: facts.size ?? "other",
+                        parameters: facts.parameters ?? "-",
+                        quantization: facts.quantization ?? "-",
+                        context: intl.formatNumber(facts.contextLength ?? 0),
+                      })}
+                    </p>
+                  ) : null}
                   {need > 0 ? (
                     <p className="text-muted-foreground text-xs">
                       {intl.formatMessage(m("ai.catalog.needs"), {

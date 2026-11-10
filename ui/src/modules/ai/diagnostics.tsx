@@ -65,7 +65,9 @@ function Diagnostics() {
             <SelectContent>
               {checks.map((c) => (
                 <SelectItem key={c.check} value={c.check}>
-                  {intl.formatMessage(m("ai.diag.checkName"), { check: c.check.replace(/-/g, "_") })}
+                  {intl.formatMessage(m("ai.diag.checkName"), {
+                    check: c.check.replace(/-/g, "_"),
+                  })}
                 </SelectItem>
               ))}
             </SelectContent>

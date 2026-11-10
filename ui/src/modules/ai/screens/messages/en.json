@@ -137,6 +137,7 @@
   "ai.catalog.tooBig": "Needs more memory",
   "ai.catalog.license": "{license, select, free_to_use {Free to use} other {Proprietary}}",
   "ai.catalog.needs": "Needs {memory} of memory.",
+  "ai.catalog.model": "{size, select, small {Small} medium {Medium} large {Large} other {Any size}}, {parameters} parameters, {quantization}, {context} tokens of context.",
   "ai.catalog.accept": "I accept the model's license",
   "ai.catalog.download": "Download",
   "ai.catalog.have": "Downloaded",

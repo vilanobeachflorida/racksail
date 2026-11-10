@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { dockQuery } from "@/app/shell-state";
 import type { Kind } from "@/app/screens/resources/kinds";
+import { dockQuery } from "@/app/shell-state";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
@@ -134,7 +134,7 @@ async function openDock(user: ReturnType<typeof userEvent.setup>) {
 
 describe("the assistant's parts", () => {
   it("read Server-Sent Events as they arrive, across chunks", async () => {
-    expect(parseBlock("id: 7\nevent: update\ndata: {\"a\":1}")).toEqual({
+    expect(parseBlock('id: 7\nevent: update\ndata: {"a":1}')).toEqual({
       id: "7",
       event: "update",
       data: '{"a":1}',
@@ -166,7 +166,9 @@ describe("the assistant's parts", () => {
       "p",
     ]);
     const { container } = render(
-      <Markdown text={"Read **this** and [that](javascript:alert(1)) or [docs](https://racksail.org)"} />,
+      <Markdown
+        text={"Read **this** and [that](javascript:alert(1)) or [docs](https://racksail.org)"}
+      />,
     );
     expect(container.querySelector("strong")?.textContent).toBe("this");
     expect(container.querySelectorAll("a")).toHaveLength(1);
@@ -176,10 +178,9 @@ describe("the assistant's parts", () => {
 
   it("find the resources a message mentions", () => {
     const id = "site_01jq0000000000000000000001";
-    expect(mentionsOf(`why is @shop slow, and @${id}?`, [{ id: "site_9", title: "shop" }])).toEqual([
-      "site_9",
-      id,
-    ]);
+    expect(mentionsOf(`why is @shop slow, and @${id}?`, [{ id: "site_9", title: "shop" }])).toEqual(
+      ["site_9", id],
+    );
     expect(mentionsOf("no one here", [{ id: "site_9", title: "shop" }])).toEqual([]);
   });
 
@@ -248,15 +249,31 @@ describe("the assistant's parts", () => {
     ).toEqual({ account: "acct_1", localOnly: true });
   });
 
-  it("recommend the largest model the server's memory fits", () => {
-    const item = (id: string, memoryMB: number) =>
-      ({ id, catalog: "official", requires: { memoryMB } }) as Parameters<
+  it("recommend the model of the size the server's memory fits", () => {
+    const item = (id: string, memoryMB: number, licenseClass = "open-source") =>
+      ({ id, catalog: "official", licenseClass, requires: { memoryMB } }) as Parameters<
         typeof recommendedItem
       >[0][number];
-    const items = [item("qwen2.5-1.5b", 2048), item("qwen3-4b", 5120), item("qwen3-8b", 9216)];
-    expect(recommendedItem(items, "medium")?.id).toBe("qwen3-4b");
-    expect(recommendedItem(items, "large")?.id).toBe("qwen3-8b");
-    expect(recommendedItem(items, undefined)).toBeUndefined();
+    const items = [
+      item("qwen2.5-1.5b", 2048),
+      item("llama-3.2-3b", 3072, "free-to-use"),
+      item("qwen3-4b", 4096),
+      item("qwen3-8b", 6656),
+    ];
+    const sizes: Record<string, "small" | "medium" | "large"> = {
+      "qwen2.5-1.5b": "small",
+      "llama-3.2-3b": "small",
+      "qwen3-4b": "medium",
+      "qwen3-8b": "large",
+    };
+    const sizeOf = (i: (typeof items)[number]) => sizes[i.id];
+    expect(recommendedItem(items, "medium", sizeOf)?.id).toBe("qwen3-4b");
+    expect(recommendedItem(items, "large", sizeOf)?.id).toBe("qwen3-8b");
+    // Open source comes first, even when a larger model is free to use.
+    expect(recommendedItem(items, "small", sizeOf)?.id).toBe("qwen2.5-1.5b");
+    // Without the recipes, the largest that fits the class's memory.
+    expect(recommendedItem(items, "small")?.id).toBe("qwen3-4b");
+    expect(recommendedItem(items, undefined, sizeOf)).toBeUndefined();
   });
 
   it("keep every message the screens use in the catalogs", () => {
@@ -276,7 +293,13 @@ describe("the assistant dock", () => {
       model: "openai/gpt-4o-mini",
     });
     const tool = message(3, "tool", {
-      tool: { callId: "call_1", name: "updateWebSite", risk: "medium", state: "previewed", status: 200 },
+      tool: {
+        callId: "call_1",
+        name: "updateWebSite",
+        risk: "medium",
+        state: "previewed",
+        status: 200,
+      },
       cards: [{ type: "changeset", id: "chg_1", title: "Turn the cache on" }],
     });
     const question = message(1, "user", { text: "Why is shop slow?" });
@@ -370,7 +393,13 @@ describe("the assistant dock", () => {
           json({
             items:
               new URL(request.url).searchParams.get("q") === "backups"
-                ? [{ title: "Backups", link: "https://racksail.org/modules/backups/", snippet: "Policies…" }]
+                ? [
+                    {
+                      title: "Backups",
+                      link: "https://racksail.org/modules/backups/",
+                      snippet: "Policies…",
+                    },
+                  ]
                 : [],
           }),
       }),
@@ -396,9 +425,14 @@ describe("the assistant dock", () => {
         "POST /api/v1/ai/conversations": () => json(detail()),
         "POST /api/v1/ai/conversations/aiconv_1/messages": async (request) => {
           sent = (await request.json()) as typeof sent;
-          return json({ message: message(1, "user", { text: sent?.text ?? "" }), model: "x", after: 0 });
+          return json({
+            message: message(1, "user", { text: sent?.text ?? "" }),
+            model: "x",
+            after: 0,
+          });
         },
-        "GET /api/v1/ai/conversations/aiconv_1/stream": () => sse([{ type: "state", state: "done" }]),
+        "GET /api/v1/ai/conversations/aiconv_1/stream": () =>
+          sse([{ type: "state", state: "done" }]),
         "GET /api/v1/ai/conversations/aiconv_1": () => json(detail()),
       }),
     });
@@ -487,14 +521,43 @@ describe("the models screen", () => {
               },
             ],
           }),
+        "GET /api/v1/catalog/items/official/qwen3-4b": () =>
+          json({
+            recipe: {
+              model: {
+                family: "qwen3",
+                parameters: "4B",
+                quantization: "Q4_K_M",
+                contextLength: 32768,
+                size: "medium",
+              },
+            },
+          }),
+        "GET /api/v1/catalog/items/official/llama-3.2-3b": () =>
+          json({
+            recipe: {
+              model: {
+                family: "llama",
+                parameters: "3B",
+                quantization: "Q4_K_M",
+                contextLength: 131072,
+                size: "small",
+              },
+            },
+          }),
         "POST /api/v1/catalog/install": (request) => {
           previewed = new URL(request.url).searchParams.get("dryRun") === "true";
           return json(changeSet({ title: "Install Qwen3 4B" }));
         },
       }),
     });
-    expect(await screen.findByRole("heading", { level: 1, name: "Local models" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Local models" }),
+    ).toBeInTheDocument();
     const qwen = (await screen.findByText("Qwen3 4B")).closest("li") as HTMLElement;
+    expect(
+      await within(qwen).findByText("Medium, 4B parameters, Q4_K_M, 32,768 tokens of context."),
+    ).toBeInTheDocument();
     expect(within(qwen).getByText("Recommended")).toBeInTheDocument();
     const llama = screen.getByText("Llama 3.2 3B").closest("li") as HTMLElement;
     expect(within(llama).getByRole("button", { name: "Download" })).toBeDisabled();
