@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -138,16 +139,43 @@ func TestJoinConnectAndPlace(t *testing.T) {
 		t.Fatalf("next = %+v, ranked %+v, %v", next, ranked, err)
 	}
 
-	// Something placed by hand on a server that isn't in the cluster, or
-	// on a drained one, is refused.
-	ghost := store.ID("srv_ghost")
-	acct := e.Account(t)
-	_, err = e.Submit(t, changeset.Request{Title: "Misplaced", Changes: []changeset.Change{{
-		Op: changeset.OpCreate, Kind: Server.Name(), Scope: acct, Server: ghost, Spec: modulestest.JSON(t, ServerSpec{Name: "ghost"}),
-	}}})
-	if err == nil {
-		t.Error("a resource placed on a server outside the cluster was accepted")
+	// An account placed by hand goes only where placement would put it:
+	// not on a server outside the cluster, nor on a drained one.
+	open := func(slug string, server store.ID) error {
+		acct := store.NewID(account.Kind.Info().Prefix)
+		_, err := e.Submit(t, changeset.Request{Title: "Open " + slug, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: account.Kind.Name(), ID: acct, Scope: store.AccountScope(acct), Server: server,
+			Spec: modulestest.JSON(t, account.AccountSpec{Slug: slug, Name: "Account " + slug}),
+		}}})
+		return err
 	}
+	if err := open("ghost", "srv_ghost"); !ErrNoServer.Is(err) {
+		t.Errorf("an account placed on a server outside the cluster: %v", err)
+	}
+
+	// A server that hosts an account can't be removed until it is moved.
+	placed := store.NewID(account.Kind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: placed, Kind: account.Kind.Name(), Scope: store.AccountScope(placed), Server: id},
+			Spec: modulestest.JSON(t, account.AccountSpec{Slug: "placed", Name: "Placed"}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = Server.Get(ctx, e.Store, id)
+	_, err = e.Submit(t, changeset.Request{Title: "Remove web2", Changes: []changeset.Change{{
+		Op: changeset.OpDelete, Kind: Server.Name(), ID: id, Revision: s.Revision,
+	}}})
+	if !ErrServerHosts.Is(err) {
+		t.Errorf("removing a server that hosts an account: %v", err)
+	}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Purge(ctx, placed)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	drained := s.Spec
 	drained.Drain = true
 	e.MustApply(t, changeset.Request{Title: "Drain web2", Changes: []changeset.Change{{
@@ -156,6 +184,16 @@ func TestJoinConnectAndPlace(t *testing.T) {
 	e.Settle(t)
 	if _, _, err := m.Suggest(ctx, e.Store, RoleWeb); err == nil {
 		t.Error("a drained server still takes accounts")
+	}
+	if err := open("drained", id); !ErrNotPlaceable.Is(err) {
+		t.Errorf("an account placed on a drained server: %v", err)
+	}
+
+	// A server that runs the panel's release already has nothing to
+	// install.
+	s, _ = Server.Get(ctx, e.Store, id)
+	if out, err := m.upgrade(ctx, s); err != nil || out.To != updates.Build().Version {
+		t.Errorf("upgrading a server on the panel's release = %+v, %v", out, err)
 	}
 
 	// Removing the server cuts it off and stops the hub, the cluster
