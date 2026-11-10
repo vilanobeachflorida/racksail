@@ -15,9 +15,9 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// noAnswers explains how to give the installer its answers when it found
+// errNoAnswers explains how to give the installer its answers when it found
 // none.
-var noAnswers = errors.New("no answers file was found. Put answers.yaml at the root of a USB stick labelled " +
+var errNoAnswers = errors.New("no answers file was found. Put answers.yaml at the root of a USB stick labelled " +
 	installer.AnswersLabel + ", or add " + installer.AnswersParam + "=https://… to the kernel command line, then start the installer again; " +
 	"https://vilanobeachflorida.github.io/racksail/install/unattended/ shows the file")
 
@@ -34,7 +34,7 @@ func findImageAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 		return nil, err
 	}
 	if data == nil {
-		return nil, noAnswers
+		return nil, errNoAnswers
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Using the answers from %s.\n", source)
 	return data, nil
@@ -65,7 +65,8 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 		return fail(err)
 	}
 	_, efi := b.Files.Stat(ctx, "/sys/firmware/efi")
-	steps, err := installer.InstallSteps(a, disks, installer.Options{Arch: runtime.GOARCH, UEFI: efi == nil, Source: source})
+	opts := installer.Options{Arch: runtime.GOARCH, UEFI: efi == nil, Source: source, Firmware: installer.ImageVariant(ctx, b.Files) == "firmware"}
+	steps, err := installer.InstallSteps(a, disks, opts)
 	if err != nil {
 		return fail(err)
 	}

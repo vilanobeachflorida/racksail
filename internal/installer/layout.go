@@ -113,7 +113,7 @@ func profilesFor(layout, profile string, n int) (system.BtrfsProfiles, error) {
 // way; arm64 boots with UEFI only.
 func PlanLayout(d Disks, inv []system.Disk, arch string) (*Layout, error) {
 	if arch != "amd64" && arch != "arm64" {
-		return nil, fmt.Errorf("Racksail installs on amd64 and arm64, not %s", arch)
+		return nil, fmt.Errorf("the installer supports amd64 and arm64, not %s", arch)
 	}
 	if len(d.Devices) == 0 {
 		return nil, errors.New("choose at least one disk")

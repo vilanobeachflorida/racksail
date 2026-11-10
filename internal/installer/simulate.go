@@ -30,7 +30,8 @@ func SimulatedImage() (*sim.Machine, error) {
 	m.SetProgram("/usr/bin/mmdebstrap", simMmdebstrap)
 	m.SetProgram("/usr/sbin/chroot", simChroot)
 	f := m.Backend().Files
-	if err := simWrite(ctx, f, ReleaseFile, []byte("RACKSAIL_INSTALLER=1\n"), 0o644); err != nil {
+	release := "NAME=\"Racksail installer\"\nVERSION=\"0.0.0-dev\"\nVARIANT_ID=standard\nARCHITECTURE=amd64\n"
+	if err := simWrite(ctx, f, ReleaseFile, []byte(release), 0o644); err != nil {
 		return nil, err
 	}
 	if err := simWrite(ctx, f, ImageSource, []byte("racksail binary"), 0o755); err != nil {

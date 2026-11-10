@@ -5,8 +5,42 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
+
+func TestImageVariant(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	f := m.Backend().Files
+	if !OnImage(ctx, f) || ImageVariant(ctx, f) != "standard" {
+		t.Errorf("the simulated image is the standard one: %v %q", OnImage(ctx, f), ImageVariant(ctx, f))
+	}
+	if err := f.WriteFile(ctx, ReleaseFile, []byte("NAME=\"Racksail installer\"\nVARIANT_ID=\"firmware\"\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ImageVariant(ctx, f); got != "firmware" {
+		t.Errorf("variant = %q", got)
+	}
+	inv := inventory(t, m)
+	a := &Answers{Format: 1, Mode: ModeInstall, Disks: Disks{Layout: "single", Devices: []string{"/dev/vda"}, ConfirmWipe: true}, Account: Account{Username: "admin", SSHKeys: []string{testKey}}}
+	steps, err := InstallSteps(a, inv, Options{Arch: "amd64", Source: ImageSource, Firmware: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range steps {
+		for _, op := range s.Ops {
+			if in, ok := op.Input.(agent.BootstrapInput); ok {
+				args := strings.Join(agent.MmdebstrapArgs(in, in.Mirrors[0]), " ")
+				for _, want := range []string{"--components=main,non-free-firmware", "firmware-linux", "intel-microcode", "trixie-security main non-free-firmware"} {
+					if !strings.Contains(args, want) {
+						t.Errorf("mmdebstrap %s lacks %q", args, want)
+					}
+				}
+			}
+		}
+	}
+}
 
 func TestAnswersURL(t *testing.T) {
 	cases := map[string]struct {

@@ -41,6 +41,21 @@ type Options struct {
 	// Source is the installer's own racksail executable, copied onto the
 	// new system.
 	Source string
+	// Firmware is set on the installer's firmware image: the new system
+	// gets Debian's non-free firmware and CPU microcode too, so hardware
+	// that needed it to install keeps working after the reboot.
+	Firmware bool
+}
+
+// firmwarePackages are what the firmware image adds to the new system:
+// every firmware package of Debian's non-free-firmware area that the
+// firmware-linux package gathers, and the CPU microcode updates.
+func firmwarePackages(arch string) []string {
+	out := []string{"firmware-linux", "firmware-misc-nonfree", "firmware-realtek", "firmware-bnx2", "firmware-bnx2x"}
+	if arch == "amd64" {
+		out = append(out, "amd64-microcode", "intel-microcode")
+	}
+	return out
 }
 
 // packages are installed with Debian's important ones: a kernel, Btrfs,
@@ -215,9 +230,12 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	steps = append(steps, Step{Title: "Lay out the system's subvolumes", Ops: []agent.Step{
 		agent.PrepareInstallTarget.Step(agent.InstallTargetInput{Devices: layout.Root.Devices, ESP: esp, Subvolumes: layout.Subvolumes, KeepData: layout.KeepData}),
 	}})
-	steps = append(steps, Step{Title: "Install Debian 13", Ops: []agent.Step{
-		agent.BootstrapDebian.Step(agent.BootstrapInput{Suite: Suite, Arch: opts.Arch, Mirrors: mirrors(a), SecurityMirror: SecurityMirror, Packages: packages(opts.Arch)}),
-	}})
+	bootstrap := agent.BootstrapInput{Suite: Suite, Arch: opts.Arch, Mirrors: mirrors(a), SecurityMirror: SecurityMirror, Packages: packages(opts.Arch)}
+	if opts.Firmware {
+		bootstrap.Components = []string{"non-free-firmware"}
+		bootstrap.Packages = append(bootstrap.Packages, firmwarePackages(opts.Arch)...)
+	}
+	steps = append(steps, Step{Title: "Install Debian 13", Ops: []agent.Step{agent.BootstrapDebian.Step(bootstrap)}})
 	files, err := systemFiles(a)
 	if err != nil {
 		return nil, err

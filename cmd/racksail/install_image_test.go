@@ -26,7 +26,7 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Installing would:") || !strings.Contains(out, "storage wipe /dev/vda") || strings.Contains(out, "[1/8]") {
 		t.Errorf("dry run = %s, %v", out, err)
 	}
-	if _, err := run(t, "install", "--sim"); !errors.Is(err, noAnswers) {
+	if _, err := run(t, "install", "--sim"); !errors.Is(err, errNoAnswers) {
 		t.Errorf("no answers on the image: %v", err)
 	}
 

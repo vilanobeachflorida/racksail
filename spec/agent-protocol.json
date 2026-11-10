@@ -1904,6 +1904,16 @@
             "description": "amd64 or arm64",
             "type": "string"
           },
+          "components": {
+            "description": "Archive areas besides main: contrib, non-free or non-free-firmware",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "mirrors": {
             "description": "Debian mirrors, tried in order until one answers",
             "items": {

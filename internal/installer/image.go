@@ -40,6 +40,21 @@ func OnImage(ctx context.Context, f system.Files) bool {
 	return err == nil
 }
 
+// ImageVariant returns the installer image's variant from ReleaseFile:
+// standard, or firmware for the image with Debian's non-free firmware.
+func ImageVariant(ctx context.Context, f system.Files) string {
+	data, err := f.ReadFile(ctx, ReleaseFile, 64<<10)
+	if err != nil {
+		return ""
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "VARIANT_ID="); ok {
+			return strings.Trim(v, `"'`)
+		}
+	}
+	return ""
+}
+
 // AnswersURL returns the answers URL a kernel command line gives, or "" when
 // it gives none. Answers can hold password hashes, so they are fetched over
 // HTTPS only.

@@ -304,6 +304,9 @@ type BootstrapInput struct {
 	Mirrors        []string `json:"mirrors" doc:"Debian mirrors, tried in order until one answers"`
 	SecurityMirror string   `json:"securityMirror" doc:"Where Debian's security updates come from"`
 	Packages       []string `json:"packages" doc:"Packages to install besides Debian's important ones"`
+	// Components are archive areas besides main, such as the non-free
+	// firmware the installer's firmware image adds.
+	Components []string `json:"components,omitempty" doc:"Archive areas besides main: contrib, non-free or non-free-firmware"`
 }
 
 var (
@@ -340,6 +343,11 @@ func (in BootstrapInput) Validate() error {
 	if len(in.Packages) > 256 {
 		return errors.New("too many packages")
 	}
+	for _, c := range in.Components {
+		if c != "contrib" && c != "non-free" && c != "non-free-firmware" {
+			return fmt.Errorf("archive area %q isn't contrib, non-free or non-free-firmware", c)
+		}
+	}
 	for _, p := range in.Packages {
 		if !debianPackageName.MatchString(p) {
 			return fmt.Errorf("package %q", p)
@@ -358,9 +366,10 @@ type BootstrapResult struct {
 // target with. The target already holds the mounted subvolumes, so the
 // check for an empty directory is skipped.
 func MmdebstrapArgs(in BootstrapInput, mirror string) []string {
+	components := append([]string{"main"}, in.Components...)
 	args := []string{
 		"--mode=root", "--variant=important", "--skip=check/empty",
-		"--architectures=" + in.Arch, "--components=main",
+		"--architectures=" + in.Arch, "--components=" + strings.Join(components, ","),
 		"--aptopt=Acquire::Retries \"3\"",
 	}
 	if len(in.Packages) > 0 {
@@ -368,10 +377,11 @@ func MmdebstrapArgs(in BootstrapInput, mirror string) []string {
 	}
 	mirror = strings.TrimSuffix(mirror, "/")
 	security := strings.TrimSuffix(in.SecurityMirror, "/")
+	areas := strings.Join(components, " ")
 	return append(args, "--", in.Suite, system.InstallTarget,
-		"deb "+mirror+" "+in.Suite+" main",
-		"deb "+mirror+" "+in.Suite+"-updates main",
-		"deb "+security+" "+in.Suite+"-security main")
+		"deb "+mirror+" "+in.Suite+" "+areas,
+		"deb "+mirror+" "+in.Suite+"-updates "+areas,
+		"deb "+security+" "+in.Suite+"-security "+areas)
 }
 
 // reachableMirror returns the first mirror that serves the suite's release
