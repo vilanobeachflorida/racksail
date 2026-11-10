@@ -534,17 +534,24 @@ func TestZonesPointHere(t *testing.T) {
 		if r.Type == capabilities.DNSA || r.Type == capabilities.DNSAAAA {
 			got = append(got, r.Name+" "+r.Value)
 		}
-		if r.Value == "198.51.100.24" {
+		if strings.Contains(r.Value, "198.51.100.24") {
 			t.Errorf("a record still leads to the old server: %+v", r)
 		}
 	}
 	// The old server's zone has A records only, which lead to this
-	// server's IPv4 addresses.
+	// server's IPv4 addresses, and its SPF policy lets them send mail.
 	for _, name := range []string{"example.com", "mail.example.com", "shop.example.com"} {
 		for _, a := range addrs {
 			if a.Is4() && !slices.Contains(got, name+" "+a.String()) {
 				t.Errorf("%s doesn't lead to %s: %q", name, a, got)
 			}
+		}
+	}
+	for _, a := range addrs {
+		if a.Is4() && !slices.ContainsFunc(zone.Records, func(r capabilities.DNSRecord) bool {
+			return r.Type == capabilities.DNSTXT && r.Value == "v=spf1 +a +mx +ip4:"+a.String()+" ~all"
+		}) {
+			t.Errorf("the SPF policy doesn't name %s: %+v", a, zone.Records)
 		}
 	}
 	if len(got) != 3 {
@@ -716,6 +723,11 @@ func TestSwitchByHand(t *testing.T) {
 		for _, a := range addrs {
 			if a.Is4() {
 				want = append(want, name+" A "+a.String()+" 120")
+				// The SPF policy that let the old server send example.com's
+				// mail lets this one.
+				if name == "example.com" {
+					want = append(want, name+" TXT v=spf1 +a +mx +ip4:"+a.String()+" ~all 120")
+				}
 			}
 		}
 	}

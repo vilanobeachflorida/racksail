@@ -401,8 +401,9 @@ type switchPlan struct {
 // once they point here: in the source's zones, every A and AAAA record
 // that pointed at the old server, at its SSH address or its zones' apexes',
 // points at this server's addresses instead, under the names the selection
-// gives; domains the source has no zone for get their sites' addresses and
-// their mail domains' MX. Zones the switch changed on the old server need
+// gives, and so does every SPF policy that named the old server's;
+// domains the source has no zone for get their sites' addresses and their
+// mail domains' MX. Zones the switch changed on the old server need
 // nothing more; the records of names a zone here serves go to missing,
 // unless the zone has them, and the rest to manual.
 func (m *Module) planSwitch(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus], addrs []netip.Addr, changed []string) (switchPlan, error) {
@@ -439,6 +440,13 @@ func (m *Module) planSwitch(ctx context.Context, mig *store.Object[MigrationSpec
 			}
 			from := oldAddresses(z, old)
 			for _, r := range z.Records {
+				if r.Type == capabilities.DNSTXT {
+					if spf, ok := source.SPFPointedAt(r.Value, from, addrs); ok {
+						r.Value = spf
+						want = append(want, capabilities.DNSRecord{Name: renamed(mig.Spec, r.Name), Type: r.Type, Value: renamedValue(mig.Spec, r), TTL: ttl})
+					}
+					continue
+				}
 				if !pointsAt(r, from) {
 					continue
 				}

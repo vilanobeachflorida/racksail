@@ -135,7 +135,8 @@ func record(rr dns.RR, owner string) (capabilities.DNSRecord, error) {
 // RewriteZone writes a zone file back as a cutover changes it on the
 // source: every record kept, of whatever type, with TTLs no longer than
 // maxTTL when that isn't zero, the addresses in from replaced by those in
-// to of the same family, or dropped when to has none, and the SOA's serial
+// to of the same family, or dropped when to has none, in A and AAAA
+// records and SPF policies' ip4 and ip6 terms alike, and the SOA's serial
 // moved on from the serial it had, or from atLeast when that is higher, as
 // of today, a date written as 20060102.
 func RewriteZone(name string, data []byte, maxTTL uint32, from, to []netip.Addr, atLeast uint32, today string) ([]byte, error) {
@@ -196,6 +197,14 @@ func RewriteZone(name string, data []byte, maxTTL uint32, from, to []netip.Addr,
 					}
 				}
 				continue
+			}
+		case *dns.TXT:
+			if spf, ok := SPFPointedAt(strings.Join(v.Txt, ""), from, to); ok {
+				v.Txt = txtStrings(spf)
+			}
+		case *dns.SPF:
+			if spf, ok := SPFPointedAt(strings.Join(v.Txt, ""), from, to); ok {
+				v.Txt = txtStrings(spf)
 			}
 		}
 		b.WriteString(rr.String())
