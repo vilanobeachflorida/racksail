@@ -7179,6 +7179,19 @@
         ],
         "type": "object"
       },
+      "ClusterTokenBody": {
+        "additionalProperties": false,
+        "properties": {
+          "hours": {
+            "description": "How many hours the join token works for; 24 when left out",
+            "format": "int64",
+            "maximum": 168,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "ClusterUpgradeOutput": {
         "additionalProperties": false,
         "properties": {
@@ -50707,19 +50720,6 @@
         ],
         "type": "object"
       },
-      "TokenInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "hours": {
-            "description": "How many hours the join token works for; 24 when left out",
-            "format": "int64",
-            "maximum": 168,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
       "TokenView": {
         "additionalProperties": false,
         "properties": {
@@ -68741,7 +68741,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TokenInputBody"
+                "$ref": "#/components/schemas/ClusterTokenBody"
               }
             }
           },

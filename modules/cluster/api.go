@@ -57,12 +57,15 @@ type addServerInput struct {
 	Body   AddServerBody
 }
 
+// TokenBody is what giving a server a new join token takes.
+type TokenBody struct {
+	Hours int `json:"hours,omitempty" minimum:"0" maximum:"168" doc:"How many hours the join token works for; 24 when left out"`
+}
+
 type tokenInput struct {
 	DryRun bool     `query:"dryRun" doc:"Plan the change and return its change set without applying it or making a token"`
 	ID     store.ID `path:"id" doc:"The server's ID"`
-	Body   struct {
-		Hours int `json:"hours,omitempty" minimum:"0" maximum:"168" doc:"How many hours the join token works for; 24 when left out"`
-	}
+	Body   TokenBody
 }
 
 type ticketOutput struct {

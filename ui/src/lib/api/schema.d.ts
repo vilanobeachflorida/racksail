@@ -18426,6 +18426,13 @@ export interface components {
             /** @description The server's new settings, which replace the old ones whole */
             spec: components["schemas"]["ClusterServerSpec"];
         };
+        ClusterTokenBody: {
+            /**
+             * Format: int64
+             * @description How many hours the join token works for; 24 when left out
+             */
+            hours?: number;
+        };
         ClusterUpgradeOutput: {
             /** @description The release the server ran before */
             from?: string;
@@ -38831,13 +38838,6 @@ export interface components {
             /** @description What the token may do, as permission names or patterns such as web.* or *.read; leave it out for whatever you may do */
             permissions?: string[] | null;
         };
-        TokenInputBody: {
-            /**
-             * Format: int64
-             * @description How many hours the join token works for; 24 when left out
-             */
-            hours?: number;
-        };
         TokenView: {
             /** @description The accounts the token may act on; empty means wherever its user may */
             accounts: string[] | null;
@@ -47739,7 +47739,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TokenInputBody"];
+                "application/json": components["schemas"]["ClusterTokenBody"];
             };
         };
         responses: {
