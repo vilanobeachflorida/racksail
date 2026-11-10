@@ -252,6 +252,9 @@ func TestExportAndImport(t *testing.T) {
 	}
 	want := sample()
 	want.Triggers[2].Nonce = ""
+	if a, b := mustJSON(spec), mustJSON(want); string(a) != string(b) {
+		t.Errorf("imported %s, want %s", a, b)
+	}
 	again, _ := exportYAML(spec)
 	if again != text {
 		t.Errorf("an imported workflow exports differently:\n%s", again)
@@ -294,6 +297,22 @@ func TestRetryDelay(t *testing.T) {
 	for attempt, want := range map[int]time.Duration{1: 10 * time.Second, 2: 20 * time.Second, 3: 40 * time.Second} {
 		if got := retryDelay(r, attempt); got != want {
 			t.Errorf("attempt %d waits %s, want %s", attempt, got, want)
+		}
+	}
+}
+
+// TestScheduleClockChanges looks for schedules across the night a clock
+// moves forward, when the hour a schedule names may not exist.
+func TestScheduleClockChanges(t *testing.T) {
+	from := time.Date(2026, 3, 8, 1, 30, 0, 0, time.UTC)
+	for _, c := range []struct{ schedule, want string }{
+		{"0 3 * * *", "2026-03-08T07:00:00Z"},
+		{"30 2 * * *", "2026-03-09T06:30:00Z"},
+		{"0 * * * *", "2026-03-08T02:00:00Z"},
+	} {
+		got, err := scheduleNext(Trigger{Type: TriggerSchedule, Schedule: c.schedule, Timezone: "America/New_York"}, from)
+		if err != nil || got.Format(time.RFC3339) != c.want {
+			t.Errorf("%s next fires at %v (%v), want %s", c.schedule, got, err, c.want)
 		}
 	}
 }

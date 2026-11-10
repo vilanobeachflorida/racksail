@@ -19,4 +19,6 @@ var (
 	ErrNoTrigger   = i18n.Define("automations.no_webhook", http.StatusUnprocessableEntity, "The workflow has no webhook trigger {trigger}.")
 	ErrBadYAML     = i18n.Define("automations.bad_yaml", http.StatusUnprocessableEntity, "The file can't be read as a workflow: {reason}.")
 	ErrBadSignal   = i18n.Define("automations.bad_signature", http.StatusNotFound, "There's no webhook at this address.")
+	ErrQueueFull   = i18n.Define("automations.queue_full", http.StatusTooManyRequests, "{name} has as many runs waiting in the queue as the module's settings allow. Wait for them to start.")
+	ErrOff         = i18n.Define("automations.off", http.StatusConflict, "The automations module is turned off, so workflows don't run.")
 )

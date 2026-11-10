@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -471,8 +472,6 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
-// A later step reads what an action returned: here the run another
-// workflow's run action started.
 // A run names who started it and who approved it, and an approval step
 // that names its approvers takes their decision, though the pipeline
 // applies actions without the actor in the context.
@@ -526,5 +525,41 @@ func TestActionOutput(t *testing.T) {
 	out, _ := run.Steps[0].Result.(map[string]any)["output"].(map[string]any)
 	if id, _ := out["run"].(string); id == "" {
 		t.Errorf("the action step's result = %+v", run.Steps[0].Result)
+	}
+}
+
+// Webhooks take as many deliveries a minute as the settings allow, and
+// answer as if there were none while the module is off.
+func TestWebhookLimits(t *testing.T) {
+	e := newEnv(t)
+	wf := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name:     "hooked",
+		Triggers: []Trigger{{ID: "hook", Type: TriggerWebhook}},
+		Steps:    []Step{{ID: "look", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}},
+	})
+	key, err := e.m.webhookKey(ctx, e.Services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := signature(key, wf.ID, "hook", wf.Spec.Triggers[0].Nonce)
+	limit := defaultSettings().WebhooksPerMinute
+	for i := range limit {
+		if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, []byte(`{}`), nil); err != nil {
+			t.Fatalf("delivery %d: %v", i+1, err)
+		}
+	}
+	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, []byte(`{}`), nil); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("a delivery past the limit = %v", err)
+	}
+	e.clock.Add(time.Minute)
+	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, []byte(`{}`), nil); err != nil {
+		t.Errorf("a delivery the next minute = %v", err)
+	}
+	e.TurnOff(t, ID)
+	if _, err := e.m.receive(ctx, e.Services, wf.ID, "hook", sig, []byte(`{}`), nil); !ErrBadSignal.Is(err) {
+		t.Errorf("a delivery while the module is off = %v", err)
+	}
+	if _, err := e.m.start(ctx, e.Services, wf, startRequest{Trigger: RunTrigger{Type: TriggerManual}}); !ErrOff.Is(err) {
+		t.Errorf("starting a run while the module is off = %v", err)
 	}
 }

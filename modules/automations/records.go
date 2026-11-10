@@ -166,6 +166,8 @@ type records interface {
 	Due(ctx context.Context, now time.Time) ([]*Run, error)
 	// Active counts a workflow's runs that are running or waiting.
 	Active(ctx context.Context, workflow store.ID) (int, error)
+	// Queued counts the runs of a workflow waiting in the queue.
+	Queued(ctx context.Context, workflow store.ID) (int, error)
 	// Open lists every run that hasn't ended.
 	Open(ctx context.Context) ([]*Run, error)
 	DeleteRuns(ctx context.Context, workflow store.ID) error
@@ -286,6 +288,13 @@ func (s *sqlRecords) Due(ctx context.Context, now time.Time) ([]*Run, error) {
 func (s *sqlRecords) Active(ctx context.Context, workflow store.ID) (int, error) {
 	var n int
 	err := s.db.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM automations_runs WHERE workflow = ? AND state IN ('running', 'waiting')`,
+		string(workflow)).Scan(&n)
+	return n, err
+}
+
+func (s *sqlRecords) Queued(ctx context.Context, workflow store.ID) (int, error) {
+	var n int
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM automations_runs WHERE workflow = ? AND state = 'queued'`,
 		string(workflow)).Scan(&n)
 	return n, err
 }
@@ -445,6 +454,20 @@ func (s *memoryRecords) Active(ctx context.Context, workflow store.ID) (int, err
 	n := 0
 	for _, r := range all {
 		if r.Workflow == workflow && (r.State == RunRunning || r.State == RunWaiting) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (s *memoryRecords) Queued(ctx context.Context, workflow store.ID) (int, error) {
+	all, err := s.all()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range all {
+		if r.Workflow == workflow && r.State == RunQueued {
 			n++
 		}
 	}

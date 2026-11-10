@@ -39,9 +39,11 @@ type Module struct {
 	lastTick time.Time
 	// key signs webhook addresses, once read from the secret store.
 	key []byte
-	// eventRuns counts the runs events started this minute, by workflow.
-	eventRuns   map[store.ID]int
-	eventMinute int64
+	// eventRuns and webhookRuns count the runs events and webhook
+	// deliveries started this minute, by workflow.
+	eventRuns, webhookRuns minuteCounter
+	// lastPrune is when the history of ended runs was last pruned.
+	lastPrune time.Time
 	// now is the module's clock, which tests set.
 	now func() time.Time
 }
@@ -168,6 +170,12 @@ func (m *Module) Stop(ctx context.Context) error {
 	return nil
 }
 
+// off reports whether the module is turned off, when nothing it does may
+// start runs, webhooks included.
+func off(svc *modules.Services) bool {
+	return svc != nil && svc.Modules != nil && !svc.Modules.Enabled(ID)
+}
+
 // kick asks the engine to look at runs now rather than at its next tick.
 func (m *Module) kick() {
 	m.mu.Lock()
@@ -185,14 +193,16 @@ func (m *Module) kick() {
 // settings are the module's settings, as its manifest's schema describes
 // them.
 type settings struct {
-	MaxRunning      int `json:"maxRunning"`
-	KeepDays        int `json:"keepDays"`
-	EventsPerMinute int `json:"eventsPerMinute"`
-	WebhookKB       int `json:"webhookKB"`
+	MaxRunning        int `json:"maxRunning"`
+	KeepDays          int `json:"keepDays"`
+	EventsPerMinute   int `json:"eventsPerMinute"`
+	WebhooksPerMinute int `json:"webhooksPerMinute"`
+	WebhookKB         int `json:"webhookKB"`
+	QueueLimit        int `json:"queueLimit"`
 }
 
 func defaultSettings() settings {
-	return settings{MaxRunning: 10, KeepDays: 30, EventsPerMinute: 30, WebhookKB: 256}
+	return settings{MaxRunning: 10, KeepDays: 30, EventsPerMinute: 30, WebhooksPerMinute: 60, WebhookKB: 256, QueueLimit: 100}
 }
 
 // settingsOf reads the module's settings, with their defaults.
@@ -217,7 +227,9 @@ func (m *Module) settingsOf(ctx context.Context) settings {
 	s.MaxRunning = min(max(s.MaxRunning, 1), 100)
 	s.KeepDays = min(max(s.KeepDays, 1), 365)
 	s.EventsPerMinute = min(max(s.EventsPerMinute, 1), 600)
+	s.WebhooksPerMinute = min(max(s.WebhooksPerMinute, 1), 600)
 	s.WebhookKB = min(max(s.WebhookKB, 1), 4096)
+	s.QueueLimit = min(max(s.QueueLimit, 1), 1000)
 	return s
 }
 

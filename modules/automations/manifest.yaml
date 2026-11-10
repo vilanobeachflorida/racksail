@@ -48,12 +48,24 @@ settings:
       maximum: 600
       default: 30
       description: How many runs events may start for one workflow in a minute, so bursts and workflows that set each other off stay bounded.
+    webhooksPerMinute:
+      type: integer
+      minimum: 1
+      maximum: 600
+      default: 60
+      description: How many deliveries one workflow's webhooks take in a minute; more are answered with 429 Too Many Requests.
     webhookKB:
       type: integer
       minimum: 1
       maximum: 4096
       default: 256
       description: The largest body a webhook takes, in KB.
+    queueLimit:
+      type: integer
+      minimum: 1
+      maximum: 1000
+      default: 100
+      description: How many runs of one workflow may wait in the queue; past it, new runs are refused until the queue drains.
 hooks:
   - point: automations.run.before
     description: >-

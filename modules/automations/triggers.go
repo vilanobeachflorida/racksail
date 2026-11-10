@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -161,21 +162,40 @@ func (e errTooMany) Error() string {
 	return string(e) + " started as many runs for events this minute as the module's settings allow"
 }
 
+// minuteCounter counts what each workflow started in the current minute.
+type minuteCounter struct {
+	minute int64
+	counts map[store.ID]int
+}
+
+func (c *minuteCounter) allow(now time.Time, id store.ID, limit int) bool {
+	minute := now.Unix() / 60
+	if c.counts == nil || c.minute != minute {
+		c.counts, c.minute = map[store.ID]int{}, minute
+	}
+	if c.counts[id] >= limit {
+		return false
+	}
+	c.counts[id]++
+	return true
+}
+
 // allowEventRun counts the runs events start for a workflow in a minute,
 // so a burst of events, or workflows that set each other off, can't start
 // runs without end.
 func (m *Module) allowEventRun(id store.ID, limit int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	minute := m.now().Unix() / 60
-	if m.eventRuns == nil || m.eventMinute != minute {
-		m.eventRuns, m.eventMinute = map[store.ID]int{}, minute
-	}
-	if m.eventRuns[id] >= limit {
-		return false
-	}
-	m.eventRuns[id]++
-	return true
+	return m.eventRuns.allow(m.now(), id, limit)
+}
+
+// allowDelivery counts the deliveries a workflow's webhooks take in a
+// minute, so a leaked address can't flood the queue.
+func (m *Module) allowDelivery(id store.ID, limit int) (bool, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	return m.webhookRuns.allow(now, id, limit), 60 - now.Second()
 }
 
 // matches returns the trigger of a workflow an event sets off. A workflow
@@ -321,6 +341,9 @@ func (m *Module) webhooks(ctx context.Context, svc *modules.Services, wf *store.
 // receive starts a run for a delivery to a webhook, when its signature is
 // the workflow's. Anything else answers as if there were no webhook.
 func (m *Module) receive(ctx context.Context, svc *modules.Services, id store.ID, trigger, sig string, body []byte, headers map[string]string) (*Run, error) {
+	if off(svc) {
+		return nil, ErrBadSignal.New()
+	}
 	wf, err := Workflow.Get(ctx, svc.Store, id)
 	if err != nil || wf.Deleted() || wf.Spec.Disabled {
 		return nil, ErrBadSignal.New()
@@ -341,6 +364,9 @@ func (m *Module) receive(ctx context.Context, svc *modules.Services, id store.ID
 	want := signature(key, wf.ID, t.ID, t.Nonce)
 	if subtle.ConstantTimeCompare([]byte(want), []byte(sig)) != 1 {
 		return nil, ErrBadSignal.New()
+	}
+	if ok, wait := m.allowDelivery(wf.ID, m.settingsOf(ctx).WebhooksPerMinute); !ok {
+		return nil, i18n.ErrRateLimited.New("retryAfter", wait)
 	}
 	var payload any
 	if len(body) > 0 && json.Unmarshal(body, &payload) != nil {

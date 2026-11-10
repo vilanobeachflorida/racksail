@@ -85,13 +85,19 @@ func (m *Module) tick(ctx context.Context) {
 	m.fireSchedules(ctx, svc, workflows, now)
 	m.followEvents(ctx, svc, workflows)
 	m.advanceDue(ctx, svc)
-	if now.Minute() == 0 && now.Second() < int(tickEvery/time.Second) {
+	m.mu.Lock()
+	due := now.Sub(m.lastPrune) >= time.Hour
+	if due {
+		m.lastPrune = now
+	}
+	m.mu.Unlock()
+	if due {
 		_ = m.records().Prune(ctx, now.AddDate(0, 0, -m.settingsOf(ctx).KeepDays))
 	}
 }
 
-// drain runs passes until no run can go on, for tests and for runs started
-// by hand, which shouldn't wait for the next tick.
+// drain runs passes until no run can go on, so tests see a run through
+// without waiting for ticks.
 func (m *Module) drain(ctx context.Context) {
 	for range 50 {
 		svc := m.services()
@@ -157,9 +163,19 @@ type startRequest struct {
 // its concurrency limit or a hook holds it back, which records it as
 // skipped.
 func (m *Module) start(ctx context.Context, svc *modules.Services, wf *store.Object[WorkflowSpec, WorkflowStatus], req startRequest) (*Run, error) {
+	if off(svc) {
+		return nil, ErrOff.New()
+	}
 	inputs, err := runInputs(wf.Spec, req.Inputs)
 	if err != nil {
 		return nil, err
+	}
+	queued, err := m.records().Queued(ctx, wf.ID)
+	if err != nil {
+		return nil, err
+	}
+	if queued >= m.settingsOf(ctx).QueueLimit {
+		return nil, ErrQueueFull.New("name", wf.Spec.Name)
 	}
 	now := m.clock()
 	run := &Run{
@@ -546,12 +562,13 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 			return failed(err)
 		}
 	case "update":
+		// What the target is stays hidden unless the workflow may change
+		// it, so a step can't learn what a resource it may not see is.
 		current, err := svc.Store.Get(ctx, change.ID)
-		if err != nil {
-			return failed(err)
-		}
-		if current.Kind != a.Kind {
-			return failed(fmt.Errorf("%s is a %s, not a %s", change.ID, current.Kind, a.Kind))
+		mayUpdate := err == nil && svc.Authorizer != nil && current.Kind == a.Kind &&
+			svc.Authorizer.Authorize(ctx, identity, auth.KindPermission(a.Kind, "update"), auth.Target{Scope: current.Scope, Object: current.ID}) == nil
+		if !mayUpdate {
+			return failed(fmt.Errorf("%s isn't a %s the workflow may change", change.ID, a.Kind))
 		}
 		patch, err := renderTree(mapOrEmpty(a.Spec), vars)
 		if err != nil {

@@ -8,5 +8,7 @@
   "error.automations.input_missing": "The run needs a value for {input}.",
   "error.automations.no_webhook": "The workflow has no webhook trigger {trigger}.",
   "error.automations.bad_yaml": "The file can't be read as a workflow: {reason}.",
-  "error.automations.bad_signature": "There's no webhook at this address."
+  "error.automations.bad_signature": "There's no webhook at this address.",
+  "error.automations.queue_full": "{name} has as many runs waiting in the queue as the module's settings allow. Wait for them to start.",
+  "error.automations.off": "The automations module is turned off, so workflows don't run."
 }

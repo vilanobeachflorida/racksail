@@ -82,7 +82,9 @@ func parseField(s string, lo, hi int, names []string, out *[64]bool) error {
 			if err != nil || n < 1 {
 				return errors.New("a step is a whole number from 1")
 			}
-			step, part = n, base
+			// A step past the field's range picks only its first value,
+			// and capping it keeps the loop below from overflowing.
+			step, part = min(n, hi-lo+1), base
 		}
 		from, to := lo, hi
 		switch {
@@ -143,15 +145,15 @@ func (s *schedule) next(from time.Time, loc *time.Location) time.Time {
 	limit := t.AddDate(5, 0, 0)
 	for t.Before(limit) {
 		if !s.month[int(t.Month())] {
-			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc)
+			t = forward(t, time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc))
 			continue
 		}
 		if !s.dayMatches(t) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc)
+			t = forward(t, time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc))
 			continue
 		}
 		if !s.hour[t.Hour()] {
-			t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, loc)
+			t = forward(t, time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, loc))
 			continue
 		}
 		if !s.minute[t.Minute()] {
@@ -161,6 +163,16 @@ func (s *schedule) next(from time.Time, loc *time.Location) time.Time {
 		return t.UTC()
 	}
 	return time.Time{}
+}
+
+// forward moves the search on to want, or to the next whole hour when a
+// clock change puts want at or before t: the hour a clock skips doesn't
+// exist, and time.Date answers for it with the hour before.
+func forward(t, want time.Time) time.Time {
+	if want.After(t) {
+		return want
+	}
+	return t.Add(time.Duration(60-t.Minute()) * time.Minute)
 }
 
 func (s *schedule) dayMatches(t time.Time) bool {

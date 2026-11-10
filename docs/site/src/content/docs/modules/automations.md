@@ -40,7 +40,7 @@ Installed templates are ordinary workflows: change them in the step editor like 
 ## Triggers
 
 - **By hand**: someone presses **Run now**, or takes the workflow's `run` action through the API or the command line. Every workflow can be run by hand.
-- **Schedule**: cron's five fields, minute, hour, day of the month, month and day of the week, such as `0 6 * * 1-5` for 6 in the morning on weekdays. Names such as `mon` and `jan`, ranges, steps such as `*/15` and lists work, as do `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` and `@every 15m`, which is at least a minute. A time zone such as `Europe/Madrid` can be given; the server's own is used otherwise. A schedule missed while the panel was down fires once when it's back, not once for each time it missed. The workflow's page shows when each schedule runs next.
+- **Schedule**: cron's five fields, minute, hour, day of the month, month and day of the week, such as `0 6 * * 1-5` for 6 in the morning on weekdays. Names such as `mon` and `jan`, ranges, steps such as `*/15` and lists work, as do `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` and `@every 15m`, which is at least a minute. A time zone such as `Europe/Madrid` can be given; schedules without one run in UTC. On the night a clock moves forward, a time the clock skips, such as 2:30, fires the next day. A schedule missed while the panel was down fires once when it's back, not once for each time it missed. The workflow's page shows when each schedule runs next.
 - **Event**: events on the panel's timeline, by type, such as `backups.run.failed`; `*` stands for one part, so `backups.*.failed` matches every backup failure. A minimum severity and a filter narrow it down: the filter is an expression over `event`, such as `event.subject == "site_01..."`. A workflow never starts on events about itself or caused by its own runs, and events start at most as many runs of one workflow in a minute as the module's settings allow, so workflows that set each other off stay bounded.
 - **Webhook**: an address anything can post to, shown on the workflow's page once it's saved, with a button to copy it. The address carries a signature, which is the credential: keep it secret. Each post starts a run and is answered with `202 Accepted` and the run's ID. The body is in the run as `trigger.data.body`, parsed when it's JSON, and `trigger.data.headers` has its `contentType`, its `userAgent` and, as `event`, its `X-Event-Type` header. Bodies over the module's limit are refused. **New address** replaces a webhook's address; the old one stops working at once.
 
@@ -139,7 +139,9 @@ The module's settings, under **Settings → Modules → Automations**:
 | `maxRunning` | How many runs may go on at once across every workflow, waiting ones included, from 1 to 100; more wait for their turn. 10 unless changed |
 | `keepDays` | How long the history of runs that ended is kept, from 1 to 365 days; 30 unless changed |
 | `eventsPerMinute` | How many runs events may start for one workflow in a minute, from 1 to 600; 30 unless changed |
+| `webhooksPerMinute` | How many deliveries one workflow's webhooks take in a minute, from 1 to 600; 60 unless changed. More are answered with 429 Too Many Requests |
 | `webhookKB` | The largest body a webhook takes, in KB, up to 4096; 256 unless changed |
+| `queueLimit` | How many runs of one workflow may wait in the queue, from 1 to 1000; 100 unless changed. Past it, new runs are refused, and webhook deliveries are answered with 429, until the queue drains |
 
 ## Health, metrics and events
 
@@ -151,4 +153,4 @@ Two hook points let add-ons take part in runs. `automations.run.before` runs bef
 
 ## Turning the module off
 
-Turning the module off stops every trigger and pauses runs where they are, and keeps the workflows and their history. Webhooks stop answering while it is off. Turning it on again carries on the runs that were going on; schedules missed meanwhile fire once, and events that happened meanwhile don't start runs. Removing the module deletes the workflows and their run history unless you choose to keep them.
+Turning the module off stops every trigger and pauses runs where they are, and keeps the workflows and their history. Webhooks stop answering while it is off, as if they didn't exist, and nothing can start a run. Turning it on again carries on the runs that were going on; schedules missed meanwhile fire once, and events that happened meanwhile don't start runs. Removing the module deletes the workflows and their run history unless you choose to keep them.
