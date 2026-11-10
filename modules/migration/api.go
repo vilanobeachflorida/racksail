@@ -172,7 +172,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			return out, nil
 		}
 		actor, _ := auth.ActorFrom(ctx)
-		if err := m.promote(ctx, mig.ID, out.Body.ID, actor, accountIDs(plan.record)); err != nil {
+		if err := m.promote(ctx, mig.ID, out.Body.ID, actor, madeBy(plan.record)); err != nil {
 			return nil, err
 		}
 		return out, nil

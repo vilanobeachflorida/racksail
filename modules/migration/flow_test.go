@@ -655,6 +655,44 @@ func TestServerItemsImport(t *testing.T) {
 	}
 }
 
+// An import of the source's own items alone makes no account: what it
+// makes of the items finds it once its change set is applied, and forgets
+// its preview once that is long gone.
+func TestServerOnlyImportFound(t *testing.T) {
+	f := newFlow(t, "192.0.2.110")
+	ctx := context.Background()
+	id := f.create(t, CutoverSettings{})
+	made := store.NewID(identity.PrefixUser)
+	cs := f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: identity.KindUser, ID: made, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, identity.UserSpec{Username: "family", Name: "Family"}),
+	}}})
+	rec := ImportRecord{Resources: map[string]store.ID{"share_group:family": made}, ServerItems: []string{"share_group:family"}}
+	if err := f.m.addPending(ctx, id, rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.promote(ctx, id, cs.ID, f.Admin, madeBy(rec)); err != nil {
+		t.Fatal(err)
+	}
+	f.Settle(t)
+	mig := f.get(t, id)
+	if len(mig.Status.Imports) != 1 || mig.Status.Imports[0].ChangeSet != cs.ID || len(mig.Status.Pending) != 0 {
+		t.Fatalf("imports %+v, pending %+v", mig.Status.Imports, mig.Status.Pending)
+	}
+
+	stale := ImportRecord{ChangeSet: store.NewID("chg"), At: time.Now().Add(-pendingFor - time.Hour),
+		Resources: map[string]store.ID{"share_group:others": store.NewID("shg")}, ServerItems: []string{"share_group:others"}}
+	if err := f.m.addPending(ctx, id, stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.catchUpPending(ctx, f.get(t, id)); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.get(t, id).Status.Pending; len(p) != 0 {
+		t.Errorf("a preview long gone is still pending: %+v", p)
+	}
+}
+
 // An account whose owner's username is taken here comes over without a
 // user for its owner, which the plan says first.
 func TestOwnerTaken(t *testing.T) {

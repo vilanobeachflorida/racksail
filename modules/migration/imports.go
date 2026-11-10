@@ -418,6 +418,15 @@ func accountIDs(rec ImportRecord) []store.ID {
 	return slices.Sorted(maps.Values(rec.Accounts))
 }
 
+// madeBy are the accounts an import makes and what it makes of the
+// items, which find it again once its change set is applied, also when
+// it brings only the source's own items and so makes no account.
+func madeBy(rec ImportRecord) []store.ID {
+	ids := slices.Concat(accountIDs(rec), slices.Collect(maps.Values(rec.Resources)))
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
 // makes reports whether an import makes any of the accounts or items
 // given, as its change set's creations name them.
 func makes(rec ImportRecord, ids []store.ID) bool {
@@ -437,7 +446,7 @@ func (m *Module) addPending(ctx context.Context, id store.ID, rec ImportRecord) 
 	}
 	return m.setStatus(ctx, id, func(st *MigrationStatus) {
 		st.Pending = slices.DeleteFunc(st.Pending, func(p ImportRecord) bool {
-			return p.ChangeSet != "" && p.ChangeSet == rec.ChangeSet || makes(p, accountIDs(rec))
+			return p.ChangeSet != "" && p.ChangeSet == rec.ChangeSet || makes(p, madeBy(rec))
 		})
 		st.Pending = append(st.Pending, rec)
 		if n := len(st.Pending); n > maxPending {
@@ -449,7 +458,7 @@ func (m *Module) addPending(ctx context.Context, id store.ID, rec ImportRecord) 
 // dropPending forgets an import that won't be applied.
 func (m *Module) dropPending(ctx context.Context, id store.ID, rec ImportRecord) {
 	_ = m.setStatus(ctx, id, func(st *MigrationStatus) {
-		st.Pending = slices.DeleteFunc(st.Pending, func(p ImportRecord) bool { return makes(p, accountIDs(rec)) })
+		st.Pending = slices.DeleteFunc(st.Pending, func(p ImportRecord) bool { return makes(p, madeBy(rec)) })
 	})
 }
 
@@ -460,7 +469,7 @@ func (m *Module) recordImport(ctx context.Context, mig *store.Object[MigrationSp
 	if err := m.addPending(ctx, mig.ID, rec); err != nil {
 		return err
 	}
-	return m.promote(ctx, mig.ID, cs.ID, actor, accountIDs(rec))
+	return m.promote(ctx, mig.ID, cs.ID, actor, madeBy(rec))
 }
 
 // promote makes the pending import that made the accounts or items given
@@ -594,7 +603,7 @@ func (m *Module) catchUpPending(ctx context.Context, mig *store.Object[Migration
 	if len(stale) > 0 {
 		return m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
 			st.Pending = slices.DeleteFunc(st.Pending, func(p ImportRecord) bool {
-				return slices.ContainsFunc(stale, func(s ImportRecord) bool { return makes(p, accountIDs(s)) })
+				return slices.ContainsFunc(stale, func(s ImportRecord) bool { return makes(p, madeBy(s)) })
 			})
 		})
 	}
