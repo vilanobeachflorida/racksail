@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"slices"
+	"strings"
 )
 
 // Overlay is a Reader that shows changes which are planned but not written
@@ -13,19 +15,92 @@ type Overlay struct {
 	base  Reader
 	kinds *KindRegistry
 	items map[ID]*Resource
+	// byKind and byValue find planned resources by kind and by the values
+	// of their kind's indexes, so a list looks only at those that can
+	// match: a change set of thousands of resources whose validation
+	// lists others would otherwise read every planned spec each time.
+	byKind  map[string]map[ID]bool
+	byValue map[overlayKey]map[ID]bool
 }
+
+type overlayKey struct{ kind, index, value string }
 
 // NewOverlay returns an overlay with nothing planned on top of base. kinds
 // resolves the indexes that list queries filter on.
 func NewOverlay(base Reader, kinds *KindRegistry) *Overlay {
-	return &Overlay{base: base, kinds: kinds, items: map[ID]*Resource{}}
+	return &Overlay{base: base, kinds: kinds, items: map[ID]*Resource{},
+		byKind: map[string]map[ID]bool{}, byValue: map[overlayKey]map[ID]bool{}}
 }
 
 // Put records the planned state of a resource, replacing what the base or
 // an earlier Put holds for its ID. A resource marked as deleted stays
 // readable with Get and drops out of lists, as it does in a Store.
 func (o *Overlay) Put(r *Resource) {
-	o.items[r.ID] = r.Clone()
+	if old, ok := o.items[r.ID]; ok {
+		o.index(old, false)
+	}
+	c := r.Clone()
+	o.items[r.ID] = c
+	o.index(c, true)
+}
+
+// index adds a planned resource to the lookups, or takes it out.
+func (o *Overlay) index(r *Resource, add bool) {
+	set := func(m map[ID]bool) map[ID]bool {
+		if m == nil {
+			m = map[ID]bool{}
+		}
+		if add {
+			m[r.ID] = true
+		} else {
+			delete(m, r.ID)
+		}
+		return m
+	}
+	o.byKind[r.Kind] = set(o.byKind[r.Kind])
+	if o.kinds == nil {
+		return
+	}
+	k, ok := o.kinds.Get(r.Kind)
+	if !ok {
+		return
+	}
+	info := k.Info()
+	for i := range info.Indexes {
+		values, err := indexValues(r.Spec, &info.Indexes[i])
+		if err != nil {
+			continue
+		}
+		for _, v := range values {
+			key := overlayKey{r.Kind, info.Indexes[i].Name, v}
+			o.byValue[key] = set(o.byValue[key])
+		}
+	}
+}
+
+// candidates returns the planned resources a query can match: those with
+// every index value it asks for, or else every one of its kind.
+func (o *Overlay) candidates(info *KindInfo, q Query) []*Resource {
+	ids := o.byKind[q.Kind]
+	var sets []map[ID]bool
+	for name, value := range q.Index {
+		if ix := findIndex(info, name); ix != nil && ix.Fold {
+			value = strings.ToLower(value)
+		}
+		sets = append(sets, o.byValue[overlayKey{q.Kind, name, value}])
+	}
+	if len(sets) > 0 {
+		slices.SortFunc(sets, func(a, b map[ID]bool) int { return len(a) - len(b) })
+		ids = sets[0]
+	}
+	out := make([]*Resource, 0, len(ids))
+	for id := range ids {
+		if slices.ContainsFunc(sets, func(m map[ID]bool) bool { return !m[id] }) {
+			continue
+		}
+		out = append(out, o.items[id])
+	}
+	return out
 }
 
 // Planned reports whether a resource has a planned state in the overlay.
@@ -75,7 +150,7 @@ func (o *Overlay) List(ctx context.Context, q Query) (*Page, error) {
 			merged = append(merged, r)
 		}
 	}
-	for _, r := range o.items {
+	for _, r := range o.candidates(info, q) {
 		p := s.positionOf(info, r)
 		if (after != nil && !s.before(*after, p)) || (last != nil && s.before(*last, p)) || !queryMatches(info, r, q) {
 			continue

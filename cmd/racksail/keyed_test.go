@@ -49,11 +49,15 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 	"openMailWebmail":  secretOnce,
 
+	"beginBackupsKeyCeremony": secretOnce,
+
 	"testRule":                       noChange,
 	"parseContainersCompose":         noChange,
 	"importContainersUnraidTemplate": noChange,
 	"previewHostingEmail":            noChange,
 
+	"lintDnsZone":           noChange,
+	"previewDnsImport":      noChange,
 	"receiveWebSiteWebhook": delivery,
 }
 

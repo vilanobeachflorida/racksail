@@ -325,6 +325,50 @@ func TestInstallFileDownload(t *testing.T) {
 	}
 }
 
+// bzip2Program is "ELF restic build\n" compressed with bzip2, as vendors
+// such as restic publish their builds.
+const bzip2Program = "425a683931415926535936ea3b91000001d5800010400003041e241e00200022086d268794298000aa9c802f9d2b5252f8bb9229c28481b751dc88"
+
+func TestInstallCompressedProgram(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	data, _ := hex.DecodeString(bzip2Program)
+	sum := sha256.Sum256(data)
+	url := "https://vendor.test/releases/v1.0.0/tool_1.0.0_linux_amd64.bz2"
+	m.SetDownload(url, data)
+	a := system.Archive{URL: url, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data)), Format: system.FormatFileBzip2,
+		File: "tool", Executable: true, Dest: "/opt/racksail/runtimes/tool/1.0.0"}
+	if err := b.Packages.InstallArchive(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.Files.ReadFile(ctx, "/opt/racksail/runtimes/tool/1.0.0/tool", 0)
+	if err != nil || string(got) != "ELF restic build\n" {
+		t.Errorf("installed = %q, %v", got, err)
+	}
+	if info, err := b.Files.Stat(ctx, "/opt/racksail/runtimes/tool/1.0.0/tool"); err != nil || info.Perm() != 0o755 {
+		t.Errorf("the program's mode = %v, %v", info.Perm(), err)
+	}
+	unnamed := a
+	unnamed.File = ""
+	if unnamed.FileName() != "tool_1.0.0_linux_amd64" {
+		t.Errorf("a compressed download is called %q", unnamed.FileName())
+	}
+	broken := a
+	broken.URL = "https://vendor.test/releases/v1.0.1/tool.bz2"
+	broken.Dest = "/opt/racksail/runtimes/tool/1.0.1"
+	m.SetDownload(broken.URL, []byte("not bzip2"))
+	sum = sha256.Sum256([]byte("not bzip2"))
+	broken.SHA256, broken.Size = hex.EncodeToString(sum[:]), 9
+	if err := b.Packages.InstallArchive(ctx, broken); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a download that isn't bzip2: %v", err)
+	}
+	tarball := system.Archive{URL: url, SHA256: a.SHA256, Size: a.Size, Format: "tar.gz", Executable: true, Dest: "/opt/racksail/runtimes/tool/1.0.2"}
+	if err := tarball.Validate(); err == nil {
+		t.Error("a tarball was accepted as a program")
+	}
+}
+
 func TestTreeAndArchives(t *testing.T) {
 	ctx := context.Background()
 	m := New(Options{})

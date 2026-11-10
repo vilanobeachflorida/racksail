@@ -1,0 +1,124 @@
+package backups
+
+import (
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// Where the module keeps what it works with on the server. Everything is
+// root's alone. It sits in the panel's state directory, where the dumps
+// other modules write for a backup may go, and the panel's own backups
+// leave it out.
+const (
+	// WorkDir holds the module's work on the server.
+	WorkDir = system.StateDir + "/backups"
+	// StagingDir holds what a backup takes beside files, such as database
+	// dumps and the settings of an account's resources, and what a restore
+	// brings back before it is put in place, one directory per account.
+	StagingDir = WorkDir + "/staging"
+	// PointsDir keeps the dumps of snapshots taken on request, each
+	// snapshot's in a directory of its own with a description of it.
+	PointsDir = WorkDir + "/points"
+	// CacheDir is restic's cache, which makes backups read less from
+	// their destinations.
+	CacheDir = WorkDir + "/cache"
+	// ArchivesDir holds account archives made for download or moving.
+	ArchivesDir = WorkDir + "/archives"
+	// RunDir holds what one restic run needs and nobody else may read,
+	// such as its credentials, only while it runs.
+	RunDir = system.RunDir + "/backups"
+	// LocalRepositories is where local destinations keep their
+	// repositories when no storage pool takes them.
+	LocalRepositories = "/srv/racksail/backups"
+	// ReplicasDir is where a standby server receives the subvolumes
+	// replicated to it, one directory per server they come from.
+	ReplicasDir = "/srv/racksail/replicas"
+)
+
+// Racksail's own units for backups: the slice every restic run goes in, at
+// the lowest priority the server gives, and the prefix of their units.
+const (
+	backupSlice = "racksail-backups.slice"
+	unitPrefix  = "racksail-backup-"
+)
+
+// Labels of the read-only snapshots the module takes with SnapshotPaths:
+// for a backup run, which the run removes once its data is copied; on a
+// schedule, kept as restore points; and on request, before something
+// risky. None of them is a change set's, so the change pipeline's cleanup
+// leaves them alone.
+const (
+	labelRun      = "bkrun_"
+	labelSchedule = "bksched_"
+	labelRequest  = "bkreq_"
+	labelReplica  = "bkrepl_"
+)
+
+var labelPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// idPart is the part of an ID that tells it apart, lowercase and safe in
+// labels, unit names and paths.
+func idPart(id store.ID) string {
+	s := string(id)
+	if i := strings.LastIndexByte(s, '_'); i >= 0 {
+		s = s[i+1:]
+	}
+	return strings.ToLower(s)
+}
+
+// stagingOf is where an account's, or the server's, part of a backup is
+// put together, and where a restore of it brings data back to.
+func stagingOf(scope store.Scope) string {
+	if scope.Level == store.ScopeServer || scope.ID == "" {
+		return StagingDir + "/server"
+	}
+	return StagingDir + "/" + idPart(scope.ID)
+}
+
+// restoreStaging is where one restore brings its data back to before it
+// puts it in place.
+func restoreStaging(restore store.ID) string { return StagingDir + "/restore-" + idPart(restore) }
+
+// pointDir is where a snapshot taken on request keeps its dumps and its
+// description.
+func pointDir(label string) string { return PointsDir + "/" + label }
+
+// archiveDir is where an account archive is made, and archiveFile the
+// archive packed for download.
+func archiveDir(archive store.ID) string  { return ArchivesDir + "/" + idPart(archive) }
+func archiveFile(archive store.ID) string { return ArchivesDir + "/" + idPart(archive) + ".tar.zst" }
+
+// localRepository is where a local destination without a pool keeps its
+// repository.
+func localRepository(name string) string { return LocalRepositories + "/" + name }
+
+// snapshotLocation is where the data at original is inside a snapshot of
+// the subvolume source taken at snap.
+func snapshotLocation(snap agent.Snapshot, original string) (string, bool) {
+	switch {
+	case original == snap.Source:
+		return snap.Path, true
+	case strings.HasPrefix(original, strings.TrimSuffix(snap.Source, "/")+"/"):
+		return path.Join(snap.Path, strings.TrimPrefix(original, strings.TrimSuffix(snap.Source, "/"))), true
+	}
+	return "", false
+}
+
+// Where data may be restored to, beside its own place: under an account's
+// directory, the accounts' area and the data disks.
+var restoreRoots = []string{"/srv/racksail", system.DataDisksDir}
+
+// underAny reports whether p is one of roots or below one of them.
+func underAny(p string, roots []string) bool {
+	for _, r := range roots {
+		if p == r || strings.HasPrefix(p, r+"/") {
+			return true
+		}
+	}
+	return false
+}

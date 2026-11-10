@@ -1,0 +1,2 @@
+# Written by Racksail from the share's settings. Changes made here are replaced.
+/mnt/racksail/tank/shares/share_media/data 192.168.1.40(ro,sync,subtree_check,sec=sys,all_squash,anonuid=65534,anongid=998,fsid=87f9917b-aca1-5291-aa52-c524dd61ae15)

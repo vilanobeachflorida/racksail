@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -154,15 +155,19 @@ type Storage struct {
 	// refuses.
 	Missing []string
 
-	mu       sync.Mutex
-	pools    []capabilities.StoragePool
-	volumes  []capabilities.StorageVolume
-	kept     []capabilities.StorageVolume
-	requests []capabilities.VolumeRequest
-	mounted  map[store.ID]map[string]string
+	mu        sync.Mutex
+	pools     []capabilities.StoragePool
+	volumes   []capabilities.StorageVolume
+	kept      []capabilities.StorageVolume
+	requests  []capabilities.VolumeRequest
+	mounted   map[store.ID]map[string]string
+	snapshots []capabilities.VolumeSnapshotRequest
 }
 
-var _ capabilities.StorageAllocation = (*Storage)(nil)
+var (
+	_ capabilities.StorageAllocation = (*Storage)(nil)
+	_ capabilities.VolumeSnapshotter = (*Storage)(nil)
+)
 
 // NewStorage returns a fake with the pools given, or one Btrfs pool called
 // tank, mounted at /mnt/racksail/tank, without any.
@@ -243,8 +248,68 @@ func (s *Storage) Allocate(ctx context.Context, rd store.Reader, req capabilitie
 	v := capabilities.StorageVolume{
 		ID: store.NewID("vol"), Owner: req.Owner.ID, Name: req.Name, Pool: pool.ID, QuotaBytes: req.QuotaBytes, Path: dir,
 	}
+	// A pool that keeps snapshots keeps them of its datasets on ZFS and
+	// of its subvolumes otherwise; data taken in place stays a directory.
+	if pool.Snapshots && req.Existing == "" {
+		v.Snapshots = "btrfs"
+		if pool.Type == "zfs" {
+			v.Snapshots, v.Dataset = "zfs", pool.Name+strings.TrimPrefix(dir, pool.Mount)
+		}
+	}
 	s.volumes = append(s.volumes, v)
 	return capabilities.VolumePlan{Volume: v}, nil
+}
+
+// SnapshotRequests lists what SnapshotSteps was asked, in order.
+func (s *Storage) SnapshotRequests() []capabilities.VolumeSnapshotRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.snapshots)
+}
+
+// SnapshotSteps implements capabilities.VolumeSnapshotter: a ZFS volume's
+// dataset snapshots, or a Btrfs volume's read-only subvolumes in its
+// pool's .snapshots directory, as the storage module takes them.
+func (s *Storage) SnapshotSteps(ctx context.Context, rd store.Reader, req capabilities.VolumeSnapshotRequest) ([]agent.Step, error) {
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.volumes, func(v capabilities.StorageVolume) bool { return v.Owner == req.Owner && v.Name == req.Name })
+	if i < 0 {
+		return nil, store.ErrNotFound.New("what", "the volume "+req.Name+" of "+string(req.Owner))
+	}
+	v := s.volumes[i]
+	j := slices.IndexFunc(s.pools, func(p capabilities.StoragePool) bool { return p.ID == v.Pool })
+	switch {
+	case j < 0:
+		return nil, store.ErrNotFound.New("what", string(v.Pool))
+	case v.Snapshots == "":
+		return nil, fmt.Errorf("the volume %s of %s takes no snapshots", v.Name, v.Owner)
+	case s.pools[j].ReadOnly:
+		return nil, fmt.Errorf("the pool %s is read-only until someone makes it writable", s.pools[j].Name)
+	}
+	s.snapshots = append(s.snapshots, req)
+	step := func(action, name string) agent.Step {
+		if v.Snapshots == "zfs" {
+			return agent.DatasetSnapshot.Step(agent.DatasetSnapshotInput{Dataset: v.Dataset, Snapshot: name, Action: action})
+		}
+		return agent.VolumeSnapshot.Step(agent.VolumeSnapshotInput{
+			Path: v.Path, SnapshotDir: s.pools[j].Mount + "/.snapshots/" + string(v.ID), Name: name, Action: action,
+		})
+	}
+	var steps []agent.Step
+	if req.Take != "" {
+		steps = append(steps, step("take", req.Take))
+	}
+	for _, name := range req.Delete {
+		steps = append(steps, step("delete", name))
+	}
+	return steps, nil
 }
 
 // Adopt implements capabilities.StorageAllocation. A pool it keeps is

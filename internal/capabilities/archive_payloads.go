@@ -370,6 +370,22 @@ func (u *ShareUserItem) Validate() error {
 	return nil
 }
 
+// Validate checks a share group's name and its members' keys.
+func (g *ShareGroupItem) Validate() error {
+	if !shareUserPattern.MatchString(g.Name) {
+		return fmt.Errorf("%q isn't a share group's name: use letters, digits, _, . and -, starting with a letter, digit or _, up to 32", g.Name)
+	}
+	if len(g.Members) > maxShareUsers {
+		return fmt.Errorf("the share group %s has more than %d members", g.Name, maxShareUsers)
+	}
+	for i, m := range g.Members {
+		if !ValidItemKey(m) || slices.Contains(g.Members[:i], m) {
+			return fmt.Errorf("the share group %s has the member %q, which isn't an item's key or is listed twice", g.Name, m)
+		}
+	}
+	return nil
+}
+
 // ShareProtocols are how a share is shared.
 var ShareProtocols = []string{"smb", "nfs", "webdav"}
 
@@ -389,6 +405,14 @@ func (s *ShareItem) Validate() error {
 	for user, access := range s.Users {
 		if !ValidItemKey(user) || access != "read" && access != "write" {
 			return fmt.Errorf("the share %s gives %q the access %q: users are by their item's key, with read or write", s.Name, user, access)
+		}
+	}
+	if len(s.Groups) > maxShareUsers {
+		return fmt.Errorf("the share %s has more than %d groups", s.Name, maxShareUsers)
+	}
+	for group, access := range s.Groups {
+		if !ValidItemKey(group) || access != "read" && access != "write" {
+			return fmt.Errorf("the share %s gives %q the access %q: groups are by their item's key, with read or write", s.Name, group, access)
 		}
 	}
 	return nil

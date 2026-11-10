@@ -715,3 +715,55 @@ func TestEventStreamIsDocumented(t *testing.T) {
 		}
 	}
 }
+
+// A module's operation records the files it renders, for the resource the
+// call is made for or for the one a file belongs to, and forgets those it
+// removes.
+func TestModuleFilesAreInTheLedger(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	b := m.Backend()
+	rt := c.Runtime()
+	caller, zone := store.NewID("rec"), store.NewID("zone")
+	env := &Env{System: b, Runtime: rt, Owner: caller}
+	write := func(p, content string) {
+		t.Helper()
+		if err := b.Files.WriteFile(ctx, p, []byte(content), 0o640, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{"/etc/knot", "/etc/knot/zones"} {
+		if err := b.Files.Mkdir(ctx, dir, 0o750, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	write("/etc/knot/knot.conf", "server:\n")
+	env.RememberFile(ctx, "/etc/knot/knot.conf", []byte("server:\n"))
+	write("/etc/knot/zones/example.com.zone", "; zone\n")
+	env.RememberFileFor(ctx, zone, "/etc/knot/zones/example.com.zone", []byte("; zone\n"))
+	if drift, err := rt.CheckDrift(ctx); err != nil || len(drift) != 0 {
+		t.Fatalf("drift before any edit: %+v %v", drift, err)
+	}
+
+	write("/etc/knot/knot.conf", "server:\n  listen: 0.0.0.0@53\n")
+	write("/etc/knot/zones/example.com.zone", "; edited\n")
+	drift, err := rt.CheckDrift(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners := map[string]store.ID{}
+	for _, d := range drift {
+		owners[d.Target] = d.Owner
+	}
+	if owners["/etc/knot/knot.conf"] != caller || owners["/etc/knot/zones/example.com.zone"] != zone {
+		t.Errorf("drift = %+v", drift)
+	}
+
+	// Nothing is recorded in check mode, and what is removed is forgotten.
+	check := &Env{System: b, Runtime: rt, Owner: caller, Check: true}
+	check.RememberFileFor(ctx, caller, "/etc/knot/zones/example.org.zone", []byte("x"))
+	env.Forget(ctx, "/etc/knot/knot.conf", "/etc/knot/zones/example.com.zone")
+	if drift, err := rt.CheckDrift(ctx); err != nil || len(drift) != 0 {
+		t.Errorf("drift after forgetting: %+v %v", drift, err)
+	}
+}

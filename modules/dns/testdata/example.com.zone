@@ -1,0 +1,44 @@
+; example.com, written by Racksail from the zone's settings and records.
+; Changes made here are replaced; Knot DNS keeps the serial it serves.
+$ORIGIN example.com.
+$TTL 3600
+
+@	3600	IN	SOA	ns1.example.net. host\.master.example.net. 1 3600 600 1209600 3600
+@	3600	IN	NS	ns1.example.net.
+@	3600	IN	NS	ns2.example.net.
+@	3600	IN	NS	ns2.he.net.
+
+; @ ALIAS lb.example.org
+@	3600	IN	A	198.51.100.7
+@	3600	IN	AAAA	2001:db8:5::7
+@	3600	IN	MX	10 mail.example.com.
+@	3600	IN	TXT	"v=spf1 mx include:_spf.example.net -all"
+@	3600	IN	CAA	0 issue "letsencrypt.org"
+@	3600	IN	HTTPS	1 . alpn="h2,h3"
+
+_dmarc	3600	IN	TXT	"v=DMARC1; p=quarantine; rua=mailto:dmarc@example.com"
+
+google._domainkey	3600	IN	TXT	"v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9" "w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA"
+
+_sip._tls	3600	IN	SRV	100 1 443 sipdir.online.lync.com.
+
+*.dev	3600	IN	A	203.0.113.30
+
+; delegation to lab.example.com, served here
+lab	3600	IN	NS	ns1.lab.example.com.
+lab	3600	IN	DS	60485 13 2 D4B7D520E7BB5F0F67674A0CCEB1E3E0614B93C4F9E99B8383F6A1E4469DA50A
+
+; glue of ns1.lab.example.com
+ns1.lab	3600	IN	A	203.0.113.53
+
+mail	300	IN	A	203.0.113.25
+mail	300	IN	AAAA	2001:db8::25
+
+_25._tcp.mail	3600	IN	TLSA	3 1 1 2bb183af4a1a7b6f2d0c5b5e3c1e1b6e9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b
+
+; new ALIAS pending.example.org
+; not resolved yet, so it has no addresses
+
+quote	3600	IN	TXT	"say \"hi\" to caf\195\169"
+
+www	3600	IN	CNAME	example.com.

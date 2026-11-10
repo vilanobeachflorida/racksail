@@ -318,6 +318,55 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The backups module: restore points are for who may browse those
+		// of their scope, the key and the server's restore for its admins,
+		// and an account's backups for who may act on the account.
+		"getBackupsOverview":        {},
+		"listBackupsPoints":         {},
+		"getBackupsPoint":           {path: map[string]string{"point": "backup:" + string(store.NewID("bkdest")) + ":0123456789abcdef"}},
+		"listBackupsPointFiles":     {path: map[string]string{"point": "backup:" + string(store.NewID("bkdest")) + ":0123456789abcdef"}},
+		"listBackupsRuns":           {},
+		"getBackupsRun":             {path: map[string]string{"run": string(store.NewID("bkrun"))}},
+		"listBackupsTests":          {},
+		"getBackupsKeyState":        {},
+		"beginBackupsKeyCeremony":   {},
+		"confirmBackupsKeyCeremony": {path: map[string]string{"ceremony": string(store.NewID("bkcer"))}, body: map[string]any{"key": "0000-0000"}},
+		"backUpBackupsAccount":      {path: map[string]string{"account": string(account.ID)}},
+		"restoreBackupsAccount": {path: map[string]string{"account": string(account.ID)},
+			body: map[string]any{"point": "backup:" + string(store.NewID("bkdest")) + ":0123456789abcdef"}},
+		"downloadBackupsArchive": {path: map[string]string{"id": string(store.NewID("bkarch"))}},
+		"importBackupsArchive": {query: url.Values{"owner": {"account:" + string(account.ID)}},
+			body: map[string]any{"path": "/srv/racksail/accounts/acme/acme.tar.zst"}},
+		"scanBackupsHostKey":   {query: url.Values{"host": {"backup.example.com"}}},
+		"listBackupsProviders": {},
+		"listBackupsStandbys":  {},
+		"listBackupsServerBackups": {body: map[string]any{
+			"destination": map[string]any{"name": "offsite", "type": "local"}, "key": "0000-0000",
+		}},
+		"restoreBackupsServer": {body: map[string]any{
+			"source": map[string]any{"destination": map[string]any{"name": "offsite", "type": "local"}, "key": "0000-0000"}, "snapshot": "0123456789abcdef",
+		}},
+
+		// DNS: what reads or changes a zone is for who may read or change
+		// it; imports and reverse zones are for who may create zones where
+		// they go.
+		"lintDnsZone":         {path: map[string]string{"id": string(store.NewID("zone"))}, body: map[string]any{}},
+		"checkDnsPropagation": {path: map[string]string{"id": string(store.NewID("zone"))}, query: url.Values{"type": {"A"}}},
+		"checkDnsDelegation":  {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"exportDnsZone":       {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"listDnsZoneChanges":  {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"previewDnsImport": {body: map[string]any{
+			"scope": map[string]any{"level": "account", "id": account.ID}, "name": "example.com", "source": "file", "file": "@ 3600 IN A 192.0.2.1",
+		}},
+		"importDnsZone": {body: map[string]any{
+			"scope": map[string]any{"level": "account", "id": account.ID}, "name": "example.com",
+			"records": []map[string]any{{"name": "@", "type": "A", "value": "192.0.2.1"}},
+		}},
+		"importDnsRecords": {path: map[string]string{"id": string(store.NewID("zone"))}, body: map[string]any{
+			"records": []map[string]any{{"name": "@", "type": "A", "value": "192.0.2.1"}},
+		}},
+		"createDnsReverseZone": {body: map[string]any{"scope": map[string]any{"level": "account", "id": account.ID}, "block": "203.0.113.0/24"}},
+
 		// The virtual machines module's.
 		"getVmsHost":            {},
 		"listVmsCatalog":        {query: url.Values{"owner": {"account:" + string(account.ID)}}},
@@ -411,6 +460,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getMailAppleProfile":     {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailSieve":            {path: map[string]string{"id": string(store.NewID("mbox"))}},
 		"getMailClientSetup":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
+
+		// The shares module: the pools new shares can go in are for who may
+		// make shares.
+		"listSharesPools": {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

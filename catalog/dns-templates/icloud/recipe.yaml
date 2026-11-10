@@ -1,0 +1,58 @@
+format: 1
+kind: dns-template
+id: icloud
+name: iCloud Mail
+version: "1"
+summary: The records iCloud Mail needs for a custom email domain, with its DKIM key.
+description: >-
+  Adds the TXT record that verifies the domain with Apple, iCloud Mail's two MX records, its SPF record and
+  the CNAME record of the domain's DKIM key. iCloud settings show the verification record under Custom Email
+  Domain, when you add the domain.
+license: MIT
+licenseClass: open-source
+homepage: https://support.apple.com/en-us/102374
+icon: icon.svg
+categories: [mail]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [dns]}
+inputs:
+  - {name: zone, type: resource, label: Zone, kind: dns.zone, required: true}
+  - name: verification
+    type: string
+    label: Verification record
+    description: The TXT record Apple gives you to verify the domain, starting with apple-domain=.
+    required: true
+    pattern: "apple-domain=[A-Za-z0-9]+"
+  - name: domain
+    type: domain
+    label: Domain
+    description: The zone's domain, which the name of its DKIM key at Apple includes, such as example.com.
+    required: true
+resources:
+  - name: verification
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "${inputs.verification}"}
+  - name: mxOne
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "10 mx01.mail.icloud.com"}
+  - name: mxTwo
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: MX, value: "10 mx02.mail.icloud.com"}
+  - name: spf
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: "@", type: TXT, value: "v=spf1 include:icloud.com ~all"}
+  - name: dkim
+    kind: dns.record
+    spec: {zone: "${inputs.zone}", name: sig1._domainkey, type: CNAME, value: "sig1.dkim.${inputs.domain}.at.icloudmailadmin.com"}
+health:
+  - {type: resource, target: verification}
+  - {type: resource, target: mxOne}
+  - {type: resource, target: mxTwo}
+  - {type: resource, target: spf}
+  - {type: resource, target: dkim}
+tests:
+  inputs:
+    zone: zone_01h455vb4pex5vsknk084sn02q
+    verification: apple-domain=Kq3zWb9xR2fT7nLp
+    domain: example.com
+  timeoutSeconds: 60

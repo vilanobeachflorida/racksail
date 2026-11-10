@@ -280,6 +280,10 @@
             "$ref": "#/components/schemas/ShareItem",
             "description": "A file share"
           },
+          "shareGroup": {
+            "$ref": "#/components/schemas/ShareGroupItem",
+            "description": "A group of share users given access together"
+          },
           "shareUser": {
             "$ref": "#/components/schemas/ShareUserItem",
             "description": "A user of file shares"
@@ -312,6 +316,7 @@
               "cron_job",
               "sftp_user",
               "share_user",
+              "share_group",
               "share",
               "app",
               "vm"
@@ -2290,9 +2295,42 @@
         ],
         "type": "object"
       },
+      "ShareGroupItem": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "description": "Its members, by the key of their share user item",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The group's name",
+            "examples": [
+              "family"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "ShareItem": {
         "additionalProperties": false,
         "properties": {
+          "groups": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The groups whose members may reach it, read or write, by the key of their share group item",
+            "type": "object"
+          },
           "guest": {
             "description": "Whether people reach it without signing in",
             "type": "boolean"

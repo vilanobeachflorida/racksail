@@ -30,6 +30,7 @@ const (
 	ItemCronJob       ItemType = "cron_job"
 	ItemSFTPUser      ItemType = "sftp_user"
 	ItemShareUser     ItemType = "share_user"
+	ItemShareGroup    ItemType = "share_group"
 	ItemShare         ItemType = "share"
 	ItemApp           ItemType = "app"
 	ItemVM            ItemType = "vm"
@@ -38,10 +39,11 @@ const (
 // ItemOrder is the order items are imported in, so that what an item
 // refers to is there first: pools before the shares, apps and VMs on them,
 // databases before the sites that use them, mail domains before their
-// mailboxes.
+// mailboxes, share users before their groups and both before the shares
+// they reach.
 var ItemOrder = []ItemType{
 	ItemPool, ItemPlan, ItemDNSZone, ItemCertificate, ItemDatabase, ItemDatabaseUser, ItemMailDomain, ItemMailbox,
-	ItemMailAlias, ItemAutoresponder, ItemSite, ItemCronJob, ItemSFTPUser, ItemShareUser, ItemShare, ItemApp, ItemVM,
+	ItemMailAlias, ItemAutoresponder, ItemSite, ItemCronJob, ItemSFTPUser, ItemShareUser, ItemShareGroup, ItemShare, ItemApp, ItemVM,
 }
 
 // itemLevels are the scope levels items of each type are imported at; the
@@ -52,18 +54,20 @@ var itemLevels = map[ItemType][]store.ScopeLevel{
 	ItemPool: {store.ScopeServer},
 	// A plan belongs to whoever sells it: the server's admins or a reseller.
 	ItemPlan: {store.ScopeServer, store.ScopeReseller},
-	// Share users, shares, apps and VMs are an account's in an account's
-	// archive, and the server's on a home server a migration reads.
-	ItemShareUser: {store.ScopeAccount, store.ScopeServer},
-	ItemShare:     {store.ScopeAccount, store.ScopeServer},
-	ItemApp:       {store.ScopeAccount, store.ScopeServer},
-	ItemVM:        {store.ScopeAccount, store.ScopeServer},
+	// Share users and groups, shares, apps and VMs are an account's in an
+	// account's archive, and the server's on a home server a migration
+	// reads.
+	ItemShareUser:  {store.ScopeAccount, store.ScopeServer},
+	ItemShareGroup: {store.ScopeAccount, store.ScopeServer},
+	ItemShare:      {store.ScopeAccount, store.ScopeServer},
+	ItemApp:        {store.ScopeAccount, store.ScopeServer},
+	ItemVM:         {store.ScopeAccount, store.ScopeServer},
 }
 
 // Levels returns the scope levels items of the type are imported at: the
 // server for pools, the server or a reseller for plans, an account or the
-// server for share users, shares, apps and VMs, and an account for
-// everything else.
+// server for share users and groups, shares, apps and VMs, and an account
+// for everything else.
 func (t ItemType) Levels() []store.ScopeLevel {
 	if levels, ok := itemLevels[t]; ok {
 		return slices.Clone(levels)
@@ -92,7 +96,7 @@ func SortItems(items []ArchiveItem) {
 // the one Type names. Items say what their data is, never where it is, and
 // carry no secret values: an archive keeps those in its secrets file.
 type ArchiveItem struct {
-	Type ItemType `json:"type" enum:"pool,plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share,app,vm" doc:"What the item is"`
+	Type ItemType `json:"type" enum:"pool,plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share_group,share,app,vm" doc:"What the item is"`
 	// Key identifies the item within the archive or the migration, and is
 	// how items, contents, secrets and transfers refer to it, such as
 	// "site:example.com" or "database:acme_wp".
@@ -121,6 +125,7 @@ type ArchiveItem struct {
 	CronJob       *CronJobItem       `json:"cronJob,omitempty" doc:"A scheduled job"`
 	SFTPUser      *SFTPUserItem      `json:"sftpUser,omitempty" doc:"A user who reaches files over SFTP"`
 	ShareUser     *ShareUserItem     `json:"shareUser,omitempty" doc:"A user of file shares"`
+	ShareGroup    *ShareGroupItem    `json:"shareGroup,omitempty" doc:"A group of share users given access together"`
 	Share         *ShareItem         `json:"share,omitempty" doc:"A file share"`
 	App           *AppItem           `json:"app,omitempty" doc:"A container app"`
 	VM            *VMItem            `json:"vm,omitempty" doc:"A virtual machine"`
@@ -131,7 +136,7 @@ var payloads = map[ItemType]string{
 	ItemPool: "Pool", ItemPlan: "Plan", ItemDNSZone: "DNSZone", ItemCertificate: "Certificate", ItemDatabase: "Database",
 	ItemDatabaseUser: "DatabaseUser", ItemMailDomain: "MailDomain", ItemMailbox: "Mailbox", ItemMailAlias: "MailAlias",
 	ItemAutoresponder: "Autoresponder", ItemSite: "Site", ItemCronJob: "CronJob", ItemSFTPUser: "SFTPUser",
-	ItemShareUser: "ShareUser", ItemShare: "Share", ItemApp: "App", ItemVM: "VM",
+	ItemShareUser: "ShareUser", ItemShareGroup: "ShareGroup", ItemShare: "Share", ItemApp: "App", ItemVM: "VM",
 }
 
 // maxItemData bounds the data of one item.
@@ -226,6 +231,8 @@ func (it ArchiveItem) validatePayload() error {
 		return it.SFTPUser.Validate()
 	case ItemShareUser:
 		return it.ShareUser.Validate()
+	case ItemShareGroup:
+		return it.ShareGroup.Validate()
 	case ItemShare:
 		return it.Share.Validate()
 	case ItemApp:
@@ -479,6 +486,14 @@ type ShareUserItem struct {
 	Username string `json:"username" doc:"The user's name" example:"jo"`
 }
 
+// ShareGroupItem is a group of share users given access to shares
+// together.
+type ShareGroupItem struct {
+	Name string `json:"name" doc:"The group's name" example:"family"`
+	// Members are by the key of the share user item.
+	Members []string `json:"members,omitempty" doc:"Its members, by the key of their share user item"`
+}
+
 // ShareItem is a file share, whose files are its files data.
 type ShareItem struct {
 	Name string `json:"name" doc:"The share's name" example:"media"`
@@ -486,8 +501,10 @@ type ShareItem struct {
 	Protocols []string `json:"protocols,omitempty" doc:"How it is shared: smb, nfs or webdav"`
 	ReadOnly  bool     `json:"readOnly,omitempty" doc:"Whether nobody may write to it"`
 	Guest     bool     `json:"guest,omitempty" doc:"Whether people reach it without signing in"`
-	// Users are by the key of the share user item, read or write.
+	// Users are by the key of the share user item, and Groups by the key
+	// of the share group item, read or write.
 	Users       map[string]string `json:"users,omitempty" doc:"Who may reach it, read or write, by the key of their share user item"`
+	Groups      map[string]string `json:"groups,omitempty" doc:"The groups whose members may reach it, read or write, by the key of their share group item"`
 	TimeMachine bool              `json:"timeMachine,omitempty" doc:"Whether Macs back up to it"`
 }
 

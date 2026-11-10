@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -68,6 +69,10 @@ type PackSpec struct {
 	Owner   Owner
 	// MaxBytes bounds the contents packed; zero means DefaultArchiveMaxBytes.
 	MaxBytes int64
+	// First names entries at the top of Source that are packed before the
+	// rest, in this order, so a reader finds them without reading through
+	// everything else, as an account archive's manifest.
+	First []string
 }
 
 // UnpackSpec describes an archive unpacked into a directory of a tree.
@@ -213,6 +218,15 @@ func writeArchive(ctx context.Context, t Tree, spec PackSpec, src, dest string, 
 	}
 	if err := walk(src, ""); err != nil {
 		return err
+	}
+	if len(spec.First) > 0 {
+		rank := func(e packEntry) int {
+			if i := slices.Index(spec.First, e.rel); i >= 0 {
+				return i
+			}
+			return len(spec.First)
+		}
+		slices.SortStableFunc(entries, func(a, b packEntry) int { return rank(a) - rank(b) })
 	}
 
 	switch spec.Format {
@@ -431,6 +445,15 @@ func Unpack(ctx context.Context, t Tree, spec UnpackSpec) (ArchiveStats, error) 
 	}
 	defer dr.Close()
 	return stats, u.tar(tar.NewReader(dr))
+}
+
+// Decompress reads a tar archive of a format as the plain tar it holds,
+// for reading an archive without unpacking it.
+func Decompress(f ArchiveFormat, r io.Reader) (io.ReadCloser, error) {
+	if f == FormatZip {
+		return nil, fmt.Errorf("a zip archive isn't a tar: %w", ErrInvalid)
+	}
+	return decompressor(f, r)
 }
 
 func decompressor(f ArchiveFormat, r io.Reader) (io.ReadCloser, error) {

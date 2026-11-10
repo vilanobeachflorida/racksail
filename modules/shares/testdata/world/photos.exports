@@ -1,0 +1,2 @@
+# Written by Racksail from the share's settings. Changes made here are replaced.
+/mnt/racksail/deep/shares/share_photos/data 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,anonuid=65534,anongid=998,fsid=9950a708-8463-5f3b-99ac-7ae758c3dbfb)

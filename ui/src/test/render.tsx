@@ -4,6 +4,7 @@ import { render } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import type { IntlConfig } from "react-intl";
 import { App, type AppProps } from "@/app/app";
+import { SessionProvider } from "@/app/identity/session";
 import { type ModuleState, ModulesProvider } from "@/app/modules";
 import { createAppRouter } from "@/app/router";
 import { ShellStateProvider } from "@/app/shell-state";
@@ -11,6 +12,7 @@ import { TooltipProvider } from "@/design/components/ui/overlay";
 import { ThemeProvider, type ThemeProviderProps } from "@/design/theme/provider";
 import { type ApiClient, createApiClient } from "@/lib/api/client";
 import { ApiProvider } from "@/lib/api/context";
+import type { PanelSession } from "@/lib/api/session";
 import { applyLocale, I18nProvider, shellMessages } from "@/lib/i18n";
 import { LiveClient, LiveProvider } from "@/lib/live";
 import type { Messages } from "@/lib/messages";
@@ -191,6 +193,7 @@ export function renderShell({
   can,
   theme = {},
   live = fakeLive().live,
+  session = null,
 }: {
   modules: ModuleUI[];
   messages: Messages;
@@ -202,6 +205,8 @@ export function renderShell({
   theme?: Omit<ThemeProviderProps, "children">;
   /** Live data connections, for tests that send events. */
   live?: LiveClient;
+  /** Who is signed in, for screens that differ by who is looking. */
+  session?: PanelSession | null;
 }) {
   const client = testQueryClient();
   const router = createAppRouter(modules, client, createMemoryHistory({ initialEntries: [path] }));
@@ -217,7 +222,9 @@ export function renderShell({
               <TooltipProvider delayDuration={0}>
                 <ModulesProvider modules={modules} states={states} {...(can ? { can } : {})}>
                   <ShellStateProvider assistant={assistant}>
-                    <RouterProvider router={router} />
+                    <SessionProvider value={{ session, refresh: async () => {} }}>
+                      <RouterProvider router={router} />
+                    </SessionProvider>
                   </ShellStateProvider>
                 </ModulesProvider>
               </TooltipProvider>

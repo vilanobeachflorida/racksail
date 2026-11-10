@@ -348,6 +348,1010 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backups/accounts/{account}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Back an account up now
+         * @description Starts a backup of an account now, with each policy that takes it, to the policies' destinations, beside the scheduled ones. An account on a hosting plan whose backup policy takes no backups can't be backed up. It answers with the backups' jobs. A dry run checks that a policy takes the account and its plan allows it, and starts nothing.
+         */
+        post: operations["backUpBackupsAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/accounts/{account}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a whole account from a backup
+         * @description Restores an account as one of its backups has it, in one change: the resources deleted since are made again from the settings the backup kept, by the modules that keep them, and every resource's data is put back. What is there now is snapshotted first, so the restore can be put back too.
+         */
+        post: operations["restoreBackupsAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List archives
+         * @description A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days. Lists the archives you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsArchives"];
+        put?: never;
+        /**
+         * Create an account archive
+         * @description A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an account archive
+         * @description Returns one account archive: its settings (spec), and what Racksail last saw of it (status). A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days.
+         */
+        get: operations["getBackupsArchive"];
+        /**
+         * Change an account archive
+         * @description Replaces the account archive's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsArchive"];
+        post?: never;
+        /**
+         * Delete an account archive
+         * @description Deletes the account archive and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsArchive"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an account archive
+         * @description Sends an account archive that was made, as a zstd-compressed tar: its manifest.json, the files of its data and its secrets as the archive keeps them. Any Racksail server imports it.
+         */
+        get: operations["downloadBackupsArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/archives/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an account archive's history
+         * @description Returns every recorded version of the account archive's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsArchiveHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List destinations
+         * @description A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month. Lists the destinations you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsDestinations"];
+        put?: never;
+        /**
+         * Create a backup destination
+         * @description A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a backup destination
+         * @description Returns one backup destination: its settings (spec), and what Racksail last saw of it (status). A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month.
+         */
+        get: operations["getBackupsDestination"];
+        /**
+         * Change a backup destination
+         * @description Replaces the backup destination's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsDestination"];
+        post?: never;
+        /**
+         * Delete a backup destination
+         * @description Deletes the backup destination and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsDestination"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/actions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the repository's integrity and test a restore
+         * @description Checks the repository's structure and reads part of its data back, then restores a sample of the newest backup into a scratch directory and compares it, as the monthly check does. The result is kept with the destination's restore tests. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["checkBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/actions/prune": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the backups no policy keeps and give back their space
+         * @description Forgets every backup older than its policy keeps, then removes the data no backup left uses. This runs on its own every few days. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["pruneBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/actions/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove locks a stopped backup left in the repository
+         * @description Removes the locks a backup, restore or check that was stopped left behind, which keep others out until they expire. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unlockBackupsDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/destinations/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup destination's history
+         * @description Returns every recorded version of the backup destination's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsDestinationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/hostkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an SFTP server's host keys
+         * @description Asks an SSH server for its public keys, with their SHA-256 fingerprints, to compare with what the server's owner says before an SFTP destination pins one as its hostKey. It changes nothing.
+         */
+        get: operations["scanBackupsHostKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import an account archive
+         * @description Imports an account archive, from Racksail or a migration, that is on the server, such as one uploaded into the account's files: its manifest and every file are checked, each module makes again the things it keeps, as one change, and a job then puts their data in place. Secrets encrypted to a key other than the backup key open with the age identity given, which isn't kept.
+         */
+        post: operations["importBackupsArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the backup key's state
+         * @description Says whether the key ceremony made the backup key, its fingerprint, how old it is and whether a new one is suggested, and which destinations open with it. The key itself is never shown again.
+         */
+        get: operations["getBackupsKeyState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/key/ceremony": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new backup key and show it once
+         * @description Makes a new backup key and shows it this once, to the person who asked. Nothing is kept until they type it back with confirmBackupsKeyCeremony within half an hour: keep it somewhere safe away from this server, since restoring a server whose panel is gone needs it. When there is a key already, the new one replaces it once confirmed.
+         */
+        post: operations["beginBackupsKeyCeremony"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/key/ceremony/{ceremony}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep the backup key once it is typed back
+         * @description Takes the key shown by beginBackupsKeyCeremony as the person saved it and, when it is the key shown, keeps it as the backup key: the first one, or the one that replaces the key before, which the destinations then move to. A dry run checks what was typed and shows the change without ending the ceremony.
+         */
+        post: operations["confirmBackupsKeyCeremony"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List keys
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Lists the keys you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsKeys"];
+        put?: never;
+        /**
+         * Create a backup key
+         * @description The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a backup key
+         * @description Returns one backup key: its settings (spec), and what Racksail last saw of it (status). The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them.
+         */
+        get: operations["getBackupsKey"];
+        /**
+         * Change a backup key
+         * @description Replaces the backup key's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsKey"];
+        post?: never;
+        /**
+         * Delete a backup key
+         * @description Deletes the backup key and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/keys/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup key's history
+         * @description Returns every recorded version of the backup key's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsKeyHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show how backups go
+         * @description Shows how what belongs to the server or an account is backed up: the policies that take it, how often and when next, how their last backups went, the hosting plan's backup policy for an account on one, the newest restore points, and for the server the backup key.
+         */
+        get: operations["getBackupsOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List restore points
+         * @description Lists the moments data can be restored from, newest first: backups at every destination, scheduled snapshots, snapshots taken before something risky and those taken before changes were applied. An account's people see their account's; the server's people see every account's and the server's own. Filter by account, resource, kind of restore point, destination or moment.
+         */
+        get: operations["listBackupsPoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/points/{point}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a restore point
+         * @description Shows a restore point: when it was taken and why, where it is, and the resources and directories whose data it holds.
+         */
+        get: operations["getBackupsPoint"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/points/{point}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the files in a restore point
+         * @description Lists the files and directories a restore point holds in a directory, as they were when it was taken, with their sizes and when they last changed, to choose what to restore. Without a directory it lists the directories the restore point holds.
+         */
+        get: operations["listBackupsPointFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List policies
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Lists the policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsPolicies"];
+        put?: never;
+        /**
+         * Create a backup policy
+         * @description What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a backup policy
+         * @description Returns one backup policy: its settings (spec), and what Racksail last saw of it (status). What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy.
+         */
+        get: operations["getBackupsPolicy"];
+        /**
+         * Change a backup policy
+         * @description Replaces the backup policy's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsPolicy"];
+        post?: never;
+        /**
+         * Delete a backup policy
+         * @description Deletes the backup policy and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Back up what the policy takes now
+         * @description Starts a backup of everything the policy takes, to each of its destinations, and answers with the job that does it. Scheduled backups go on as before. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runBackupsPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/policies/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup policy's history
+         * @description Returns every recorded version of the backup policy's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsPolicyHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the providers of destinations
+         * @description The destinations modules and add-ons provide at provide.backup-target, beside the types built in, each with the JSON Schema of its settings. A destination of type provider names one; its secret is kept apart and reaches the provider as its secret setting.
+         */
+        get: operations["listBackupsProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List replications
+         * @description Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy. Lists the replications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsReplications"];
+        put?: never;
+        /**
+         * Create a replication
+         * @description Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsReplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a replication
+         * @description Returns one replication: its settings (spec), and what Racksail last saw of it (status). Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy.
+         */
+        get: operations["getBackupsReplication"];
+        /**
+         * Change a replication
+         * @description Replaces the replication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsReplication"];
+        post?: never;
+        /**
+         * Delete a replication
+         * @description Deletes the replication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsReplication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications/{id}/actions/replicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy to the standby now
+         * @description Sends what changed since the last copy to the standby server now, beside the scheduled copies. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["replicateBackupsReplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/replications/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a replication's history
+         * @description Returns every recorded version of the replication's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsReplicationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/restores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List restores
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Lists the restores you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsRestores"];
+        put?: never;
+        /**
+         * Create a restore
+         * @description Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/restores/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a restore
+         * @description Returns one restore: its settings (spec), and what Racksail last saw of it (status). Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points.
+         */
+        get: operations["getBackupsRestore"];
+        /**
+         * Change a restore
+         * @description Replaces the restore's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsRestore"];
+        post?: never;
+        /**
+         * Delete a restore
+         * @description Deletes the restore and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsRestore"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/restores/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a restore's history
+         * @description Returns every recorded version of the restore's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsRestoreHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the backups that ran
+         * @description Lists the backups policies ran, newest first: when, at which frequency, how each went at every destination, what they added and what they couldn't take.
+         */
+        get: operations["listBackupsRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/runs/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a backup that ran
+         * @description Shows how one backup went: what it took, how it went at each destination, what it added and what it couldn't take.
+         */
+        get: operations["getBackupsRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List schedules
+         * @description Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser. Lists the schedules you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBackupsSchedules"];
+        put?: never;
+        /**
+         * Create a snapshot schedule
+         * @description Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBackupsSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a snapshot schedule
+         * @description Returns one snapshot schedule: its settings (spec), and what Racksail last saw of it (status). Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser.
+         */
+        get: operations["getBackupsSchedule"];
+        /**
+         * Change a snapshot schedule
+         * @description Replaces the snapshot schedule's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBackupsSchedule"];
+        post?: never;
+        /**
+         * Delete a snapshot schedule
+         * @description Deletes the snapshot schedule and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBackupsSchedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules/{id}/actions/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a snapshot now
+         * @description Takes a snapshot of what the schedule targets now, beside the scheduled ones, and keeps it as they are kept. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["snapshotBackupsSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/schedules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a snapshot schedule's history
+         * @description Returns every recorded version of the snapshot schedule's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBackupsScheduleHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/server/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the backups of a server to restore
+         * @description Lists the backups of whole servers at a destination, as the old server had it, with its credentials and the backup key as it was saved, newest first: what the installer and the setup wizard offer to restore a server from. It installs restic first when it isn't, and keeps none of what it is given. A dry run checks the destination and the key as typed, and reaches nothing.
+         */
+        post: operations["listBackupsServerBackups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/server/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore the whole server from a backup
+         * @description Restores a server from one of its backups, as the installer does on a newly installed one: the panel's settings, people and secrets are brought back and put in place of this panel's, which restarts as the old one, and that panel then puts every account's data back from the backups of the same run. What this panel had is kept aside. A dry run checks the backup can be reached, installing restic first when it isn't, and restores nothing.
+         */
+        post: operations["restoreBackupsServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/standbys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers copies can go to
+         * @description Lists the other servers of the cluster, which a replication copies this server's subvolumes to, with whether each answers now. Without the Multi-server module there are none.
+         */
+        get: operations["listBackupsStandbys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List integrity checks and restore tests
+         * @description Lists the integrity checks of the destinations' repositories and the restore tests that restored a sample of their newest backups, newest first, with what each found wrong. They run once a month, and when someone checks a destination.
+         */
+        get: operations["listBackupsTests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/builder/bundles/{hash}": {
         parameters: {
             query?: never;
@@ -4278,6 +5282,758 @@ export interface paths {
          * @description Gives a database user a new password, the one sent or a strong one made for it, as a change of the user you can preview and undo. The server takes it over its own protocol; apps the user was made for pick it up, and databases.user.password_rotated says it changed.
          */
         post: operations["rotateDatabasesUserPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connections
+         * @description A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it. Lists the connections you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsConnections"];
+        put?: never;
+        /**
+         * Create a DNS connection
+         * @description A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a DNS connection
+         * @description Returns one DNS connection: its settings (spec), and what Racksail last saw of it (status). A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it.
+         */
+        get: operations["getDnsConnection"];
+        /**
+         * Change a DNS connection
+         * @description Replaces the DNS connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsConnection"];
+        post?: never;
+        /**
+         * Delete a DNS connection
+         * @description Deletes the DNS connection and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/connections/{id}/actions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the connection
+         * @description Asks the DNS service which zones it holds for the connection's account, which shows that the connection works. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["checkDnsConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/connections/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a DNS connection's history
+         * @description Returns every recorded version of the DNS connection's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsConnectionHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read records to import
+         * @description Reads a zone's records from a zone file, a zone transfer from its current server, a scan of its public records or an outside DNS service, and lints them, without changing anything. Transfers and scans query servers outside this one.
+         */
+        post: operations["previewDnsImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/nameservers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List nameservers
+         * @description The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Lists the nameservers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsNameservers"];
+        put?: never;
+        /**
+         * Create a name servers
+         * @description The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsNameservers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/nameservers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a name servers
+         * @description Returns one name servers: its settings (spec), and what Racksail last saw of it (status). The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar.
+         */
+        get: operations["getDnsNameservers"];
+        /**
+         * Change a name servers
+         * @description Replaces the name servers's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsNameservers"];
+        post?: never;
+        /**
+         * Delete a name servers
+         * @description Deletes the name servers and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsNameservers"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/nameservers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a name servers's history
+         * @description Returns every recorded version of the name servers's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsNameserversHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List records
+         * @description A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner. Lists the records you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsRecords"];
+        put?: never;
+        /**
+         * Create a record
+         * @description A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a record
+         * @description Returns one record: its settings (spec), and what Racksail last saw of it (status). A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner.
+         */
+        get: operations["getDnsRecord"];
+        /**
+         * Change a record
+         * @description Replaces the record's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsRecord"];
+        post?: never;
+        /**
+         * Delete a record
+         * @description Deletes the record and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsRecord"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/records/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a record's history
+         * @description Returns every recorded version of the record's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsRecordHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/secondaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List secondaries
+         * @description A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. Lists the secondaries you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsSecondaries"];
+        put?: never;
+        /**
+         * Create a secondary
+         * @description A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsSecondary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/secondaries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a secondary
+         * @description Returns one secondary: its settings (spec), and what Racksail last saw of it (status). A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key.
+         */
+        get: operations["getDnsSecondary"];
+        /**
+         * Change a secondary
+         * @description Replaces the secondary's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsSecondary"];
+        post?: never;
+        /**
+         * Delete a secondary
+         * @description Deletes the secondary and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsSecondary"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/secondaries/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a secondary's history
+         * @description Returns every recorded version of the secondary's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsSecondaryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List settings
+         * @description How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsSettings"];
+        put?: never;
+        /**
+         * Create a DNS settings
+         * @description How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/settings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a DNS settings
+         * @description Returns one DNS settings: its settings (spec), and what Racksail last saw of it (status). How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound.
+         */
+        get: operations["getDnsSettings"];
+        /**
+         * Change a DNS settings
+         * @description Replaces the DNS settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsSettings"];
+        post?: never;
+        /**
+         * Delete a DNS settings
+         * @description Deletes the DNS settings and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/settings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a DNS settings's history
+         * @description Returns every recorded version of the DNS settings's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsSettingsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List zones
+         * @description A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it. Lists the zones you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDnsZones"];
+        put?: never;
+        /**
+         * Create a zone
+         * @description A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a zone
+         * @description Creates a zone with the records an import read, as one change you can preview and undo. The zone gets no default records; its name servers and SOA record are this server's.
+         */
+        post: operations["importDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a reverse zone
+         * @description Creates the reverse zone of an address block the server owns, such as 113.0.203.in-addr.arpa for 203.0.113.0/24, optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server. An IPv4 block smaller than a /24 gets a zone of its own, which its provider points the block's reverse names at, as RFC 2317 describes.
+         */
+        post: operations["createDnsReverseZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a zone
+         * @description Returns one zone: its settings (spec), and what Racksail last saw of it (status). A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it.
+         */
+        get: operations["getDnsZone"];
+        /**
+         * Change a zone
+         * @description Replaces the zone's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDnsZone"];
+        post?: never;
+        /**
+         * Delete a zone
+         * @description Deletes the zone and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDnsZone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/confirm_ds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say the parent zone has the new DS record
+         * @description Tells Knot DNS that the registrar published the DS record of the key-signing key that waits for it, so the rollover carries on. Knot DNS checks the parent zone itself too; confirm only once the registrar shows the new record. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["confirmDsDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell the zone's secondaries it changed
+         * @description Sends NOTIFY messages to the zone's secondary name servers, so they copy the zone now rather than at their next check. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["notifyDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/roll_ksk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a key-signing key rollover
+         * @description Makes a new key-signing key. Once it is published, it waits until the parent zone has its DS record, which you give the domain's registrar; the old key retires after that. The zone stays signed the whole time. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollKskDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/roll_zsk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a zone-signing key rollover
+         * @description Replaces the key that signs the zone's records with a new one, in the steps DNSSEC needs. Nothing changes at the registrar. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollZskDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign the zone again
+         * @description Has Knot DNS make every signature of the zone again now, rather than when they near their expiry. Signing is automatic; this is for after a problem was fixed. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["signDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/actions/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an external zone's records to its DNS service again
+         * @description Sends every record Racksail keeps for an external zone to the outside DNS service that serves it, replacing what differs there. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["syncDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a zone's changes
+         * @description Lists the change sets that changed a zone's settings or records, newest first, from those the panel keeps; each can be opened and undone from the change sets' own operations. Each page looks through a share of the panel's change sets, so a page can be short, or empty, and still have one after it: carry on with next until it is empty.
+         */
+        get: operations["listDnsZoneChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/delegation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a zone's delegation
+         * @description Asks the parent zone's name servers which name servers they delegate the zone to, which host records they have for name servers inside it and which DS records, and compares them with the zone's; then asks each name server whether it answers for the zone. It queries servers outside this one, so it only runs when you ask.
+         */
+        get: operations["checkDnsDelegation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a zone's file
+         * @description Writes the zone as a zone file in the format of RFC 1035, with its SOA and NS records and every record, as Knot DNS loads it before signing. Another server can import it.
+         */
+        get: operations["exportDnsZone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a zone's history
+         * @description Returns every recorded version of the zone's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDnsZoneHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/lint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lint a zone's records
+         * @description Checks a zone's records together, or the records the editor shows before they are saved: CNAMEs at the zone's own name or beside other records, duplicates, records that point at names the zone doesn't have, more than one SPF record and the like. Errors are what validation refuses; warnings are worth a look.
+         */
+        post: operations["lintDnsZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/propagation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a record's propagation
+         * @description Asks the zone's name servers and well-known public resolvers (Cloudflare, Google, Quad9 and OpenDNS) what they answer for a name and type, and compares that with what the zone has. It queries servers outside this one, so it only runs when you ask.
+         */
+        get: operations["checkDnsPropagation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dns/zones/{id}/records/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import records into a zone
+         * @description Adds the records an import read to a zone, leaving those it has already, as one change you can preview and undo; with replace, the records people added that the import doesn't have go too.
+         */
+        post: operations["importDnsRecords"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8752,6 +10508,322 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shares/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List groups
+         * @description Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. Lists the groups you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSharesGroups"];
+        put?: never;
+        /**
+         * Create a share group
+         * @description Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSharesGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a share group
+         * @description Returns one share group: its settings (spec), and what Racksail last saw of it (status). Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members.
+         */
+        get: operations["getSharesGroup"];
+        /**
+         * Change a share group
+         * @description Replaces the share group's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSharesGroup"];
+        post?: never;
+        /**
+         * Delete a share group
+         * @description Deletes the share group and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSharesGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/groups/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a share group's history
+         * @description Returns every recorded version of the share group's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSharesGroupHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the pools new shares can go in
+         * @description Lists the storage pools a new share can keep its data in, the default one first, with the space left in each and whether shares in it can have quotas and snapshots. Anyone who may make shares for the account or the server may list them.
+         */
+        get: operations["listSharesPools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List shares
+         * @description A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. Lists the shares you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSharesShares"];
+        put?: never;
+        /**
+         * Create a share
+         * @description A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a share
+         * @description Returns one share: its settings (spec), and what Racksail last saw of it (status). A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions.
+         */
+        get: operations["getSharesShare"];
+        /**
+         * Change a share
+         * @description Replaces the share's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSharesShare"];
+        post?: never;
+        /**
+         * Delete a share
+         * @description Deletes the share and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSharesShare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}/actions/delete_snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the share's snapshots
+         * @description Removes snapshots of the share for good, all of them or those named, and frees the space they take, as once its snapshots are turned off. Windows no longer lists them among previous versions. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["deleteSnapshotsSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}/actions/empty_recycle_bin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the files in the share's recycle bin
+         * @description Removes the files deleted over SMB that the share's recycle bin keeps, all of them or those deleted a while ago. They can't be brought back. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["emptyRecycleBinSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}/actions/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a snapshot of the share now
+         * @description Takes a read-only snapshot of the share's data now, as its schedule would, and removes the oldest past how many the share keeps. Windows lists it among the previous versions of the share's files and folders. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["snapshotSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a share's history
+         * @description Returns every recorded version of the share's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSharesShareHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List users
+         * @description Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. Lists the users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSharesUsers"];
+        put?: never;
+        /**
+         * Create a share user
+         * @description Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSharesUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a share user
+         * @description Returns one share user: its settings (spec), and what Racksail last saw of it (status). Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way.
+         */
+        get: operations["getSharesUser"];
+        /**
+         * Change a share user
+         * @description Replaces the share user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSharesUser"];
+        post?: never;
+        /**
+         * Delete a share user
+         * @description Deletes the share user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSharesUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users/{id}/actions/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the share user's lockout
+         * @description Lets a share user who was locked out after too many wrong passwords sign in over SMB and WebDAV again at once, rather than when the lockout ends. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unlockSharesUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a share user's history
+         * @description Returns every recorded version of the share user's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSharesUserHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage/disks": {
         parameters: {
             query?: never;
@@ -11192,6 +13264,1740 @@ export interface components {
             /** @description Why the kind isn't backed up */
             reason?: string;
         };
+        BackupsAccountBackup: {
+            /** @description The backups started, one for each policy that takes the account; follow them as jobs */
+            jobs: string[] | null;
+        };
+        BackupsAccountRestore: {
+            /** @description The account's backup to restore from, as listBackupsPoints names it */
+            point: string;
+            /** @description Whether what is there is replaced; otherwise only what is missing comes back */
+            replace?: boolean;
+        };
+        /** @description Account archive: A portable archive of an account: every resource with its settings and data, in the format every Racksail server and migration reads, to download or to move the account. Its secrets are encrypted to the keys given, kept in plain text, or left out. It is deleted after a few days. */
+        BackupsArchive: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the account archive should be: its settings */
+            spec: components["schemas"]["BackupsArchiveSpec"];
+            /** @description What Racksail last saw of the account archive, as its reconciler reports */
+            status?: components["schemas"]["BackupsArchiveStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new account archive. */
+        BackupsArchiveCreateRequest: {
+            /** @description An ID chosen up front, starting with bkarch_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new account archive's settings */
+            spec: components["schemas"]["BackupsArchiveSpec"];
+        };
+        /** @description One page of archives. */
+        BackupsArchiveList: {
+            /** @description The archives on this page */
+            items: components["schemas"]["BackupsArchive"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsArchiveSpec: {
+            /** @description What the archive is for */
+            description?: string;
+            /**
+             * @description age recipients or SSH public keys the secrets are encrypted to; the backup key's when left out
+             * @example [
+             *       "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+             *     ]
+             */
+            recipients?: string[] | null;
+            /**
+             * @description How the passwords and keys the account's things need are kept: encrypted to the recipients, in plain text for an archive that never leaves the server, or left out so new ones are made; encrypted when left out
+             * @enum {string}
+             */
+            secrets?: "encrypted" | "plain" | "omit";
+        };
+        BackupsArchiveStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why making it failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted
+             */
+            expires?: string;
+            /**
+             * Format: int64
+             * @description How many of the account's things it holds
+             */
+            items?: number;
+            /** @description The job that makes it */
+            job?: string;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            made?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The archive's SHA-256, in hex */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The archive's size, in bytes
+             */
+            sizeBytes?: number;
+            /** @description Resources it couldn't take, with why */
+            skipped?: string[] | null;
+            /**
+             * @description Where the archive is: pending, being made, done or failed
+             * @enum {string}
+             */
+            state?: "pending" | "running" | "done" | "failed";
+        };
+        /** @description New settings for a account archive. */
+        BackupsArchiveUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The account archive's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsArchiveSpec"];
+        };
+        BackupsB2Target: {
+            /** @description The application key's ID */
+            accountId: string;
+            /** @description A reference to the application key, set through the change's secrets */
+            accountKey?: string;
+            /**
+             * @description The bucket
+             * @example acme-backups
+             */
+            bucket: string;
+            /**
+             * @description The folder in the bucket the repository is in
+             * @example web1
+             */
+            prefix?: string;
+        };
+        BackupsCeremony: {
+            /** @description The ceremony, which the confirmation names */
+            ceremony: string;
+            /**
+             * Format: date-time
+             * @description When the ceremony ends if the key isn't typed back
+             */
+            expires: string;
+            /** @description What tells the new key apart without showing it */
+            fingerprint: string;
+            /**
+             * @description The new backup key, shown this once: write it down or keep it in a password manager, away from this server
+             * @example 7G2K-QW9D-...
+             */
+            key: string;
+            /** @description The fingerprint of the key the new one replaces, when there is one */
+            replaces?: string;
+        };
+        BackupsCoverage: {
+            /**
+             * @description How often it backs up what the overview is about
+             * @enum {string}
+             */
+            frequency: "hourly" | "daily" | "weekly";
+            /** @description How many backups it keeps */
+            keep: components["schemas"]["BackupsRetention"];
+            /** @description How its last backup went */
+            last?: components["schemas"]["BackupsRunSummary"];
+            /**
+             * Format: date-time
+             * @description When a backup of it last worked at every destination
+             */
+            lastSuccess?: string;
+            /** @description Its name */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it next backs up
+             */
+            next?: string;
+            /** @description Whether it is paused */
+            paused?: boolean;
+            /** @description The policy */
+            policy: string;
+        };
+        /** @description Backup destination: A restic repository backups go to: a directory on a disk of this server, S3-compatible storage, a server reached over SFTP, a rest-server, Backblaze B2, or a destination an add-on provides. Everything in it is encrypted with the backup key, and restic is installed the first time a destination is set up. Its upload and download can be limited, and it is checked and test-restored once a month. */
+        BackupsDestination: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the backup destination should be: its settings */
+            spec: components["schemas"]["BackupsDestinationSpec"];
+            /** @description What Racksail last saw of the backup destination, as its reconciler reports */
+            status?: components["schemas"]["BackupsDestinationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new backup destination. */
+        BackupsDestinationCreateRequest: {
+            /** @description An ID chosen up front, starting with bkdest_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, provider.secret, rest.password, s3.secretAccessKey, sftp.privateKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new backup destination's settings */
+            spec: components["schemas"]["BackupsDestinationSpec"];
+        };
+        /** @description One page of destinations. */
+        BackupsDestinationList: {
+            /** @description The destinations on this page */
+            items: components["schemas"]["BackupsDestination"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        BackupsDestinationRun: {
+            /**
+             * Format: int64
+             * @description What it added there, in bytes
+             */
+            addedBytes?: number;
+            /** @description The destination */
+            destination: string;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files?: number;
+            /** @description What went wrong there */
+            message?: string;
+            /** @description Its name */
+            name: string;
+            /**
+             * @description How it went there
+             * @enum {string}
+             */
+            outcome: "running" | "succeeded" | "partial" | "failed";
+            /** @description What it couldn't take, such as files that couldn't be read */
+            problems?: string[] | null;
+            /**
+             * Format: int64
+             * @description What it read, in bytes
+             */
+            processedBytes?: number;
+            /**
+             * Format: int64
+             * @description How many backups it made there, one for each account and one for the server
+             */
+            snapshots?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsDestinationSpec: {
+            /** @description The Backblaze B2 bucket of a repository */
+            b2?: components["schemas"]["BackupsB2Target"];
+            /**
+             * @description How hard restic compresses what it stores: auto, max for the least space at more CPU, or off; auto when left out
+             * @enum {string}
+             */
+            compression?: "auto" | "max" | "off";
+            /** @description What the destination is for */
+            description?: string;
+            /**
+             * Format: int64
+             * @description The most a restore or a check reads from the destination, in KiB per second; no limit when left out
+             */
+            downloadKiB?: number;
+            /** @description The directory of a local repository */
+            local?: components["schemas"]["BackupsLocalTarget"];
+            /**
+             * @description The destination's name: lowercase letters, digits and hyphens
+             * @example offsite
+             */
+            name: string;
+            /** @description The add-on that provides the destination, and its settings */
+            provider?: components["schemas"]["BackupsProviderSpec"];
+            /** @description The rest-server a repository is on */
+            rest?: components["schemas"]["BackupsRESTTarget"];
+            /** @description The bucket of a repository on S3-compatible storage */
+            s3?: components["schemas"]["BackupsS3Target"];
+            /** @description The server and directory of a repository reached over SFTP */
+            sftp?: components["schemas"]["BackupsSFTPTarget"];
+            /**
+             * @description Where the repository is: a disk of this server, S3-compatible storage, an SFTP server, a rest-server, Backblaze B2, or a destination an add-on provides
+             * @enum {string}
+             */
+            type: "local" | "s3" | "sftp" | "rest" | "b2" | "provider";
+            /**
+             * Format: int64
+             * @description The most a backup sends to the destination, in KiB per second; no limit when left out
+             */
+            uploadKiB?: number;
+        };
+        BackupsDestinationStatus: {
+            /** @description How its last integrity check went */
+            check?: components["schemas"]["BackupsTestSummary"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The fingerprint of the backup key the repository opens with */
+            key?: string;
+            /**
+             * Format: date-time
+             * @description When a backup last went to it
+             */
+            lastBackup?: string;
+            /**
+             * Format: date-time
+             * @description When the space of backups no longer kept was last given back
+             */
+            lastPrune?: string;
+            /** @description Where the repository is, without its credentials */
+            location?: string;
+            /**
+             * Format: date-time
+             * @description When its size was last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The repository's ID, which stays the same wherever it is copied */
+            repository?: string;
+            /** @description The version of restic that last opened it */
+            restic?: string;
+            /**
+             * Format: int64
+             * @description What it takes at the destination, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: int64
+             * @description How many backups it holds
+             */
+            snapshots?: number;
+            /** @description How its last restore test went */
+            test?: components["schemas"]["BackupsTestSummary"];
+        };
+        /** @description New settings for a backup destination. */
+        BackupsDestinationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: b2.accountKey, provider.secret, rest.password, s3.secretAccessKey, sftp.privateKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The backup destination's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsDestinationSpec"];
+        };
+        BackupsFileEntry: {
+            /**
+             * Format: int64
+             * @description Its group's ID
+             */
+            gid?: number;
+            /**
+             * Format: int32
+             * @description Its type and permission bits
+             */
+            mode?: number;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            mtime?: string;
+            /** @description The file's name */
+            name: string;
+            /** @description Its path, as it was on the server */
+            path: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            size?: number;
+            /**
+             * @description What it is
+             * @enum {string}
+             */
+            type: "file" | "dir" | "symlink" | "dev" | "chardev" | "fifo" | "socket" | "irregular";
+            /**
+             * Format: int64
+             * @description Its owner's ID
+             */
+            uid?: number;
+        };
+        BackupsHostKey: {
+            /**
+             * @description Its SHA-256 fingerprint, as ssh shows it, to compare with what the server's owner says
+             * @example SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU
+             */
+            fingerprint: string;
+            /** @description The key as known_hosts and the destination's hostKey take it, such as ssh-ed25519 AAAA... */
+            key: string;
+            /** @description The key's type */
+            type: string;
+        };
+        BackupsHostKeysResult: {
+            /** @description The keys the server answered with */
+            keys: components["schemas"]["BackupsHostKey"][] | null;
+        };
+        BackupsImportRequest: {
+            /** @description Domains of the archive to import under other names, such as example.com to example.net */
+            domains?: {
+                [key: string]: string;
+            };
+            /** @description The age identity that opens the archive's secrets, AGE-SECRET-KEY-1..., when they aren't encrypted to the backup key; it is used for the import and not kept */
+            identity?: string;
+            /**
+             * @description The archive's file on the server, such as one uploaded into the account's directory
+             * @example /srv/racksail/accounts/acme/imports/acme.tar.zst
+             */
+            path: string;
+        };
+        BackupsImportResult: {
+            /** @description The change that makes the archive's resources */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The job that puts the archive's data in place once the change applied */
+            job?: string;
+            /** @description What of the archive wasn't imported, with why */
+            skipped?: components["schemas"]["SkippedItem"][] | null;
+        };
+        /** @description Backup key: The backup key every destination's repository opens with, and which the secrets in backups and accounts' archives are encrypted to. It is made by the key ceremony, which shows it once and keeps it only once the person shown it types its last group back, and replaced the same way: the repositories move to the new key, and the old one stops opening them. */
+        BackupsKey: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the backup key should be: its settings */
+            spec: components["schemas"]["BackupsKeySpec"];
+            /** @description What Racksail last saw of the backup key, as its reconciler reports */
+            status?: components["schemas"]["BackupsKeyStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new backup key. */
+        BackupsKeyCreateRequest: {
+            /** @description An ID chosen up front, starting with bkkey_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new backup key's settings */
+            spec: components["schemas"]["BackupsKeySpec"];
+        };
+        /** @description One page of keys. */
+        BackupsKeyList: {
+            /** @description The keys on this page */
+            items: components["schemas"]["BackupsKey"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsKeySpec: {
+            /**
+             * Format: date-time
+             * @description When the person shown the key confirmed they saved it
+             */
+            confirmed: string;
+            /**
+             * @description What tells the key apart from others without showing it
+             * @example 7f3a-91c2
+             */
+            fingerprint: string;
+            /** @description A reference to the backup key */
+            key: string;
+            /** @description A reference to the key this one replaced, which opens the repositories until they move to the new one */
+            previous?: string;
+            /** @description The age recipient made from the key, which the secrets in backups and archives are encrypted to */
+            recipient: string;
+        };
+        BackupsKeyState: {
+            /**
+             * Format: int64
+             * @description How old the key is, in days
+             */
+            ageDays?: number;
+            /**
+             * Format: date-time
+             * @description When the person shown the key confirmed they saved it
+             */
+            confirmed?: string;
+            /** @description The destinations whose repositories open with the key */
+            destinations?: string[] | null;
+            /** @description Whether the key ceremony made the backup key */
+            exists: boolean;
+            /**
+             * @description What tells the key apart without showing it
+             * @example 7f3a-91c2
+             */
+            fingerprint?: string;
+            /** @description The key's resource */
+            id?: string;
+            /** @description The destinations still opening with the key it replaced */
+            pending?: string[] | null;
+            /** @description The age recipient made from the key, which archives' secrets can be encrypted to */
+            recipient?: string;
+            /** @description Whether destinations are still moving from the key it replaced */
+            replacing?: boolean;
+            /** @description Whether the key is older than the module's settings keep one, so a new one is suggested */
+            rotationDue?: boolean;
+        };
+        BackupsKeyStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The destinations whose repositories open with this key */
+            destinations?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The destinations still opening with the key this one replaced */
+            pending?: string[] | null;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a backup key. */
+        BackupsKeyUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: key, previous */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The backup key's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsKeySpec"];
+        };
+        BackupsLocalTarget: {
+            /**
+             * @description The repository's directory, on a data disk under /mnt/racksail or under /srv/racksail/backups; /srv/racksail/backups/<name> when neither it nor a pool is given
+             * @example /mnt/racksail/usb1/backups
+             */
+            path?: string;
+            /** @description The storage pool the repository gets a volume of its own on */
+            pool?: string;
+            /**
+             * Format: int64
+             * @description The most the repository's volume may take on its pool, in bytes; no limit when left out
+             */
+            quotaBytes?: number;
+        };
+        BackupsOverview: {
+            /** @description The backup key, in the server's overview */
+            key?: components["schemas"]["BackupsKeyState"];
+            /**
+             * Format: date-time
+             * @description When a backup last took what belongs to the owner
+             */
+            lastBackup?: string;
+            /** @description The newest restore points */
+            latest: components["schemas"]["BackupsPointView"][] | null;
+            /** @description The backup policy of the hosting plan the account is on */
+            plan?: components["schemas"]["BackupsPlanCoverage"];
+            /** @description The policies that back up what belongs to the owner */
+            policies: components["schemas"]["BackupsCoverage"][] | null;
+            /** @description Whose backups the overview is about */
+            scope: components["schemas"]["Scope"];
+        };
+        BackupsPlanCoverage: {
+            /** @description How the plan has the account backed up */
+            backups: components["schemas"]["PlanBackups"];
+            /** @description The plan's name */
+            name: string;
+        };
+        BackupsPointResource: {
+            /** @description Where its dumps were, for data that isn't files, such as a database's */
+            dumps?: string;
+            /** @description The resource */
+            id: string;
+            /** @description Its kind */
+            kind: string;
+            /** @description The directories and files that held its data */
+            paths?: string[] | null;
+            /** @description What it was called */
+            title?: string;
+        };
+        BackupsPointView: {
+            /** @description The destination a backup is at */
+            destination?: string;
+            /** @description The destination's name */
+            destinationName?: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted; kept as its retention says when left out
+             */
+            expires?: string;
+            /** @description The restore point, as restores name it */
+            id: string;
+            /** @description Whether it holds the settings of the account's resources, so deleted ones can be made again */
+            manifest?: boolean;
+            /** @description The policy, schedule, resource or change it was taken for */
+            origin?: string;
+            /** @description What the policy, schedule, resource or change is called */
+            originName?: string;
+            /** @description Whether it holds the panel's settings and secrets, for restoring the whole server */
+            panel?: boolean;
+            /** @description Further directories it holds */
+            paths?: string[] | null;
+            /**
+             * @description Why it was taken
+             * @example Before updating to 1.2.3
+             */
+            reason: string;
+            /** @description The resources whose data it holds */
+            resources?: components["schemas"]["BackupsPointResource"][] | null;
+            /** @description Whose data it holds: an account's, or the server's */
+            scope: components["schemas"]["Scope"];
+            /**
+             * Format: int64
+             * @description What it added when it was taken, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * @description What it is: a backup at a destination, a scheduled snapshot, a snapshot taken before something risky, or one taken before a change was applied
+             * @enum {string}
+             */
+            source: "backup" | "snapshot" | "request" | "change";
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            time: string;
+        };
+        /** @description Backup policy: What is backed up, how often, to which destinations and for how long: the server itself, accounts, single resources or directories. Each backup takes database dumps and the settings of what it backs up as well as files, from read-only snapshots where the data is on Btrfs, at the lowest CPU and disk priority and at a time of its own within the backup window. Accounts on a hosting plan can follow their plan's backup policy. */
+        BackupsPolicy: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the backup policy should be: its settings */
+            spec: components["schemas"]["BackupsPolicySpec"];
+            /** @description What Racksail last saw of the backup policy, as its reconciler reports */
+            status?: components["schemas"]["BackupsPolicyStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new backup policy. */
+        BackupsPolicyCreateRequest: {
+            /** @description An ID chosen up front, starting with bkpol_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new backup policy's settings */
+            spec: components["schemas"]["BackupsPolicySpec"];
+        };
+        /** @description One page of policies. */
+        BackupsPolicyList: {
+            /** @description The policies on this page */
+            items: components["schemas"]["BackupsPolicy"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsPolicySpec: {
+            /** @description What the policy is for */
+            description?: string;
+            /** @description The destinations every backup goes to, each in turn */
+            destinations: string[] | null;
+            /** @description Whether accounts on a hosting plan are backed up as often, and their backups kept as long, as their plan says; those whose plan takes none are left out */
+            followPlans?: boolean;
+            /**
+             * @description How often it backs up: every hour, every day, or every week, at a time of its own within the backup window
+             * @enum {string}
+             */
+            frequency: "hourly" | "daily" | "weekly";
+            /** @description How many backups are kept */
+            keep: components["schemas"]["BackupsRetention"];
+            /**
+             * @description The policy's name: lowercase letters, digits and hyphens
+             * @example nightly
+             */
+            name: string;
+            /** @description Whether backups stop until it is resumed; what was backed up stays */
+            paused?: boolean;
+            /** @description What the policy backs up */
+            target: components["schemas"]["BackupsTarget"];
+        };
+        BackupsPolicyStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts it backs up
+             */
+            accounts?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The backup running now */
+            job?: string;
+            /** @description How the last backup went */
+            last?: components["schemas"]["BackupsRunSummary"];
+            /**
+             * Format: date-time
+             * @description When a backup last worked at every destination
+             */
+            lastSuccess?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description When it next backs up, by how often: its own frequency, and those of the plans its accounts are on */
+            next?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description When it last backed up, by how often */
+            ran?: {
+                [key: string]: string;
+            };
+        };
+        /** @description New settings for a backup policy. */
+        BackupsPolicyUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The backup policy's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsPolicySpec"];
+        };
+        BackupsProvider: {
+            /** @description Where it keeps backups, in a sentence */
+            description?: string;
+            /**
+             * @description The provider's name, which a destination gives as provider.name
+             * @example dropbox
+             */
+            name: string;
+            /** @description The module or add-on that provides it, such as addon:dropbox */
+            owner: string;
+            /** @description The JSON Schema of its settings; an add-on's takes any object */
+            schema?: unknown;
+            /** @description What the panel calls it */
+            title: string;
+        };
+        BackupsProviderSpec: {
+            /**
+             * @description The provider, as the add-on calls it at provide.backup-target
+             * @example dropbox
+             */
+            name: string;
+            /** @description A secret the provider needs, such as an API token; it reaches the provider as its secret setting */
+            secret?: string;
+            /** @description The provider's settings, as its add-on asks for them, without secrets */
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
+        BackupsRESTTarget: {
+            /** @description A reference to the user's password, set through the change's secrets */
+            password?: string;
+            /**
+             * @description The rest-server's address with the repository's path, over https
+             * @example https://backup.example.com:8000/web1
+             */
+            url: string;
+            /** @description The user the rest-server knows the server as */
+            username?: string;
+        };
+        BackupsReplicaState: {
+            /** @description Its last copy on the standby */
+            copy: string;
+            /**
+             * @description The subvolume on this server
+             * @example /srv/racksail
+             */
+            source: string;
+            /**
+             * Format: date-time
+             * @description When the copy was taken
+             */
+            taken: string;
+        };
+        /** @description Replication: Copies the subvolumes that hold what it targets to a standby server with Btrfs send and receive, over the agents' mutual TLS, sending only what changed since the last copy, so the standby can take over with data as fresh as the last copy. */
+        BackupsReplication: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the replication should be: its settings */
+            spec: components["schemas"]["BackupsReplicationSpec"];
+            /** @description What Racksail last saw of the replication, as its reconciler reports */
+            status?: components["schemas"]["BackupsReplicationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new replication. */
+        BackupsReplicationCreateRequest: {
+            /** @description An ID chosen up front, starting with bkrepl_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new replication's settings */
+            spec: components["schemas"]["BackupsReplicationSpec"];
+        };
+        /** @description One page of replications. */
+        BackupsReplicationList: {
+            /** @description The replications on this page */
+            items: components["schemas"]["BackupsReplication"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsReplicationSpec: {
+            /** @description What the replication is for */
+            description?: string;
+            /**
+             * Format: int64
+             * @description How often a copy is made, in minutes; each sends only what changed since the last
+             * @example 15
+             */
+            everyMinutes: number;
+            /**
+             * Format: int64
+             * @description How many copies of each subvolume the standby keeps; 3 when left out
+             */
+            keep?: number;
+            /**
+             * @description The replication's name: lowercase letters, digits and hyphens
+             * @example standby
+             */
+            name: string;
+            /** @description Whether copying stops until it is resumed */
+            paused?: boolean;
+            /** @description What is copied: the subvolumes that hold it */
+            target: components["schemas"]["BackupsTarget"];
+            /** @description The server the copies go to */
+            to: string;
+            /**
+             * Format: int64
+             * @description The most a copy sends, in KiB per second; no limit when left out
+             */
+            uploadKiB?: number;
+        };
+        BackupsReplicationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the last copy failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When the last copy was made
+             */
+            last?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the next is due
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description What the last copy sent, in bytes
+             */
+            sentBytes?: number;
+            /** @description The subvolumes copied, with the last copy the standby has of each */
+            subvolumes?: components["schemas"]["BackupsReplicaState"][] | null;
+        };
+        /** @description New settings for a replication. */
+        BackupsReplicationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The replication's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsReplicationSpec"];
+        };
+        /** @description Restore: Puts data back from a restore point: files and folders, or the data of resources such as a site's files or a database, in their own place or somewhere else, after taking a snapshot of what is there so the restore can be put back. An account's people restore from their own account's restore points. */
+        BackupsRestore: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the restore should be: its settings */
+            spec: components["schemas"]["BackupsRestoreSpec"];
+            /** @description What Racksail last saw of the restore, as its reconciler reports */
+            status?: components["schemas"]["BackupsRestoreStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new restore. */
+        BackupsRestoreCreateRequest: {
+            /** @description An ID chosen up front, starting with bkrst_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new restore's settings */
+            spec: components["schemas"]["BackupsRestoreSpec"];
+        };
+        /** @description One page of restores. */
+        BackupsRestoreList: {
+            /** @description The restores on this page */
+            items: components["schemas"]["BackupsRestore"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        BackupsRestoreResource: {
+            /** @description The resource whose data the restore point holds */
+            id: string;
+            /** @description Another resource of the same kind the data goes into, such as a new database for a copy; the resource itself when left out */
+            into?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsRestoreSpec: {
+            /** @description Why the restore was made */
+            description?: string;
+            /** @description Whether to skip the snapshot of what is there that a restore takes first, so it can be put back */
+            noSnapshot?: boolean;
+            /**
+             * @description Files and folders to restore, by the paths they had
+             * @example [
+             *       "/srv/racksail/accounts/acme/sites/example.com/public/wp-config.php"
+             *     ]
+             */
+            paths?: string[] | null;
+            /**
+             * @description The restore point to restore from, as listBackupsPoints names it
+             * @example backup:bkdest_01jaz3k4m5n6p7q8r9s0t1u2v3:9f2c...
+             */
+            point: string;
+            /** @description Whether what is there is replaced; otherwise only what is missing comes back, and everything else stays as it is */
+            replace?: boolean;
+            /** @description Resources whose data is restored, each into itself or into another resource of its kind */
+            resources?: components["schemas"]["BackupsRestoreResource"][] | null;
+            /**
+             * @description A directory the files and folders go into, keeping the paths they had below it; their own places when left out
+             * @example /srv/racksail/accounts/acme/restored
+             */
+            to?: string;
+        };
+        BackupsRestoreStatus: {
+            /**
+             * Format: int64
+             * @description How much came back, in bytes
+             */
+            bytes?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the restore failed */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How many files came back
+             */
+            files?: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /** @description The job that restores */
+            job?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The restore point of what was there before, which restoring again from puts it back */
+            snapshot?: string;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started?: string;
+            /**
+             * @description Where the restore is: pending, running, done or failed
+             * @enum {string}
+             */
+            state?: "pending" | "running" | "done" | "failed";
+        };
+        /** @description New settings for a restore. */
+        BackupsRestoreUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The restore's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsRestoreSpec"];
+        };
+        BackupsRetention: {
+            /**
+             * Format: int64
+             * @description For how many of the last days one is kept
+             */
+            daily?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last hours one is kept
+             */
+            hourly?: number;
+            /**
+             * Format: int64
+             * @description How many of the newest are kept, whenever they were made
+             */
+            last?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last months one is kept
+             */
+            monthly?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last weeks one is kept
+             */
+            weekly?: number;
+            /**
+             * Format: int64
+             * @description For how many of the last years one is kept
+             */
+            yearly?: number;
+        };
+        BackupsRunOutput: {
+            /** @description The job that does it, whose progress and log can be followed */
+            job: string;
+        };
+        BackupsRunRecord: {
+            /**
+             * Format: int64
+             * @description What it added at its destinations, in bytes
+             */
+            addedBytes?: number;
+            /** @description How it went at each destination */
+            destinations?: components["schemas"]["BackupsDestinationRun"][] | null;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * @description Which of the policy's frequencies it ran at
+             * @enum {string}
+             */
+            frequency: "hourly" | "daily" | "weekly";
+            /** @description The backup's ID */
+            id: string;
+            /** @description The job that ran it */
+            job?: string;
+            /** @description Whether someone started it, rather than its schedule */
+            manual?: boolean;
+            /** @description What went wrong */
+            message?: string;
+            /**
+             * @description How it went: running, succeeded, partial, failed, or held back by a hook
+             * @enum {string}
+             */
+            outcome: "running" | "succeeded" | "partial" | "failed" | "held";
+            /** @description The policy it ran for */
+            policy: string;
+            /**
+             * Format: int64
+             * @description What it read, in bytes
+             */
+            processedBytes?: number;
+            /** @description What it backed up: the server and the accounts */
+            scopes?: components["schemas"]["Scope"][] | null;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        BackupsRunSummary: {
+            /**
+             * Format: int64
+             * @description What it added at the destinations, in bytes, after deduplication and compression
+             */
+            addedBytes?: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /** @description What went wrong */
+            message?: string;
+            /**
+             * @description How it went: succeeded at every destination, partial when some of what it took or some destinations failed, failed, or held back by a hook until its next time
+             * @enum {string}
+             */
+            outcome: "running" | "succeeded" | "partial" | "failed" | "held";
+            /**
+             * Format: int64
+             * @description How much data it read, in bytes
+             */
+            processedBytes?: number;
+            /** @description The backup's ID */
+            run: string;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        BackupsS3Target: {
+            /** @description The access key's ID */
+            accessKeyId: string;
+            /**
+             * @description The bucket
+             * @example acme-backups
+             */
+            bucket: string;
+            /**
+             * @description The storage's address, such as s3.amazonaws.com or s3.eu-central-003.backblazeb2.com
+             * @example s3.amazonaws.com
+             */
+            endpoint: string;
+            /**
+             * @description The folder in the bucket the repository is in
+             * @example racksail/web1
+             */
+            prefix?: string;
+            /**
+             * @description The bucket's region, for storage that asks for one
+             * @example eu-central-1
+             */
+            region?: string;
+            /** @description A reference to the access key's secret, set through the change's secrets */
+            secretAccessKey?: string;
+        };
+        BackupsSFTPTarget: {
+            /**
+             * @description The server's name or address
+             * @example backup.example.com
+             */
+            host: string;
+            /** @description The server's SSH public key, such as ssh-ed25519 AAAA..., which every connection must find; scanBackupsHostKey reads it for you to check */
+            hostKey: string;
+            /**
+             * @description The repository's directory on that server
+             * @example /backups/web1
+             */
+            path: string;
+            /**
+             * Format: int64
+             * @description The SSH port; 22 when left out
+             */
+            port?: number;
+            /** @description A reference to the private key to sign in with, in OpenSSH's format, set through the change's secrets */
+            privateKey?: string;
+            /**
+             * @description The user to sign in as
+             * @example racksail
+             */
+            user: string;
+        };
+        /** @description Snapshot schedule: Takes read-only Btrfs snapshots of the subvolumes that hold what it targets on a schedule, which take no time and only the space of what changed since, and keeps as many as it says. Files, folders and resources can be restored from any of them in the time browser. */
+        BackupsSchedule: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the snapshot schedule should be: its settings */
+            spec: components["schemas"]["BackupsScheduleSpec"];
+            /** @description What Racksail last saw of the snapshot schedule, as its reconciler reports */
+            status?: components["schemas"]["BackupsScheduleStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new snapshot schedule. */
+        BackupsScheduleCreateRequest: {
+            /** @description An ID chosen up front, starting with bksched_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new snapshot schedule's settings */
+            spec: components["schemas"]["BackupsScheduleSpec"];
+        };
+        /** @description One page of schedules. */
+        BackupsScheduleList: {
+            /** @description The schedules on this page */
+            items: components["schemas"]["BackupsSchedule"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BackupsScheduleSpec: {
+            /** @description What the schedule is for */
+            description?: string;
+            /**
+             * Format: int64
+             * @description How often a snapshot is taken, in minutes
+             * @example 60
+             */
+            everyMinutes: number;
+            /** @description How many snapshots are kept */
+            keep: components["schemas"]["BackupsRetention"];
+            /**
+             * @description The schedule's name: lowercase letters, digits and hyphens
+             * @example hourly-sites
+             */
+            name: string;
+            /** @description Whether snapshots stop until it is resumed; those taken stay until they expire */
+            paused?: boolean;
+            /** @description What is snapshotted: the subvolumes that hold it, each whole */
+            target: components["schemas"]["BackupsTarget"];
+        };
+        BackupsScheduleStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the last snapshot failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When the last snapshot was taken
+             */
+            last?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the next is due
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many of its snapshots are kept
+             */
+            snapshots?: number;
+            /** @description What the schedule takes that no snapshot can, because it isn't on Btrfs */
+            unprotected?: string[] | null;
+        };
+        /** @description New settings for a snapshot schedule. */
+        BackupsScheduleUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The snapshot schedule's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BackupsScheduleSpec"];
+        };
+        BackupsServerBackup: {
+            /** @description The server it was taken of */
+            host: string;
+            /** @description The policy that took it */
+            policy?: string;
+            /** @description The backup's ID in its repository */
+            snapshot: string;
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            time: string;
+        };
+        BackupsServerBackups: {
+            /** @description The backups of whole servers there, newest first; none for a dry run */
+            backups: components["schemas"]["BackupsServerBackup"][] | null;
+        };
+        BackupsServerRestore: {
+            /** @description The job that restores the panel's state; the panel restarts as the restored one once it is done */
+            job?: string;
+            /** @description The backup it restores */
+            snapshot: components["schemas"]["BackupsServerBackup"];
+        };
+        BackupsServerSource: {
+            /** @description Where the backups are, as the old server's destination had it, its secret fields left empty */
+            destination: components["schemas"]["BackupsDestinationSpec"];
+            /** @description The backup key as it was saved after the key ceremony; it opens the backups and is not kept until the restore puts it back */
+            key: string;
+            /** @description The destination's credentials, by the field that held each, such as s3.secretAccessKey; they are used to reach the backups and not kept */
+            secrets?: {
+                [key: string]: string;
+            };
+        };
+        BackupsStandby: {
+            /** @description Where the other servers reach it */
+            address?: string;
+            /** @description The server */
+            id: string;
+            /** @description Its name */
+            name: string;
+            /** @description Whether its agent answers now */
+            online: boolean;
+            /** @description What it is for */
+            roles?: string[] | null;
+        };
+        BackupsTarget: {
+            /** @description Accounts it takes, with everything they have */
+            accounts?: string[] | null;
+            /** @description Whether it takes every account, those opened later too */
+            allAccounts?: boolean;
+            /**
+             * @description Patterns of what to leave out, such as *.tmp or /srv/racksail/accounts/*\/tmp, beside what each module already leaves out
+             * @example [
+             *       "*.tmp"
+             *     ]
+             */
+            exclude?: string[] | null;
+            /**
+             * @description Further directories to take, under /srv/racksail or on the data disks under /mnt/racksail
+             * @example [
+             *       "/mnt/racksail/tank/media"
+             *     ]
+             */
+            paths?: string[] | null;
+            /** @description Single resources it takes, such as one site or one database */
+            resources?: string[] | null;
+            /** @description Whether it takes the server itself: the panel's settings and secrets, and the data of what belongs to the server rather than an account */
+            server?: boolean;
+        };
+        BackupsTestRecord: {
+            /**
+             * Format: int64
+             * @description How much it read or restored, in bytes
+             */
+            bytes?: number;
+            /** @description The destination tested */
+            destination: string;
+            /**
+             * Format: int64
+             * @description How many files it restored and compared
+             */
+            files?: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /** @description The test's ID */
+            id: string;
+            /** @description The job that ran it */
+            job?: string;
+            /**
+             * @description An integrity check of the repository, or a restore test
+             * @enum {string}
+             */
+            kind: "check" | "restore";
+            /** @description Whether someone started it, rather than the monthly schedule */
+            manual?: boolean;
+            /** @description What it found wrong */
+            message?: string;
+            /** @description Whether everything was as it should be */
+            passed: boolean;
+            /** @description The restore point a restore test restored */
+            point?: string;
+            /** @description Each thing it found wrong */
+            problems?: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        BackupsTestSummary: {
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            at: string;
+            /** @description What it found wrong */
+            message?: string;
+            /** @description Whether it found everything as it should be */
+            passed: boolean;
+        };
         BtrfsProfiles: {
             /** @description How file data is kept across the devices: single, dup, raid1, raid1c3, raid1c4 or raid10 */
             data?: string;
@@ -11991,6 +15797,12 @@ export interface components {
             /** @description The cursor of the next page; empty on the last one */
             next?: string;
         };
+        ChangesOutputBody: {
+            /** @description The change sets on this page, newest first */
+            changes: components["schemas"]["DnsZoneChange"][] | null;
+            /** @description The cursor of the next page; empty on the last one. A page can be short, or empty, and still have one after it */
+            next?: string;
+        };
         /** @description The settings: what should exist, which Racksail puts in place */
         ChannelSpec: {
             /** @description Stops sending until the channel is enabled again */
@@ -12145,6 +15957,10 @@ export interface components {
             status: "true" | "false" | "unknown";
             /** @description What the condition is about, in CamelCase */
             type: string;
+        };
+        ConfirmInputBody: {
+            /** @description The key, typed or pasted as it was saved; dashes, spaces and case don't matter */
+            key: string;
         };
         Conflict: {
             /** @description What the conflict is, in English */
@@ -16461,6 +20277,1337 @@ export interface components {
             /** @description The reports, newest first */
             reports: components["schemas"]["MailDMARCReport"][] | null;
         };
+        DnsCheckOutput: {
+            /** @description The zones the DNS service holds for the connection's account */
+            zones: string[] | null;
+        };
+        /** @description DNS connection: A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, and certificates for their names are proved through it. */
+        DnsConnection: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the DNS connection should be: its settings */
+            spec: components["schemas"]["DnsConnectionSpec"];
+            /** @description What Racksail last saw of the DNS connection, as its reconciler reports */
+            status?: components["schemas"]["DnsConnectionStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new dns connection. */
+        DnsConnectionCreateRequest: {
+            /** @description An ID chosen up front, starting with dnsconn_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new DNS connection's settings */
+            spec: components["schemas"]["DnsConnectionSpec"];
+        };
+        /** @description One page of connections. */
+        DnsConnectionList: {
+            /** @description The connections on this page */
+            items: components["schemas"]["DnsConnection"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsConnectionSpec: {
+            /**
+             * @description The provider's name, as the add-on that provides it registers it
+             * @example cloudflare
+             */
+            provider: string;
+            /** @description The secret the provider needs, such as an API token: a reference to one of the connection's secrets, which the provider gets as settings.secret */
+            secret?: string;
+            /** @description The provider's settings, as its form asks for them */
+            settings?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description What the connection is called
+             * @example Cloudflare
+             */
+            title: string;
+        };
+        DnsConnectionStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The zones the DNS service holds for the account it connects to */
+            zones?: string[] | null;
+        };
+        /** @description New settings for a dns connection. */
+        DnsConnectionUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The DNS connection's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsConnectionSpec"];
+        };
+        DnsDSCheck: {
+            /** @description The DS records the zone's keys need */
+            expected?: string[] | null;
+            /** @description The DS records the parent zone has */
+            found?: string[] | null;
+            /** @description Whether the parent has a DS record of one of the zone's active keys and none of keys it doesn't have, or no DS record for an unsigned zone */
+            match: boolean;
+            /** @description Whether the zone is signed here */
+            signed: boolean;
+        };
+        DnsDelegationReport: {
+            /**
+             * Format: date-time
+             * @description When the servers were asked
+             */
+            checkedAt: string;
+            /** @description Whether the parent zone delegates the zone at all */
+            delegated: boolean;
+            /** @description The zone's DS records at the parent */
+            ds: components["schemas"]["DnsDSCheck"];
+            /** @description Why the parent couldn't be asked */
+            error?: string;
+            /** @description The name servers the zone names */
+            expected: string[] | null;
+            /** @description The host records name servers inside the zone need at the parent */
+            glue?: components["schemas"]["DnsGlueCheck"][] | null;
+            /** @description Whether the parent delegates to exactly the zone's name servers */
+            match: boolean;
+            /** @description The name servers the parent zone delegates to */
+            nameservers?: string[] | null;
+            /**
+             * @description The parent zone
+             * @example com
+             */
+            parent: string;
+            /** @description The parent zone's name servers that were asked */
+            parentServers?: string[] | null;
+            /** @description Whether each name server answers for the zone */
+            servers?: components["schemas"]["DnsServerCheck"][] | null;
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            zone: string;
+        };
+        DnsFinding: {
+            /** @description What was found, such as cname_conflict */
+            code: string;
+            /** @description What was found, in English */
+            message: string;
+            /** @description The name it is at, relative to the zone */
+            name: string;
+            /** @description Values for the finding's message */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description The record it is about, by the key it was checked with */
+            record?: string;
+            /**
+             * @description error for what a name server would refuse or serve wrong, warning for what is worth a look
+             * @enum {string}
+             */
+            severity: "error" | "warning";
+            /** @description The type of the record it is about */
+            type?: string;
+        };
+        DnsGlueCheck: {
+            /** @description The addresses it has here */
+            expected: string[] | null;
+            /** @description The addresses the parent zone has for it */
+            found?: string[] | null;
+            /** @description Whether they agree */
+            match: boolean;
+            /**
+             * @description The name server
+             * @example ns1.example.com
+             */
+            name: string;
+        };
+        DnsGlueHost: {
+            /**
+             * @description Its addresses
+             * @example [
+             *       "203.0.113.10"
+             *     ]
+             */
+            addresses: string[] | null;
+            /**
+             * @description The name server's name
+             * @example ns1.example.com
+             */
+            name: string;
+        };
+        DnsImportPreview: {
+            /** @description The zone of that name this server has already, whose records the import would join */
+            existing?: string;
+            /** @description What the linter finds in the records read */
+            findings?: components["schemas"]["DnsFinding"][] | null;
+            /** @description The records read, and what was left out */
+            zone: components["schemas"]["DnsImportedZone"];
+        };
+        DnsImportedRecord: {
+            /**
+             * @description The record's name, relative to the zone
+             * @example www
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Its TTL in seconds; the zone's default when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /** @description The record's data, as a zone file writes it */
+            value: string;
+        };
+        DnsImportedZone: {
+            /** @description The zone's name */
+            name: string;
+            /** @description The name servers the source named for the zone, which the zone's own settings replace */
+            nameservers?: string[] | null;
+            /** @description The records read, ready to import */
+            records: components["schemas"]["DnsImportedRecord"][] | null;
+            /** @description What was left out, with why */
+            skipped?: components["schemas"]["DnsSkippedRecord"][] | null;
+            /**
+             * Format: int32
+             * @description The zone's default TTL in seconds, as the source had it
+             */
+            ttl?: number;
+        };
+        DnsLintRecordInput: {
+            /** @description What identifies the record in the findings, such as its ID or its row; its place in the list when left out */
+            key?: string;
+            /**
+             * @description The record's name relative to the zone
+             * @example www
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Its TTL in seconds; the zone's when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's value
+             * @example 203.0.113.10
+             */
+            value: string;
+        };
+        DnsNameserverHost: {
+            /**
+             * @description The name server's addresses, which the registrar's host records name; this server's name server addresses when left out
+             * @example [
+             *       "203.0.113.10",
+             *       "2001:db8::10"
+             *     ]
+             */
+            addresses?: string[] | null;
+            /**
+             * @description The name server's name
+             * @example ns1.example.net
+             */
+            name: string;
+        };
+        /** @description Name servers: The server's name servers, which zones name in their NS records. The zones of a reseller's customers name the reseller's own names for them instead, which the reseller sets in its settings. Name servers inside a zone this server serves get their addresses there, and need host records, also called glue, at the domain's registrar. */
+        DnsNameservers: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the name servers should be: its settings */
+            spec: components["schemas"]["DnsNameserversSpec"];
+            /** @description What Racksail last saw of the name servers, as its reconciler reports */
+            status?: components["schemas"]["DnsNameserversStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new name servers. */
+        DnsNameserversCreateRequest: {
+            /** @description An ID chosen up front, starting with nsset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new name servers's settings */
+            spec: components["schemas"]["DnsNameserversSpec"];
+        };
+        /** @description One page of nameservers. */
+        DnsNameserversList: {
+            /** @description The nameservers on this page */
+            items: components["schemas"]["DnsNameservers"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsNameserversSpec: {
+            /**
+             * @description The email address the zones that use these name servers publish in their SOA records, unless a zone sets its own; resellers' customers' zones publish hostmaster at the domain of the reseller's name servers
+             * @example hostmaster@example.net
+             */
+            contact?: string;
+            /** @description The name servers, in order; the first is the primary in the zones' SOA records */
+            hosts: components["schemas"]["DnsNameserverHost"][] | null;
+        };
+        DnsNameserversStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The name servers with the addresses they have, which the registrar's host records for them should name */
+            hosts?: components["schemas"]["DnsGlueHost"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many zones name these name servers
+             */
+            zones: number;
+        };
+        /** @description New settings for a name servers. */
+        DnsNameserversUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The name servers's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsNameserversSpec"];
+        };
+        DnsPropagationAnswer: {
+            /**
+             * @description Its address
+             * @example 1.1.1.1
+             */
+            address: string;
+            /** @description Whether it is one of the zone's own name servers, rather than a resolver */
+            authoritative: boolean;
+            /** @description Why it couldn't be asked */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How long it took to answer
+             */
+            milliseconds: number;
+            /**
+             * @description The server asked: a public resolver's name, or a name server of the zone
+             * @example Cloudflare
+             */
+            server: string;
+            /**
+             * @description match when it answers with what the zone has, differs when it answers with something else, missing when it has no answer, error when it couldn't be asked
+             * @enum {string}
+             */
+            status: "match" | "differs" | "missing" | "error";
+            /**
+             * Format: int32
+             * @description How long it keeps the answer, in seconds
+             */
+            ttl?: number;
+            /** @description What it answers with */
+            values?: string[] | null;
+        };
+        DnsPropagationReport: {
+            /** @description What each server answered */
+            answers: components["schemas"]["DnsPropagationAnswer"][] | null;
+            /**
+             * Format: date-time
+             * @description When the servers were asked
+             */
+            checkedAt: string;
+            /** @description What the zone has for the name and type */
+            expected: string[] | null;
+            /**
+             * @description The fully qualified name checked
+             * @example www.example.com
+             */
+            name: string;
+            /** @description The record type checked */
+            type: string;
+        };
+        /** @description Record: A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner. */
+        DnsRecord: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the record should be: its settings */
+            spec: components["schemas"]["DnsRecordSpec"];
+            /** @description What Racksail last saw of the record, as its reconciler reports */
+            status?: components["schemas"]["DnsRecordStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new record. */
+        DnsRecordCreateRequest: {
+            /** @description An ID chosen up front, starting with rec_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new record's settings */
+            spec: components["schemas"]["DnsRecordSpec"];
+        };
+        /** @description One page of records. */
+        DnsRecordList: {
+            /** @description The records on this page */
+            items: components["schemas"]["DnsRecord"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        DnsRecordSet: {
+            /** @description The records' name, relative to the zone */
+            name: string;
+            /** @description Their type */
+            type: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsRecordSpec: {
+            /** @description A note about what the record is for */
+            comment?: string;
+            /**
+             * @description The record's name relative to its zone: @ for the zone's own name, or www, *.dev or _dmarc
+             * @example www
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description How long resolvers may keep the record, in seconds; the zone's TTL when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type. ALIAS points the zone's own name at another name, whose addresses it serves
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's data as a zone file writes it, with names without the final dot and TXT text without quotes: 203.0.113.10, 10 mail.example.com for MX, 0 issue "letsencrypt.org" for CAA
+             * @example 203.0.113.10
+             */
+            value: string;
+            /** @description The zone the record is in. It can't be changed. */
+            zone: string;
+        };
+        DnsRecordStatus: {
+            /** @description For an ALIAS record, the addresses its target has, which the zone serves in its place */
+            addresses?: string[] | null;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The record's fully qualified name */
+            fqdn?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description For a record of an external zone, the name and type it was last sent to the DNS service with */
+            published?: components["schemas"]["DnsRecordSet"];
+            /**
+             * Format: date-time
+             * @description When an ALIAS record's target was last looked up
+             */
+            resolvedAt?: string;
+        };
+        /** @description New settings for a record. */
+        DnsRecordUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The record's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsRecordSpec"];
+        };
+        DnsResolverSettings: {
+            /** @description Don't run the local resolver */
+            disabled?: boolean;
+            /**
+             * @description Resolvers to send questions to instead of asking the internet's name servers directly. While the local resolver doesn't run, Knot DNS asks them whether a parent zone has the DS record of a new key-signing key, and Quad9's public resolvers, 9.9.9.9 and 149.112.112.112, when there are none
+             * @example [
+             *       "9.9.9.9"
+             *     ]
+             */
+            forwarders?: string[] | null;
+            /** @description Keep the server's own resolver settings rather than pointing the server at the local resolver */
+            keepSystem?: boolean;
+        };
+        /** @description Secondary: A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key. */
+        DnsSecondary: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the secondary should be: its settings */
+            spec: components["schemas"]["DnsSecondarySpec"];
+            /** @description What Racksail last saw of the secondary, as its reconciler reports */
+            status?: components["schemas"]["DnsSecondaryStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new secondary. */
+        DnsSecondaryCreateRequest: {
+            /** @description An ID chosen up front, starting with secondary_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new secondary's settings */
+            spec: components["schemas"]["DnsSecondarySpec"];
+        };
+        /** @description One page of secondaries. */
+        DnsSecondaryList: {
+            /** @description The secondaries on this page */
+            items: components["schemas"]["DnsSecondary"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsSecondarySpec: {
+            /**
+             * @description The secondary's addresses, which may copy the zones and are told when they change
+             * @example [
+             *       "216.218.133.2"
+             *     ]
+             */
+            addresses: string[] | null;
+            /**
+             * @description The key's algorithm; hmac-sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-sha224" | "hmac-sha1" | "hmac-md5";
+            /**
+             * @description The names the secondary answers as, which the NS records of the zones it copies add
+             * @example [
+             *       "ns2.he.net"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /** @description For a cluster secondary, this server's addresses it copies the zones from; the server's shared addresses when left out */
+            primaries?: string[] | null;
+            /**
+             * @description What the secondary is called
+             * @example Hurricane Electric
+             */
+            title: string;
+            /** @description The transfer key: a reference to one of the secondary's secrets, set by sending the key, in base64, as the change's secret tsigKey */
+            tsigKey?: string;
+            /**
+             * @description The name of the key transfers are signed with; transfers aren't signed when left out
+             * @example racksail-he
+             */
+            tsigName?: string;
+            /**
+             * @description cluster, another server of the cluster, which copies every zone through a catalog zone and is placed on that server; or external, an outside service that copies zones with signed transfers
+             * @enum {string}
+             */
+            type: "cluster" | "external";
+            /** @description For an outside secondary, the zones it copies, by their IDs; every zone this server serves when left out. A cluster secondary always copies every zone */
+            zones?: string[] | null;
+        };
+        DnsSecondaryStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many zones it copies
+             */
+            zones: number;
+        };
+        /** @description New settings for a secondary. */
+        DnsSecondaryUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The secondary's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsSecondarySpec"];
+        };
+        DnsServerCheck: {
+            /** @description The address asked */
+            address: string;
+            /** @description Whether it answers for the zone with authority */
+            answers: boolean;
+            /** @description Why it couldn't be asked */
+            error?: string;
+            /**
+             * @description The name server
+             * @example ns1.example.net
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description The serial it serves
+             */
+            serial?: number;
+        };
+        /** @description DNS settings: How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver, Unbound. */
+        DnsSettings: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the DNS settings should be: its settings */
+            spec: components["schemas"]["DnsSettingsSpec"];
+            /** @description What Racksail last saw of the DNS settings, as its reconciler reports */
+            status?: components["schemas"]["DnsSettingsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new dns settings. */
+        DnsSettingsCreateRequest: {
+            /** @description An ID chosen up front, starting with dnsset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new DNS settings's settings */
+            spec: components["schemas"]["DnsSettingsSpec"];
+        };
+        /** @description One page of settings. */
+        DnsSettingsList: {
+            /** @description The settings on this page */
+            items: components["schemas"]["DnsSettings"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsSettingsSpec: {
+            /**
+             * @description The DNSSEC algorithm zones are signed with unless they choose their own; ecdsap256sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "ecdsap256sha256" | "ecdsap384sha384" | "ed25519" | "ed448" | "rsasha256" | "rsasha512";
+            /**
+             * @description The email address zones publish in their SOA records unless they or their name servers set their own; hostmaster at the server's domain when left out
+             * @example hostmaster@example.net
+             */
+            contact?: string;
+            /** @description The records new zones get, unless they're created empty; an A and AAAA record for the zone's name and a www that points at it when left out */
+            defaultRecords?: components["schemas"]["DnsTemplateRecord"][] | null;
+            /**
+             * @description The addresses Knot DNS answers on; every address of the server when left out
+             * @example [
+             *       "203.0.113.10"
+             *     ]
+             */
+            listen?: string[] | null;
+            /** @description Give new zones no default records at all */
+            noDefaultRecords?: boolean;
+            /** @description The server's own resolver, Unbound */
+            resolver?: components["schemas"]["DnsResolverSettings"];
+            /**
+             * Format: int32
+             * @description The TTL zones have unless they set their own, in seconds; 3600 when left out
+             */
+            ttl?: number;
+        };
+        DnsSettingsStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * @description How the local resolver runs: off; running, for the services that ask it; or server, which the whole server uses
+             * @enum {string}
+             */
+            resolver?: "off" | "running" | "server";
+        };
+        /** @description New settings for a dns settings. */
+        DnsSettingsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The DNS settings's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsSettingsSpec"];
+        };
+        DnsSkippedRecord: {
+            /** @description The name it was at */
+            name: string;
+            /** @description Why it was left out */
+            reason: string;
+            /** @description Its type */
+            type: string;
+        };
+        DnsTSIGKey: {
+            /**
+             * @description The key's algorithm; hmac-sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-sha224" | "hmac-sha1" | "hmac-md5";
+            /**
+             * @description The key's name, as the server knows it
+             * @example transfer-key
+             */
+            name: string;
+            /** @description The key, in base64 */
+            secret: string;
+        };
+        DnsTemplateRecord: {
+            /**
+             * @description The record's name relative to the zone: @, www or _dmarc
+             * @example @
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Its TTL in seconds; the zone's when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's value; {ipv4} and {ipv6} stand for the zone's addresses on this server, {zone} for the zone's name and {hostname} for the server's name, and a record whose placeholder has no value is left out
+             * @example {ipv4}
+             */
+            value: string;
+        };
+        /** @description Zone: A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it. */
+        DnsZone: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the zone should be: its settings */
+            spec: components["schemas"]["DnsZoneSpec"];
+            /** @description What Racksail last saw of the zone, as its reconciler reports */
+            status?: components["schemas"]["DnsZoneStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        DnsZoneChange: {
+            /** @description Who made it */
+            actor?: string;
+            /**
+             * Format: int64
+             * @description How many of the zone's records and settings it changed; none when it only ran one of the zone's actions
+             */
+            changes: number;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            createdAt: string;
+            /** @description The change set */
+            id: string;
+            /**
+             * @description Where it is
+             * @enum {string}
+             */
+            state: "planned" | "applying" | "applied" | "failed" | "undone";
+            /** @description What it did */
+            title: string;
+            /** @description The permissions undoing it takes, which put back everything it changed; left out when it changed no settings, as running an action such as a key rollover doesn't, so it can't be undone */
+            undo?: string[] | null;
+            /** @description The change set it undid, when it is an undo */
+            undoOf?: string;
+        };
+        /** @description A new zone. */
+        DnsZoneCreateRequest: {
+            /** @description An ID chosen up front, starting with zone_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new zone's settings */
+            spec: components["schemas"]["DnsZoneSpec"];
+        };
+        DnsZoneDNSSEC: {
+            /**
+             * @description The signing algorithm; the server's default, ecdsap256sha256, when left out. Changing it rolls the keys over to the new algorithm
+             * @enum {string}
+             */
+            algorithm?: "ecdsap256sha256" | "ecdsap384sha384" | "ed25519" | "ed448" | "rsasha256" | "rsasha512";
+            /** @description Serve the zone without DNSSEC signatures */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description Roll the key-signing key over this often, in days, waiting each time until the parent zone has the new DS record; never on its own when left out
+             */
+            kskLifetimeDays?: number;
+            /** @description Deny names with NSEC3, so the zone's names can't be listed by walking it */
+            nsec3?: boolean;
+            /**
+             * Format: int64
+             * @description Roll the zone-signing key over this often, in days; 90 when left out
+             */
+            zskLifetimeDays?: number;
+        };
+        DnsZoneKey: {
+            /**
+             * Format: date-time
+             * @description When the key started signing
+             */
+            activeAt?: string;
+            /**
+             * Format: int32
+             * @description The key's algorithm number
+             */
+            algorithm: number;
+            /**
+             * Format: date-time
+             * @description When the key was made
+             */
+            createdAt?: string;
+            /** @description Whether it is a key-signing key, rather than a zone-signing key */
+            ksk: boolean;
+            /**
+             * Format: date-time
+             * @description When the key stops signing
+             */
+            retireAt?: string;
+            /**
+             * @description Where the key is: published before it is used, ready and waiting for its DS record, active, retiring, or removed
+             * @enum {string}
+             */
+            state: "published" | "ready" | "active" | "retiring" | "removed";
+            /**
+             * Format: int32
+             * @description The key's tag, which DS records name
+             */
+            tag: number;
+        };
+        /** @description One page of zones. */
+        DnsZoneList: {
+            /** @description The zones on this page */
+            items: components["schemas"]["DnsZone"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        DnsZoneSOA: {
+            /**
+             * Format: int32
+             * @description How long secondaries keep serving the zone without reaching this server, in seconds; 1209600 (two weeks) when left out
+             */
+            expire?: number;
+            /**
+             * Format: int32
+             * @description How long resolvers keep the answer that a name doesn't exist, in seconds; 3600 when left out
+             */
+            minimum?: number;
+            /**
+             * Format: int32
+             * @description How often secondaries check whether the zone changed, in seconds; 3600 when left out
+             */
+            refresh?: number;
+            /**
+             * Format: int32
+             * @description How soon secondaries try again after a check failed, in seconds; 600 when left out
+             */
+            retry?: number;
+        };
+        DnsZoneSigned: {
+            /** @description The signing algorithm */
+            algorithm?: string;
+            /**
+             * Format: date-time
+             * @description When the keys were last read
+             */
+            checkedAt?: string;
+            /**
+             * @description The DS records to give the domain's registrar, as a zone file writes them
+             * @example [
+             *       "40001 13 2 2A3F4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6F70819"
+             *     ]
+             */
+            ds?: string[] | null;
+            /** @description The zone's keys, with where each is in its life */
+            keys?: components["schemas"]["DnsZoneKey"][] | null;
+            /** @description Whether the zone is served with signatures */
+            signed: boolean;
+            /** @description Whether a new key-signing key waits until the parent zone has its DS record */
+            waiting?: boolean;
+            /** @description The DS records of the key-signing keys that wait, which the registrar should get */
+            waitingDs?: string[] | null;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DnsZoneSpec: {
+            /**
+             * @description For the reverse zone of an IPv4 block smaller than a /24, the block, such as 203.0.113.8/29, whose reverse names its provider points at this zone; the zone's name is the provider's choice, one label below the /24's reverse zone. It can't be changed.
+             * @example 203.0.113.8/29
+             */
+            block?: string;
+            /** @description For an external zone, the connection to the DNS service that serves it */
+            connection?: string;
+            /**
+             * @description The email address of whoever looks after the zone, published in its SOA record; the server's default when left out
+             * @example hostmaster@example.com
+             */
+            contact?: string;
+            /** @description How the zone is signed */
+            dnssec?: components["schemas"]["DnsZoneDNSSEC"];
+            /** @description Create the zone without the default records new zones get */
+            empty?: boolean;
+            /**
+             * @description Who serves the zone: primary, this server's name server, which signs it, or external, an outside DNS service whose records Racksail keeps through a connection. It can't be changed.
+             * @enum {string}
+             */
+            mode?: "primary" | "external";
+            /**
+             * @description The zone's domain name, such as example.com, or a reverse zone's, such as 113.0.203.in-addr.arpa. It can't be changed.
+             * @example example.com
+             */
+            name: string;
+            /**
+             * @description The name servers the zone's NS records name; those of the server, or of the reseller the zone's account belongs to, when left out
+             * @example [
+             *       "ns1.example.net",
+             *       "ns2.example.net"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /** @description Notes for the people who look after the zone */
+            note?: string;
+            /** @description How often secondaries check the zone, and how long resolvers keep negative answers */
+            soa?: components["schemas"]["DnsZoneSOA"];
+            /** @description Outside secondary name servers that copy the zone, such as a free secondary service */
+            transfers?: components["schemas"]["DnsZoneTransfers"];
+            /** @description The key the outside secondaries sign their transfers with: a reference to one of the zone's secrets, set by sending the key, in base64, as the change's secret tsigKey */
+            tsigKey?: string;
+            /**
+             * Format: int32
+             * @description How long resolvers may keep the zone's records, in seconds, unless a record says otherwise; the server's default when left out
+             */
+            ttl?: number;
+        };
+        DnsZoneStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The zone's signing keys and the DS records its parent zone needs */
+            dnssec?: components["schemas"]["DnsZoneSigned"];
+            /** @description Where the zone's file is on the server */
+            file?: string;
+            /** @description Host records, also called glue, to register at the domain's registrar for name servers inside the zone */
+            glue?: components["schemas"]["DnsGlueHost"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The name servers the zone's NS records name, which its registrar should list */
+            nameservers?: string[] | null;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description For an external zone, the outside DNS service that serves it */
+            provider?: string;
+            /**
+             * Format: int64
+             * @description How many records the zone has, besides the SOA and NS records Racksail keeps
+             */
+            records: number;
+            /**
+             * Format: int32
+             * @description The serial of the zone Knot DNS serves
+             */
+            serial?: number;
+            /**
+             * Format: int32
+             * @description The TTL records without one of their own have: the zone's, or the server's default
+             */
+            ttl?: number;
+        };
+        DnsZoneTransfers: {
+            /**
+             * @description The addresses or networks of outside secondaries that may copy the zone; the addresses are told when it changes
+             * @example [
+             *       "216.218.133.2",
+             *       "2001:470:600::2"
+             *     ]
+             */
+            addresses?: string[] | null;
+            /**
+             * @description The key's algorithm; hmac-sha256 when left out
+             * @enum {string}
+             */
+            algorithm?: "hmac-sha256" | "hmac-sha384" | "hmac-sha512" | "hmac-sha224" | "hmac-sha1" | "hmac-md5";
+            /**
+             * @description The names the outside secondaries answer as, which the zone's NS records add
+             * @example [
+             *       "ns2.he.net",
+             *       "ns3.he.net"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /**
+             * @description The name of the key transfers are signed with, as the secondary service knows it; transfers aren't signed when left out
+             * @example example-com-transfer
+             */
+            tsigName?: string;
+        };
+        /** @description New settings for a zone. */
+        DnsZoneUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: tsigKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The zone's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DnsZoneSpec"];
+        };
         DriversStruct: {
             /** @description The image's name in the library */
             name: string;
@@ -16773,6 +21920,14 @@ export interface components {
             set: boolean;
             /** @description The value its expression gave */
             value?: unknown;
+        };
+        FilesOutputBody: {
+            /** @description The directory listed; empty for the restore point's own directories */
+            dir?: string;
+            /** @description The files and directories in it */
+            entries: components["schemas"]["BackupsFileEntry"][] | null;
+            /** @description Whether there were more than the limit */
+            truncated?: boolean;
         };
         FirewallOpening: {
             /**
@@ -18584,6 +23739,38 @@ export interface components {
              */
             startedAt: string;
         };
+        ImportRecordsInputBody: {
+            /** @description The records to add, at most 5000 at a time; those the zone has already are left as they are */
+            records: components["schemas"]["DnsImportedRecord"][] | null;
+            /** @description Also remove the records people added that the import doesn't have; records other modules keep for their resources stay */
+            replace?: boolean;
+            /**
+             * @description Where the records came from, for the timeline
+             * @enum {string}
+             */
+            source?: "file" | "transfer" | "scan" | "connection";
+        };
+        ImportZoneInputBody: {
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            name: string;
+            /** @description The records to create, as a preview read them; a larger zone's other records are added afterwards */
+            records: components["schemas"]["DnsImportedRecord"][] | null;
+            /** @description Who the zone belongs to: an account, or the server */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description Where the records came from, for the timeline
+             * @enum {string}
+             */
+            source?: "file" | "transfer" | "scan" | "connection";
+            /**
+             * Format: int32
+             * @description The zone's TTL in seconds; the server's default when left out
+             */
+            ttl?: number;
+        };
         InboxAction: {
             /** @description What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation */
             target?: string;
@@ -19095,6 +24282,14 @@ export interface components {
         LinksOutputBody: {
             /** @description The outside identities linked to your user */
             links: components["schemas"]["LinkView"][] | null;
+        };
+        LintInputBody: {
+            /** @description The records to check, as the editor shows them before they are saved; the zone's own records when left out */
+            records?: components["schemas"]["DnsLintRecordInput"][] | null;
+        };
+        LintOutputBody: {
+            /** @description What the linter found, errors first */
+            findings: components["schemas"]["DnsFinding"][] | null;
         };
         ListedItem: {
             /** @description Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to */
@@ -23768,6 +28963,33 @@ export interface components {
             /** @description The servers, the default first */
             servers: components["schemas"]["DatabasesPlacement"][] | null;
         };
+        PlanBackups: {
+            /**
+             * @description How often the account is backed up
+             * @enum {string}
+             */
+            frequency: "none" | "hourly" | "daily" | "weekly";
+            /**
+             * Format: int64
+             * @description How many daily backups are kept
+             */
+            keepDaily?: number;
+            /**
+             * Format: int64
+             * @description How many hourly backups are kept
+             */
+            keepHourly?: number;
+            /**
+             * Format: int64
+             * @description How many monthly backups are kept
+             */
+            keepMonthly?: number;
+            /**
+             * Format: int64
+             * @description How many weekly backups are kept
+             */
+            keepWeekly?: number;
+        };
         PointInfo: {
             /** @description Whether patches pass the service's own configuration test before they are kept */
             checked?: boolean;
@@ -23794,6 +29016,12 @@ export interface components {
         PointListBody: {
             /** @description The hook points, with the hooks attached to each */
             points: components["schemas"]["PointInfo"][] | null;
+        };
+        PointsOutputBody: {
+            /** @description The cursor of the next page */
+            next?: string;
+            /** @description The restore points, newest first */
+            points: components["schemas"]["BackupsPointView"][] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         PolicySpec: {
@@ -23944,6 +29172,36 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        PreviewInputBody: {
+            /** @description For a connection, the connection to read the zone from */
+            connection?: string;
+            /** @description For a file, the zone file, in the format of RFC 1035 */
+            file?: string;
+            /** @description For a transfer, the key it is signed with, when the server asks for one; it is used for this transfer only and not kept */
+            key?: components["schemas"]["DnsTSIGKey"];
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description For a transfer, the server's port; 53 when left out
+             */
+            port?: number;
+            /** @description Who the zone would belong to: an account, or the server */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description For a transfer, the server to transfer the zone from: an address or a name
+             * @example ns1.old-host.example
+             */
+            server?: string;
+            /**
+             * @description Where the records come from: a zone file, a zone transfer from the domain's current server, a scan of its public records, or an outside DNS service through a connection
+             * @enum {string}
+             */
+            source: "file" | "transfer" | "scan" | "connection";
+        };
         Problem: {
             /**
              * @description Stable error code in the form <module>.<snake_case>
@@ -24081,6 +29339,10 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        ProvidersOutputBody: {
+            /** @description The providers of destinations, in the order the panel offers them */
+            providers: components["schemas"]["BackupsProvider"][] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         PublicationSpec: {
@@ -24419,6 +29681,22 @@ export interface components {
              */
             reason: "lagging";
         };
+        ReverseInputBody: {
+            /** @description Add PTR records for the server's own addresses in the block, naming the server or the reverse name each address has */
+            addresses?: boolean;
+            /**
+             * @description The address block: an IPv4 /8, /16 or /24, an IPv6 prefix of whole nibbles, or an IPv4 block smaller than a /24, whose provider delegates its reverse names as RFC 2317 describes
+             * @example 203.0.113.0/24
+             */
+            block: string;
+            /**
+             * @description For an IPv4 block smaller than a /24, the zone's name as its provider delegates it, one label below the /24's reverse zone, such as 8-29.113.0.203.in-addr.arpa; the block's first octet and length, joined by a hyphen, when left out
+             * @example 8-29.113.0.203.in-addr.arpa
+             */
+            name?: string;
+            /** @description Who the zone belongs to: the server, or an account the block is routed to */
+            scope: components["schemas"]["Scope"];
+        };
         RoleInfo: {
             /** @description What it lets someone do */
             description: string;
@@ -24467,6 +29745,12 @@ export interface components {
              * @description The routing table it is in; the main table when left out
              */
             table?: number;
+        };
+        RunsOutputBody: {
+            /** @description The cursor of the next page */
+            next?: string;
+            /** @description The backups, newest first */
+            runs: components["schemas"]["BackupsRunRecord"][] | null;
         };
         RuntimeOffer: {
             /** @description php, node, python or ruby */
@@ -24719,6 +30003,12 @@ export interface components {
             required: boolean;
             /** @description Whether an authenticator app is set up */
             totp: boolean;
+        };
+        ServerRestoreInputBody: {
+            /** @description The backup of the server to restore, as listBackupsServerBackups names it */
+            snapshot: string;
+            /** @description Where the backups are, with the destination's credentials and the backup key as it was saved */
+            source: components["schemas"]["BackupsServerSource"];
         };
         Service: {
             /** @description What the service does */
@@ -24973,6 +30263,618 @@ export interface components {
             /** @description Whether the panel still waits for its first admin */
             required: boolean;
         };
+        SharePoolsOutputBody: {
+            /** @description Whether the storage module offers pools at all */
+            available: boolean;
+            /** @description The pools, the default first */
+            pools: components["schemas"]["SharesPool"][] | null;
+        };
+        SharesDeleteSnapshotsInput: {
+            /** @description The snapshots to remove, by name; all of the share's when left out */
+            names?: string[] | null;
+        };
+        SharesEmptyRecycleInput: {
+            /**
+             * Format: int64
+             * @description Remove only files deleted at least this many days ago; everything when left out
+             */
+            olderThanDays?: number;
+        };
+        SharesGrant: {
+            /**
+             * @description Whether they may only read files or also change them
+             * @enum {string}
+             */
+            access: "read" | "write";
+            /** @description A share group, whose members all get the access */
+            group?: string;
+            /** @description A share user */
+            user?: string;
+        };
+        /** @description Share group: Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. */
+        SharesGroup: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the share group should be: its settings */
+            spec: components["schemas"]["SharesGroupSpec"];
+            /** @description What Racksail last saw of the share group, as its reconciler reports */
+            status?: components["schemas"]["SharesGroupStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new share group. */
+        SharesGroupCreateRequest: {
+            /** @description An ID chosen up front, starting with shgroup_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new share group's settings */
+            spec: components["schemas"]["SharesGroupSpec"];
+        };
+        /** @description One page of groups. */
+        SharesGroupList: {
+            /** @description The groups on this page */
+            items: components["schemas"]["SharesGroup"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SharesGroupSpec: {
+            /** @description Who the group is for */
+            description?: string;
+            /**
+             * @description The group's name
+             * @example family
+             */
+            name: string;
+        };
+        SharesGroupStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description Its group ID
+             */
+            gid?: number;
+            /**
+             * Format: int64
+             * @description How many share users are in it
+             */
+            members?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The Linux group of the share group */
+            unixGroup?: string;
+        };
+        /** @description New settings for a share group. */
+        SharesGroupUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The share group's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SharesGroupSpec"];
+        };
+        SharesNFSClient: {
+            /**
+             * @description An address or network allowed to mount the share
+             * @example 192.168.1.0/24
+             */
+            network: string;
+            /** @description Let these clients only read */
+            readOnly?: boolean;
+            /**
+             * @description Whose users act as the shares' anonymous user: everyone's (the default), only root's, or no one's
+             * @enum {string}
+             */
+            squash?: "root" | "all" | "none";
+        };
+        SharesNFSSettings: {
+            /** @description Who may mount the share over NFS */
+            clients?: components["schemas"]["SharesNFSClient"][] | null;
+        };
+        SharesPool: {
+            /** @description Whether shares go in it when they name no pool */
+            default?: boolean;
+            /**
+             * Format: int64
+             * @description The space left in it, in bytes
+             */
+            freeBytes: number;
+            /** @description Whether the pool and its disks are healthy */
+            healthy: boolean;
+            /** @description The pool's ID */
+            id: string;
+            /**
+             * @description The pool's name
+             * @example tank
+             */
+            name: string;
+            /** @description Whether shares in it can have a quota */
+            quotas: boolean;
+            /** @description Whether the pool is read-only, so no share can be made in it */
+            readOnly?: boolean;
+            /**
+             * Format: int64
+             * @description The pool's usable size, in bytes
+             */
+            sizeBytes: number;
+            /** @description Whether shares in it can take snapshots, which Windows shows as previous versions */
+            snapshots: boolean;
+            /**
+             * @description How the pool keeps its data
+             * @enum {string}
+             */
+            type: "btrfs" | "zfs" | "mdadm" | "parity";
+        };
+        SharesProtocols: {
+            /** @description Share it over NFS, for Linux and other Unix machines on the network */
+            nfs?: boolean;
+            /** @description Share it over SMB, for Windows, macOS, Linux and phones */
+            smb?: boolean;
+            /** @description Share it over WebDAV through the edge, with HTTPS and a share user's sign-in */
+            webdav?: boolean;
+        };
+        SharesRecycleBin: {
+            /** @description Move files deleted over SMB to the share's recycle bin instead of deleting them */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description How many days deleted files are kept; until the bin is emptied when 0
+             */
+            keepDays?: number;
+        };
+        /** @description Share: A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. */
+        SharesShare: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the share should be: its settings */
+            spec: components["schemas"]["SharesShareSpec"];
+            /** @description What Racksail last saw of the share, as its reconciler reports */
+            status?: components["schemas"]["SharesShareStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new share. */
+        SharesShareCreateRequest: {
+            /** @description An ID chosen up front, starting with share_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new share's settings */
+            spec: components["schemas"]["SharesShareSpec"];
+        };
+        /** @description One page of shares. */
+        SharesShareList: {
+            /** @description The shares on this page */
+            items: components["schemas"]["SharesShare"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SharesShareSpec: {
+            /** @description Which share users and groups may read or change the share */
+            access?: components["schemas"]["SharesGrant"][] | null;
+            /** @description What the share holds, shown next to its name */
+            description?: string;
+            /**
+             * @description What people without a share user may do: nothing (the default), read, or read and write
+             * @enum {string}
+             */
+            guest?: "off" | "read" | "write";
+            /** @description Leave the share out of the list computers browse; it can still be opened by name */
+            hidden?: boolean;
+            /**
+             * @description The share's name, as computers on the network see it
+             * @example Media
+             */
+            name: string;
+            /** @description Who may mount the share over NFS */
+            nfs?: components["schemas"]["SharesNFSSettings"];
+            /** @description The storage pool the share's data is kept in; the default pool when left out */
+            pool?: string;
+            /** @description How the share is reached */
+            protocols: components["schemas"]["SharesProtocols"];
+            /**
+             * Format: int64
+             * @description The most the share may hold, in bytes; no limit when left out
+             */
+            quotaBytes?: number;
+            /** @description Let nobody change the share's files over the network, whatever their access */
+            readOnly?: boolean;
+            /** @description Keeping files deleted over SMB for a while */
+            recycleBin?: components["schemas"]["SharesRecycleBin"];
+            /** @description Snapshots of the share, shown in Windows as previous versions */
+            snapshots?: components["schemas"]["SharesSnapshots"];
+            /** @description Time Machine backups of Macs into the share */
+            timeMachine?: components["schemas"]["SharesTimeMachine"];
+        };
+        SharesShareStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The ZFS dataset that holds the share's data, on a ZFS pool */
+            dataset?: string;
+            /**
+             * Format: date-time
+             * @description When what the share takes was last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * @description What NFS clients mount
+             * @example nas:/mnt/racksail/tank/shares/share_01k7/data
+             */
+            nfs?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Where the share's data is on the server */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The storage pool the share's volume is in */
+            pool?: string;
+            /** @description Whether the share takes most of its quota */
+            quotaWarned?: boolean;
+            /**
+             * Format: int64
+             * @description What the recycle bin holds, in bytes
+             */
+            recycleBytes?: number;
+            /**
+             * Format: date-time
+             * @description When the recycle bin was last rid of what it had kept long enough
+             */
+            recycleCleanedAt?: string;
+            /**
+             * Format: int64
+             * @description How many files the recycle bin holds
+             */
+            recycleFiles?: number;
+            /**
+             * @description The share's SMB address
+             * @example \\nas\Media
+             */
+            smb?: string;
+            /** @description Why the last scheduled snapshot couldn't be taken */
+            snapshotError?: string;
+            /**
+             * Format: date-time
+             * @description When a scheduled snapshot was last tried
+             */
+            snapshotTriedAt?: string;
+            /** @description The share's snapshots, newest first */
+            snapshots?: components["schemas"]["SharesSnapshotInfo"][] | null;
+            /**
+             * @description How the share's volume takes snapshots: as a Btrfs subvolume or a ZFS dataset; none when left out
+             * @enum {string}
+             */
+            snapshotsBy?: "btrfs" | "zfs";
+            /** @description Whether the account the share belongs to is suspended or terminated, so nobody reaches the share until it is let go */
+            suspended?: boolean;
+            /**
+             * Format: int64
+             * @description What the share's data takes, in bytes, as the storage module last measured it
+             */
+            usedBytes?: number;
+            /** @description The storage volume that holds the share's data */
+            volume?: string;
+            /**
+             * @description The share's WebDAV address
+             * @example https://webdav-0a1b2c3d.nas.example.com/Media/
+             */
+            webdav?: string;
+        };
+        /** @description New settings for a share. */
+        SharesShareUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The share's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SharesShareSpec"];
+        };
+        SharesSnapshotInfo: {
+            /** @description The snapshot's name, as Windows' previous versions list it */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            taken: string;
+        };
+        SharesSnapshotOutput: {
+            /**
+             * @description The snapshot, named by when it was taken
+             * @example GMT-2026.10.20-05.30.00
+             */
+            name: string;
+        };
+        SharesSnapshots: {
+            /** @description Take snapshots of the share on a schedule, shown in Windows as previous versions */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description How many snapshots are kept, newest first; 14 when 0
+             */
+            keep?: number;
+            /**
+             * @description How often a snapshot is taken; daily when left out
+             * @enum {string}
+             */
+            schedule?: "hourly" | "daily" | "weekly";
+        };
+        SharesTimeMachine: {
+            /** @description Offer the share to Macs as a Time Machine destination */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description The most the backups may take, in bytes; the share's quota when left out
+             */
+            maxBytes?: number;
+        };
+        /** @description Share user: Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. */
+        SharesUser: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the share user should be: its settings */
+            spec: components["schemas"]["SharesUserSpec"];
+            /** @description What Racksail last saw of the share user, as its reconciler reports */
+            status?: components["schemas"]["SharesUserStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new share user. */
+        SharesUserCreateRequest: {
+            /** @description An ID chosen up front, starting with shuser_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new share user's settings */
+            spec: components["schemas"]["SharesUserSpec"];
+        };
+        /** @description One page of users. */
+        SharesUserList: {
+            /** @description The users on this page */
+            items: components["schemas"]["SharesUser"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SharesUserSpec: {
+            /** @description Keep the user from signing in, without removing them */
+            disabled?: boolean;
+            /** @description The person's name, for lists */
+            fullName?: string;
+            /** @description The share groups the user is a member of */
+            groups?: string[] | null;
+            /**
+             * @description The name the user signs in to shares with
+             * @example alice
+             */
+            name: string;
+            /** @description The password the user signs in to shares with */
+            password?: string;
+        };
+        SharesUserStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When the lockout that keeps the user from signing in over WebDAV after too many wrong passwords ends; empty while there is none
+             */
+            lockedUntil?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The version of the password Samba and the WebDAV server have */
+            passwordApplied?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the account the user belongs to is suspended or terminated, so they can't sign in until it is let go */
+            suspended?: boolean;
+            /**
+             * Format: int64
+             * @description Its user ID
+             */
+            uid?: number;
+            /** @description The Linux user the share user signs in to Samba as */
+            unixUser?: string;
+        };
+        /** @description New settings for a share user. */
+        SharesUserUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The share user's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SharesUserSpec"];
+        };
         SignInAnswer: {
             /** @description Send it back with the second step */
             challenge?: string;
@@ -25099,6 +31001,12 @@ export interface components {
             /** @description Why it isn't turned on, such as hardware the server lacks */
             reason: string;
         };
+        SkippedItem: {
+            /** @description The item's key */
+            key: string;
+            /** @description Why it was left out */
+            reason: string;
+        };
         Snapshot: {
             /** @description Where the snapshot is */
             path: string;
@@ -25189,6 +31097,12 @@ export interface components {
             database?: boolean;
             /** @description The staging site's short name; the production site's with -staging when left out */
             name?: string;
+        };
+        StandbysOutputBody: {
+            /** @description Whether the servers of the cluster can be reached, which takes the Multi-server module */
+            available: boolean;
+            /** @description The other servers of the cluster, which copies can go to */
+            servers: components["schemas"]["BackupsStandby"][] | null;
         };
         StartUploadInputBody: {
             /**
@@ -26439,6 +32353,12 @@ export interface components {
             refused?: boolean;
             /** @description The resource's settings after a default rule filled them in */
             spec?: unknown;
+        };
+        TestsOutputBody: {
+            /** @description The cursor of the next page */
+            next?: string;
+            /** @description The checks and restore tests, newest first */
+            tests: components["schemas"]["BackupsTestRecord"][] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         ThemeSpec: {
@@ -30477,6 +36397,2889 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    backUpBackupsAccount: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No jobs, once it was checked that the account can be backed up now, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsAccountBackup"];
+                };
+            };
+            /** @description The backups started, one for each policy that takes the account */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsAccountBackup"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreBackupsAccount: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsAccountRestore"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The restore, applied; its job puts the data back */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsArchives: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of archives */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsArchiveList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsArchiveCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account archive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsArchive"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsArchiveUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the account archive since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the account archive from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadBackupsArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The archive */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archive, as a .tar.zst file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zstd": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsArchiveHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account archive's ID, which starts with bkarch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsDestinations: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, type, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of destinations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsDestinationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsDestinationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsDestination"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsDestinationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the backup destination since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the backup destination from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pruneBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlockBackupsDestination: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsDestinationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup destination's ID, which starts with bkdest_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    scanBackupsHostKey: {
+        parameters: {
+            query: {
+                /** @description The SFTP server's name or address */
+                host: string;
+                /** @description Its SSH port; 22 when left out */
+                port?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsHostKeysResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importBackupsArchive: {
+        parameters: {
+            query?: {
+                /** @description Whose backups: server, the default, or account:<id> */
+                owner?: string;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsImportRequest"];
+            };
+        };
+        responses: {
+            /** @description What the import would make, without making it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsImportResult"];
+                };
+            };
+            /** @description The import, applied; its job puts the data in place */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsImportResult"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsKeyState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsKeyState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    beginBackupsKeyCeremony: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsCeremony"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmBackupsKeyCeremony: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The ceremony, as beginning it answered */
+                ceremony: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change that keeps the key, applied */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsKeys: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsKeyList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsKeyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsKey"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsKeyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsKey: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the backup key since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the backup key from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsKeyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup key's ID, which starts with bkkey_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsOverview: {
+        parameters: {
+            query?: {
+                /** @description Whose backups: server, the default, or account:<id> */
+                owner?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsPoints: {
+        parameters: {
+            query?: {
+                /** @description Whose backups: server, the default, or account:<id> */
+                owner?: string;
+                /** @description Narrows the server's list to one account's restore points */
+                account?: string;
+                /** @description Lists the restore points that hold one resource's data */
+                resource?: string;
+                /** @description Lists one kind of restore point: backups, scheduled snapshots, snapshots taken before something risky, or those taken before changes */
+                source?: "backup" | "snapshot" | "request" | "change";
+                /** @description Lists the backups at one destination */
+                destination?: string;
+                /** @description Lists the restore points taken at or before a moment, in RFC 3339, to go back in time */
+                before?: string;
+                /** @description Where the previous page ended */
+                cursor?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsPoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The restore point, as listBackupsPoints names it */
+                point: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsPointView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsPointFiles: {
+        parameters: {
+            query?: {
+                /** @description The directory whose contents are listed, as it was on the server; the restore point's own directories when left out */
+                dir?: string;
+                /** @description The most entries listed; 1000 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The restore point, as listBackupsPoints names it */
+                point: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsPolicies: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, destination, account, resource, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose destinations is this value */
+                destination?: string;
+                /** @description Only those whose target.accounts is this value */
+                account?: string;
+                /** @description Only those whose target.resources is this value */
+                resource?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsPolicyList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsPolicyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsPolicy"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsPolicyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the backup policy since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the backup policy from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runBackupsPolicy: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsPolicyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup policy's ID, which starts with bkpol_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvidersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsReplications: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, to, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose to is this value */
+                to?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of replications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsReplicationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsReplicationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The replication */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsReplication"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsReplicationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the replication since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the replication from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replicateBackupsReplication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsReplicationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The replication's ID, which starts with bkrepl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsRestores: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of restores */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsRestoreList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsRestoreCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restore */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsRestore"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsRestoreUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsRestore: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the restore since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the restore from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsRestoreHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The restore's ID, which starts with bkrst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsRuns: {
+        parameters: {
+            query?: {
+                /** @description Lists one policy's backups; every policy's when left out */
+                policy?: string;
+                /** @description Where the previous page ended */
+                cursor?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup's ID */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsRunRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsSchedules: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of schedules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsScheduleList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsScheduleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The snapshot schedule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsSchedule"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsScheduleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the snapshot schedule since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the snapshot schedule from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshotBackupsSchedule: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBackupsScheduleHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The snapshot schedule's ID, which starts with bksched_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsServerBackups: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupsServerSource"];
+            };
+        };
+        responses: {
+            /** @description No backups, once the destination and the key were checked, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerBackups"];
+                };
+            };
+            /** @description The backups of whole servers at the destination */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerBackups"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreBackupsServer: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServerRestoreInputBody"];
+            };
+        };
+        responses: {
+            /** @description The backup the restore would restore, once it was found, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerRestore"];
+                };
+            };
+            /** @description The backup being restored, with the job that restores it */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsServerRestore"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsStandbys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandbysOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBackupsTests: {
+        parameters: {
+            query?: {
+                /** @description Lists one destination's checks and restore tests; every destination's when left out */
+                destination?: string;
+                /** @description Where the previous page ended */
+                cursor?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestsOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -42457,6 +51260,2291 @@ export interface operations {
                 };
             };
             /** @description The change set, applied to the settings; its job sets the password on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsConnections: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsConnectionList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsConnectionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DNS connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsConnection"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsConnectionUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the DNS connection since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the DNS connection from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsConnection: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsConnectionHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The DNS connection's ID, which starts with dnsconn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewDnsImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsImportPreview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of nameservers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsNameserversList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsNameserversCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The name servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsNameservers"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsNameserversUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsNameservers: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the name servers since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the name servers from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsNameserversHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The name servers's ID, which starts with nsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsRecords: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, zone, type, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose zone is this value */
+                zone?: string;
+                /** @description Only those whose type is this value */
+                type?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsRecordList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsRecordCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsRecord"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsRecordUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsRecord: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the record since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the record from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsRecordHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The record's ID, which starts with rec_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsSecondaries: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of secondaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSecondaryList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSecondaryCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secondary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSecondary"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSecondaryUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsSecondary: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the secondary since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the secondary from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSecondaryHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The secondary's ID, which starts with secondary_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSettingsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSettingsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DNS settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsSettings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsSettings: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the DNS settings since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the DNS settings from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsSettingsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The DNS settings's ID, which starts with dnsset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsZones: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, connection, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Only those whose connection is this value */
+                connection?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of zones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsZoneList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsZoneCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportZoneInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job publishes the zone */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDnsReverseZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job publishes the zone */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsZone"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DnsZoneUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDnsZone: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the zone since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the zone from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmDsDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    notifyDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollKskDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollZskDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    signDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncDnsZone: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDnsZoneChanges: {
+        parameters: {
+            query?: {
+                /** @description Continues the list where the page before it ended, as its next says */
+                cursor?: string;
+                /** @description How many change sets to return at most; 25 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsDelegationReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportDnsZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zone file */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDnsZoneHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID, which starts with zone_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    lintDnsZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LintInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LintOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDnsPropagation: {
+        parameters: {
+            query: {
+                /** @description The name to check, relative to the zone; the zone's own name when left out */
+                name?: string;
+                /** @description The record type to check */
+                type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            };
+            header?: never;
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DnsPropagationReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importDnsRecords: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The zone's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRecordsInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job publishes the zone */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -54702,6 +65790,1043 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesGroups: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesGroupList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesGroupCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesGroup"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesGroupUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the share group since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the share group from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesGroupHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesPools: {
+        parameters: {
+            query?: {
+                /** @description The account the share is for; the server's own shares when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePoolsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesShares: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, user, group, pool, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Only those whose access.user is this value */
+                user?: string;
+                /** @description Only those whose access.group is this value */
+                group?: string;
+                /** @description Only those whose pool is this value */
+                pool?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of shares */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesShareList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesShareCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesShare"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesShareUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSharesShare: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the share since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the share from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSnapshotsSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesDeleteSnapshotsInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    emptyRecycleBinSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesEmptyRecycleInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshotSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesShareHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesUsers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, group, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose groups is this value */
+                group?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesUserList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesUser"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSharesUser: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the share user since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the share user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unlockSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesUserHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
