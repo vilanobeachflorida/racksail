@@ -20,11 +20,15 @@ import { changeSet } from "@/test/resources";
 import type { ComparisonSpec, Suggestion, TargetPerformance } from "./api";
 import PerformanceCard from "./home-card";
 import performance from "./index";
-import catalog from "./messages/en.json";
+import catalogEntry from "./messages/en.json";
 import errors from "./messages/errors/en.json";
+import catalogRest from "./messages/rest/en.json";
 import screensOwn from "./messages/screens/en.json";
 import { comparisonTitle } from "./parts";
+import performanceRest from "./rest";
 import TargetTab from "./target-tab";
+
+const catalog = { ...catalogEntry, ...catalogRest };
 
 const messages = { ...shellMessages, ...catalog };
 
@@ -153,21 +157,22 @@ function renderPart<P extends object>(Part: ComponentType<P>, props: P, api: Api
   });
 }
 
-/** Every message the module's entry names, wherever it shows. */
+/** Every message the module's entry and its rest name, wherever they show. */
 function descriptors(): MessageDescriptor[] {
-  const out: MessageDescriptor[] = [performance.name, performance.description];
+  const out: MessageDescriptor[] = [performance.name, performanceRest.description];
   for (const n of performance.nav ?? []) out.push(n.label);
   for (const r of performance.routes ?? []) out.push(r.title);
   for (const c of performance.homeCards ?? []) out.push(c.title);
-  for (const s of performance.settings ?? []) {
+  for (const s of performanceRest.settings ?? []) {
     out.push(s.title);
     if (s.description) out.push(s.description);
   }
-  for (const c of performance.commands ?? []) out.push(c.label);
-  for (const t of performance.tabs ?? []) out.push(t.title);
-  for (const c of performance.resourceCommands ?? []) out.push(c.label);
-  for (const h of performance.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
-  for (const p of performance.inbox ?? []) {
+  for (const c of performanceRest.commands ?? []) out.push(c.label);
+  for (const t of performanceRest.tabs ?? []) out.push(t.title);
+  for (const c of performanceRest.resourceCommands ?? []) out.push(c.label);
+  for (const h of performanceRest.assistantHints ?? [])
+    out.push(h.description, ...(h.examples ?? []));
+  for (const p of performanceRest.inbox ?? []) {
     for (const code of p.codes) {
       for (const a of p.actions({
         id: `performance.${code}.site_01`,
@@ -221,6 +226,7 @@ describe("the performance module", () => {
     for (const id of Object.keys(errors)) {
       expect(id.startsWith("error.performance."), id).toBe(true);
     }
+    expect(Object.keys(catalogRest).filter((id) => Object.hasOwn(catalogEntry, id))).toEqual([]);
     expect(Object.keys(screensOwn).filter((id) => Object.hasOwn(catalog, id))).toEqual([]);
   });
 

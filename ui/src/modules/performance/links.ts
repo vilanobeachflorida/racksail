@@ -1,6 +1,6 @@
 /*
- * What the module's entry file needs, kept apart from the screens' code so
- * the entry, which loads with the shell, stays small.
+ * What the module's rest needs, kept apart from the screens' code so the
+ * rest, which loads with the shell, stays small.
  */
 
 /** The module's kinds, and the kinds it measures, by what they are. */

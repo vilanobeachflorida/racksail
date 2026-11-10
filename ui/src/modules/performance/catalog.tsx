@@ -8,11 +8,12 @@ import type { Messages } from "@/lib/messages";
 import { isPseudoLocale } from "@/lib/pseudo-locales";
 
 /*
- * The module's catalog in messages/ loads with the shell, so it holds only
- * what the shell shows before any of the module's screens: its name, its
- * entries in the rail, the command bar and the inbox, its home card and
- * its kinds' words. What the screens say is in messages/screens/, one file
- * per language like the other, which loads with the first of them.
+ * The module's catalogs in messages/ and messages/rest/ load with the
+ * shell, so they hold only what the shell shows before any of the module's
+ * screens: its name, its entries in the rail, the command bar and the
+ * inbox, its home card and its kinds' words. What the screens say is in
+ * messages/screens/, one file per language like the others, which loads
+ * with the first of them.
  */
 const catalogs = import.meta.glob<Messages>("./messages/screens/*.json", { import: "default" });
 
