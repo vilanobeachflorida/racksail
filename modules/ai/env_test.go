@@ -63,12 +63,6 @@ func (s *scripted) Chat(ctx context.Context, req ChatRequest, onText func(string
 	return res, nil
 }
 
-func (s *scripted) last() ChatRequest {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.seen[len(s.seen)-1]
-}
-
 // say answers with text alone.
 func say(text string) func(ChatRequest) ChatResult {
 	return func(ChatRequest) ChatResult { return ChatResult{Text: text, Usage: Usage{Input: 100, Output: 20}} }
