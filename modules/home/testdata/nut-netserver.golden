@@ -1,0 +1,100 @@
+### nut.conf
+# Managed by Racksail. Changes made here are overwritten.
+MODE=netserver
+
+### ups.conf
+# Managed by Racksail. Changes made here are overwritten.
+maxretry = 3
+
+[rack]
+	driver = usbhid-ups
+	port = "auto"
+	desc = "Rack \"UPS\" 1500"
+	vendorid = 051d
+	productid = 0002
+	serial = "AS1234"
+
+[switch]
+	driver = blazer_ser
+	port = "/dev/ttyS0"
+	sdorder = -1
+
+### upsd.conf
+# Managed by Racksail. Changes made here are overwritten.
+LISTEN 0.0.0.0 3493
+LISTEN :: 3493
+
+### upsd.users
+# Managed by Racksail. Changes made here are overwritten.
+[racksail]
+	password = "s3cret\\pw"
+	upsmon primary
+
+[rack-monitor]
+	password = "watch-me"
+	upsmon secondary
+
+### upsmon.conf
+# Managed by Racksail. Changes made here are overwritten.
+MONITOR rack@localhost 1 racksail "s3cret\\pw" primary
+MONITOR switch@localhost 0 racksail "s3cret\\pw" secondary
+MONITOR ups@[fd00::10]:3493 0 monuser "secret" secondary
+MINSUPPLIES 1
+SHUTDOWNCMD "/sbin/shutdown -h +0"
+NOTIFYCMD "/usr/sbin/upssched"
+POLLFREQ 5
+POLLFREQALERT 5
+HOSTSYNC 15
+DEADTIME 15
+POWERDOWNFLAG /etc/killpower
+RBWARNTIME 43200
+NOCOMMWARNTIME 300
+FINALDELAY 5
+NOTIFYFLAG ONLINE SYSLOG+EXEC
+NOTIFYFLAG ONBATT SYSLOG+EXEC
+NOTIFYFLAG LOWBATT SYSLOG+EXEC
+NOTIFYFLAG FSD SYSLOG+EXEC
+NOTIFYFLAG COMMOK SYSLOG+EXEC
+NOTIFYFLAG COMMBAD SYSLOG+EXEC
+NOTIFYFLAG SHUTDOWN SYSLOG+EXEC
+NOTIFYFLAG REPLBATT SYSLOG+EXEC
+NOTIFYFLAG NOCOMM SYSLOG+EXEC
+
+### upssched.conf
+# Managed by Racksail. Changes made here are overwritten.
+CMDSCRIPT "/usr/bin/racksail ups-event"
+PIPEFN /run/nut/upssched.pipe
+LOCKFN /run/nut/upssched.lock
+
+AT ONLINE rack@localhost EXECUTE rack.online
+AT ONBATT rack@localhost EXECUTE rack.onbatt
+AT LOWBATT rack@localhost EXECUTE rack.lowbatt
+AT FSD rack@localhost EXECUTE rack.fsd
+AT COMMOK rack@localhost EXECUTE rack.commok
+AT COMMBAD rack@localhost EXECUTE rack.commbad
+AT SHUTDOWN rack@localhost EXECUTE rack.shutdown
+AT REPLBATT rack@localhost EXECUTE rack.replbatt
+AT NOCOMM rack@localhost EXECUTE rack.nocomm
+AT ONBATT rack@localhost START-TIMER rack.deadline 300
+AT ONLINE rack@localhost CANCEL-TIMER rack.deadline
+
+AT ONLINE switch@localhost EXECUTE switch.online
+AT ONBATT switch@localhost EXECUTE switch.onbatt
+AT LOWBATT switch@localhost EXECUTE switch.lowbatt
+AT FSD switch@localhost EXECUTE switch.fsd
+AT COMMOK switch@localhost EXECUTE switch.commok
+AT COMMBAD switch@localhost EXECUTE switch.commbad
+AT SHUTDOWN switch@localhost EXECUTE switch.shutdown
+AT REPLBATT switch@localhost EXECUTE switch.replbatt
+AT NOCOMM switch@localhost EXECUTE switch.nocomm
+
+AT ONLINE ups@[fd00::10]:3493 EXECUTE nas.online
+AT ONBATT ups@[fd00::10]:3493 EXECUTE nas.onbatt
+AT LOWBATT ups@[fd00::10]:3493 EXECUTE nas.lowbatt
+AT FSD ups@[fd00::10]:3493 EXECUTE nas.fsd
+AT COMMOK ups@[fd00::10]:3493 EXECUTE nas.commok
+AT COMMBAD ups@[fd00::10]:3493 EXECUTE nas.commbad
+AT SHUTDOWN ups@[fd00::10]:3493 EXECUTE nas.shutdown
+AT REPLBATT ups@[fd00::10]:3493 EXECUTE nas.replbatt
+AT NOCOMM ups@[fd00::10]:3493 EXECUTE nas.nocomm
+

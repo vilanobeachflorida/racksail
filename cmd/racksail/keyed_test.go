@@ -49,6 +49,9 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 	"openMailWebmail":  secretOnce,
 
+	"addHomeVpnPeer":          secretOnce,
+	"rekeyHomeVpnPeer":        secretOnce,
+	"createHomeMeshUserKey":   secretOnce,
 	"beginBackupsKeyCeremony": secretOnce,
 
 	"testRule":            noChange,

@@ -458,14 +458,25 @@ func (f *firewallOpenings) Open(ctx context.Context, rd store.Reader, req capabi
 			}
 		}
 	}
-	if len(req.Openings) == 0 {
+	if problems := checkRoutes(req.Routes); len(problems) > 0 {
+		for i := range req.Routes {
+			if why, ok := problems[i]; ok {
+				return nil, fmt.Errorf("network: route %d of %s: %s", i, req.Owner.ID, why)
+			}
+		}
+	}
+	if len(req.Openings) == 0 && len(req.Routes) == 0 {
 		return f.Close(ctx, rd, req.Owner.ID)
 	}
 	existing, err := openingOf(ctx, rd, req.Owner.ID)
 	if err != nil {
 		return nil, err
 	}
-	spec := OpeningSpec{Owner: req.Owner.ID, OwnerKind: req.Owner.Kind, Openings: slices.Clone(req.Openings)}
+	// An owner that only routes still lists its openings, as none.
+	spec := OpeningSpec{Owner: req.Owner.ID, OwnerKind: req.Owner.Kind, Openings: append([]capabilities.FirewallOpening{}, req.Openings...)}
+	if len(req.Routes) > 0 {
+		spec.Routes = slices.Clone(req.Routes)
+	}
 	if existing != nil && reflect.DeepEqual(existing.Spec, spec) {
 		return nil, nil
 	}

@@ -284,13 +284,14 @@ type Firewall struct {
 
 	mu       sync.Mutex
 	openings map[store.ID][]capabilities.FirewallOpening
+	routes   map[store.ID][]capabilities.FirewallRoute
 }
 
 var _ capabilities.FirewallOpenings = (*Firewall)(nil)
 
 // NewFirewall returns a fake with nothing open.
 func NewFirewall() *Firewall {
-	return &Firewall{openings: map[store.ID][]capabilities.FirewallOpening{}}
+	return &Firewall{openings: map[store.ID][]capabilities.FirewallOpening{}, routes: map[store.ID][]capabilities.FirewallRoute{}}
 }
 
 // Open implements capabilities.FirewallOpenings.
@@ -313,12 +314,24 @@ func (f *Firewall) Open(ctx context.Context, rd store.Reader, req capabilities.O
 		}
 		names[o.Name] = true
 	}
+	ifaces := map[string]bool{}
+	for _, r := range req.Routes {
+		if r.Interface == "" || ifaces[r.Interface] || len(r.Networks) == 0 {
+			return nil, fmt.Errorf("the routes of %s need interfaces of their own and networks", req.Owner.ID)
+		}
+		ifaces[r.Interface] = true
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(req.Openings) == 0 {
 		delete(f.openings, req.Owner.ID)
 	} else {
 		f.openings[req.Owner.ID] = slices.Clone(req.Openings)
+	}
+	if len(req.Routes) == 0 {
+		delete(f.routes, req.Owner.ID)
+	} else {
+		f.routes[req.Owner.ID] = slices.Clone(req.Routes)
 	}
 	return nil, nil
 }
@@ -331,6 +344,7 @@ func (f *Firewall) Close(ctx context.Context, rd store.Reader, owner store.ID) (
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.openings, owner)
+	delete(f.routes, owner)
 	return nil, nil
 }
 
@@ -342,6 +356,13 @@ func (f *Firewall) Openings(ctx context.Context, rd store.Reader, owner store.ID
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.openings[owner]), nil
+}
+
+// Routes lists what an owner routes through the server.
+func (f *Firewall) Routes(owner store.ID) []capabilities.FirewallRoute {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.routes[owner])
 }
 
 // Opened reports whether anything has a port open for a protocol.

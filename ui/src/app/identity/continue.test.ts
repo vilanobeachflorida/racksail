@@ -42,6 +42,18 @@ describe("continuing after signing in", () => {
     }
   });
 
+  it("continue to an app's sign-in with Racksail too", () => {
+    expect(continuable("/api/v1/home/oidc/login?id=0a1b2c", origin)).toBe(true);
+    for (const target of [
+      "/api/v1/home/oidc/login",
+      "/api/v1/home/oidc/authorize?client_id=x",
+      "/api/v1/home/oidc/login/../../../me?x=1",
+      "https://evil.example.com/api/v1/home/oidc/login?id=1",
+    ]) {
+      expect(continuable(target, origin), target).toBe(false);
+    }
+  });
+
   it("remember the place once, and take it out of the address", () => {
     const storage = memoryStorage();
     const history = { state: { key: "k" }, replaceState: vi.fn() };

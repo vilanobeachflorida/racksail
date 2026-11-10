@@ -214,6 +214,73 @@ func TestFirewallOpenings(t *testing.T) {
 	}
 }
 
+// What an owner routes, such as a VPN's peers, goes through the server as
+// a NAT bridge's traffic does: forwarded from its interface, behind the
+// server's address, with forwarding on for its families.
+func TestFirewallRoutes(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vpn := capabilities.Owner{ID: store.NewID("vpn"), Kind: "home.vpn", Scope: store.ServerScope()}
+	routes := []capabilities.FirewallRoute{{
+		Interface: "wg0", Description: "WireGuard VPN wg0",
+		Networks: []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24"), netip.MustParsePrefix("fd42:8::/64")},
+	}}
+	openings := []capabilities.FirewallOpening{{Name: "wireguard", Protocol: "udp", Port: 51820, Description: "WireGuard VPN wg0"}}
+	changes, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Openings: openings, Routes: routes})
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("open = %+v, %v", changes, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Route the VPN", Changes: changes})
+	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+	for _, want := range []string{
+		"iifname \"wg0\" accept",
+		"ip saddr 10.8.0.0/24 ip daddr != 10.8.0.0/24 masquerade",
+		"ip6 saddr fd42:8::/64 ip6 daddr != fd42:8::/64 masquerade",
+		"udp dport 51820 accept",
+	} {
+		if !strings.Contains(string(ruleset), want) {
+			t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
+		}
+	}
+	for _, key := range []string{"net.ipv4.ip_forward", "net.ipv6.conf.all.forwarding"} {
+		if v, err := e.Machine.Backend().Sysctl.Get(ctx, key); err != nil || strings.TrimSpace(v) != "1" {
+			t.Errorf("%s = %q, %v", key, v, err)
+		}
+	}
+	if again, _ := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Openings: openings, Routes: routes}); len(again) != 0 {
+		t.Errorf("asking for the same routes = %+v", again)
+	}
+	// Routes alone keep the owner's resource, and asking for none closes it.
+	alone, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Routes: routes})
+	if err != nil || len(alone) != 1 || alone[0].Op != changeset.OpUpdate {
+		t.Errorf("routes without openings = %+v, %v", alone, err)
+	}
+	for name, r := range map[string]capabilities.FirewallRoute{
+		"a public network":     {Interface: "wg0", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}},
+		"past a private range": {Interface: "wg0", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/7")}},
+		"no networks":          {Interface: "wg0", Description: "VPN"},
+		"the loopback":         {Interface: "lo", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24")}},
+		"a bad interface":      {Interface: "wg0; drop", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24")}},
+	} {
+		if _, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Routes: []capabilities.FirewallRoute{r}}); err == nil {
+			t.Errorf("%s was routed", name)
+		}
+	}
+	closing, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn})
+	if err != nil || len(closing) != 1 || closing[0].Op != changeset.OpDelete {
+		t.Fatalf("asking for nothing = %+v, %v", closing, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Stop routing the VPN", Changes: closing})
+	ruleset, _ = e.Machine.Backend().Firewall.Ruleset(ctx)
+	if strings.Contains(string(ruleset), "wg0") || strings.Contains(string(ruleset), "10.8.0.0/24") {
+		t.Errorf("the route stayed after it went:\n%s", ruleset)
+	}
+}
+
 // The DNS module keeps an address's reverse DNS and its nameserver's
 // address record, through dns.records.
 func TestAddressDNSRecords(t *testing.T) {

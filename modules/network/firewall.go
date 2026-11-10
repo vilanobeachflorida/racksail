@@ -219,6 +219,14 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 			add(system.PortRule{Protocol: op.Protocol, Ports: []string{ports}, From: from, To: to, Comment: comment(op.Name)},
 				OpenPort{Source: "owner", Owner: o.Spec.Owner, Description: op.Description})
 		}
+		// What an owner routes, such as a VPN's peers, goes through the
+		// server as a NAT bridge's traffic does.
+		for _, r := range o.Spec.Routes {
+			p.Forward = append(p.Forward, system.ForwardRule{In: r.Interface})
+			for _, n := range r.Networks {
+				p.Masquerade = append(p.Masquerade, system.MasqueradeRule{Source: n.Masked().String()})
+			}
+		}
 	}
 
 	p.AllowFrom = networks(spec.Allow)

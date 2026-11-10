@@ -223,6 +223,24 @@ func parseSysctlFile(data []byte) map[string]string {
 	return out
 }
 
+// routeForwarding says which families what owners route, such as VPNs'
+// peers, needs forwarded.
+func routeForwarding(cfg *netConfig) EnableForwardingInput {
+	var in EnableForwardingInput
+	for _, o := range cfg.openings {
+		for _, r := range o.Spec.Routes {
+			for _, n := range r.Networks {
+				if n.Addr().Is6() {
+					in.IPv6 = true
+				} else {
+					in.IPv4 = true
+				}
+			}
+		}
+	}
+	return in
+}
+
 // forwarding says which families the NAT bridges need forwarded.
 func forwarding(cfg *netConfig) EnableForwardingInput {
 	var in EnableForwardingInput

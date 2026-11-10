@@ -48,6 +48,14 @@ var outsidePipeline = map[string]string{
 
 	"openDatabasesDatabaseInAdminer": "gives a one-time link that signs the caller in to Adminer as a database user; the audit log records it",
 
+	// The home module: the mesh network's pre-auth keys and devices are
+	// Headscale's own, kept in its database rather than as resources; the
+	// audit log records every change of them, and events follow them.
+	"createHomeMeshUserKey": "makes a pre-auth key in Headscale, a credential shown once",
+	"expireHomeMeshUserKey": "makes a pre-auth key in Headscale stop working, a credential",
+	"removeHomeMeshNode":    "removes a device from Headscale, which it joins again with a new key",
+	"approveHomeMeshRoutes": "approves the networks a device of Headscale's routes for the others",
+
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit
 	// log records every change of it.

@@ -1,0 +1,112 @@
+### config.yaml
+# Managed by Racksail. Changes made here are overwritten.
+server_url: "https://mesh.example.com"
+listen_addr: "127.0.0.1:7360"
+metrics_listen_addr: "127.0.0.1:7361"
+grpc_listen_addr: "127.0.0.1:7362"
+grpc_allow_insecure: false
+trusted_proxies:
+  - "127.0.0.1/32"
+  - "::1/128"
+noise:
+  private_key_path: "/var/lib/racksail-headscale/noise_private.key"
+prefixes:
+  v4: "100.64.0.0/10"
+  v6: "fd7a:115c:a1e0::/48"
+  allocation: sequential
+derp:
+  server:
+    enabled: true
+    region_id: 999
+    region_code: "racksail"
+    region_name: "Racksail"
+    verify_clients: true
+    stun_listen_addr: "0.0.0.0:3478"
+    private_key_path: "/var/lib/racksail-headscale/derp_server_private.key"
+    automatically_add_embedded_derp_region: true
+  urls: []
+  paths: []
+  auto_update_enabled: true
+  update_frequency: 3h
+disable_check_updates: true
+node:
+  expiry: "720h"
+  ephemeral:
+    inactivity_timeout: 30m
+database:
+  type: sqlite
+  sqlite:
+    path: "/var/lib/racksail-headscale/db.sqlite"
+    write_ahead_log: true
+log:
+  level: info
+  format: text
+policy:
+  mode: file
+  path: ""
+dns:
+  magic_dns: true
+  base_domain: "mesh.home.arpa"
+  override_local_dns: true
+  nameservers:
+    global:
+      - "192.168.1.1"
+      - "2606:4700:4700::1111"
+    split: {}
+  search_domains: []
+  extra_records: []
+unix_socket: "/run/racksail-headscale/headscale.sock"
+unix_socket_permission: "0770"
+logtail:
+  enabled: false
+taildrop:
+  enabled: true
+
+### racksail-headscale.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Headscale, the coordination server of Racksail's mesh network
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/opt/racksail/runtimes/headscale/0.29.5/headscale serve --config /etc/racksail/headscale/config.yaml
+RuntimeDirectory=racksail-headscale
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=5s
+SyslogIdentifier=headscale
+User=racksail-headscale
+Group=racksail-headscale
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/var/lib/racksail-headscale
+SocketBindDeny=any
+SocketBindAllow=tcp:7360
+SocketBindAllow=tcp:7361
+SocketBindAllow=tcp:7362
+SocketBindAllow=udp:3478
+
+[Install]
+WantedBy=multi-user.target
+

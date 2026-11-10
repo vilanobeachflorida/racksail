@@ -1,20 +1,22 @@
 /**
  * Someone the panel sends to sign in on their way to a web interface it
- * guards arrives with #continue= and the panel's route that signs them in
- * there. Once they are signed in here, the panel goes on to it. Nothing
- * else is a place to continue to, so a link can't send people anywhere.
+ * guards, or to an app that signs people in with Racksail, arrives with
+ * #continue= and the panel's route that signs them in there. Once they are
+ * signed in here, the panel goes on to it. Nothing else is a place to
+ * continue to, so a link can't send people anywhere.
  */
-const signInPath = "/api/v1/edge/sign-in";
+const signInPaths = ["/api/v1/edge/sign-in", "/api/v1/home/oidc/login"];
 const storageKey = "racksail.continue";
 
-/** Whether target is the panel's route that signs people in to a web interface it guards. */
+/** Whether target is one of the panel's routes that sign people in to a web interface or an app. */
 export function continuable(target: string, origin: string): boolean {
-  if (!target.startsWith(`${signInPath}?`)) {
+  const path = signInPaths.find((p) => target.startsWith(`${p}?`));
+  if (path === undefined) {
     return false;
   }
   try {
     const url = new URL(target, origin);
-    return url.origin === origin && url.pathname === signInPath;
+    return url.origin === origin && url.pathname === path;
   } catch {
     return false;
   }

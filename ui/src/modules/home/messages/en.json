@@ -1,3 +1,12 @@
 {
-  "home.name": "Home extras"
+  "home.name": "Home extras",
+  "home.nav.ups": "UPS",
+  "home.nav.vpns": "VPN",
+  "home.nav.mesh": "Mesh network",
+  "home.nav.wake": "Wake-on-LAN",
+  "home.nav.dns": "Dynamic DNS",
+  "home.nav.sensors": "Sensors",
+  "home.nav.apps": "App sign-in",
+  "home.sensors.title": "Hardware sensors",
+  "home.home.title": "Home server"
 }
