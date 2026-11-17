@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
@@ -181,5 +183,54 @@ func TestTheCatalogHasThePopularBuildOfEveryPHPLine(t *testing.T) {
 	}
 	if built == 0 {
 		t.Error("packages.sury.org carries every PHP line the builder makes, so the builder has no PHP item to write")
+	}
+}
+
+// Every PHP item the builder writes installs on a simulated server: the
+// builder makes the line's popular build, and the build is in place when
+// the item's resource check looks.
+func TestCatalogPHPBuildsInstall(t *testing.T) {
+	for _, rel := range LatestReleases(PHP) {
+		if suryLine(rel.Line()) {
+			continue
+		}
+		id := "php-" + strings.ReplaceAll(rel.Line(), ".", "-")
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			data, err := os.ReadFile(filepath.Join(catalogRuntimes, id, "recipe.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := recipes.Parse(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := newEnv(t, newModule())
+			values, err := r.Values(r.Tests.Inputs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, err := r.Request(values, store.ServerScope(), e.Kinds)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cs := e.MustApply(t, req)
+			e.Settle(t)
+			built := getRecipe(t, e, cs.Changes[0].ID)
+			if built.Status.Phase != store.PhaseReady || built.Status.Active == nil {
+				t.Fatalf("the build is %s: %s", built.Status.Phase, built.Status.Message)
+			}
+			if _, err := e.Machine.Backend().Files.Stat(context.Background(), built.Status.Active.Path); err != nil {
+				t.Errorf("the build isn't in place: %v", err)
+			}
+			if built.Spec.Version != rel.Version || built.Labels["racksail.com/recipe"] != id {
+				t.Errorf("built PHP %s, labelled %v", built.Spec.Version, built.Labels)
+			}
+			for _, hc := range r.Health {
+				if hc.Type != recipes.HealthResource || hc.Target != r.Resources[0].Name {
+					t.Errorf("a %s check of %s, which a build has nothing to answer", hc.Type, hc.Target)
+				}
+			}
+		})
 	}
 }
