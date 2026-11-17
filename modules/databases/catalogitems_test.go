@@ -3,14 +3,20 @@ package databases
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -156,12 +162,15 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 	if e.sql() {
 		desc += fmt.Sprintf(" The item makes a server of it that every account on this server can keep databases on, as a sandboxed "+
 			"systemd unit listening on the next free port from %d; databases, users and grants are then made on it in the panel.", e.Port)
-		desc += " Upgrading it snapshots the server's data first, and uninstalling it keeps the server and its databases until you delete them."
+		desc += fmt.Sprintf(" The server stays on %s: upgrading the item brings a new revision of its recipe, which leaves the "+
+			"server's version and its databases as they are, and uninstalling it keeps the server and its databases until you delete them.", name)
 	} else {
 		desc += fmt.Sprintf(" The item makes a server of it that the sites on this server can use, as a sandboxed systemd unit listening "+
 			"on the next free port from %d and on its socket.", e.Port)
 		if e.ID == engineValkey {
 			desc += " It keeps nothing on disk unless you choose snapshots or a log of every write; clients sign in with a password Racksail makes."
+			desc += fmt.Sprintf(" The server stays on %s: upgrading the item brings a new revision of its recipe, which leaves what "+
+				"the server keeps as it is, and uninstalling it keeps the server until you delete it.", name)
 		} else {
 			desc += " It keeps everything in memory, so uninstalling it removes the server too."
 		}
@@ -232,7 +241,9 @@ func renderServiceItem(t *testing.T, e engine, v engineVersion) string {
 	b.WriteString("health:\n  - {type: unit, target: \"racksail-db-${inputs.name}.service\"}\n  - {type: resource, target: server}\n")
 	keeps := e.sql() || e.ID == engineValkey
 	if keeps {
-		b.WriteString("upgrade:\n  strategy: snapshot-then-replace\n  notes: The server's data is snapshotted before the server changes.\n")
+		// The strategy guards a change of version, which an upgrade of an
+		// item for one version never makes.
+		fmt.Fprintf(&b, "upgrade:\n  strategy: snapshot-then-replace\n  notes: The server stays on %s; an upgrade changes only what the recipe sets and leaves what it holds as it is.\n", name)
 		b.WriteString("uninstall:\n  keepData: true\n  notes: The server and what it holds stay until you delete the server itself.\n")
 	} else {
 		b.WriteString("upgrade:\n  strategy: in-place\n  notes: A cache keeps nothing on disk, so it changes in place.\n")
@@ -370,5 +381,70 @@ func TestCatalogServicesInstall(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Upgrading a service item, to a new revision of its recipe, keeps the
+// server as it was made, on its version, port and password, and keeps
+// what it holds, whether or not the item keeps data.
+func TestServiceItemUpgradesKeepTheServer(t *testing.T) {
+	for _, id := range []string{"mariadb-11-8", "valkey-8-1", "memcached-1-6"} {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			data, err := os.ReadFile(filepath.Join(catalogServices, id, "recipe.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := recipes.Parse(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := fstest.MapFS{id + ".yaml": {Data: data}}
+			var engine *recipes.Engine
+			te := newEnvWith(t, modulestest.Options{
+				Kinds: []store.Kind{recipes.InstallationKind, recipes.ServerInstallationKind},
+				Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+					engine = recipes.NewEngine(recipes.EngineOptions{
+						Store: svc.Store, Kinds: svc.Kinds, Logger: slog.New(slog.DiscardHandler),
+						ModuleRecipes: func(m string) (fs.FS, bool) { return files, m == "databases" },
+						ModuleOn:      func(m string) bool { return svc.Modules.State(m).IsOn() },
+					})
+					return engine.Reconcilers()
+				},
+			})
+			req, err := engine.InstallRequest(ctx, recipes.InstallInput{Source: recipes.Source{Module: "databases", Item: id}, Scope: store.ServerScope(), Inputs: r.Tests.Inputs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if req.Title != "Install "+r.Name {
+				t.Errorf("the install is called %q", req.Title)
+			}
+			te.MustApply(t, req)
+			inst := req.Changes[0].ID
+			obj, err := engine.Installation(ctx, inst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := obj.Spec.Resources[0].ID
+			before := te.serverObj(t, srv)
+
+			files[id+".yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(string(data), "\nversion: \""+r.Version+"\"\n", "\nversion: \""+r.Version+"\"\nrevision: 2\n", 1))}
+			req, err = engine.UpgradeRequest(ctx, inst, recipes.UpgradeInput{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if req.Title != "Upgrade "+r.Name {
+				t.Errorf("the upgrade is called %q", req.Title)
+			}
+			te.MustApply(t, req)
+			after := te.serverObj(t, srv)
+			if after.Status.Phase != store.PhaseReady || !reflect.DeepEqual(after.Spec, before.Spec) {
+				t.Fatalf("after the upgrade the server is %s with %+v, not %+v", after.Status.Phase, after.Spec, before.Spec)
+			}
+			if obj, err := engine.Installation(ctx, inst); err != nil || obj.Spec.Revision != 2 || obj.Spec.Version != r.Version {
+				t.Fatalf("the installation after the upgrade: %+v, %v", obj, err)
+			}
+		})
 	}
 }

@@ -6,7 +6,7 @@ Rules for services, besides the catalog's:
 
 - A health check of the service itself, usually a `unit` or `tcp` check.
 - An install test.
-- `upgrade.strategy` is `snapshot-then-replace` for anything that keeps data, and `uninstall.keepData` is `true`.
+- `upgrade.strategy` is `snapshot-then-replace` for anything that keeps data, and `uninstall.keepData` is `true`. The snapshot is taken when an upgrade changes the item's version. The official items are one per engine version, with that version as theirs, so their upgrades are new revisions of the recipe that leave the server on its version, take no snapshot and say so; databases are kept by their own dumps in backups.
 
 ```
 services/postgresql-17/

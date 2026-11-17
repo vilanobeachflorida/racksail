@@ -11,8 +11,9 @@ description: >-
   first time a server of the version is made, after checking the archive against the SHA-256 it pins for it.
   The vendor builds it for amd64 alone, so it installs on amd64 servers. The item makes a server of it that
   every account on this server can keep databases on, as a sandboxed systemd unit listening on the next free
-  port from 3306; databases, users and grants are then made on it in the panel. Upgrading it snapshots the
-  server's data first, and uninstalling it keeps the server and its databases until you delete them.
+  port from 3306; databases, users and grants are then made on it in the panel. The server stays on Percona
+  Server 8.0: upgrading the item brings a new revision of its recipe, which leaves the server's version and
+  its databases as they are, and uninstalling it keeps the server and its databases until you delete them.
 license: GPL-2.0-only
 licenseClass: open-source
 homepage: https://www.percona.com/mysql/software/percona-server-for-mysql
@@ -59,7 +60,7 @@ health:
   - {type: resource, target: server}
 upgrade:
   strategy: snapshot-then-replace
-  notes: The server's data is snapshotted before the server changes.
+  notes: The server stays on Percona Server 8.0; an upgrade changes only what the recipe sets and leaves what it holds as it is.
 uninstall:
   keepData: true
   notes: The server and what it holds stay until you delete the server itself.

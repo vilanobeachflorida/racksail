@@ -10,8 +10,9 @@ description: >-
   installs Debian 13's MariaDB 11.8 the first time a server of the engine is made, and keeps the service the
   package starts stopped, since each server is a unit of its own. The item makes a server of it that every
   account on this server can keep databases on, as a sandboxed systemd unit listening on the next free port
-  from 3306; databases, users and grants are then made on it in the panel. Upgrading it snapshots the server's
-  data first, and uninstalling it keeps the server and its databases until you delete them. 11.8 is the
+  from 3306; databases, users and grants are then made on it in the panel. The server stays on MariaDB 11.8:
+  upgrading the item brings a new revision of its recipe, which leaves the server's version and its databases
+  as they are, and uninstalling it keeps the server and its databases until you delete them. 11.8 is the
   version new MariaDB servers get.
 license: GPL-2.0-only
 licenseClass: open-source
@@ -58,7 +59,7 @@ health:
   - {type: resource, target: server}
 upgrade:
   strategy: snapshot-then-replace
-  notes: The server's data is snapshotted before the server changes.
+  notes: The server stays on MariaDB 11.8; an upgrade changes only what the recipe sets and leaves what it holds as it is.
 uninstall:
   keepData: true
   notes: The server and what it holds stay until you delete the server itself.

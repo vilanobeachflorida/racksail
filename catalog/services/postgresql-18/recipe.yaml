@@ -10,7 +10,8 @@ description: >-
   project's repository for Debian, whose signing key it pins, the first time a server of the version is made;
   versions run side by side. The item makes a server of it that every account on this server can keep
   databases on, as a sandboxed systemd unit listening on the next free port from 5432; databases, users and
-  grants are then made on it in the panel. Upgrading it snapshots the server's data first, and uninstalling it
+  grants are then made on it in the panel. The server stays on PostgreSQL 18: upgrading the item brings a new
+  revision of its recipe, which leaves the server's version and its databases as they are, and uninstalling it
   keeps the server and its databases until you delete them.
 license: PostgreSQL
 licenseClass: open-source
@@ -57,7 +58,7 @@ health:
   - {type: resource, target: server}
 upgrade:
   strategy: snapshot-then-replace
-  notes: The server's data is snapshotted before the server changes.
+  notes: The server stays on PostgreSQL 18; an upgrade changes only what the recipe sets and leaves what it holds as it is.
 uninstall:
   keepData: true
   notes: The server and what it holds stay until you delete the server itself.

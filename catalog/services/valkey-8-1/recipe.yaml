@@ -11,7 +11,9 @@ description: >-
   the service the package starts stopped, since each server is a unit of its own. The item makes a server of
   it that the sites on this server can use, as a sandboxed systemd unit listening on the next free port from
   6379 and on its socket. It keeps nothing on disk unless you choose snapshots or a log of every write;
-  clients sign in with a password Racksail makes. 8.1 is the version new Valkey servers get.
+  clients sign in with a password Racksail makes. The server stays on Valkey 8.1: upgrading the item brings a
+  new revision of its recipe, which leaves what the server keeps as it is, and uninstalling it keeps the
+  server until you delete it. 8.1 is the version new Valkey servers get.
 license: BSD-3-Clause
 licenseClass: open-source
 homepage: https://valkey.io/
@@ -67,7 +69,7 @@ health:
   - {type: resource, target: server}
 upgrade:
   strategy: snapshot-then-replace
-  notes: The server's data is snapshotted before the server changes.
+  notes: The server stays on Valkey 8.1; an upgrade changes only what the recipe sets and leaves what it holds as it is.
 uninstall:
   keepData: true
   notes: The server and what it holds stay until you delete the server itself.
