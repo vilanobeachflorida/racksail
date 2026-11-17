@@ -15,9 +15,9 @@ description: >-
   Immich's nightly database backups go to the photo share you choose; thumbnails, transcoded videos and the
   downloaded models stay in the app's data, out of backups, since Immich makes them again. With machine
   learning, Immich needs at least 6 GB of memory, and on an Intel or AMD server a processor with x86-64-v2,
-  as those from about 2009 on have. With the server's Intel or AMD graphics passed through, choose VA-API or
-  QuickSync under Administration, Video transcoding settings. The first visit to its address creates the
-  administrator.
+  as Intel's from 2008 and AMD's from 2011 on have. With the server's Intel or AMD graphics passed through,
+  choose VA-API or QuickSync under Administration, Video transcoding settings. The first visit to its address
+  creates the administrator.
 license: AGPL-3.0-only
 licenseClass: open-source
 homepage: https://immich.app/
