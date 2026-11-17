@@ -1,0 +1,69 @@
+# Written from the databases module's engines by go test ./modules/databases -update; edit those instead.
+format: 1
+kind: service
+id: percona-server-8-4
+name: Percona Server 8.4
+version: "8.4"
+summary: Percona Server 8.4 as a database server the server's accounts share.
+description: >-
+  Percona Server 8.4, Percona's build of MySQL with its own instrumentation and performance features, a
+  drop-in replacement for MySQL. Racksail installs Percona Server 8.4.5-5 from the vendor's archives the first
+  time a server of the version is made, after checking the archive against the SHA-256 it pins for it. The
+  vendor builds it for amd64 alone, so it installs on amd64 servers. The item makes a server of it that every
+  account on this server can keep databases on, as a sandboxed systemd unit listening on the next free port
+  from 3306; databases, users and grants are then made on it in the panel. Upgrading it snapshots the server's
+  data first, and uninstalling it keeps the server and its databases until you delete them. 8.4 is the version
+  new Percona Server servers get.
+license: GPL-2.0-only
+licenseClass: open-source
+homepage: https://www.percona.com/mysql/software/percona-server-for-mysql
+source: https://github.com/percona/percona-server
+icon: icon.svg
+categories: [databases, mysql]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [databases]
+  memoryMB: 512
+  diskMB: 2000
+  arch: [amd64]
+inputs:
+  - name: name
+    type: string
+    label: Server name
+    description: Names the server's unit and directories; lowercase letters, digits and hyphens.
+    default: percona-server-8-4
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,19}"
+  - name: memoryMB
+    type: integer
+    label: Memory
+    description: Memory for the server's caches and buffers, in MB.
+    default: 256
+    min: 64
+    max: 1048576
+  - name: default
+    type: boolean
+    label: Default server
+    description: New MySQL-family databases go to this server when they name none.
+    default: false
+resources:
+  - name: server
+    kind: databases.server
+    spec:
+      name: ${inputs.name}
+      engine: percona
+      version: "8.4"
+      memoryMB: ${inputs.memoryMB}
+      default: ${inputs.default}
+health:
+  - {type: unit, target: "racksail-db-${inputs.name}.service"}
+  - {type: resource, target: server}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: The server's data is snapshotted before the server changes.
+uninstall:
+  keepData: true
+  notes: The server and what it holds stay until you delete the server itself.
+tests:
+  inputs: {name: percona-server-8-4}
+  timeoutSeconds: 1800

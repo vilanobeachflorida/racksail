@@ -1,0 +1,66 @@
+# Written from the databases module's engines by go test ./modules/databases -update; edit those instead.
+format: 1
+kind: service
+id: mysql-8-0
+name: MySQL 8.0
+version: "8.0"
+summary: MySQL 8.0 as a database server the server's accounts share.
+description: >-
+  MySQL 8.0, Oracle's MySQL Community Server. Racksail installs MySQL 8.0.43 from the vendor's archives the
+  first time a server of the version is made, after checking the archive's signature with the vendor's release
+  key, whose fingerprint it pins. The item makes a server of it that every account on this server can keep
+  databases on, as a sandboxed systemd unit listening on the next free port from 3306; databases, users and
+  grants are then made on it in the panel. Upgrading it snapshots the server's data first, and uninstalling it
+  keeps the server and its databases until you delete them.
+license: GPL-2.0-only
+licenseClass: open-source
+homepage: https://dev.mysql.com/
+source: https://github.com/mysql/mysql-server
+icon: icon.svg
+categories: [databases, mysql]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [databases]
+  memoryMB: 512
+  diskMB: 2000
+inputs:
+  - name: name
+    type: string
+    label: Server name
+    description: Names the server's unit and directories; lowercase letters, digits and hyphens.
+    default: mysql-8-0
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,19}"
+  - name: memoryMB
+    type: integer
+    label: Memory
+    description: Memory for the server's caches and buffers, in MB.
+    default: 256
+    min: 64
+    max: 1048576
+  - name: default
+    type: boolean
+    label: Default server
+    description: New MySQL-family databases go to this server when they name none.
+    default: false
+resources:
+  - name: server
+    kind: databases.server
+    spec:
+      name: ${inputs.name}
+      engine: mysql
+      version: "8.0"
+      memoryMB: ${inputs.memoryMB}
+      default: ${inputs.default}
+health:
+  - {type: unit, target: "racksail-db-${inputs.name}.service"}
+  - {type: resource, target: server}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: The server's data is snapshotted before the server changes.
+uninstall:
+  keepData: true
+  notes: The server and what it holds stay until you delete the server itself.
+tests:
+  inputs: {name: mysql-8-0}
+  timeoutSeconds: 1800

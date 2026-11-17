@@ -1,0 +1,76 @@
+# Written from the databases module's engines by go test ./modules/databases -update; edit those instead.
+format: 1
+kind: service
+id: valkey-8-1
+name: Valkey 8.1
+version: "8.1"
+summary: Valkey 8.1 as a cache the server's sites share.
+description: >-
+  Valkey 8.1, the in-memory key-value store that speaks Redis's protocol, for object caches, sessions and
+  queues. Racksail installs Debian 13's Valkey 8.1 the first time a server of the engine is made, and keeps
+  the service the package starts stopped, since each server is a unit of its own. The item makes a server of
+  it that the sites on this server can use, as a sandboxed systemd unit listening on the next free port from
+  6379 and on its socket. It keeps nothing on disk unless you choose snapshots or a log of every write;
+  clients sign in with a password Racksail makes. 8.1 is the version new Valkey servers get.
+license: BSD-3-Clause
+licenseClass: open-source
+homepage: https://valkey.io/
+source: https://github.com/valkey-io/valkey
+icon: icon.svg
+categories: [caches]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [databases]
+  memoryMB: 128
+  diskMB: 50
+inputs:
+  - name: name
+    type: string
+    label: Server name
+    description: Names the server's unit and directories; lowercase letters, digits and hyphens.
+    default: valkey-8-1
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,19}"
+  - name: memoryMB
+    type: integer
+    label: Memory
+    description: Memory for the server's caches and buffers, in MB.
+    default: 64
+    min: 64
+    max: 1048576
+  - name: default
+    type: boolean
+    label: Default server
+    description: New cache databases go to this server when they name none.
+    default: false
+  - name: persistence
+    type: select
+    label: Persistence
+    description: What the server keeps on disk.
+    default: none
+    options:
+      - {value: none, label: Nothing}
+      - {value: snapshot, label: Snapshots}
+      - {value: log, label: A log of every write}
+resources:
+  - name: server
+    kind: databases.server
+    spec:
+      name: ${inputs.name}
+      engine: valkey
+      version: "8.1"
+      memoryMB: ${inputs.memoryMB}
+      default: ${inputs.default}
+      persistence: ${inputs.persistence}
+health:
+  - {type: unit, target: "racksail-db-${inputs.name}.service"}
+  - {type: resource, target: server}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: The server's data is snapshotted before the server changes.
+uninstall:
+  keepData: true
+  notes: The server and what it holds stay until you delete the server itself.
+tests:
+  inputs: {name: valkey-8-1}
+  timeoutSeconds: 600

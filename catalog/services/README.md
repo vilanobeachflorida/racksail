@@ -13,3 +13,5 @@ services/postgresql-17/
   recipe.yaml
   icon.svg
 ```
+
+The official items are written from the databases module's engines table, one for every engine version the module runs, so a version added there is a new item and a version dropped goes. `go test ./modules/databases -update` rewrites them, and the module's tests install each one on a simulated server and wait for its health checks. Change the table or the writer in `modules/databases/catalogitems_test.go`, not the recipes.

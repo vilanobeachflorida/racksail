@@ -1,0 +1,66 @@
+# Written from the databases module's engines by go test ./modules/databases -update; edit those instead.
+format: 1
+kind: service
+id: postgresql-17
+name: PostgreSQL 17
+version: "17"
+summary: PostgreSQL 17 as a database server the server's accounts share.
+description: >-
+  PostgreSQL 17, the open source relational database. Racksail installs PostgreSQL 17 from the PostgreSQL
+  project's repository for Debian, whose signing key it pins, the first time a server of the version is made;
+  versions run side by side. The item makes a server of it that every account on this server can keep
+  databases on, as a sandboxed systemd unit listening on the next free port from 5432; databases, users and
+  grants are then made on it in the panel. Upgrading it snapshots the server's data first, and uninstalling it
+  keeps the server and its databases until you delete them. 17 is the version new PostgreSQL servers get.
+license: PostgreSQL
+licenseClass: open-source
+homepage: https://www.postgresql.org/
+source: https://github.com/postgres/postgres
+icon: icon.svg
+categories: [databases, postgresql]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [databases]
+  memoryMB: 512
+  diskMB: 300
+inputs:
+  - name: name
+    type: string
+    label: Server name
+    description: Names the server's unit and directories; lowercase letters, digits and hyphens.
+    default: postgresql-17
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,19}"
+  - name: memoryMB
+    type: integer
+    label: Memory
+    description: Memory for the server's caches and buffers, in MB.
+    default: 256
+    min: 64
+    max: 1048576
+  - name: default
+    type: boolean
+    label: Default server
+    description: New PostgreSQL databases go to this server when they name none.
+    default: false
+resources:
+  - name: server
+    kind: databases.server
+    spec:
+      name: ${inputs.name}
+      engine: postgresql
+      version: "17"
+      memoryMB: ${inputs.memoryMB}
+      default: ${inputs.default}
+health:
+  - {type: unit, target: "racksail-db-${inputs.name}.service"}
+  - {type: resource, target: server}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: The server's data is snapshotted before the server changes.
+uninstall:
+  keepData: true
+  notes: The server and what it holds stay until you delete the server itself.
+tests:
+  inputs: {name: postgresql-17}
+  timeoutSeconds: 600
