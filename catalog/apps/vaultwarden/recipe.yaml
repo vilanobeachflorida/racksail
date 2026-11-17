@@ -1,0 +1,90 @@
+format: 1
+kind: app
+id: vaultwarden
+name: Vaultwarden
+version: "1.37.5"
+summary: A lightweight password manager server that the Bitwarden apps and browser extensions work with.
+description: >-
+  Vaultwarden is a server for the Bitwarden apps, browser extensions and command line, written in Rust and
+  light enough for any home server, with organisations, sharing, attachments, Send and two-factor sign-in.
+  Its vaults, attachments and keys are in its data, at /data. New accounts are by invitation unless you open
+  sign-ups: sign in to the admin page, at /admin, with the token you choose here, and invite yourself and your
+  family by email address. Without an email server they create their account with that address straight away.
+  Set the clients' server URL to the domain below.
+license: AGPL-3.0-only
+licenseClass: open-source
+homepage: https://github.com/dani-garcia/vaultwarden
+source: https://github.com/dani-garcia/vaultwarden
+icon: icon.svg
+categories: [security, passwords]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 128, diskMB: 256}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: >-
+      Where Vaultwarden is served with HTTPS, such as vault.example.com. The Bitwarden clients, passkeys and the
+      links in its emails need it to stay the same.
+    required: true
+  - name: adminToken
+    type: password
+    label: Admin page token
+    description: What opens the admin page at /admin, where you invite people and change settings. Use at least 20 characters.
+    required: true
+    pattern: ".{20,256}"
+  - name: signups
+    type: select
+    label: New accounts
+    default: "false"
+    options:
+      - {value: "false", label: By invitation from the admin page}
+      - {value: "true", label: Anyone who reaches it may create one}
+  - name: access
+    type: select
+    label: Who can open it
+    description: The Bitwarden apps and extensions sign in to Vaultwarden itself and can't get past the panel's sign-in.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Vaultwarden's own sign-in"}
+      - {value: panel, label: "Only people signed in to the panel, for the web vault alone"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: vaultwarden
+      description: Vaultwarden password manager
+      image: vaultwarden/server:1.37.5
+      env:
+        DOMAIN: "https://${inputs.domain}"
+        SIGNUPS_ALLOWED: "${inputs.signups}"
+      secretEnv: "ADMIN_TOKEN=${inputs.adminToken}"
+      secretEnvNames: [ADMIN_TOKEN]
+      volumes:
+        - {name: data, path: /data}
+      healthCheck:
+        command: [/healthcheck.sh]
+        intervalSeconds: 60
+        timeoutSeconds: 10
+        retries: 3
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /alive
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Vaultwarden migrates its database when a new version starts and an older one can't use it afterwards, so
+    its data is snapshotted first. Keep the clients up to date too: new server features need recent clients.
+uninstall:
+  keepData: true
+  notes: >-
+    The vaults, attachments and the server's keys are kept unless you choose otherwise; without the keys the
+    clients have to sign in again.
+tests:
+  inputs: {domain: vault.example.test, adminToken: correct-horse-battery-staple}
+  timeoutSeconds: 600
