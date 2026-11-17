@@ -55,8 +55,15 @@ export function MoveForm({
     ...(fixed === undefined || from
       ? [{ value: panelValue, label: t(m("cluster.moves.panel")) }]
       : []),
+    // Only a server on the panel's release can put a moving account's
+    // files in place.
     ...joined
-      .filter((s) => s.id !== from && (s.spec.roles ?? []).includes("web"))
+      .filter(
+        (s) =>
+          s.id !== from &&
+          (s.spec.roles ?? []).includes("web") &&
+          (!s.status?.skew || s.status.skew === "same"),
+      )
       .map((s) => ({ value: s.id, label: s.spec.name })),
   ];
   const ttlValue = Number(ttl);

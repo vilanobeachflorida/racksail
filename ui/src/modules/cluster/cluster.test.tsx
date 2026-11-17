@@ -555,7 +555,14 @@ describe("account moves", () => {
 
   it("previews a new move before anything is copied", async () => {
     const user = userEvent.setup();
+    const current = { ...web2, status: { ...web2.status, skew: "same" } };
+    const behind = {
+      ...web2,
+      id: "srv_01k70000000000000000000004",
+      spec: { ...web2.spec, name: "web4" },
+    };
     const { sent } = show("/cluster/moves", {
+      "GET /api/v1/cluster/servers": () => json({ items: [current, web3, behind] }),
       "POST /api/v1/cluster/moves": () =>
         json(changeSet({ id: "chg_move", title: "Move an account", dryRun: true })),
     });
@@ -563,8 +570,10 @@ describe("account moves", () => {
     await user.click(await screen.findByRole("combobox", { name: /^Account/ }));
     await user.click(await screen.findByRole("option", { name: "Acme (acme)" }));
     await user.click(screen.getByRole("combobox", { name: /^Move to/ }));
-    // web3 hasn't joined, so nothing can move there yet.
+    // web3 hasn't joined, so nothing can move there yet, and web4 runs an
+    // older release than the panel.
     expect(screen.queryByRole("option", { name: "web3" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "web4" })).toBeNull();
     await user.click(await screen.findByRole("option", { name: "web2" }));
     await user.click(screen.getByRole("button", { name: "Preview the move" }));
     await waitFor(() => expect(posted(sent, "/api/v1/cluster/moves")).toHaveLength(1));

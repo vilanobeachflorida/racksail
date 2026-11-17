@@ -623,3 +623,29 @@ func TestPairWithServerRemoved(t *testing.T) {
 		}
 	}
 }
+
+// An account moves only to a server on the panel's release, which can put
+// its copies in place.
+func TestMoveRefusesServerBehind(t *testing.T) {
+	ctx := t.Context()
+	e, _ := apiEnv(t)
+	web2 := store.NewID(Server.Info().Prefix)
+	joined := time.Now().UTC()
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta:   store.Meta{ID: web2, Kind: Server.Name(), Scope: store.ServerScope()},
+			Spec:   modulestest.JSON(t, ServerSpec{Name: "web2", Address: "10.0.0.12", Roles: []string{RoleWeb}}),
+			Status: modulestest.JSON(t, ServerStatus{JoinedAt: &joined, Online: true, Version: "0.1.0", Skew: SkewBehind}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scope := e.Account(t)
+	_, err := e.Submit(t, changeset.Request{Title: "Move the account to web2", DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: web2}),
+	}}})
+	if !ErrNotPlaceable.Is(err) || !strings.Contains(err.Error(), "older Racksail release") {
+		t.Errorf("moving an account to a server a release behind: %v", err)
+	}
+}

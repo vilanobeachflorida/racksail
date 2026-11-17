@@ -148,8 +148,8 @@ type moveArgs struct {
 }
 
 // checkMove refuses a move that can't happen: of an account that isn't
-// there, to the server it is on, to a server that can't take it, or while
-// another move of it is unfinished.
+// there, to the server it is on, to a server that can't take it or runs an
+// older release than the panel, or while another move of it is unfinished.
 func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 	ch := c.Change
 	if ch == nil || ch.Kind != Move.Name() {
@@ -203,6 +203,11 @@ func (m *Module) checkMove(ctx context.Context, c *hooks.Context) error {
 	p.IncludePanel, p.Labels = true, nil
 	if r := refusal(p, RoleWeb, cands[i]); r != nil {
 		return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", r.String())
+	}
+	// The new server puts the copies in place with the cluster's own agent
+	// operation, which an older release doesn't take a move's copies to.
+	if cands[i].Skew == SkewBehind {
+		return ErrNotPlaceable.New("server", srv.Spec.Name, "reason", "it runs an older Racksail release than the panel, which can't put a moving account's files in place; upgrade it first")
 	}
 	return nil
 }

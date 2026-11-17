@@ -68,7 +68,7 @@ The panel's own server takes no accounts unless the settings let it, as on a sma
 
 A move takes an account to another server while it keeps running. Start one from the account's **Server** tab, which says where the account runs, or from **Multi-server → Moves → Move an account**:
 
-1. Choose the account and the server it goes to, which must have joined and have the web role. The panel's own server is offered too.
+1. Choose the account and the server it goes to, which must have joined, run the panel's release and have the web role. The panel's own server is offered too.
 2. Choose how short its DNS records are kept while it moves, 300 seconds unless you change it, from 30 to 3600, and whether the cutover waits for you.
 3. Check the preview and apply it.
 
@@ -115,7 +115,7 @@ It first checks that the replica, the secrets and the key are there, and changes
 
 ## Versions and upgrades
 
-Each server's release is checked against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, since the agent protocol only ever adds operations. A server further behind, of another major release or newer than the panel shows **Too far apart** or **Newer than the panel**; placement passes it over, and the panel makes no calls to it but the upgrade until it is upgraded.
+Each server's release is checked against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, since the agent protocol only ever adds operations, though accounts move only to servers on the panel's release. A server further behind, of another major release or newer than the panel shows **Too far apart** or **Newer than the panel**; placement passes it over, and the panel makes no calls to it but the upgrade until it is upgraded.
 
 **Upgrade** on a server's screen installs the panel's own release there; its preview lists the download, the snapshots and the restart on that server. The server's agent downloads the binary for its architecture, checks it against the release's signed manifest, takes snapshots of the system first and puts the old binary back by itself if the new one doesn't come back healthy. The panel waits up to five minutes for the agent to reconnect on the new release. A panel running a development build can't upgrade servers, since only a published release can be installed.
 
