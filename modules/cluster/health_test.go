@@ -1,6 +1,9 @@
 package cluster
 
 import (
+	"context"
+	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -56,5 +59,103 @@ func TestHealthChecks(t *testing.T) {
 	err := checks["servers"]()
 	if !ErrServerOffline.Is(err) || !strings.Contains(err.Error(), "web2") || strings.Contains(err.Error(), "web3") {
 		t.Errorf("servers with web2 disconnected = %v", err)
+	}
+}
+
+// The health report says when a standby stops keeping up: the standby
+// panel's replica not arriving for ten minutes, Litestream not running on
+// the panel's server, and a pair that hasn't copied for three of its
+// intervals, unless it is paused or its standby serves already. Monitoring
+// gets how long ago each last arrived.
+func TestStandbysBehind(t *testing.T) {
+	ctx := t.Context()
+	e, m := apiEnv(t)
+	check := func() error {
+		for _, c := range m.HealthChecks() {
+			if c.Name == "standby" {
+				return c.Check(ctx, e.Services)
+			}
+		}
+		t.Fatal("there is no standby check")
+		return nil
+	}
+	if err := check(); err != nil {
+		t.Errorf("with no standbys = %v", err)
+	}
+	web2 := storeServer(t, e, ServerSpec{Name: "web2", Address: "10.0.0.12"}, true)
+	now := time.Now().UTC()
+	put := func(kind, prefix string, spec, status any) {
+		t.Helper()
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+			return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: store.NewID(prefix), Kind: kind, Scope: store.ServerScope()},
+				Spec: modulestest.JSON(t, spec), Status: modulestest.JSON(t, status)})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recent, stale, old := now.Add(-5*time.Minute), now.Add(-30*time.Minute), now.Add(-2*time.Hour)
+	put(PanelStandby.Name(), PanelStandby.Info().Prefix, PanelStandbySpec{Server: web2}, PanelStandbyStatus{Shipped: &stale})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "behind", Standby: web2}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "daily", Standby: web2, Every: 1440}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "paused", Standby: web2, Paused: true}, StandbyStatus{State: StateStandingBy, LastCopy: &old})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "serving", Standby: web2}, StandbyStatus{State: StateFailedOver, LastCopy: &old})
+	put(Standby.Name(), Standby.Info().Prefix, StandbySpec{Name: "fresh", Standby: web2}, StandbyStatus{State: StateStandingBy, LastCopy: &recent})
+
+	err := check()
+	if !ErrPanelStandbyBehind.Is(err) || !strings.Contains(err.Error(), "web2 for 30 minutes") {
+		t.Errorf("a replica half an hour old = %v", err)
+	}
+	if !ErrStandbyBehind.Is(err) || !strings.Contains(err.Error(), "behind hasn't copied for 120 minutes") {
+		t.Errorf("a pair two hours behind = %v", err)
+	}
+	for _, name := range []string{"daily", "paused", "serving", "fresh"} {
+		if strings.Contains(err.Error(), "pair "+name+" ") {
+			t.Errorf("the pair %s counts as behind: %v", name, err)
+		}
+	}
+	if ErrLitestreamDown.Is(err) {
+		t.Errorf("Litestream counts as down while it isn't asked to run: %v", err)
+	}
+
+	samples, err := monitoringTargets{m: m}.Collect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ages := map[string]float64{}
+	for _, s := range samples {
+		ages[s.Name+" "+s.Labels["pair"]+s.Labels["server"]] = s.Value
+	}
+	for key, want := range map[string]float64{
+		"racksail_cluster_panel_standby_replica_age_seconds web2": 1800,
+		"racksail_cluster_standby_copy_age_seconds behind":        7200,
+		"racksail_cluster_standby_copy_age_seconds fresh":         300,
+	} {
+		if got, ok := ages[key]; !ok || math.Abs(got-want) > 60 {
+			t.Errorf("%s = %v, want about %v", key, got, want)
+		}
+	}
+
+	// Litestream that keeps stopping counts once it hasn't run for a
+	// minute.
+	m.runLitestream = func(ctx context.Context, name string, args []string, started func()) error {
+		return errors.New("the configuration doesn't parse")
+	}
+	m.startLitestream("/var/lib/racksail/litestream.yml", "dbs: []")
+	t.Cleanup(m.stopLitestream)
+	deadline := time.Now().Add(5 * time.Second)
+	for m.litestreamFailed() == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("Litestream never stopped")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := check(); ErrLitestreamDown.Is(err) {
+		t.Errorf("Litestream counts as down at once: %v", err)
+	}
+	m.litestream.mu.Lock()
+	m.litestream.failedSince = now.Add(-3 * time.Minute)
+	m.litestream.mu.Unlock()
+	if err := check(); !ErrLitestreamDown.Is(err) || !strings.Contains(err.Error(), "for 3 minutes") || !strings.Contains(err.Error(), "doesn't parse") {
+		t.Errorf("Litestream down for three minutes = %v", err)
 	}
 }

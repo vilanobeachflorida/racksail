@@ -1,0 +1,97 @@
+package cluster
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// How far behind a standby may fall before the health report says so.
+const (
+	// The replica is shipped every minute, so ten of them missed is more
+	// than a server that is slow to answer.
+	panelStandbyLag = 10 * time.Minute
+	// Litestream starts again five seconds after it stops; one that
+	// doesn't run for a minute doesn't come back by itself.
+	litestreamGrace = time.Minute
+	// A pair copies every interval after its last copy finished, so three
+	// of them is more than one slow copy.
+	pairLagCopies = 3
+)
+
+// standbysBehind reports what keeps a standby from being ready to take
+// over: the standby panel's replica not arriving, Litestream not running
+// on the panel's server, and pairs that stopped copying. A paused pair, or
+// one whose standby serves already, isn't expected to copy.
+func (m *Module) standbysBehind(ctx context.Context, svc *modules.Services) error {
+	if svc == nil || svc.Store == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	var behind []error
+	panels, _, err := PanelStandby.List(ctx, svc.Store, store.Query{Limit: 1})
+	if err != nil {
+		return err
+	}
+	for _, ps := range panels {
+		if ps.Deleted() || promotedHere(ps.Spec, ps.Status) {
+			continue
+		}
+		since := ps.CreatedAt
+		if ps.Status.Shipped != nil {
+			since = *ps.Status.Shipped
+		}
+		if age := now.Sub(since); age > panelStandbyLag {
+			behind = append(behind, ErrPanelStandbyBehind.New("server", serverLabel(ctx, svc.Store, ps.Spec.Server), "minutes", int(age.Minutes())))
+		}
+	}
+	if why, since := m.litestreamFailure(); why != "" && now.Sub(since) > litestreamGrace {
+		behind = append(behind, ErrLitestreamDown.New("minutes", int(now.Sub(since).Minutes()), "reason", why))
+	}
+	pairs, _, err := Standby.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	for _, p := range pairs {
+		if p.Deleted() || p.Spec.Paused || (p.Status.State != StateStandingBy && p.Status.State != "") {
+			continue
+		}
+		since := p.CreatedAt
+		if p.Status.LastCopy != nil {
+			since = *p.Status.LastCopy
+		}
+		if age := now.Sub(since); age > pairLagCopies*p.Spec.every() {
+			behind = append(behind, ErrStandbyBehind.New("name", p.Spec.Name, "minutes", int(age.Minutes())))
+		}
+	}
+	return errors.Join(behind...)
+}
+
+// standbyMetrics are how long ago each pair's last copy and the standby
+// panel's replica reached their standby, for alerts on what stopped.
+func standbyMetrics(ctx context.Context, svc *modules.Services, now time.Time) []capabilities.MetricSample {
+	var out []capabilities.MetricSample
+	if pairs, _, err := Standby.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit}); err == nil {
+		for _, p := range pairs {
+			if p.Deleted() || p.Status.LastCopy == nil {
+				continue
+			}
+			out = append(out, capabilities.MetricSample{Name: "racksail_cluster_standby_copy_age_seconds", Help: "Seconds since the standby pair's last copy reached its standby",
+				Labels: map[string]string{"pair": p.Spec.Name}, Value: now.Sub(*p.Status.LastCopy).Seconds(), Resource: p.ID})
+		}
+	}
+	if panels, _, err := PanelStandby.List(ctx, svc.Store, store.Query{Limit: 1}); err == nil {
+		for _, ps := range panels {
+			if ps.Deleted() || ps.Status.Shipped == nil {
+				continue
+			}
+			out = append(out, capabilities.MetricSample{Name: "racksail_cluster_panel_standby_replica_age_seconds", Help: "Seconds since the panel's replica last reached the standby panel's server",
+				Labels: map[string]string{"server": serverLabel(ctx, svc.Store, ps.Spec.Server)}, Value: now.Sub(*ps.Status.Shipped).Seconds(), Resource: ps.ID})
+		}
+	}
+	return out
+}

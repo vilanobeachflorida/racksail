@@ -669,7 +669,8 @@ func (m *Module) Stop(ctx context.Context) error {
 }
 
 // HealthChecks implements modules.HealthProvider: while the cluster has
-// servers, the hub must listen and every joined server must be connected.
+// servers, the hub must listen and every joined server must be connected,
+// and standbys must keep up.
 func (m *Module) HealthChecks() []modules.HealthCheck {
 	return []modules.HealthCheck{
 		{Name: "hub", Check: func(ctx context.Context, svc *modules.Services) error {
@@ -707,6 +708,7 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 			}
 			return errors.Join(down...)
 		}},
+		{Name: "standby", Check: m.standbysBehind},
 	}
 }
 

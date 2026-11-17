@@ -22,5 +22,8 @@
   "error.cluster.standby_state": "The standby pair can't do that while it is {state}.",
   "error.cluster.standby_database": "The dump of {database} didn't load: {reason}.",
   "error.cluster.standby_address": "{address} isn't a failover address, so it can't move to the standby.",
-  "error.cluster.architecture": "Litestream has no build for {arch} servers."
+  "error.cluster.architecture": "Litestream has no build for {arch} servers.",
+  "error.cluster.panel_standby_behind": "The panel's replica hasn't reached the standby panel on {server} for {minutes, plural, one {# minute} other {# minutes}}, so the standby is that far behind.",
+  "error.cluster.litestream_down": "Litestream hasn't run on the panel's server for {minutes, plural, one {# minute} other {# minutes}}, so the replica doesn't follow the panel's database: {reason}.",
+  "error.cluster.standby_behind": "The standby pair {name} hasn't copied for {minutes, plural, one {# minute} other {# minutes}}, longer than three of its copies take."
 }

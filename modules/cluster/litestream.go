@@ -29,8 +29,10 @@ type litestreamProc struct {
 	config string
 	cancel context.CancelFunc
 	done   chan struct{}
-	// failed is why the process last stopped, until it runs again.
-	failed string
+	// failed is why the process last stopped, until it runs again, and
+	// failedSince when it stopped without having run for a while since.
+	failed      string
+	failedSince time.Time
 }
 
 // litestreamRunner runs a program until it exits or ctx is done, calling
@@ -72,7 +74,7 @@ func (m *Module) startLitestream(path, config string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	p.mu.Lock()
-	p.config, p.cancel, p.done, p.failed = config, cancel, done, ""
+	p.config, p.cancel, p.done, p.failed, p.failedSince = config, cancel, done, "", time.Time{}
 	p.mu.Unlock()
 	go m.superviseLitestream(ctx, path, done)
 }
@@ -88,7 +90,7 @@ func (m *Module) stopLitestream() {
 func (p *litestreamProc) stop() {
 	p.mu.Lock()
 	cancel, done := p.cancel, p.done
-	p.config, p.cancel, p.done, p.failed = "", nil, nil, ""
+	p.config, p.cancel, p.done, p.failed, p.failedSince = "", nil, nil, "", time.Time{}
 	p.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -99,13 +101,21 @@ func (p *litestreamProc) stop() {
 // litestreamFailed says why Litestream isn't running when it should, or
 // "" while it runs or isn't asked to.
 func (m *Module) litestreamFailed() string {
+	why, _ := m.litestreamFailure()
+	return why
+}
+
+// litestreamFailure is litestreamFailed with since when Litestream hasn't
+// run, counting the runs too short to count as running again, as those of
+// a Litestream that stops each time it starts.
+func (m *Module) litestreamFailure() (string, time.Time) {
 	p := &m.litestream
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cancel == nil {
-		return ""
+		return "", time.Time{}
 	}
-	return p.failed
+	return p.failed, p.failedSince
 }
 
 // superviseLitestream runs Litestream until ctx is done, starting it again
@@ -122,6 +132,7 @@ func (m *Module) superviseLitestream(ctx context.Context, path string, done chan
 		run = execLitestream(log)
 	}
 	for {
+		began := time.Now()
 		err := run(ctx, LitestreamBinary(), []string{"replicate", "-config", path}, func() {
 			m.litestream.mu.Lock()
 			m.litestream.failed = ""
@@ -136,6 +147,9 @@ func (m *Module) superviseLitestream(ctx context.Context, path string, done chan
 		}
 		m.litestream.mu.Lock()
 		m.litestream.failed = why
+		if m.litestream.failedSince.IsZero() || time.Since(began) >= litestreamGrace {
+			m.litestream.failedSince = time.Now().UTC()
+		}
 		m.litestream.mu.Unlock()
 		if log != nil {
 			log.Warn("Litestream stopped", "error", why)

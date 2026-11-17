@@ -199,5 +199,5 @@ func (t monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricSa
 				Labels: labels, Value: float64(s.Status.DiskFreeBytes) / float64(s.Status.DiskBytes), Resource: s.ID})
 		}
 	}
-	return out, nil
+	return append(out, standbyMetrics(ctx, svc, time.Now().UTC())...), nil
 }
