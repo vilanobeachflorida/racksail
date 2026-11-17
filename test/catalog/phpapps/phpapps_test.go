@@ -1,0 +1,333 @@
+package phpapps
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/modules/databases"
+	"github.com/vilanobeachflorida/racksail/modules/web"
+)
+
+// appsDir holds the official catalog's apps.
+const appsDir = "../../../catalog/apps"
+
+// app is a recipe the tests install, and what its stand-in releases hold.
+type app struct {
+	// id is the recipe's directory under catalog/apps.
+	id string
+	// next is the version the upgrade moves to: the recipe's version is
+	// replaced with it wherever it appears, its download addresses too.
+	next string
+	// files are the release's files below its top folder: what the health
+	// checks ask for and what the app is recognized by.
+	files map[string]string
+	// routes are what the app's front controller answers, by path, for
+	// paths that aren't files; it answers anything else with a 404.
+	routes map[string]int
+	// keep is a file below the site's shared directory that using the app
+	// writes, such as an upload, which upgrading must keep.
+	keep string
+	// log are commands the deploy log shows, in order: the recipe's build
+	// and hooks ran, and in the order it gives them.
+	log []string
+}
+
+var apps = []app{
+	{
+		id: "wordpress-site", next: "7.1.5",
+		files: map[string]string{
+			"index.php": "<?php require __DIR__ . '/wp-blog-header.php';", "wp-login.php": "<?php", "wp-blog-header.php": "<?php",
+			"wp-config-sample.php": "<?php", "wp-includes/version.php": "<?php $wp_version = 'stand-in';",
+			"wp-content/themes/twentytwentyfive/style.css": "/* Theme Name: Twenty Twenty-Five */",
+			"wp-content/plugins/akismet/akismet.php":       "<?php",
+		},
+		keep: "wp-content/uploads/2026/11/photo.jpg",
+		log: []string{
+			"$ wp config create", "$ wp config set DB_NAME", "$ wp config set DB_HOST", "$ wp config set DISALLOW_FILE_EDIT",
+			"$ wp eval --url=https://blog.example.test", "$ wp core update-db",
+		},
+	},
+}
+
+// TestApps installs each PHP app of the official catalog with its install
+// test's inputs, checks it, upgrades it to a newer release and uninstalls
+// it, keeping its data.
+func TestApps(t *testing.T) {
+	for _, a := range apps {
+		t.Run(a.id, func(t *testing.T) {
+			t.Parallel()
+			testApp(t, a)
+		})
+	}
+}
+
+func testApp(t *testing.T, a app) {
+	ctx := context.Background()
+	dir := filepath.Join(appsDir, a.id)
+	original, err := os.ReadFile(filepath.Join(dir, "recipe.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := recipes.Parse(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon, err := os.ReadFile(filepath.Join(dir, r.Icon))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(original), r.Version) || a.next == r.Version {
+		t.Fatalf("the upgrade moves %s from %s to %s", a.id, r.Version, a.next)
+	}
+	if got := r.Tests.Inputs["databaseServer"]; got != string(serverID) {
+		t.Fatalf("the install test names database server %v, not the tests' %s", got, serverID)
+	}
+	te := newEnv(t, a)
+
+	// Install.
+	te.offer(t, te.standIn(t, string(original), r.Version), icon)
+	req, err := te.Services.Recipes.InstallRequest(ctx, recipes.InstallInput{
+		Source: recipes.Source{Catalog: te.cat, Item: a.id}, Scope: te.scope, Inputs: r.Tests.Inputs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := te.apply(t, req)
+	var instID store.ID
+	for _, ch := range cs.Changes {
+		if ch.Kind == recipes.InstallationKind.Name() {
+			instID = ch.ID
+		}
+	}
+	inst := te.installation(t, instID)
+	if inst.Status.Applied != r.Version || len(inst.Status.Health) != len(r.Health) {
+		t.Fatalf("the installation is at %q with health %+v", inst.Status.Applied, inst.Status.Health)
+	}
+	for _, h := range inst.Status.Health {
+		if !h.OK {
+			t.Errorf("the %s check of %s failed: %s", h.Type, h.Target, h.Message)
+		}
+	}
+	if len(inst.Status.Downloads) != len(r.Downloads) {
+		t.Errorf("checked downloads %+v, want %d", inst.Status.Downloads, len(r.Downloads))
+	}
+	site := te.site(t, inst)
+	if site.Status.Phase != store.PhaseReady || site.Status.Release != "r1" {
+		t.Fatalf("the site is %s at %q: %s", site.Status.Phase, site.Status.Release, site.Status.Message)
+	}
+	if got := te.liveFile(t, site, "release.txt"); got != r.Version {
+		t.Fatalf("the live release is %q, want %s", got, r.Version)
+	}
+	te.checkLog(t, site, "r1")
+	db, user := te.database(t, inst)
+	if name := r.Tests.Inputs["databaseName"]; db.Spec.Name != name || user.Spec.Username != name {
+		t.Errorf("the database is %s with user %s, want %v", db.Spec.Name, user.Spec.Username, name)
+	}
+	if site.Spec.Database != db.ID || !slices.ContainsFunc(user.Spec.Grants, func(g databases.Grant) bool { return g.Database == db.ID && g.Access == "all" }) {
+		t.Errorf("the site uses %s and the user may use %+v", site.Spec.Database, user.Spec.Grants)
+	}
+	if user.Spec.Password == "" || (len(site.Spec.SecretNames) > 0 && site.Spec.Secrets == "") {
+		t.Error("the passwords given weren't kept as secrets")
+	}
+	raw, _ := json.Marshal(site.Spec)
+	for name, v := range r.Tests.Inputs {
+		if s, ok := v.(string); ok && strings.Contains(name, "assword") && strings.Contains(string(raw), s) {
+			t.Errorf("the site's settings show the %s", name)
+		}
+	}
+	// Someone uses the app, which writes to what its releases share.
+	kept := path.Join(siteDir(site.Spec.Name), "shared", a.keep)
+	te.write(t, kept, "kept")
+
+	// Upgrade.
+	newer := strings.ReplaceAll(string(original), r.Version, a.next)
+	te.offer(t, te.standIn(t, newer, a.next), icon)
+	req, err = te.Services.Recipes.UpgradeRequest(ctx, inst.ID, recipes.UpgradeInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.apply(t, req)
+	inst = te.installation(t, inst.ID)
+	if inst.Spec.Version != a.next || inst.Status.Applied != a.next {
+		t.Fatalf("after the upgrade the installation is at %s, applied %s", inst.Spec.Version, inst.Status.Applied)
+	}
+	for _, h := range inst.Status.Health {
+		if !h.OK {
+			t.Errorf("after the upgrade, the %s check of %s failed: %s", h.Type, h.Target, h.Message)
+		}
+	}
+	upgraded := te.site(t, inst)
+	if upgraded.ID != site.ID || upgraded.Status.Release != "r2" || te.liveFile(t, upgraded, "release.txt") != a.next {
+		t.Fatalf("after the upgrade the site is at %q", upgraded.Status.Release)
+	}
+	te.checkLog(t, upgraded, "r2")
+	// The subvolume the site's files are on is snapshotted, labelled for
+	// the version the upgrade leaves.
+	label := "recipe_" + strings.NewReplacer("-", "_", ".", "_").Replace(a.id+"_"+r.Version)
+	if !slices.ContainsFunc(te.Machine.Calls(), func(c sim.Call) bool {
+		source, dest, _ := strings.Cut(c.Target, " ")
+		return c.Area == "btrfs" && c.Op == "snapshot" && strings.HasPrefix(siteDir(site.Spec.Name)+"/", strings.TrimSuffix(source, "/")+"/") &&
+			strings.Contains(dest, "/"+label+"/")
+	}) {
+		t.Errorf("the upgrade didn't snapshot the site's files as %s first", label)
+	}
+	if te.read(kept) != "kept" || te.liveFile(t, upgraded, a.keep) != "kept" {
+		t.Errorf("the upgrade lost %s", a.keep)
+	}
+	if db2, user2 := te.database(t, inst); db2.ID != db.ID || user2.Spec.Password != user.Spec.Password {
+		t.Error("the upgrade replaced the database or its user's password")
+	}
+	if upgraded.Spec.Secrets != site.Spec.Secrets {
+		t.Error("the upgrade lost the site's secrets")
+	}
+
+	// Uninstall, keeping the data.
+	req, err = te.Services.Recipes.UninstallRequest(ctx, inst.ID, recipes.UninstallInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.apply(t, req)
+	if _, err := te.Store.Get(ctx, inst.ID); !store.ErrNotFound.Is(err) {
+		t.Errorf("the installation is still there: %v", err)
+	}
+	for _, id := range []store.ID{site.ID, db.ID} {
+		res, err := te.Store.Get(ctx, id)
+		if err != nil || res.Deleted() || res.Labels["racksail.com/kept-from"] != a.id {
+			t.Errorf("%s wasn't kept: %v %+v", id, err, res)
+		}
+	}
+	if te.read(kept) != "kept" {
+		t.Errorf("uninstalling removed %s", a.keep)
+	}
+}
+
+// write writes a file of the account's on the simulated server, making
+// the directories it is in, as the site's processes would.
+func (te *env) write(t *testing.T, p, content string) {
+	t.Helper()
+	ctx := context.Background()
+	files := te.Machine.Backend().Files
+	owner := system.Owner{User: slug, Group: slug}
+	var missing []string
+	for dir := path.Dir(p); ; dir = path.Dir(dir) {
+		if _, err := files.Stat(ctx, dir); err == nil {
+			break
+		}
+		missing = append(missing, dir)
+	}
+	for i := len(missing) - 1; i >= 0; i-- {
+		if err := files.Mkdir(ctx, missing[i], 0o750, owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, p, []byte(content), 0o640, owner); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// installation reads an installation.
+func (te *env) installation(t *testing.T, id store.ID) *store.Object[recipes.InstallationSpec, recipes.InstallationStatus] {
+	t.Helper()
+	obj, err := recipes.InstallationKind.Get(context.Background(), te.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj
+}
+
+// created is the ID of the installation's resource of a kind.
+func created(t *testing.T, inst *store.Object[recipes.InstallationSpec, recipes.InstallationStatus], kind string) store.ID {
+	t.Helper()
+	for _, res := range inst.Spec.Resources {
+		if res.Kind == kind {
+			return res.ID
+		}
+	}
+	t.Fatalf("the installation has no %s", kind)
+	return ""
+}
+
+// site reads the installation's site.
+func (te *env) site(t *testing.T, inst *store.Object[recipes.InstallationSpec, recipes.InstallationStatus]) *store.Object[web.SiteSpec, web.SiteStatus] {
+	t.Helper()
+	obj, err := web.Site.Get(context.Background(), te.Store, created(t, inst, web.Site.Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj
+}
+
+// database reads the installation's database and its user.
+func (te *env) database(t *testing.T, inst *store.Object[recipes.InstallationSpec, recipes.InstallationStatus]) (*store.Object[databases.DatabaseSpec, databases.DatabaseStatus], *store.Object[databases.UserSpec, databases.UserStatus]) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := databases.Database.Get(ctx, te.Store, created(t, inst, databases.Database.Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := databases.User.Get(ctx, te.Store, created(t, inst, databases.User.Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, user
+}
+
+// liveFile reads a file of a site's live release.
+func (te *env) liveFile(t *testing.T, site *store.Object[web.SiteSpec, web.SiteStatus], name string) string {
+	t.Helper()
+	p, err := te.resolve(path.Join(siteDir(site.Spec.Name), "current", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return te.read(p)
+}
+
+// checkLog checks that a release's deploy ran the app's commands in order.
+func (te *env) checkLog(t *testing.T, site *store.Object[web.SiteSpec, web.SiteStatus], release string) {
+	t.Helper()
+	log := te.read(path.Join(siteDir(site.Spec.Name), "logs", "deploy-"+release+".log"))
+	at := 0
+	for _, want := range te.app.log {
+		i := strings.Index(log[at:], want)
+		if i < 0 {
+			t.Errorf("the deploy log of %s doesn't run %q after what came before:\n%s", release, want, log)
+			return
+		}
+		at += i + len(want)
+	}
+}
+
+// TestPinnedArchives holds each recipe's sites to the downloads it pins:
+// a site deploys a release the installation checked first, at the same
+// address, checksum and size.
+func TestPinnedArchives(t *testing.T) {
+	for _, a := range apps {
+		data, err := os.ReadFile(filepath.Join(appsDir, a.id, "recipe.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := recipes.Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sites := siteArchives(t, r)
+		if len(sites) == 0 {
+			t.Errorf("%s: no site deploys a release", a.id)
+		}
+		for url, s := range sites {
+			if !slices.ContainsFunc(r.Downloads, func(d recipes.Download) bool { return d.URL == url && d.SHA256 == s.SHA256 && d.Size == s.Size }) {
+				t.Errorf("%s: the site deploys %s, which the recipe's downloads don't pin as it does", a.id, url)
+			}
+		}
+	}
+}
