@@ -350,7 +350,7 @@ func (a *Addon) serveHook(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, HookReply{})
 			return
 		}
-		c := &ModifyCall{Call: base, Changes: call.Changes, sent: len(call.ChangeSet.Changes)}
+		c := &ModifyCall{Call: base, Changes: call.Changes}
 		if err := fn(r.Context(), c); err != nil {
 			a.fail(w, "modify", call.Point, err)
 			return

@@ -2,7 +2,12 @@ import base64
 import copy
 import json
 import os
+import pathlib
 import socket
+import subprocess
+import sys
+import tempfile
+import textwrap
 import threading
 import unittest
 
@@ -301,6 +306,25 @@ class AddonTest(unittest.TestCase):
         status, raw = exchange(sock, [request("POST", "/routes/notes", b"{not json", chunked=True)])[0]
         self.assertEqual((status, json.loads(raw)["code"]), (400, "addon.bad_request"))
 
+    def test_calls_the_protocol_doesnt_allow(self):
+        # A call the add-on can't read is the panel's mistake, answered as
+        # one, and not the add-on failing.
+        for path, body, said in (
+            ("/provide/dns/zones", b"[]", "it isn't an object"),
+            ("/provide/dns/zones", b'{"input": "zones"}', "its input isn't an object"),
+            ("/provide/dns/zones", b'{"input": {"settings": ["token"]}}', "its input.settings isn't an object"),
+            ("/provide/dns/records", b'{"input": {"settings": {}, "input": 1}}', "its input.input isn't an object"),
+            ("/kinds/helper.note/plan", b'"note"', "it isn't an object"),
+            ("/kinds/helper.note/plan", b'{"resource": []}', "its resource isn't an object"),
+            ("/kinds/helper.note/apply", b'{"resource": {}, "results": {}}', "its results isn't a list"),
+            ("/kinds/helper.note/plan", b'{"resource": {}, "dir": 1}', "its dir isn't a string"),
+        ):
+            with self.subTest(path=path, body=body):
+                status, raw = exchange(self.panel._addon_sock, [request("POST", path, body)])[0]
+                problem = json.loads(raw)
+                self.assertEqual((status, problem["code"]), (400, "addon.bad_call"))
+                self.assertIn(said, problem["detail"])
+
     def test_keep_alive_after_a_chunked_body(self):
         # The first route never reads its body; what is left of it must not
         # be taken for the next request on the connection.
@@ -420,6 +444,40 @@ class AddonTest(unittest.TestCase):
         self.assertTrue(racksail_addon.match_point("web.*s.*.applied", "web.sites.deploy.applied"))
         self.assertFalse(racksail_addon.match_point("web.site.*.applied", "web.site.deploy.validate"))
         self.assertFalse(racksail_addon.match_point("web.*", "web.site.deploy"))
+
+
+class ListenTest(unittest.TestCase):
+    def test_serves_the_socket_systemd_passed(self):
+        # systemd passes the listening socket as the process's descriptor 3.
+        # The server takes it, and closes the socket it made of its own,
+        # which would otherwise be left for the collector.
+        child = textwrap.dedent("""
+            import json, os, socket, sys, threading, warnings
+            import racksail_addon
+            os.dup2(int(sys.argv[1]), 3)
+            os.environ.update(LISTEN_FDS="1", LISTEN_PID=str(os.getpid()))
+            addon = racksail_addon.Addon(json.loads(sys.argv[2]))
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                server = addon.listen()
+            t = threading.Thread(target=server.handle_request)
+            t.start()
+            with socket.socket(socket.AF_UNIX) as s:
+                s.connect(sys.argv[3])
+                s.sendall(b"GET /ui/home HTTP/1.1\\r\\nHost: addon\\r\\nConnection: close\\r\\n\\r\\n")
+                status = s.makefile("rb").readline().split()[1].decode()
+            t.join()
+            print(json.dumps({"fd": server.socket.fileno(), "status": status, "warnings": [str(w.message) for w in caught]}))
+        """)
+        env = dict(os.environ, PYTHONPATH=str(pathlib.Path(racksail_addon.__file__).resolve().parents[1]))
+        with tempfile.TemporaryDirectory(dir="/tmp") as d, socket.socket(socket.AF_UNIX) as listener:
+            path = os.path.join(d, "addon.sock")
+            listener.bind(path)
+            listener.listen()
+            out = subprocess.run([sys.executable, "-B", "-c", child, str(listener.fileno()), json.dumps(MANIFEST), path],
+                                 pass_fds=(listener.fileno(),), env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), {"fd": 3, "status": "404", "warnings": []})
 
 
 class ManifestTest(unittest.TestCase):

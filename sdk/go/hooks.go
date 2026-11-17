@@ -91,7 +91,6 @@ type ModifyCall struct {
 	// Changes are the indexes in ChangeSet.Changes of the changes the point
 	// is about, the only ones whose settings the hook may change.
 	Changes []int
-	sent    int
 }
 
 // Each calls fn with every change the point is about, in order, stopping at

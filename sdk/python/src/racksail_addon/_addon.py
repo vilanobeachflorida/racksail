@@ -91,6 +91,21 @@ class Deny(Exception):
 
 match_point = _manifest.match_point
 
+_KINDS_OF = {dict: "an object", str: "a string", list: "a list"}
+
+
+def _check_call(body, members, where=""):
+    """Refuse a protocol call, or the part of one where names, that isn't an
+    object, or one whose members aren't of the types the protocol gives
+    them, as a call the add-on can't read rather than as its failure."""
+    said = f"its {where}" if where else "it"
+    if not isinstance(body, dict):
+        raise _BadCall(f"The call isn't what the add-on protocol says: {said} isn't an object.")
+    for name, want in members:
+        if body.get(name) is not None and not isinstance(body[name], want):
+            within = f"{where}.{name}" if where else name
+            raise _BadCall(f"The call isn't what the add-on protocol says: its {within} isn't {_KINDS_OF[want]}.")
+
 
 class Call:
     """A hook call: the point, who makes the change, the change set with only
@@ -455,9 +470,9 @@ class Addon:
             if capability in self._provides:
                 detail = f"{capability} has no method {method} here."
             return 404, problem(404, "addon.no_method", detail)
-        if not isinstance(body, dict):
-            raise _BadCall("The call isn't what the add-on protocol says: it isn't an object.")
+        _check_call(body, (("input", dict),))
         call = body.get("input") or {}
+        _check_call(call, (("settings", dict), ("input", dict)), "input")
         out = fn(call.get("settings") or {}, call.get("input") or {})
         return 200, out if out is not None else {}
 
@@ -465,6 +480,7 @@ class Addon:
         entry = self._kinds.get(kind)
         if entry is None or stage not in ("plan", "apply"):
             return 404, problem(404, "addon.no_kind", f"The add-on doesn't add {kind}.")
+        _check_call(body, (("resource", dict), ("action", dict), ("dir", str), ("results", list)))
         if stage == "plan":
             plan = entry[1](body) or {}
             problems = check_steps(body.get("dir", ""), plan.get("steps") or [])
@@ -623,6 +639,9 @@ class Addon:
 
         if os.environ.get("LISTEN_FDS") == "1" and os.environ.get("LISTEN_PID") == str(os.getpid()):
             server = Server(None, handler, bind_and_activate=False)
+            # The server made a socket of its own, which the one systemd
+            # passed replaces.
+            server.socket.close()
             server.socket = socket.socket(fileno=3)
             return server
         if not path:
