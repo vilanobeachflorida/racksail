@@ -66,8 +66,15 @@ type Server struct {
 	// Fingerprint is the SHA-256 fingerprint of the server's certificate,
 	// as browsers show it.
 	Fingerprint string
-	updates     chan string
 	page        *template.Template
+
+	// updates carries what the browser does to the console. sayMu guards
+	// it with closed, so a line said after the mode stopped, as by an
+	// install that outlives it, is dropped rather than sent on a closed
+	// channel. It is apart from mu, which some callers of say hold.
+	sayMu   sync.Mutex
+	updates chan string
+	closed  bool
 
 	mu       sync.Mutex
 	session  string
@@ -208,7 +215,10 @@ func (s *Server) Start(ctx context.Context, addr string) error {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
+		s.sayMu.Lock()
+		s.closed = true
 		close(s.updates)
+		s.sayMu.Unlock()
 	}()
 	return nil
 }
@@ -236,9 +246,14 @@ func (s *Server) Stop() {
 // say tells the console what the browser did, dropping the line when the
 // console is behind rather than holding up the browser.
 func (s *Server) say(format string, args ...any) {
-	defer func() { _ = recover() }() // the channel closes when the mode stops
+	line := fmt.Sprintf(format, args...)
+	s.sayMu.Lock()
+	defer s.sayMu.Unlock()
+	if s.closed {
+		return
+	}
 	select {
-	case s.updates <- fmt.Sprintf(format, args...):
+	case s.updates <- line:
 	default:
 	}
 }

@@ -324,4 +324,7 @@ func TestLaunchServesTLSWithTheShownFingerprint(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("the updates didn't close when the browser mode stopped")
 	}
+	// An install the browser started outlives the mode; what it says then
+	// goes nowhere.
+	s.say("Racksail is installed.")
 }
