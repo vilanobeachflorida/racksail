@@ -558,15 +558,24 @@ func checkSignatures(t *testing.T, a app, r *recipes.Recipe) {
 	}
 }
 
-// nextVersion is the version after another, its last number one up.
+// nextVersion is the version after another, its last number one up, as
+// 2.4.10 follows 2.4.9 and 2.4.9-p2 follows 2.4.9-p1.
 func nextVersion(t *testing.T, v string) string {
 	t.Helper()
-	i := strings.LastIndex(v, ".") + 1
+	i := len(strings.TrimRightFunc(v, func(r rune) bool { return r >= '0' && r <= '9' }))
 	n, err := strconv.Atoi(v[i:])
 	if err != nil {
 		t.Fatalf("version %s doesn't end in a number", v)
 	}
 	return v[:i] + strconv.Itoa(n+1)
+}
+
+func TestNextVersion(t *testing.T) {
+	for v, want := range map[string]string{"7.1.4": "7.1.5", "2.4.9": "2.4.10", "2.4.9-p1": "2.4.9-p2", "7.4.99": "7.4.100", "35.0.9": "35.0.10"} {
+		if got := nextVersion(t, v); got != want {
+			t.Errorf("after %s comes %s, want %s", v, got, want)
+		}
+	}
 }
 
 // archiveOf is the address of the release a recipe's site deploys.

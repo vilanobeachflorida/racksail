@@ -66,6 +66,12 @@
       "commitMessageTopic": "{{depName}} in the catalog"
     },
     {
+      "description": "Magento's security releases add -p1, -p2 and so on to the version they patch, which are newer releases rather than previews of it.",
+      "matchFileNames": ["catalog/**"],
+      "matchDepNames": ["magento/magento2"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-p(?<build>\\d+))?$"
+    },
+    {
       "description": "The cosign install.sh downloads; the pins workflow writes its checksums.",
       "matchFileNames": ["packaging/install.sh"],
       "matchPackageNames": ["sigstore/cosign"],
@@ -87,7 +93,7 @@
       "managerFilePatterns": ["/^catalog/.+/recipe\\.yaml$/"],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
-        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*(url|[A-Z][A-Z0-9_]*_URL):\\s*\"?[^\"\\s]*?(?<currentValue>[0-9]+\\.[0-9]+(\\.[0-9]+)?)[^\"\\s]*\"?"
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*(url|[A-Z][A-Z0-9_]*_URL):\\s*\"?[^\"\\s]*?(?<currentValue>[0-9]+\\.[0-9]+(\\.[0-9]+)?(-p[0-9]+)?)[^\"\\s]*\"?"
       ]
     }
   ]
