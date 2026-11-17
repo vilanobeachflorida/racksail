@@ -1,10 +1,18 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Download, KeyRound, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { useShowOnScreen } from "@/app/contributions";
+import { useSession } from "@/app/identity/session";
 import { usePermission } from "@/app/modules";
-import { deleteResource, runAction, updateResource } from "@/app/screens/resources/api";
+import {
+  deleteResource,
+  listResources,
+  runAction,
+  updateResource,
+} from "@/app/screens/resources/api";
+import { type Kind, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import {
   Dialog,
@@ -17,6 +25,14 @@ import {
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/design/components/ui/select";
+import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState } from "@/design/components/ui/states";
 import {
   Table,
@@ -37,6 +53,7 @@ import {
   paths,
   startedRun,
   type Trigger,
+  usePersonName,
   useRuns,
   useWorkflow,
   type Workflow,
@@ -68,6 +85,72 @@ function inputValue(input: WorkflowInput, text: string, checked: boolean): unkno
     default:
       return text.trim() === "" ? undefined : text.trim();
   }
+}
+
+/**
+ * A choice among the resources of the kind a resource input names, those
+ * the person can see where the workflow belongs, or the resource's ID as
+ * text when they can't be listed. The choice settles once the list has
+ * answered, so it never swaps under someone typing.
+ */
+function ResourceInput({
+  input,
+  scope,
+  value,
+  onChange,
+}: {
+  input: WorkflowInput;
+  scope: Workflow["scope"];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const intl = useIntl();
+  const api = useApi();
+  const kinds = useKinds();
+  const kind = kinds.data?.find((k) => k.name === input.kind);
+  // An account's workflow acts in the account; others reach further.
+  const within = scope?.level === "account" && scope.id ? `account:${scope.id}` : "";
+  const list = useQuery({
+    queryKey: ["resources", kind?.name ?? "", "automations-input", within],
+    queryFn: () =>
+      listResources(api, kind as Kind, { limit: 1000, ...(within ? { scope: within } : {}) }),
+    enabled: kind !== undefined,
+    retry: false,
+  });
+  if (kinds.isPending || (kind !== undefined && list.isPending)) {
+    return <Skeleton className="h-9 w-full" />;
+  }
+  const items = (list.data?.items ?? []).filter((r) => !r.deletedAt);
+  if (kind && items.length > 0) {
+    return (
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger>
+          <SelectValue placeholder={intl.formatMessage(m("automations.runDialog.choose"))} />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((r) => (
+            <SelectItem key={r.id} value={r.id}>
+              {resourceTitle(kind, r)}
+            </SelectItem>
+          ))}
+          {value && !items.some((r) => r.id === value) ? (
+            // A default the person can't see stays a choice, by its ID.
+            <SelectItem value={value}>{value}</SelectItem>
+          ) : null}
+        </SelectContent>
+      </Select>
+    );
+  }
+  return (
+    <Input
+      value={value}
+      className="font-mono"
+      spellCheck={false}
+      translate="no"
+      {...(kind ? { placeholder: `${kind.prefix}_…` } : {})}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
 }
 
 /** Asks for the inputs a run takes and whether it's a dry run, then starts it. */
@@ -142,11 +225,20 @@ function RunDialog({
                     }
                   : {})}
               >
-                <Input
-                  type={i.type === "number" ? "number" : "text"}
-                  value={texts[i.name] ?? ""}
-                  onChange={(e) => setTexts((t) => ({ ...t, [i.name]: e.target.value }))}
-                />
+                {i.type === "resource" ? (
+                  <ResourceInput
+                    input={i}
+                    scope={workflow.scope}
+                    value={texts[i.name] ?? ""}
+                    onChange={(v) => setTexts((t) => ({ ...t, [i.name]: v }))}
+                  />
+                ) : (
+                  <Input
+                    type={i.type === "number" ? "number" : "text"}
+                    value={texts[i.name] ?? ""}
+                    onChange={(e) => setTexts((t) => ({ ...t, [i.name]: e.target.value }))}
+                  />
+                )}
               </Field>
             ),
           )}
@@ -297,6 +389,10 @@ function WorkflowScreen() {
   const { kind, workflow, data, isPending, error, refetch } = useWorkflow(workflowId);
   useShowOnScreen(kind && data ? { kind: kind.name, resource: data } : null);
   const runs = useRuns({ workflow: workflowId, limit: 50 });
+  const { session } = useSession();
+  const me = session?.user.id ?? "";
+  const named = workflow?.spec.identity?.owner;
+  const ownerName = usePersonName(named && named !== me ? named : undefined) ?? "";
   const [running, setRunning] = useState(false);
   const [shown, setShown] = useState<{ trigger: string; address: string } | null>(null);
   const change = useChange();
@@ -406,6 +502,7 @@ function WorkflowScreen() {
         () => toast.error(intl.formatMessage(m("automations.workflow.exportFailed"))),
       );
     const permissions = spec.identity?.permissions ?? [];
+    const owner = spec.identity?.owner ?? "";
     return (
       <div className="mx-auto flex max-w-4xl flex-col gap-8">
         <header className="flex flex-col gap-3">
@@ -450,6 +547,13 @@ function WorkflowScreen() {
             {permissions.length > 0
               ? permissions.join(", ")
               : intl.formatMessage(m("automations.workflow.readOnly"))}
+          </Fact>
+          <Fact label={intl.formatMessage(m("automations.workflow.responsible"))}>
+            {owner === ""
+              ? intl.formatMessage(m("automations.workflow.responsibleNobody"))
+              : owner === me
+                ? intl.formatMessage(m("automations.workflow.responsibleYou"))
+                : ownerName}
           </Fact>
           <Fact label={intl.formatMessage(m("automations.workflow.concurrency"))}>
             {intl.formatMessage(m("automations.workflow.concurrencyText"), {

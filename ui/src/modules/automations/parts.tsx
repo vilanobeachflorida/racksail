@@ -10,7 +10,7 @@ import { useKindLabels } from "@/app/screens/resources/labels";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { Button } from "@/design/components/ui/button";
 import { Switch } from "@/design/components/ui/choice";
-import { Badge } from "@/design/components/ui/display";
+import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Tooltip } from "@/design/components/ui/overlay";
 import {
@@ -24,11 +24,11 @@ import { ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import type { ChangeSet, ResourceChange } from "@/lib/changes";
 import {
-  accountName,
+  type Place,
   type RunState,
   type StepRecord,
   type Trigger,
-  useOwners,
+  usePlaceChoices,
   type Workflow,
 } from "./api";
 import { AutomationsMessages } from "./catalog";
@@ -107,23 +107,39 @@ export function WorkflowStateBadge({ workflow }: { workflow: Workflow }) {
   );
 }
 
-const serverOwner = "server";
+/** A place's name: the server, a reseller or an account. */
+export function placeName(intl: IntlShape, place: Place): string {
+  return intl.formatMessage(m("automations.owner.place"), {
+    level: place.scope.level,
+    name: place.name,
+  });
+}
 
 /**
- * Who something new belongs to: the server, or one of the accounts the
- * person sees. Someone who only makes things for their own account isn't
- * asked.
+ * Who something new belongs to: the server, a reseller or an account,
+ * among the places the person may add workflows. Someone with one place
+ * isn't asked.
  */
 export function OwnerField({
   value,
   onChange,
 }: {
   value: string;
-  onChange: (account: string) => void;
+  onChange: (place: string) => void;
 }) {
   const intl = useIntl();
-  const { accounts, only } = useOwners();
-  if (only || accounts.length === 0) {
+  const { places, pending } = usePlaceChoices();
+  if (pending) {
+    return null;
+  }
+  if (places.length === 0) {
+    return (
+      <Alert tone="warning" title={intl.formatMessage(m("automations.owner.none"))}>
+        {intl.formatMessage(m("automations.owner.noneHelp"))}
+      </Alert>
+    );
+  }
+  if (places.length === 1) {
     return null;
   }
   return (
@@ -131,20 +147,14 @@ export function OwnerField({
       label={intl.formatMessage(m("automations.owner.label"))}
       description={intl.formatMessage(m("automations.owner.help"))}
     >
-      <Select
-        value={value || serverOwner}
-        onValueChange={(v) => onChange(v === serverOwner ? "" : v)}
-      >
+      <Select value={value} onValueChange={onChange}>
         <SelectTrigger>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={serverOwner}>
-            {intl.formatMessage(m("automations.owner.server"))}
-          </SelectItem>
-          {accounts.map((a) => (
-            <SelectItem key={a.id} value={a.id}>
-              {accountName(a)}
+          {places.map((p) => (
+            <SelectItem key={p.key} value={p.key}>
+              {placeName(intl, p)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -153,9 +163,14 @@ export function OwnerField({
   );
 }
 
-/** The account new things belong to at first: the person's only one, or none for the server. */
-export function useDefaultOwner(): string {
-  return useOwners().only;
+/**
+ * The place new things belong to at first, the first one the person may
+ * add workflows, and whether the places are still loading; empty when
+ * there's none, or when enabled is false, for a workflow that has one.
+ */
+export function useDefaultOwner(enabled = true): { place: string; pending: boolean } {
+  const { places, pending } = usePlaceChoices(enabled);
+  return { place: places[0]?.key ?? "", pending };
 }
 
 /** What starts a workflow, in a few words. */

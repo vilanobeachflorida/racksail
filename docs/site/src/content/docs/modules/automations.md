@@ -9,12 +9,12 @@ The module runs inside the panel and installs nothing on the server. It works wi
 
 ## Making a workflow
 
-**Automations → New automation** opens the step editor. Give the workflow a name, choose whom it belongs to when you can choose, and then:
+**Automations → New automation** opens the step editor. Give the workflow a name, choose where it belongs when you may add workflows in more than one place, among the server, the resellers and the accounts your access reaches, and then:
 
 - **Triggers**: what starts a run, described below. A workflow can always be run by hand as well.
-- **Inputs and variables**: the values a run asks for when someone starts it, and values worked out when a run starts.
+- **Inputs and variables**: the values a run asks for when someone starts it, and values worked out when a run starts. An input can be text, a number, a yes or no, or a resource of a kind you name, which is chosen from a list.
 - **Steps**: added with the buttons under the list, reordered with the arrows, and each set up in its own card.
-- **How it runs**: what its runs may do, how many may run at once, how long a run may take and who hears when one fails.
+- **How it runs**: who is responsible for its runs, what they may do, how many may run at once, how long a run may take and who hears when one fails.
 
 **Preview and add** checks every step, expression and schedule before anything is saved, and shows the change. A workflow with a mistake isn't saved; the preview says which field is wrong and why. Editing a workflow later works the same way, from **Edit steps** on its page.
 
@@ -91,11 +91,15 @@ Expressions are checked when the workflow is saved, and a run can't spend unboun
 
 A run never acts as the person who made the workflow, nor as whoever started it. It acts as the workflow's own identity, inside what the workflow belongs to, with the permissions given under **How it runs**, such as `web.site.deploy` or `databases.*`, besides reading. Nobody can give a workflow permissions they don't have themselves: the preview refuses it. Each change a run makes is recorded with the workflow as its actor, and the audit log has every run, how it ended and what started it.
 
-Steps can't approve, reject or cancel runs: decisions are for people.
+A run keeps the identity it started with. Changing the workflow's permissions doesn't widen what its queued and waiting runs may do: each of their steps acts with the permissions the run started with, narrowed to those the workflow has now, so a permission taken away applies to them at once.
+
+Each workflow names a person responsible for its runs, `identity.owner` in the API, shown on its page and chosen under **How it runs**. It's whoever adds the workflow unless they name someone else, and changes made later keep it, whoever makes them. You can name yourself, or someone you may manage, whose access you could give, who may see the workflow; the preview refuses anyone else. The audit log names that person beside the workflow for each change its runs make. Being named lends a run nothing: it reads no more of their user than the workflow's own permissions allow, as it reads anyone else's.
+
+Steps can't approve, reject or cancel runs, and no run decides an approval, not even one that names the person responsible for it: decisions are for people.
 
 ## Running it
 
-**Run now** asks for the run's inputs, and whether it's a **dry run**, and once the run has started, **Open the run** goes to its page. A dry run previews every change and sends no notification: each action step's preview shows what it would do, and nothing changes. Try a new workflow as a dry run first.
+**Run now** asks for the run's inputs, with a list of the resources of its kind for a resource input, those of the account for an account's workflow, and whether it's a **dry run**. Once the run has started, **Open the run** goes to its page. A dry run previews every change and sends no notification: each action step's preview shows what it would do, and nothing changes. Try a new workflow as a dry run first.
 
 **Runs at once** limits how many runs of the workflow go on at the same time, waiting ones included; a run past the limit waits for its turn, or is skipped, as you choose. The module's settings limit how many runs go on across every workflow. **Time limit for a run** bounds a whole run, waits and approvals included, a day unless set otherwise.
 
@@ -125,7 +129,7 @@ Saving a workflow refuses a recipient it may not tell, with why. People's access
 
 ## Import and export
 
-**Export as YAML** on a workflow's page downloads it as a file. **Automations → Import** takes such a file back, from this panel or another, and shows the change before anything is saved; a workflow of the same name where it goes is updated rather than added twice, and keeps its webhooks' addresses. Webhook addresses aren't exported, so a workflow imported anew has none until you make them on its page.
+**Export as YAML** on a workflow's page downloads it as a file. **Automations → Import** takes such a file back, from this panel or another, and shows the change before anything is saved; a workflow of the same name where it goes is updated rather than added twice, and keeps its webhooks' addresses. Webhook addresses aren't exported, so a workflow imported anew has none until you make them on its page. Nor is the person responsible for its runs: an import that updates a workflow keeps the person it names, and a workflow imported anew names whoever imports it.
 
 ```yaml
 # A Racksail workflow.

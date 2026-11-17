@@ -1448,7 +1448,7 @@
         "additionalProperties": false,
         "properties": {
           "owner": {
-            "description": "The person responsible for the runs, whom the audit log names beside the workflow",
+            "description": "The person responsible for the runs, whom the audit log names beside the workflow: whoever adds it, unless they name someone; only someone who is them or may manage them, and who may see the workflow, can be named",
             "type": "string"
           },
           "permissions": {
@@ -1661,6 +1661,30 @@
           "approvals",
           "waiting",
           "failed"
+        ],
+        "type": "object"
+      },
+      "AutomationsPlaces": {
+        "additionalProperties": false,
+        "properties": {
+          "scopes": {
+            "description": "The resellers and accounts you may add workflows for, a reseller's customers' accounts included, when server isn't set",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "server": {
+            "description": "Whether you may add workflows for the whole server, and so for every reseller and account too",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "server",
+          "scopes"
         ],
         "type": "object"
       },
@@ -67967,7 +67991,7 @@
     },
     "/api/v1/automations/import": {
       "post": {
-        "description": "Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses; a new one's webhooks have none until makeAutomationsWebhookAddress makes them.",
+        "description": "Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses and the person responsible for its runs; a new one's webhooks have none until makeAutomationsWebhookAddress makes them.",
         "operationId": "importAutomationsWorkflow",
         "parameters": [
           {
@@ -68094,6 +68118,50 @@
         "x-racksail-kind": "automations.workflow",
         "x-racksail-operation": "overview",
         "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/automations/places": {
+      "get": {
+        "description": "Says where you may add workflows, for choosing whom a new one belongs to: the whole server, which reaches every reseller and account, or the resellers and accounts your grants name, a reseller's customers' accounts included.",
+        "operationId": "listAutomationsPlaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationsPlaces"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List where you may add workflows",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "places",
+        "x-racksail-permission": "automations.workflow.create",
         "x-racksail-risk": "read"
       }
     },
@@ -69230,7 +69298,7 @@
     },
     "/api/v1/automations/workflows/{id}/export": {
       "get": {
-        "description": "Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. Webhook addresses are left out, as the panel that imports it signs its own.",
+        "description": "Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. Webhook addresses and the person responsible for runs are left out, as the panel that imports it signs its own and names its own.",
         "operationId": "exportAutomationsWorkflow",
         "parameters": [
           {

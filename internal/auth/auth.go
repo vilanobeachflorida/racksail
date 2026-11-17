@@ -416,9 +416,10 @@ var SelfPermissions = []Permission{PermUserRead, PermUserUpdateProfile, PermUser
 // beyond seeing it, only as a person signed in to the panel who isn't
 // viewing it as someone else. An API token narrowed to some permissions or
 // accounts gets no more of its user than its narrowing allows: its grants
-// decide.
+// decide. An automation acts for the person responsible for it rather than
+// as them, so its grants decide what it sees of their user too.
 func SelfAllowed(actor *Actor, perm Permission) bool {
-	if actor == nil || !slices.Contains(SelfPermissions, perm) {
+	if actor == nil || actor.Type == ActorAutomation || !slices.Contains(SelfPermissions, perm) {
 		return false
 	}
 	if len(actor.Accounts) > 0 || (len(actor.Limit) > 0 && !matchAny(actor.Limit, string(perm))) {

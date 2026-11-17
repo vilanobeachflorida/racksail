@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -20,7 +21,8 @@ import (
 type workflowReconciler struct{ m *Module }
 
 // Plan checks, in the change pipeline, that whoever saves the workflow
-// may hand its runs what its identity names, where it belongs.
+// may hand its runs what its identity names, where it belongs, may name
+// the person responsible for them, and may tell those it tells.
 func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus], req reconcile.Request) (reconcile.Plan, error) {
 	if obj.Deleted() {
 		return reconcile.Plan{}, nil
@@ -39,11 +41,15 @@ func (r *workflowReconciler) Plan(ctx context.Context, obj *store.Object[Workflo
 			return reconcile.Plan{}, err
 		}
 	}
-	// Notifications go only to those who may see the workflow.
+	// The person responsible is one the saver may name, and notifications
+	// go only to those who may see the workflow.
 	if svc := r.m.services(); svc != nil {
 		rd := req.Read
 		if rd == nil {
 			rd = svc.Store
+		}
+		if err := checkOwner(ctx, svc, actor, obj); err != nil {
+			return reconcile.Plan{}, err
 		}
 		if err := checkRecipients(ctx, svc, rd, obj.Meta, obj.Spec); err != nil {
 			return reconcile.Plan{}, err
@@ -108,7 +114,7 @@ func (r *workflowReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 		if run.State != RunWaiting || run.Waiting == nil || run.Waiting.Reason != "approval" {
 			return reconcile.ActionPlan{}, ErrNotWaiting.New("run", string(in.Run))
 		}
-		if actor, ok := auth.ActorFrom(ctx); ok && len(run.Waiting.Approvers) > 0 && !containsID(run.Waiting.Approvers, actor.Person()) {
+		if actor, ok := auth.ActorFrom(ctx); ok && !mayDecide(actor, run.Waiting.Approvers) {
 			return reconcile.ActionPlan{}, ErrNotApprover.New()
 		}
 		return reconcile.ActionPlan{}, nil
@@ -218,11 +224,10 @@ func decodeInput(raw json.RawMessage, v any) error {
 	return nil
 }
 
-func containsID(list []store.ID, id store.ID) bool {
-	for _, v := range list {
-		if v == id {
-			return true
-		}
-	}
-	return false
+// mayDecide reports whether an actor may decide an approval: a person
+// among those it names, or anyone who may approve when it names nobody. A
+// run acts for the person responsible for its workflow, but never decides
+// in their place: approvals are for people.
+func mayDecide(actor *auth.Actor, approvers []store.ID) bool {
+	return actor.Type != auth.ActorAutomation && (len(approvers) == 0 || slices.Contains(approvers, actor.Person()))
 }

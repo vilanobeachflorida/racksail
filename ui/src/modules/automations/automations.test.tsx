@@ -4,10 +4,11 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
@@ -56,6 +57,19 @@ const workflowKind = {
   inputs: {},
   outputs: {},
 } as unknown as Kind;
+
+/** Someone signed in, for screens that differ by who is looking. */
+const signedIn: PanelSession = {
+  user: { id: "user_me", name: "Me", username: "me" },
+  permissions: ["*"],
+  modules: {},
+};
+
+/** Another kind, for the resources a test lists. */
+function otherKind(name: string, path: string, prefix: string): Kind {
+  const [module, plural] = [name.split(".")[0], path.split("/").pop()];
+  return { ...workflowKind, name, module, plural, prefix, path, actions: [] } as unknown as Kind;
+}
 
 const deploy = {
   id: "auwf_1",
@@ -148,6 +162,7 @@ function api(extra: Parameters<typeof fakeApi>[0] = {}) {
     "GET /api/v1/automations/runs": () => json({ runs: [waiting] }),
     "GET /api/v1/automations/runs/aurun_1": () => json(run),
     "GET /api/v1/catalog/items": () => json({ items: [] }),
+    "GET /api/v1/automations/places": () => json({ server: true, scopes: [] }),
     ...extra,
   });
 }
@@ -586,6 +601,189 @@ describe("the automations screens", () => {
       }),
     );
     expect(body.scope).toEqual({ level: "server" });
+  });
+
+  it("offer only the resellers and accounts someone may add workflows for", async () => {
+    let body: { scope?: unknown } = {};
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/new",
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({
+            kinds: [
+              workflowKind,
+              otherKind("core.reseller", "/api/v1/resellers", "rsl"),
+              otherKind("core.account", "/api/v1/accounts", "acct"),
+            ],
+          }),
+        "GET /api/v1/automations/places": () =>
+          json({
+            server: false,
+            scopes: [
+              { level: "account", id: "acct_2" },
+              { level: "reseller", id: "rsl_1" },
+            ],
+          }),
+        "GET /api/v1/resellers": () =>
+          json({
+            items: [{ id: "rsl_1", kind: "core.reseller", spec: { name: "North Hosting" } }],
+          }),
+        "GET /api/v1/accounts": () =>
+          json({
+            items: [
+              { id: "acct_1", kind: "core.account", spec: { name: "Elsewhere" } },
+              { id: "acct_2", kind: "core.account", spec: { name: "Shop" } },
+            ],
+          }),
+        "POST /api/v1/automations/workflows": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_new", title: "Add the automation" }));
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "Nightly check");
+    const owner = await screen.findByRole("combobox", { name: /^Belongs to/ });
+    // The reseller comes first, so a new workflow belongs to it until someone chooses.
+    expect(owner).toHaveTextContent("North Hosting, a reseller");
+    await user.click(owner);
+    expect(await screen.findByRole("option", { name: "Shop" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "The server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Elsewhere" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Shop" }));
+    await user.click(screen.getByRole("button", { name: "Wait" }));
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    await waitFor(() => expect(body.scope).toEqual({ level: "account", id: "acct_2" }));
+  });
+
+  it("say so when someone may add workflows nowhere", async () => {
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/new",
+      api: api({
+        "GET /api/v1/automations/places": () =>
+          json(
+            {
+              type: "about:blank",
+              status: 403,
+              code: "core.forbidden",
+              detail: "You may not do that.",
+            },
+            403,
+          ),
+      }),
+    });
+    expect(await screen.findByText("You may not add workflows anywhere")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Belongs to/ })).not.toBeInTheDocument();
+  });
+
+  it("name someone else responsible for a workflow's runs", async () => {
+    let body: { spec?: { identity?: unknown } } = {};
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/new",
+      session: signedIn,
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({ kinds: [workflowKind, otherKind("core.user", "/api/v1/users", "user")] }),
+        "GET /api/v1/users": () =>
+          json({
+            items: [
+              { id: "user_me", kind: "core.user", spec: { name: "me" } },
+              { id: "user_ops", kind: "core.user", spec: { name: "ops" } },
+            ],
+          }),
+        "POST /api/v1/automations/workflows": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_new", title: "Add the automation" }));
+        },
+      }),
+    });
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "Nightly check");
+    const responsible = screen.getByRole("combobox", { name: /^Responsible for runs/ });
+    expect(responsible).toHaveTextContent("You (me)");
+    await user.click(responsible);
+    // Whoever is signed in is offered once, as themselves.
+    expect(screen.getAllByRole("option", { name: /^me$|^You/ })).toHaveLength(1);
+    await user.click(await screen.findByRole("option", { name: "ops" }));
+    await user.click(screen.getByRole("button", { name: "Wait" }));
+    await user.click(screen.getByRole("button", { name: "Preview and add" }));
+    await waitFor(() => expect(body.spec?.identity).toEqual({ owner: "user_ops" }));
+  });
+
+  it("say who is responsible for a workflow's runs", async () => {
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1",
+      session: signedIn,
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({ kinds: [workflowKind, otherKind("core.user", "/api/v1/users", "user")] }),
+        "GET /api/v1/automations/workflows/auwf_1": () =>
+          json({
+            ...deploy,
+            spec: { ...(deploy.spec as object), identity: { owner: "user_ops" } },
+          }),
+        "GET /api/v1/users/user_ops": () =>
+          json({ id: "user_ops", kind: "core.user", spec: { name: "ops" } }),
+      }),
+    });
+    const fact = await screen.findByText("Responsible for runs");
+    await waitFor(() => expect(fact.parentElement).toHaveTextContent("Responsible for runsops"));
+  });
+
+  it("offer the resources a run's input names, where the workflow belongs", async () => {
+    let body: unknown;
+    let listed = "";
+    const user = userEvent.setup();
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1",
+      api: api({
+        "GET /api/v1/kinds": () =>
+          json({ kinds: [workflowKind, otherKind("web.site", "/api/v1/web/sites", "site")] }),
+        "GET /api/v1/automations/workflows/auwf_1": () =>
+          json({
+            ...deploy,
+            scope: { level: "account", id: "acct_1" },
+            spec: {
+              ...(deploy.spec as object),
+              inputs: [
+                { name: "site", title: "Site", type: "resource", kind: "web.site", required: true },
+              ],
+            },
+          }),
+        "GET /api/v1/web/sites": (request) => {
+          listed = new URL(request.url).searchParams.get("scope") ?? "";
+          return json({
+            items: [
+              { id: "site_1", kind: "web.site", spec: { name: "shop" } },
+              { id: "site_2", kind: "web.site", spec: { name: "blog" } },
+            ],
+          });
+        },
+        "POST /api/v1/automations/workflows/auwf_1/actions/run": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_run", title: "Run Deploy the shop" }));
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Run now" }));
+    const dialog = await screen.findByRole("dialog");
+    const start = within(dialog).getByRole("button", { name: "Run" });
+    expect(start).toBeDisabled();
+    await user.click(await within(dialog).findByRole("combobox", { name: /^Site/ }));
+    expect(listed).toBe("account:acct_1");
+    await user.click(await screen.findByRole("option", { name: "shop" }));
+    await user.click(start);
+    await waitFor(() => expect(body).toEqual({ inputs: { site: "site_1" }, dryRun: false }));
   });
 
   it("show the fields a preview refused next to the button that sent it", async () => {

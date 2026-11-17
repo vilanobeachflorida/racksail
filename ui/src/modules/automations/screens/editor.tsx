@@ -2,9 +2,10 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useId, useState } from "react";
 import { useIntl } from "react-intl";
+import { useSession } from "@/app/identity/session";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
-import { type Kind, useKinds } from "@/app/screens/resources/kinds";
+import { type Kind, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/design/components/ui/card";
 import {
@@ -32,6 +33,8 @@ import {
   type StepType,
   type Trigger,
   type TriggerType,
+  usePeople,
+  usePersonName,
   useWorkflow,
   type Workflow,
   type WorkflowInput,
@@ -1076,6 +1079,84 @@ function InputRow({
   );
 }
 
+/**
+ * Who is responsible for the workflow's runs, whom the audit log names
+ * beside it: whoever saves a new workflow unless they choose someone, and
+ * the person named before otherwise. The panel lets someone name only
+ * themselves or people they may manage who may see the workflow.
+ */
+function ResponsibleField({
+  value,
+  named,
+  existing,
+  onChange,
+}: {
+  value: string;
+  /** Who the workflow named when the editor opened, kept as a choice. */
+  named: string;
+  /** Whether the workflow is saved already, so naming nobody stays nobody. */
+  existing: boolean;
+  onChange: (person: string) => void;
+}) {
+  const intl = useIntl();
+  const { session } = useSession();
+  const { kind, people } = usePeople();
+  const me = session?.user.id ?? "";
+  const myName = session?.user.username || session?.user.name || "";
+  const namedName = usePersonName(named && named !== me ? named : undefined);
+  const choices = new Map<string, string>();
+  for (const u of people) {
+    if (u.id !== me) {
+      choices.set(u.id, resourceTitle(kind, u));
+    }
+  }
+  if (named && named !== me && !choices.has(named)) {
+    choices.set(named, namedName ?? named);
+  }
+  if (value && value !== me && !choices.has(value)) {
+    choices.set(value, value);
+  }
+  // A new workflow names whoever saves it, so "you" stands for nobody named
+  // yet; one saved without anyone named keeps nobody until someone is chosen.
+  const shown = value === "" ? (existing ? "none" : "me") : value === me ? "me" : value;
+  return (
+    <div className="sm:col-span-2">
+      <Field
+        label={intl.formatMessage(m("automations.editor.responsible"))}
+        description={intl.formatMessage(m("automations.editor.responsibleHelp"))}
+      >
+        <Select
+          value={shown}
+          onValueChange={(v) => onChange(v === "me" ? me : v === "none" ? "" : v)}
+        >
+          <SelectTrigger className="max-w-md">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {shown === "none" ? (
+              <SelectItem value="none">
+                {intl.formatMessage(m("automations.editor.responsibleNobody"))}
+              </SelectItem>
+            ) : null}
+            <SelectItem value="me">
+              {myName
+                ? intl.formatMessage(m("automations.editor.responsibleMe"), { name: myName })
+                : intl.formatMessage(m("automations.editor.responsibleYou"))}
+            </SelectItem>
+            {[...choices]
+              .sort((a, b) => a[1].localeCompare(b[1]))
+              .map(([id, name]) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                </SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
+      </Field>
+    </div>
+  );
+}
+
 /** A group of the editor's fields, under its heading. */
 function Part({
   title,
@@ -1111,7 +1192,7 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
   const api = useApi();
   const navigate = useNavigate();
   const kinds = useKinds();
-  const fallbackOwner = useDefaultOwner();
+  const fallback = useDefaultOwner(workflow === undefined);
   const t = (id: Parameters<typeof m>[0], values?: Record<string, string | number>) =>
     intl.formatMessage(m(id), values);
   const [id] = useState(() => workflow?.id ?? newResourceID(kind.prefix));
@@ -1144,9 +1225,13 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
   const inputs = spec.inputs ?? [];
   const set = (patch: Partial<WorkflowSpec>) => setSpec((s) => ({ ...s, ...patch }));
   const setSteps = (next: Step[]) => set({ steps: next });
-  const account = owner ?? fallbackOwner;
-  const allowed = recipientTypes(workflow ? workflow.scope?.level : ownerScope(account).level);
-  const ready = spec.name.trim() !== "" && steps.length > 0 && Object.keys(problems).length === 0;
+  const place = owner ?? fallback.place;
+  const allowed = recipientTypes(workflow ? workflow.scope?.level : ownerScope(place).level);
+  const ready =
+    spec.name.trim() !== "" &&
+    steps.length > 0 &&
+    Object.keys(problems).length === 0 &&
+    (workflow !== undefined || place !== "");
 
   const save = () => {
     setRefused([]);
@@ -1169,7 +1254,7 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
       t("automations.editor.createDescription"),
       {
         send: (options) =>
-          createResource(api, kind, { id, spec: clean, scope: ownerScope(account) }, options),
+          createResource(api, kind, { id, spec: clean, scope: ownerScope(place) }, options),
       },
     );
   };
@@ -1205,7 +1290,7 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
                 onChange={(e) => set({ name: e.target.value })}
               />
             </Field>
-            {workflow ? null : <OwnerField value={account} onChange={setOwner} />}
+            {workflow ? null : <OwnerField value={place} onChange={setOwner} />}
             <div className="sm:col-span-2">
               <Field label={t("automations.editor.descriptionField")}>
                 <Textarea
@@ -1342,6 +1427,19 @@ function Form({ kind, workflow }: { kind: Kind; workflow?: Workflow }) {
 
         <Part title={t("automations.editor.runs")} description={t("automations.editor.runsHelp")}>
           <div className="grid gap-4 sm:grid-cols-2">
+            <ResponsibleField
+              value={spec.identity?.owner ?? ""}
+              named={workflow?.spec.identity?.owner ?? ""}
+              existing={workflow !== undefined}
+              onChange={(who) =>
+                set({
+                  identity: {
+                    ...(spec.identity ?? {}),
+                    ...(who ? { owner: who } : { owner: undefined }),
+                  },
+                })
+              }
+            />
             <div className="sm:col-span-2">
               <Field
                 label={t("automations.editor.permissions")}

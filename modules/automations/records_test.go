@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -176,6 +177,10 @@ func TestOverview(t *testing.T) {
 		return WorkflowSpec{Name: name, Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
 	}
 	server, theirs := e.create(t, store.ServerScope(), simple("Server's")), e.create(t, acct, simple("Account's"))
+	// The runs below are records alone, with no steps to take, so the
+	// engine's own loop is kept from moving them on.
+	e.m.work.Lock()
+	defer e.m.work.Unlock()
 	now := e.clock.Now()
 	n := 0
 	put := func(wf *store.Object[WorkflowSpec, WorkflowStatus], age time.Duration, state string, ended time.Duration, waiting string) {
@@ -240,6 +245,9 @@ func TestRunsAPI(t *testing.T) {
 		return WorkflowSpec{Name: name, Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
 	}
 	one, two := e.create(t, store.ServerScope(), simple("One")), e.create(t, store.ServerScope(), simple("Two"))
+	// As in TestOverview, the engine's loop leaves these records alone.
+	e.m.work.Lock()
+	defer e.m.work.Unlock()
 	now := e.clock.Now()
 	put := func(id string, wf *store.Object[WorkflowSpec, WorkflowStatus], age time.Duration, state string) {
 		r := &Run{ID: store.ID(id), Workflow: wf.ID, WorkflowName: wf.Spec.Name, Scope: wf.Scope, State: state, Queued: now.Add(-age), Spec: wf.Spec}
@@ -302,5 +310,59 @@ func TestRunsAPI(t *testing.T) {
 	}
 	if over.Waiting[0].Waiting == nil || over.Waiting[0].Waiting.Message != "" {
 		t.Errorf("the overview has an approval's message: %+v", over.Waiting[0].Waiting)
+	}
+}
+
+// Whoever adds a workflow chooses among the places their grants reach: the
+// whole server, or the resellers and accounts they hold grants on, a
+// reseller's customers' accounts included. Someone who may add workflows
+// nowhere is refused.
+func TestPlaces(t *testing.T) {
+	e := newEnv(t)
+	reseller := store.NewID("rsl")
+	first, second, own := e.Account(t), e.Account(t), e.Account(t)
+	e.Services.Authorizer.(*auth.RoleAuthorizer).SetOwnership(customers{first.ID: reseller, second.ID: reseller})
+	person := func(grants ...auth.Grant) *auth.Actor {
+		return &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "someone", Source: auth.SourceUI, Grants: grants}
+	}
+	var actor *auth.Actor
+	a := humatest.Wrap(t, humago.New(http.NewServeMux(), httpapi.Config("test", "1.0.0")))
+	a.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, auth.WithActor(ctx.Context(), actor)))
+	})
+	e.m.RegisterAPI(a, e.Services)
+	scopes := func(list []store.Scope) string {
+		out := make([]string, len(list))
+		for i, sc := range list {
+			out[i] = sc.String()
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	for name, tc := range map[string]struct {
+		actor  *auth.Actor
+		server bool
+		scopes []store.Scope
+	}{
+		"the admin":  {e.Admin, true, nil},
+		"a reseller": {person(auth.Grant{Role: auth.RoleReseller, Scope: store.ResellerScope(reseller)}), false, []store.Scope{store.ResellerScope(reseller), first, second}},
+		"an owner":   {person(auth.Grant{Role: auth.RoleOwner, Scope: own}), false, []store.Scope{own}},
+		"a collaborator who may add them": {person(auth.Grant{Role: auth.RoleCollaborator, Scope: first, Permissions: []auth.Permission{"automations.workflow.create"}},
+			auth.Grant{Role: auth.RoleReadOnly, Scope: second}), false, []store.Scope{first}},
+	} {
+		actor = tc.actor
+		resp := a.Get("/api/v1/automations/places")
+		var got Places
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &got) != nil {
+			t.Errorf("%s: %d %s", name, resp.Code, resp.Body)
+			continue
+		}
+		if got.Server != tc.server || scopes(got.Scopes) != scopes(tc.scopes) {
+			t.Errorf("%s may add workflows at server=%v %s, want server=%v %s", name, got.Server, scopes(got.Scopes), tc.server, scopes(tc.scopes))
+		}
+	}
+	actor = person(auth.Grant{Role: auth.RoleReadOnly, Scope: first})
+	if resp := a.Get("/api/v1/automations/places"); resp.Code != http.StatusForbidden {
+		t.Errorf("someone who may add workflows nowhere: %d %s", resp.Code, resp.Body)
 	}
 }

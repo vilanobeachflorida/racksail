@@ -566,13 +566,15 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 
 		// Automations: runs, their overview and exports are for who may read
 		// the workflow, an import for who may make or change workflows where
-		// it goes, and a webhook's address for who may change the workflow.
+		// it goes, a webhook's address for who may change the workflow, and
+		// the places new workflows can go for who may make them somewhere.
 		"listAutomationsRuns":           {},
 		"getAutomationsOverview":        {},
 		"getAutomationsRun":             {path: map[string]string{"run": string(store.NewID("aurun"))}},
 		"exportAutomationsWorkflow":     {path: map[string]string{"id": string(store.NewID("auwf"))}},
 		"importAutomationsWorkflow":     {body: map[string]any{"yaml": "format: 1\nworkflow:\n  name: x\n", "scope": map[string]any{"level": "account", "id": string(account.ID)}}},
 		"makeAutomationsWebhookAddress": {path: map[string]string{"id": string(store.NewID("auwf")), "trigger": "hook"}},
+		"listAutomationsPlaces":         {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

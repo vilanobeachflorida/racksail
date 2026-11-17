@@ -1,8 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { usePermission } from "@/app/modules";
-import { type ChangeOptions, listResources } from "@/app/screens/resources/api";
-import { type Kind, type Resource, useKinds } from "@/app/screens/resources/kinds";
+import { type ChangeOptions, getResource, listResources } from "@/app/screens/resources/api";
+import { type Kind, type Resource, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { useResource, useResourceList } from "@/app/screens/resources/queries";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
@@ -301,42 +300,138 @@ export function startedRun(change: Pick<ResourceChange, "output">): string | und
   return typeof run === "string" && run !== "" ? run : undefined;
 }
 
-/** The accounts the person may see, which workflows can belong to. */
-export function useAccounts() {
+/** Who a workflow belongs to: the server, a reseller or an account. */
+export type Scope = NonNullable<Resource["scope"]>;
+
+/**
+ * Where the person may add workflows: the whole server, or the resellers
+ * and accounts their grants name. The panel refuses someone who may add
+ * them nowhere.
+ */
+export function usePlaces(enabled = true) {
   const api = useApi();
-  const kinds = useKinds();
-  const account = kinds.data?.find((k) => k.name === "core.account");
   return useQuery({
-    queryKey: ["resources", "core.account", "owners"],
-    queryFn: async () =>
-      account ? (await listResources(api, account, { limit: 1000 })).items : [],
-    enabled: kinds.isSuccess,
+    queryKey: ["automations", "places"],
+    queryFn: () => unwrap(api.GET("/api/v1/automations/places")),
+    enabled,
+    retry: false,
+    staleTime: 60_000,
   });
 }
 
 /**
- * Whom new workflows can belong to: the accounts the person sees, and the
- * one account that is theirs when they make things only for it.
+ * The kind whose resources own a level's resources: the core's account or
+ * reseller kind, or a module's kind of that name that isn't an account's,
+ * as the panel's forms choose owners.
  */
-export function useOwners(): { accounts: Resource[]; only: string } {
-  const allowed = usePermission();
-  const accounts = useAccounts();
-  return useMemo(() => {
-    const list = accounts.data ?? [];
-    const only = !allowed("core.account.create") && list.length === 1 ? (list[0]?.id ?? "") : "";
-    return { accounts: list, only };
-  }, [accounts.data, allowed]);
+function ownerKind(kinds: readonly Kind[], level: "reseller" | "account"): Kind | undefined {
+  return (
+    kinds.find((k) => k.name === `core.${level}`) ??
+    kinds.find((k) => k.name.endsWith(`.${level}`) && k.scope !== "account")
+  );
 }
 
-/** An account's name, for lists of owners. */
-export function accountName(account: Resource | undefined, id = ""): string {
-  const name = (account?.spec as { name?: unknown } | undefined)?.name;
-  return typeof name === "string" && name !== "" ? name : (account?.id ?? id);
+/** The resellers or accounts the person may see, for naming the places workflows go. */
+function useOwnerList(level: "reseller" | "account", enabled: boolean) {
+  const api = useApi();
+  const kinds = useKinds();
+  const kind = kinds.data ? ownerKind(kinds.data, level) : undefined;
+  const list = useQuery({
+    queryKey: ["resources", kind?.name ?? level, "automations-places"],
+    queryFn: async () => (kind ? (await listResources(api, kind, { limit: 1000 })).items : []),
+    enabled: enabled && kinds.isSuccess,
+    retry: false,
+  });
+  return {
+    kind,
+    items: list.data ?? [],
+    pending: enabled && (kinds.isPending || (kind !== undefined && list.isPending)),
+  };
 }
 
-/** The scope of something new that belongs to an account, or to the server. */
-export function ownerScope(account: string): NonNullable<Resource["scope"]> {
-  return (account ? { level: "account", id: account } : { level: "server" }) as NonNullable<
-    Resource["scope"]
-  >;
+/** A place a new workflow can belong to. */
+export interface Place {
+  /** The place as the API writes scopes: server, reseller:<id> or account:<id>. */
+  key: string;
+  scope: Scope;
+  /** The reseller's or account's name, or its ID when it can't be read; empty for the server. */
+  name: string;
+}
+
+/** The scope a place's key names. */
+export function ownerScope(key: string): Scope {
+  const [level, id] = key.split(":", 2);
+  return (
+    (level === "reseller" || level === "account") && id ? { level, id } : { level: "server" }
+  ) as Scope;
+}
+
+/**
+ * The places the person may add workflows, by name: the server, then
+ * resellers, then accounts. A grant on the whole server reaches every
+ * reseller and account the person can see. Screens that add nothing pass
+ * enabled false, and get none.
+ */
+export function usePlaceChoices(enabled = true): { places: Place[]; pending: boolean } {
+  const places = usePlaces(enabled);
+  const server = places.data?.server ?? false;
+  const scopes = places.data?.scopes ?? [];
+  const resellers = useOwnerList("reseller", server || scopes.some((s) => s.level === "reseller"));
+  const accounts = useOwnerList("account", server || scopes.some((s) => s.level === "account"));
+  const named = (list: typeof accounts, level: "reseller" | "account"): Place[] => {
+    const listed = new Map(list.items.map((r) => [r.id, resourceTitle(list.kind, r)]));
+    const ids = server
+      ? list.items.map((r) => r.id)
+      : scopes.filter((s) => s.level === level && s.id).map((s) => s.id as string);
+    return ids
+      .map((id) => ({
+        key: `${level}:${id}`,
+        scope: { level, id } as Scope,
+        name: listed.get(id) ?? id,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  };
+  const top: Place[] = server ? [{ key: "server", scope: { level: "server" }, name: "" }] : [];
+  return {
+    places: [...top, ...named(resellers, "reseller"), ...named(accounts, "account")],
+    pending: enabled && (places.isPending || resellers.pending || accounts.pending),
+  };
+}
+
+/** The users the person may see, by ID, for choosing who is responsible for runs. */
+export function usePeople() {
+  const api = useApi();
+  const kinds = useKinds();
+  const kind = kinds.data?.find((k) => k.name === "core.user");
+  const list = useQuery({
+    queryKey: ["resources", "core.user", "automations-people"],
+    queryFn: async () => (kind ? (await listResources(api, kind, { limit: 1000 })).items : []),
+    enabled: kinds.isSuccess,
+    retry: false,
+  });
+  return useMemo(
+    () => ({
+      kind,
+      people: (list.data ?? []).filter((u) => !u.deletedAt),
+      pending: kinds.isPending || (kind !== undefined && list.isPending),
+    }),
+    [kind, list.data, kinds.isPending, list.isPending],
+  );
+}
+
+/** Someone's name, from their user when the person may read it, or else their ID. */
+export function usePersonName(id: string | undefined): string | undefined {
+  const kinds = useKinds();
+  const kind = kinds.data?.find((k) => k.name === "core.user");
+  const api = useApi();
+  const user = useQuery({
+    queryKey: ["resources", "core.user", "one", id],
+    queryFn: () => getResource(api, kind as Kind, id ?? ""),
+    enabled: kind !== undefined && Boolean(id),
+    retry: false,
+  });
+  if (!id) {
+    return undefined;
+  }
+  return user.data ? resourceTitle(kind, user.data) || id : id;
 }

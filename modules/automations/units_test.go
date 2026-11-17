@@ -247,6 +247,19 @@ func TestExportAndImport(t *testing.T) {
 	if strings.Contains(text, "abc") {
 		t.Error("the export holds a webhook's nonce")
 	}
+	// The person responsible is the panel's own, as nonces are.
+	owned := sample()
+	owned.Identity.Owner = store.NewID("user")
+	if again, _ := exportYAML(owned); again != text {
+		t.Errorf("the export names the person responsible:\n%s", again)
+	}
+	named := strings.Replace(text, "    permissions:", "    owner: "+string(owned.Identity.Owner)+"\n    permissions:", 1)
+	if !strings.Contains(named, "owner: ") {
+		t.Fatalf("the sample's export has no permissions to name the person beside:\n%s", text)
+	}
+	if spec, err := importYAML(named); err != nil || spec.Identity.Owner != "" {
+		t.Errorf("a file naming the person responsible imported as %+v, %v", spec.Identity, err)
+	}
 	spec, err := importYAML(text)
 	if err != nil {
 		t.Fatal(err)
@@ -290,6 +303,16 @@ func TestInputs(t *testing.T) {
 	}
 	if _, err := runInputs(spec, map[string]any{"site": "s1", "count": "two"}); err == nil {
 		t.Error("text passed as a number")
+	}
+	picked := WorkflowSpec{Inputs: []Input{{Name: "site", Type: "resource", Kind: "web.site"}}}
+	site := string(store.NewID("site"))
+	if got, err := runInputs(picked, map[string]any{"site": site}); err != nil || got["site"] != site {
+		t.Errorf("a resource's ID = %v, %v", got, err)
+	}
+	for _, bad := range []any{"the shop", 3.0} {
+		if _, err := runInputs(picked, map[string]any{"site": bad}); !i18n.ErrInvalid.Is(err) {
+			t.Errorf("%v passed as a resource = %v", bad, err)
+		}
 	}
 }
 

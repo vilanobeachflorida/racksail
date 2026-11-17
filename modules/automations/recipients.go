@@ -99,6 +99,49 @@ func userName(u auth.DirectoryUser) string {
 	return string(u.ID)
 }
 
+// checkOwner checks the person a workflow names as responsible for its
+// runs, whom the audit log names beside it, as they are named: the person
+// saving it, or someone they may manage, holding no grant they couldn't
+// give, who may see the workflow. Someone named before stays responsible
+// through changes that keep them, such as pausing the workflow.
+func checkOwner(ctx context.Context, svc *modules.Services, actor *auth.Actor, obj *store.Object[WorkflowSpec, WorkflowStatus]) error {
+	owner := obj.Spec.Identity.Owner
+	if owner == "" || owner == actor.Person() {
+		return nil
+	}
+	if stored, err := Workflow.Get(ctx, svc.Store, obj.ID); err == nil && !stored.Deleted() && stored.Spec.Identity.Owner == owner {
+		return nil
+	}
+	if err := mayName(ctx, svc, actor, owner, obj.Meta); err != nil {
+		return i18n.Invalid(i18n.Field("identity.owner", i18n.ErrBadValue, "reason", err.Error()))
+	}
+	return nil
+}
+
+// mayName says why actor may not name a user as responsible for a
+// workflow's runs, or nil. Someone the actor may not manage is described
+// by the ID they gave alone, so naming people doesn't tell who they are.
+func mayName(ctx context.Context, svc *modules.Services, actor *auth.Actor, user store.ID, wf store.Meta) error {
+	gc, ok := svc.Authorizer.(auth.GrantChecker)
+	if svc.Identity == nil || !ok {
+		return errors.New("the panel can't say who that is, so name yourself")
+	}
+	refused := fmt.Errorf("%s isn't you or someone you may manage, so you can't make them responsible", user)
+	u, err := svc.Identity.User(ctx, user)
+	if err != nil || u.Disabled {
+		return refused
+	}
+	for _, g := range u.Grants {
+		if gc.CanGrant(ctx, actor, g) != nil {
+			return refused
+		}
+	}
+	if authorizeUser(ctx, svc, u, auth.KindPermission(Workflow.Name(), "read"), wf) != nil {
+		return fmt.Errorf("%s may not see this workflow, so can't be responsible for its runs", userName(u))
+	}
+	return nil
+}
+
 // checkRecipients checks everyone a workflow tells, as it is saved: its
 // notifications' recipients, the approvers it asks, who may decide, and
 // who hears of failures.

@@ -229,8 +229,10 @@ type Identity struct {
 	// web.site.deploy or databases.database.*.
 	Permissions []string `json:"permissions,omitempty" maxItems:"50" doc:"What runs may change, as permissions such as web.site.deploy or patterns such as databases.database.*; they read where the workflow belongs and change nothing when empty"`
 	// Owner is the person responsible for the workflow's runs, whom the
-	// audit log names with them.
-	Owner store.ID `json:"owner,omitempty" doc:"The person responsible for the runs, whom the audit log names beside the workflow"`
+	// audit log names with them. Whoever names someone is them, or may
+	// manage them; whoever adds a workflow is named unless they name
+	// someone else.
+	Owner store.ID `json:"owner,omitempty" doc:"The person responsible for the runs, whom the audit log names beside the workflow: whoever adds it, unless they name someone; only someone who is them or may manage them, and who may see the workflow, can be named"`
 }
 
 // Concurrency limits a workflow's runs.
@@ -325,7 +327,7 @@ var Workflow = store.Define[WorkflowSpec, WorkflowStatus](store.KindInfo{
 			"identity.owner": {Widget: "resource", Kind: "core.user"},
 		},
 	},
-}).WithValidator(func(ctx context.Context, obj, old *store.Object[WorkflowSpec, WorkflowStatus]) error {
+}).WithDefaults(defaultWorkflow).WithValidator(func(ctx context.Context, obj, old *store.Object[WorkflowSpec, WorkflowStatus]) error {
 	return validateSpec(obj.Scope, obj.Spec)
 })
 
@@ -660,11 +662,33 @@ func identityGrant(scope store.Scope, id Identity) auth.Grant {
 	return auth.Grant{Role: identityRole(scope.Level), Scope: scope, Limit: identityLimit(id)}
 }
 
-// identityOf is the actor a workflow's runs act as: the workflow itself,
-// with the person responsible beside it.
-func identityOf(wf *store.Object[WorkflowSpec, WorkflowStatus]) *auth.Actor {
-	return &auth.Actor{
-		Type: auth.ActorAutomation, ID: wf.ID, Name: wf.Spec.Name, User: wf.Spec.Identity.Owner, Source: auth.SourceAutomation,
-		Grants: []auth.Grant{identityGrant(wf.Scope, wf.Spec.Identity)},
+// runIdentity is the actor a run acts as: the workflow itself, with the
+// person responsible for it when the run started beside it. A run follows
+// the steps it started with, which whoever saved them could hand the
+// identity saved with them, so it acts with that identity, kept to what the
+// workflow's identity allows now: widening it since is for later runs,
+// while narrowing it holds at once. wf is nil once the workflow is gone.
+func runIdentity(run *Run, wf *store.Object[WorkflowSpec, WorkflowStatus]) *auth.Actor {
+	limit := identityLimit(run.Spec.Identity)
+	if wf != nil {
+		limit, _ = auth.NarrowLimit(limit, identityLimit(wf.Spec.Identity))
 	}
+	if len(limit) == 0 {
+		// Both limits hold reads, so this never happens; an empty limit
+		// would be none at all.
+		limit = []string{"*.read"}
+	}
+	return &auth.Actor{
+		Type: auth.ActorAutomation, ID: run.Workflow, Name: run.WorkflowName, User: run.Spec.Identity.Owner, Source: auth.SourceAutomation,
+		Grants: []auth.Grant{{Role: identityRole(run.Scope.Level), Scope: run.Scope, Limit: limit}},
+	}
+}
+
+// defaultWorkflow names whoever adds a workflow as the person responsible
+// for its runs, unless they named someone.
+func defaultWorkflow(ctx context.Context, obj *store.Object[WorkflowSpec, WorkflowStatus]) error {
+	if actor, ok := auth.ActorFrom(ctx); ok && obj.Spec.Identity.Owner == "" {
+		obj.Spec.Identity.Owner = actor.Person()
+	}
+	return nil
 }

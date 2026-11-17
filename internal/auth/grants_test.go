@@ -149,6 +149,7 @@ func TestOwnUser(t *testing.T) {
 		{"token kept to reads", &Actor{Type: ActorToken, User: me, Limit: []string{"*.read"}}, PermUserRead, true},
 		{"token kept to sites", &Actor{Type: ActorToken, User: me, Limit: []string{"web.*"}}, PermUserRead, false},
 		{"token kept to an account", &Actor{Type: ActorToken, User: me, Accounts: []store.ID{acct}}, PermUserRead, false},
+		{"automation reads the person responsible", &Actor{Type: ActorAutomation, ID: store.NewID("auwf"), User: me, Grants: viewer}, PermUserRead, false},
 	} {
 		if got := SelfAllowed(tc.actor, tc.perm); got != tc.allow {
 			t.Errorf("%s: SelfAllowed = %v", tc.name, got)

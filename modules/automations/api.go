@@ -71,6 +71,18 @@ type overviewOutput struct {
 // overviewWaiting is how many runs waiting for approval an overview lists.
 const overviewWaiting = 50
 
+// Places is where someone may add workflows.
+type Places struct {
+	Server bool `json:"server" doc:"Whether you may add workflows for the whole server, and so for every reseller and account too"`
+	// Scopes are the resellers and accounts grants name when none on the
+	// whole server carries adding workflows.
+	Scopes []store.Scope `json:"scopes" doc:"The resellers and accounts you may add workflows for, a reseller's customers' accounts included, when server isn't set"`
+}
+
+type placesOutput struct {
+	Body Places
+}
+
 type runInput struct {
 	Run store.ID `path:"run" doc:"The run's ID"`
 }
@@ -204,6 +216,33 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		return &overviewOutput{Body: out}, nil
 	})
 
+	create := auth.KindPermission(Workflow.Name(), "create")
+	op = huma.Operation{
+		OperationID: "listAutomationsPlaces", Method: http.MethodGet, Path: base + "/places", Tags: tags, Security: api.Protected,
+		Summary: "List where you may add workflows",
+		Description: "Says where you may add workflows, for choosing whom a new one belongs to: the whole server, which reaches every reseller " +
+			"and account, or the resellers and accounts your grants name, a reseller's customers' accounts included.",
+	}
+	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "places", Permission: string(create), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*placesOutput, error) {
+		svc, err := m.ready()
+		if err != nil {
+			return nil, err
+		}
+		actor, err := api.Actor(ctx)
+		if err != nil {
+			return nil, err
+		}
+		places, err := placesOf(ctx, svc.Authorizer, actor)
+		if err != nil {
+			return nil, err
+		}
+		if !places.Server && len(places.Scopes) == 0 {
+			return nil, i18n.ErrForbidden.New("action", string(create))
+		}
+		return &placesOutput{Body: places}, nil
+	})
+
 	op = huma.Operation{
 		OperationID: "getAutomationsRun", Method: http.MethodGet, Path: base + "/runs/{run}", Tags: tags, Security: api.Protected,
 		Summary: "Show a workflow run",
@@ -232,7 +271,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "exportAutomationsWorkflow", Method: http.MethodGet, Path: base + "/workflows/{id}/export", Tags: tags, Security: api.Protected,
 		Summary: "Export a workflow as YAML",
 		Description: "Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. " +
-			"Webhook addresses are left out, as the panel that imports it signs its own.",
+			"Webhook addresses and the person responsible for runs are left out, as the panel that imports it signs its own and names its own.",
 	}
 	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "export", Permission: string(read), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *workflowInput) (*exportOutput, error) {
@@ -269,7 +308,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "importAutomationsWorkflow", Method: http.MethodPost, Path: base + "/import", Tags: tags, Security: api.Protected,
 		Summary: "Import a workflow from YAML",
 		Description: "Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow " +
-			"of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses; a new one's " +
+			"of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses and the person responsible for its runs; a new one's " +
 			"webhooks have none until makeAutomationsWebhookAddress makes them.",
 	}
 	op.Responses = api.ChangeSetResponses(a, "The change set, applied")
@@ -483,6 +522,41 @@ func (m *Module) runRecord(ctx context.Context, svc *modules.Services, id store.
 	return run, nil
 }
 
+// placesOf says where actor may add workflows: the whole server, or the
+// resellers and accounts their grants reach, as lists of what they may see
+// are narrowed.
+func placesOf(ctx context.Context, az auth.Authorizer, actor *auth.Actor) (Places, error) {
+	create := auth.KindPermission(Workflow.Name(), "create")
+	out := Places{Scopes: []store.Scope{}}
+	if az == nil {
+		return out, nil
+	}
+	if sa, ok := az.(auth.ScopeAuthorizer); ok {
+		scopes, all, err := sa.Scopes(ctx, actor, create)
+		if err != nil || all {
+			out.Server = all
+			return out, err
+		}
+		for _, sc := range scopes {
+			if sc.Level == store.ScopeReseller || sc.Level == store.ScopeAccount {
+				out.Scopes = append(out.Scopes, sc)
+			}
+		}
+		return out, nil
+	}
+	// Other authorizers are asked about each scope a grant names.
+	for _, g := range actor.Grants {
+		if g.Object != "" || slices.Contains(out.Scopes, g.Scope) || az.Authorize(ctx, actor, create, auth.Target{Scope: g.Scope}) != nil {
+			continue
+		}
+		if g.Scope.Level == store.ScopeServer {
+			return Places{Server: true, Scopes: []store.Scope{}}, nil
+		}
+		out.Scopes = append(out.Scopes, g.Scope)
+	}
+	return out, nil
+}
+
 // seesAll says whether the actor may read everything the run's identity
 // may, which its steps' results, its variables and its trigger's data can
 // hold: a read step's result is the resources it read.
@@ -505,7 +579,7 @@ func decides(ctx context.Context, svc *modules.Services, run *Run) bool {
 	if !ok || svc.Authorizer == nil || run.Waiting == nil || run.Waiting.Reason != "approval" {
 		return false
 	}
-	if len(run.Waiting.Approvers) > 0 && !slices.Contains(run.Waiting.Approvers, actor.Person()) {
+	if !mayDecide(actor, run.Waiting.Approvers) {
 		return false
 	}
 	target := auth.Target{Scope: run.Scope, Object: run.Workflow}
@@ -584,7 +658,9 @@ func (m *Module) importRequest(ctx context.Context, svc *modules.Services, in Im
 	title := "Import the workflow " + spec.Name
 	for _, wf := range list {
 		if !wf.Deleted() {
-			// The workflow keeps its webhooks' addresses.
+			// The workflow keeps its webhooks' addresses and the person
+			// responsible for its runs.
+			spec.Identity.Owner = wf.Spec.Identity.Owner
 			for i := range spec.Triggers {
 				for _, old := range wf.Spec.Triggers {
 					if old.ID == spec.Triggers[i].ID && old.Type == TriggerWebhook && spec.Triggers[i].Type == TriggerWebhook {

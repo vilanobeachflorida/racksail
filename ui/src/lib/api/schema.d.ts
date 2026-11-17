@@ -359,7 +359,7 @@ export interface paths {
         put?: never;
         /**
          * Import a workflow from YAML
-         * @description Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses; a new one's webhooks have none until makeAutomationsWebhookAddress makes them.
+         * @description Reads a workflow from a YAML file, as exportAutomationsWorkflow writes it, and makes it where scope says, or updates the workflow of the same name there, as one change set to preview with dryRun first. A workflow updated keeps its webhooks' addresses and the person responsible for its runs; a new one's webhooks have none until makeAutomationsWebhookAddress makes them.
          */
         post: operations["importAutomationsWorkflow"];
         delete?: never;
@@ -380,6 +380,26 @@ export interface paths {
          * @description Counts the runs of the workflows you may read that wait for approval, newest first with the first 50 of them, and those that failed in the last day, however many runs there are, with the newest run of all.
          */
         get: operations["getAutomationsOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/automations/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List where you may add workflows
+         * @description Says where you may add workflows, for choosing whom a new one belongs to: the whole server, which reaches every reseller and account, or the resellers and accounts your grants name, a reseller's customers' accounts included.
+         */
+        get: operations["listAutomationsPlaces"];
         put?: never;
         post?: never;
         delete?: never;
@@ -589,7 +609,7 @@ export interface paths {
         };
         /**
          * Export a workflow as YAML
-         * @description Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. Webhook addresses are left out, as the panel that imports it signs its own.
+         * @description Writes a workflow as a YAML file, which importAutomationsWorkflow takes back here or on another panel. Webhook addresses and the person responsible for runs are left out, as the panel that imports it signs its own and names its own.
          */
         get: operations["exportAutomationsWorkflow"];
         put?: never;
@@ -17346,7 +17366,7 @@ export interface components {
             yaml: string;
         };
         AutomationsIdentity: {
-            /** @description The person responsible for the runs, whom the audit log names beside the workflow */
+            /** @description The person responsible for the runs, whom the audit log names beside the workflow: whoever adds it, unless they name someone; only someone who is them or may manage them, and who may see the workflow, can be named */
             owner?: string;
             /** @description What runs may change, as permissions such as web.site.deploy or patterns such as databases.database.*; they read where the workflow belongs and change nothing when empty */
             permissions?: string[] | null;
@@ -17429,6 +17449,12 @@ export interface components {
             last?: components["schemas"]["AutomationsRunSummary"];
             /** @description The runs waiting for approval, newest first, up to 50 */
             waiting: components["schemas"]["AutomationsRunSummary"][] | null;
+        };
+        AutomationsPlaces: {
+            /** @description The resellers and accounts you may add workflows for, a reseller's customers' accounts included, when server isn't set */
+            scopes: components["schemas"]["Scope"][] | null;
+            /** @description Whether you may add workflows for the whole server, and so for every reseller and account too */
+            server: boolean;
         };
         AutomationsReadStep: {
             /** @description The kind of resource, such as core.service_certificate */
@@ -48700,6 +48726,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationsOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listAutomationsPlaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsPlaces"];
                 };
             };
             /** @description Error */

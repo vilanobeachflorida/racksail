@@ -14,8 +14,10 @@ import (
 
 // A workflow file is YAML: a comment saying what it is, the format, and
 // the workflow's settings in the order the API documents them. Webhooks'
-// nonces are left out, so a workflow imported anew has no webhook
-// addresses until someone makes them on that panel.
+// nonces and the person responsible for runs are the panel's own, so they
+// are left out: a workflow imported anew has no webhook addresses until
+// someone makes them on that panel, and whoever imports it is responsible
+// for its runs, while one imported over another keeps both.
 
 // fileFormat is the version of the file's layout.
 const fileFormat = 1
@@ -46,6 +48,7 @@ func exportYAML(spec WorkflowSpec) (string, error) {
 	for i := range spec.Triggers {
 		spec.Triggers[i].Nonce = ""
 	}
+	spec.Identity.Owner = ""
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		return "", err
@@ -180,6 +183,7 @@ func importYAML(text string) (WorkflowSpec, error) {
 	for i := range spec.Triggers {
 		spec.Triggers[i].Nonce = ""
 	}
+	spec.Identity.Owner = ""
 	return spec, nil
 }
 

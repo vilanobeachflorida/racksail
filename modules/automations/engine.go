@@ -192,7 +192,7 @@ func (m *Module) start(ctx context.Context, svc *modules.Services, wf *store.Obj
 	for _, st := range wf.Spec.Steps {
 		run.Steps = append(run.Steps, StepRecord{ID: st.ID, Name: st.Name, Type: st.Type, State: StepPending})
 	}
-	identity := identityOf(wf)
+	identity := runIdentity(run, wf)
 	vars := m.scopeOf(run, nil)
 	for name, tpl := range wf.Spec.Variables {
 		v, err := m.exprs.render(tpl, vars)
@@ -256,6 +256,10 @@ func runInputs(spec WorkflowSpec, given map[string]any) (map[string]any, error) 
 		case "boolean":
 			if _, isBool := v.(bool); !isBool {
 				return nil, i18n.Invalid(i18n.Field("inputs."+in.Name, i18n.ErrBadValue, "reason", "it has to be true or false"))
+			}
+		case "resource":
+			if id, isText := v.(string); !isText || !store.ID(id).Valid() {
+				return nil, i18n.Invalid(i18n.Field("inputs."+in.Name, i18n.ErrBadValue, "reason", "it has to be a resource's ID"))
 			}
 		default:
 			if _, isText := v.(string); !isText {
@@ -570,7 +574,7 @@ func (m *Module) execStep(ctx context.Context, svc *modules.Services, wf *store.
 	case StepRecipe:
 		return m.recipeStep(ctx, svc, wf, run, st, rec, waiting, vars)
 	case StepRead:
-		return m.readStep(ctx, svc, wf, st, vars)
+		return m.readStep(ctx, svc, wf, run, st, vars)
 	case StepCondition:
 		return m.conditionStep(run, st, vars)
 	case StepWait:
@@ -583,10 +587,10 @@ func (m *Module) execStep(ctx context.Context, svc *modules.Services, wf *store.
 	return failed(fmt.Errorf("a step of type %q can't run", st.Type))
 }
 
-// identityContext is ctx acting as the workflow, so what a step calls
-// sees its identity as who acts.
-func identityContext(ctx context.Context, svc *modules.Services, wf *store.Object[WorkflowSpec, WorkflowStatus]) (context.Context, *auth.Actor) {
-	identity := identityOf(wf)
+// identityContext is ctx acting as the workflow with the identity the run
+// acts with, so what a step calls sees it as who acts.
+func identityContext(ctx context.Context, svc *modules.Services, run *Run, wf *store.Object[WorkflowSpec, WorkflowStatus]) (context.Context, *auth.Actor) {
+	identity := runIdentity(run, wf)
 	ctx = auth.WithActor(ctx, identity)
 	if svc.Authorizer != nil {
 		ctx = auth.WithAuthorizer(ctx, svc.Authorizer)
@@ -603,7 +607,7 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 		return failed(errors.New("the change pipeline isn't there"))
 	}
 	a := st.Action
-	ctx, identity := identityContext(ctx, svc, wf)
+	ctx, identity := identityContext(ctx, svc, run, wf)
 	change := changeset.Change{Kind: a.Kind, Op: changeset.Op(a.Op)}
 	if a.Resource != "" {
 		id, err := m.exprs.renderText(a.Resource, vars)
@@ -775,7 +779,7 @@ func (m *Module) recipeStep(ctx context.Context, svc *modules.Services, wf *stor
 	if err != nil {
 		return failed(err)
 	}
-	ctx, identity := identityContext(ctx, svc, wf)
+	ctx, identity := identityContext(ctx, svc, run, wf)
 	req, err := svc.Recipes.InstallRequest(ctx, recipes.InstallInput{
 		Source: recipes.Source{Catalog: store.ID(r.Catalog), Module: r.Module, Item: r.Item},
 		Scope:  wf.Scope, Inputs: inputs.(map[string]any),
@@ -799,9 +803,9 @@ func (m *Module) recipeStep(ctx context.Context, svc *modules.Services, wf *stor
 // reaches, such as a reseller's customers' accounts, and goes on page after
 // page until it has as many resources as it asked for, however many others
 // the server holds.
-func (m *Module) readStep(ctx context.Context, svc *modules.Services, wf *store.Object[WorkflowSpec, WorkflowStatus], st Step, vars scope) outcome {
+func (m *Module) readStep(ctx context.Context, svc *modules.Services, wf *store.Object[WorkflowSpec, WorkflowStatus], run *Run, st Step, vars scope) outcome {
 	r := st.Read
-	ctx, identity := identityContext(ctx, svc, wf)
+	ctx, identity := identityContext(ctx, svc, run, wf)
 	if r.Resource != "" {
 		id, err := m.exprs.renderText(r.Resource, vars)
 		if err != nil {
@@ -1137,7 +1141,7 @@ func (m *Module) finish(ctx context.Context, svc *modules.Services, run *Run, wf
 		}
 		m.audit(ctx, svc, wf, run, "run", outcome, summary)
 		if svc.Hooks != nil {
-			svc.Hooks.Notify(ctx, pointRunAfter, identityOf(wf), hookData(run))
+			svc.Hooks.Notify(ctx, pointRunAfter, runIdentity(run, wf), hookData(run))
 		}
 		if (state == RunFailed || state == RunRejected) && !run.DryRun && svc.Notify != nil {
 			for _, to := range run.Spec.OnFailure {
@@ -1188,7 +1192,7 @@ func (m *Module) audit(ctx context.Context, svc *modules.Services, wf *store.Obj
 	}
 	details, _ := json.Marshal(map[string]any{"run": run.ID, "trigger": run.Trigger.Type, "dryRun": run.DryRun, "state": run.State})
 	rec := events.AuditRecord{
-		Actor: *identityOf(wf), Action: string(auth.KindPermission(Workflow.Name(), action)), Kind: Workflow.Name(), Subject: wf.ID, Scope: wf.Scope,
+		Actor: *runIdentity(run, wf), Action: string(auth.KindPermission(Workflow.Name(), action)), Kind: Workflow.Name(), Subject: wf.ID, Scope: wf.Scope,
 		Outcome: outcome, Summary: summary, Details: details,
 	}
 	if err := svc.Audit.Record(ctx, rec); err != nil {
@@ -1290,7 +1294,7 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, wf *store.Ob
 	}
 	// Planning the decision checked the approvers for whoever asked; an
 	// apply whose asker can't be found again goes by that check.
-	if actor != nil && len(run.Waiting.Approvers) > 0 && !slices.Contains(run.Waiting.Approvers, actor.Person()) {
+	if actor != nil && !mayDecide(actor, run.Waiting.Approvers) {
 		return ErrNotApprover.New()
 	}
 	now := m.clock()

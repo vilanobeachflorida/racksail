@@ -198,10 +198,15 @@ func (e *harness) settle(t *testing.T, id store.ID) *Run {
 		e.Settle(t)
 		e.m.drain(ctx)
 		e.Settle(t)
-		var err error
-		if run, err = e.m.records().Run(ctx, id); err != nil {
+		// The engine's own loop records a run's end before it tells anyone
+		// of it, all in one pass, so the run is read between passes.
+		e.m.work.Lock()
+		got, err := e.m.records().Run(ctx, id)
+		e.m.work.Unlock()
+		if err != nil {
 			t.Fatal(err)
 		}
+		run = got
 		if finished(run.State) || (run.State == RunWaiting && run.Waiting != nil && run.Waiting.Reason != "change") {
 			return run
 		}
@@ -576,6 +581,11 @@ func TestImportAndDelete(t *testing.T) {
 	if err != nil || len(req.Changes) != 1 || req.Changes[0].Op != changeset.OpUpdate || req.Changes[0].ID != wf.ID {
 		t.Fatalf("importing over the workflow = %+v, %v", req.Changes, err)
 	}
+	// A workflow imported over another keeps the person responsible.
+	var over WorkflowSpec
+	if err := json.Unmarshal(req.Changes[0].Spec, &over); err != nil || over.Identity.Owner != e.Admin.ID {
+		t.Errorf("the person responsible after importing over the workflow = %q, %v", over.Identity.Owner, err)
+	}
 	acct := e.Account(t)
 	req, err = e.m.importRequest(ctx, e.Services, ImportInput{YAML: text, Scope: acct})
 	if err != nil || req.Changes[0].Op != changeset.OpCreate {
@@ -588,6 +598,10 @@ func TestImportAndDelete(t *testing.T) {
 	e.people.add(auth.DirectoryUser{ID: store.NewID("user"), Username: "ops", Email: "Ops@Example.com",
 		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct}}})
 	e.MustApply(t, req)
+	// Whoever imports a new one is responsible for it.
+	if made, err := Workflow.Get(ctx, e.Store, req.Changes[0].ID); err != nil || made.Spec.Identity.Owner != e.Admin.ID {
+		t.Errorf("the person responsible for an imported workflow = %+v, %v", made, err)
+	}
 
 	simple := e.create(t, server, WorkflowSpec{Name: "short", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
 	e.settle(t, e.runNow(t, simple.ID, RunInput{}).ID)
@@ -1025,5 +1039,236 @@ func TestPausedSchedules(t *testing.T) {
 	e.m.tick(ctx)
 	if n := runs(); n != 1 {
 		t.Errorf("the next hour ran %d times", n)
+	}
+}
+
+// fieldPaths lists the paths of the fields a refusal names.
+func fieldPaths(err error) string {
+	var paths []string
+	if e := i18n.From(err); e != nil {
+		for _, f := range e.Fields {
+			paths = append(paths, f.Path)
+		}
+	}
+	return strings.Join(paths, " ")
+}
+
+// Whoever adds a workflow is responsible for its runs unless they name
+// someone they may manage who may see it. Someone named stays responsible
+// through changes that keep them, the audit log names them beside the
+// workflow, and a run reads no more of their user than its own grants
+// reach.
+func TestOwner(t *testing.T) {
+	e := newEnv(t)
+	acct, other := e.Account(t), e.Account(t)
+	simple := func(name string) WorkflowSpec {
+		return WorkflowSpec{Name: name, Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
+	}
+	if wf := e.create(t, store.ServerScope(), simple("Admin's")); wf.Spec.Identity.Owner != e.Admin.ID {
+		t.Errorf("the person responsible for the admin's workflow = %q", wf.Spec.Identity.Owner)
+	}
+
+	user := func(name string, grants ...auth.Grant) auth.DirectoryUser {
+		u := auth.DirectoryUser{ID: store.NewID("user"), Username: name, Grants: grants}
+		e.people.add(u)
+		return u
+	}
+	owner := user("owner", auth.Grant{Role: auth.RoleOwner, Scope: acct})
+	helper := user("helper", auth.Grant{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{"automations.workflow.read"}})
+	designer := user("designer", auth.Grant{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{"web.site.read"}})
+	stranger := user("stranger", auth.Grant{Role: auth.RoleOwner, Scope: other})
+	retired := user("retired", auth.Grant{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{"automations.workflow.read"}})
+	retired.Disabled = true
+	e.people.add(retired)
+	as := func(u auth.DirectoryUser) *auth.Actor {
+		return &auth.Actor{Type: auth.ActorUser, ID: u.ID, Name: u.Username, Source: auth.SourceUI, Grants: u.Grants}
+	}
+	save := func(by *auth.Actor, op changeset.Op, id store.ID, spec WorkflowSpec) error {
+		t.Helper()
+		_, err := e.Submit(t, changeset.Request{Actor: by, Title: spec.Name, Changes: []changeset.Change{{
+			Op: op, Kind: Workflow.Name(), ID: id, Scope: acct, Spec: modulestest.JSON(t, spec),
+		}}})
+		e.Settle(t)
+		return err
+	}
+	named := func(name string, who store.ID) WorkflowSpec {
+		spec := simple(name)
+		spec.Identity.Owner = who
+		return spec
+	}
+
+	for what, who := range map[string]store.ID{
+		"the server's admin":                e.Admin.ID,
+		"another account's owner":           stranger.ID,
+		"nobody the panel knows":            store.NewID("user"),
+		"someone turned off":                retired.ID,
+		"someone who may not see workflows": designer.ID,
+	} {
+		err := save(as(owner), changeset.OpCreate, store.NewID("auwf"), named("Naming "+what, who))
+		if !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "identity.owner" {
+			t.Errorf("the account's owner naming %s = %v (%s)", what, err, fieldPaths(err))
+		}
+		if strings.Contains(i18n.From(err).Error(), "stranger") || strings.Contains(i18n.From(err).Error(), "admin") {
+			t.Errorf("naming %s told who they are: %v", what, err)
+		}
+	}
+
+	mine, theirs := store.NewID("auwf"), store.NewID("auwf")
+	if err := save(as(owner), changeset.OpCreate, mine, simple("Mine")); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(as(owner), changeset.OpCreate, theirs, named("Helper's", helper.ID)); err != nil {
+		t.Fatalf("naming a collaborator of the account = %v", err)
+	}
+	if wf, _ := Workflow.Get(ctx, e.Store, mine); wf.Spec.Identity.Owner != owner.ID {
+		t.Errorf("the person responsible for the owner's workflow = %q", wf.Spec.Identity.Owner)
+	}
+
+	// Someone who may change workflows but not manage the person named
+	// keeps them through other changes, and can't name anyone else.
+	editor := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "editor", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{"automations.workflow.*", "*.read"}}}}
+	paused := named("Helper's", helper.ID)
+	paused.Disabled = true
+	if err := save(editor, changeset.OpUpdate, theirs, paused); err != nil {
+		t.Fatalf("pausing a workflow someone else is responsible for = %v", err)
+	}
+	if err := save(editor, changeset.OpUpdate, theirs, named("Helper's", owner.ID)); !i18n.ErrInvalid.Is(err) || fieldPaths(err) != "identity.owner" {
+		t.Errorf("handing a workflow to someone one may not manage = %v", err)
+	}
+	if err := save(editor, changeset.OpUpdate, theirs, named("Helper's", editor.ID)); err != nil {
+		t.Errorf("taking a workflow on = %v", err)
+	}
+
+	// The audit log names the person responsible beside the workflow.
+	run := e.settle(t, e.runNow(t, mine, RunInput{}).ID)
+	records, _, err := e.Events.QueryAudit(ctx, events.Query{Actor: mine, Limit: 50})
+	if err != nil || len(records) == 0 {
+		t.Fatalf("the workflow's audit records = %v, %v", records, err)
+	}
+	for _, r := range records {
+		if r.Actor.Type != auth.ActorAutomation || r.Actor.User != owner.ID {
+			t.Errorf("an audit record of run %s names %s", run.ID, r.Actor.String())
+		}
+	}
+
+	// The admin's user is the server's, out of reach of an account's
+	// workflow the admin is responsible for.
+	wf := e.create(t, acct, simple("Admin's, for the account"))
+	identity := runIdentity(&Run{Workflow: wf.ID, WorkflowName: wf.Spec.Name, Scope: wf.Scope, Spec: wf.Spec}, wf)
+	if identity.Person() != e.Admin.ID {
+		t.Fatalf("the run acts for %q", identity.Person())
+	}
+	if err := e.Services.Authorizer.Authorize(ctx, identity, auth.PermUserRead, auth.Target{Scope: store.ServerScope(), Object: e.Admin.ID}); !i18n.ErrForbidden.Is(err) {
+		t.Errorf("a run reading the user of the person responsible = %v", err)
+	}
+}
+
+// A run acts with the identity it started with, kept to what the
+// workflow's identity allows now: widening it since doesn't reach steps
+// that someone who couldn't give it wrote, while narrowing it holds at once.
+func TestRunIdentity(t *testing.T) {
+	e := newEnv(t)
+	acct := e.Account(t)
+	target := e.create(t, acct, WorkflowSpec{Name: "Target", Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}})
+	gated := func(name string, permissions ...string) WorkflowSpec {
+		return WorkflowSpec{
+			Name: name,
+			Steps: []Step{
+				{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{}},
+				{ID: "change", Type: StepAction, Action: &ActionStep{Kind: Workflow.Name(), Op: "update", Resource: string(target.ID), Spec: map[string]any{"description": name}}},
+			},
+			Identity: Identity{Permissions: permissions},
+		}
+	}
+	// A collaborator who may run and add workflows, but not change them.
+	helper := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "helper", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: acct, Permissions: []auth.Permission{
+			"automations.workflow.create", "automations.workflow.run", "*.read",
+		}}}}
+	id := store.NewID("auwf")
+	if _, err := e.Submit(t, changeset.Request{Actor: helper, Title: "Add", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Workflow.Name(), ID: id, Scope: acct, Spec: modulestest.JSON(t, gated("Helper's")),
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := e.action(t, helper, id, "run", RunInput{})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("starting a run: %v", err)
+	}
+	runs, _, _ := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{id}, Limit: 1})
+	early := e.settle(t, runs[0].ID)
+	if early.State != RunWaiting {
+		t.Fatalf("the helper's run = %s", early.State)
+	}
+
+	// The admin widens the identity while the run waits.
+	wf, _ := Workflow.Get(ctx, e.Store, id)
+	wider := wf.Spec
+	wider.Identity.Permissions = []string{"automations.workflow.update"}
+	e.MustApply(t, changeset.Request{Title: "Widen", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Workflow.Name(), ID: id, Spec: modulestest.JSON(t, wider)}}})
+	if _, err := e.action(t, e.Admin, id, "approve", DecisionInput{Run: early.ID}); err != nil {
+		t.Fatal(err)
+	}
+	early = e.settle(t, early.ID)
+	if early.State != RunFailed || early.Steps[1].State != StepFailed {
+		t.Errorf("the run that started before the identity was widened = %s (%s)", early.State, steps(early))
+	}
+	if got, _ := Workflow.Get(ctx, e.Store, target.ID); got.Spec.Description != "" {
+		t.Errorf("the target was changed by a run that may not: %q", got.Spec.Description)
+	}
+	// A run that starts now has the wider identity.
+	later := e.settle(t, e.runNow(t, id, RunInput{}).ID)
+	if _, err := e.action(t, e.Admin, id, "approve", DecisionInput{Run: later.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if later = e.settle(t, later.ID); later.State != RunSucceeded {
+		t.Errorf("a run that started after the identity was widened = %s %s (%s)", later.State, later.Error, steps(later))
+	}
+
+	// Narrowing it stops a run that started with more.
+	broad := e.create(t, acct, gated("Broad", "automations.workflow.update"))
+	run := e.settle(t, e.runNow(t, broad.ID, RunInput{}).ID)
+	narrow := broad.Spec
+	narrow.Identity.Permissions = nil
+	e.MustApply(t, changeset.Request{Title: "Narrow", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Workflow.Name(), ID: broad.ID, Spec: modulestest.JSON(t, narrow)}}})
+	if _, err := e.action(t, e.Admin, broad.ID, "approve", DecisionInput{Run: run.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if run = e.settle(t, run.ID); run.State != RunFailed || run.Steps[1].State != StepFailed {
+		t.Errorf("a run after its identity was narrowed = %s (%s)", run.State, steps(run))
+	}
+	if got, _ := Workflow.Get(ctx, e.Store, target.ID); got.Spec.Description != "Helper's" {
+		t.Errorf("the target = %q", got.Spec.Description)
+	}
+}
+
+// A run acts for the person responsible for its workflow but never
+// decides an approval in their place, even one that names that person.
+func TestAutomationsDontDecide(t *testing.T) {
+	e := newEnv(t)
+	gate := e.create(t, store.ServerScope(), WorkflowSpec{
+		Name:  "Gate",
+		Steps: []Step{{ID: "ask", Type: StepApproval, Approval: &ApprovalStep{Approvers: []store.ID{e.Admin.ID}}}},
+	})
+	waiting := e.settle(t, e.runNow(t, gate.ID, RunInput{}).ID)
+	automation := &auth.Actor{Type: auth.ActorAutomation, ID: store.NewID("auwf"), Name: "Approver", User: e.Admin.ID,
+		Source: auth.SourceAutomation, Grants: e.Admin.Grants}
+	for _, action := range []string{"approve", "reject"} {
+		if _, err := e.action(t, automation, gate.ID, action, DecisionInput{Run: waiting.ID}); !ErrNotApprover.Is(err) {
+			t.Errorf("an automation acting for the approver taking %s = %v", action, err)
+		}
+	}
+	if err := e.m.decide(ctx, e.Services, gate, DecisionInput{Run: waiting.ID}, true, automation); !ErrNotApprover.Is(err) {
+		t.Errorf("an automation's decision = %v", err)
+	}
+	if waiting = e.settle(t, waiting.ID); waiting.State != RunWaiting {
+		t.Errorf("the run = %s", waiting.State)
+	}
+	if mayDecide(automation, nil) {
+		t.Error("an automation decides an approval that names nobody")
+	}
+	if !mayDecide(e.Admin, nil) || !mayDecide(e.Admin, []store.ID{e.Admin.ID}) || mayDecide(e.Admin, []store.ID{store.NewID("user")}) {
+		t.Error("people decide approvals other than those that name them or nobody")
 	}
 }

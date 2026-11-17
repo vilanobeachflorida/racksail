@@ -28,7 +28,7 @@ function ImportScreen() {
   const fallback = useDefaultOwner();
   const [yaml, setYaml] = useState("");
   const [owner, setOwner] = useState<string | null>(null);
-  const account = owner ?? fallback;
+  const place = owner ?? fallback.place;
   const change = useChange({ onApplied: () => void navigate({ to: paths.workflows }) });
   const pick = (file: File | undefined) => {
     if (file) {
@@ -40,7 +40,7 @@ function ImportScreen() {
       intl.formatMessage(m("automations.import.change")),
       intl.formatMessage(m("automations.import.changeDescription")),
       {
-        send: (options) => importWorkflow(api, { yaml, scope: ownerScope(account) }, options),
+        send: (options) => importWorkflow(api, { yaml, scope: ownerScope(place) }, options),
       },
     );
   return (
@@ -76,9 +76,9 @@ function ImportScreen() {
             onChange={(e) => setYaml(e.target.value)}
           />
         </Field>
-        <OwnerField value={account} onChange={setOwner} />
+        <OwnerField value={place} onChange={setOwner} />
         <div>
-          <Button onClick={submit} disabled={yaml.trim() === ""}>
+          <Button onClick={submit} disabled={yaml.trim() === "" || place === ""}>
             <FileUp aria-hidden="true" />
             {intl.formatMessage(m("automations.import.preview"))}
           </Button>
