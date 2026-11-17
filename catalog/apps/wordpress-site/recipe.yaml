@@ -1,0 +1,155 @@
+format: 1
+kind: app
+id: wordpress-site
+name: WordPress
+# renovate: datasource=github-tags depName=WordPress/WordPress
+version: "7.1.4"
+summary: The blogging platform and content management system, installed with its database and an admin account.
+description: >-
+  Installs WordPress from wordpress.org as a PHP site with its own MariaDB or MySQL database and user, and creates
+  the admin account, so the site is ready to sign in to when the install finishes. Each release is a fresh copy of
+  WordPress: wp-config.php is written for it and reads the database's connection from the site's environment, and
+  the plugins, themes, translations and uploads are kept from one release to the next. WordPress's own core updates
+  are turned off; a new version of this recipe installs the next release, after a snapshot of the site's files and
+  database. Install the WordPress tuning preset for the site afterwards for PHP, OPcache and page cache settings
+  measured for WordPress.
+license: GPL-2.0-or-later
+licenseClass: open-source
+homepage: https://wordpress.org/
+source: https://github.com/WordPress/wordpress-develop
+icon: icon.svg
+categories: [blog, cms, wordpress]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web, databases], memoryMB: 512, diskMB: 300, arch: [amd64, arm64]}
+inputs:
+  - {name: domain, type: domain, label: Domain, required: true, description: "The address the site answers on, such as blog.example.com."}
+  - {name: title, type: string, label: Site title, default: My WordPress site, pattern: ".{1,100}"}
+  - {name: adminUser, type: string, label: Admin username, default: admin, pattern: "[A-Za-z0-9._@-]{3,60}"}
+  - {name: adminEmail, type: email, label: Admin email, required: true, description: Where WordPress sends the admin's password resets and notices.}
+  - name: adminPassword
+    type: password
+    label: Admin password
+    required: true
+    pattern: '[^"\\\x00-\x1f]+'
+    description: A long password of your own, without double quotes or backslashes.
+  - name: name
+    type: string
+    label: Site name
+    default: wordpress
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+    description: The site's short name in its account, which names its directory and services.
+  - name: databaseName
+    type: string
+    label: Database name
+    required: true
+    pattern: "[a-z][a-z0-9_]{0,31}"
+    description: The name of the database and of its user. On a shared database server it starts with the account's name and an underscore, such as acme_blog.
+  - {name: databasePassword, type: password, label: Database password, required: true, description: "The password of the database's user, which only the site uses."}
+  - name: databaseServer
+    type: resource
+    kind: databases.server
+    label: Database server
+    required: true
+    description: The MariaDB, MySQL or Percona server the database goes on.
+  - name: phpVersion
+    type: select
+    label: PHP version
+    default: "8.4"
+    options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]
+downloads:
+  # renovate: datasource=github-tags depName=WordPress/WordPress
+  - url: https://wordpress.org/wordpress-7.1.4.tar.gz
+    sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
+    size: 35378819
+resources:
+  - name: database
+    kind: databases.database
+    # Upgrades replace the specs, so what a new database would be given by
+    # default is spelled out.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "WordPress at ${inputs.domain}"}
+  - name: databaseUser
+    kind: databases.user
+    spec:
+      server: "${inputs.databaseServer}"
+      username: "${inputs.databaseName}"
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+      description: "WordPress at ${inputs.domain}"
+    dependsOn: [database]
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      stack: php
+      framework: wordpress
+      runtime: {version: "${inputs.phpVersion}"}
+      database: "${resources.database.id}"
+      source:
+        type: archive
+        archive:
+          # renovate: datasource=github-tags depName=WordPress/WordPress
+          url: https://wordpress.org/wordpress-7.1.4.tar.gz
+          sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
+          size: 35378819
+          strip: 1
+      # The preset keeps wp-content/uploads; what admins install is kept too.
+      shared: [wp-content/plugins, wp-content/themes, wp-content/languages]
+      php: {extensions: [imagick]}
+      env:
+        WORDPRESS_TITLE: "${inputs.title}"
+        WORDPRESS_ADMIN_USER: "${inputs.adminUser}"
+        WORDPRESS_ADMIN_EMAIL: "${inputs.adminEmail}"
+      secretNames: [WORDPRESS_ADMIN_PASSWORD]
+      secrets: '{"WORDPRESS_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
+      build:
+        # wp-config.php reads the connection the site's environment carries,
+        # so a rotated database password needs no new release. Without salts
+        # in it, WordPress makes its own once and keeps them in the database.
+        commands:
+          - wp config create --dbname=wordpress --dbuser=wordpress --dbhost=localhost --skip-check --skip-salts --force
+          - wp config set DB_NAME 'getenv("DB_DATABASE")' --raw
+          - wp config set DB_USER 'getenv("DB_USERNAME")' --raw
+          - wp config set DB_PASSWORD 'getenv("DB_PASSWORD")' --raw
+          - >-
+            wp config set DB_HOST 'getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET")
+            : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "")' --raw
+          - wp config set WP_AUTO_UPDATE_CORE false --raw
+          - wp config set DISABLE_WP_CRON true --raw
+          - wp config set DISALLOW_FILE_EDIT true --raw
+      hooks:
+        # The first release installs WordPress with the admin account; later
+        # ones find it installed and only bring its tables up to date.
+        before:
+          - >-
+            wp eval --url=https://${inputs.domain} --exec='define("WP_INSTALLING", true);'
+            'if (!is_blog_installed()) { if (!function_exists("wp_new_blog_notification")) { function wp_new_blog_notification() {} }
+            require_once ABSPATH . "wp-admin/includes/upgrade.php";
+            wp_install(getenv("WORDPRESS_TITLE"), getenv("WORDPRESS_ADMIN_USER"), getenv("WORDPRESS_ADMIN_EMAIL"), true, "", getenv("WORDPRESS_ADMIN_PASSWORD"));
+            update_option("siteurl", "https://${inputs.domain}"); update_option("home", "https://${inputs.domain}");
+            WP_CLI::success("WordPress is installed."); }'
+          - wp core update-db
+    dependsOn: [database, databaseUser]
+health:
+  - {type: resource, target: site, timeoutSeconds: 600}
+  - {type: http, target: "https://${inputs.domain}/wp-login.php", expect: "200", timeoutSeconds: 120}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The site's files and database are snapshotted, then the new WordPress release is deployed beside the live one
+    and its database tables are brought up to date before it goes live; rolling the site back to the release before
+    puts the old files back. Plugins, themes, translations and uploads stay as they are, so update them from
+    WordPress's dashboard. Files plugins write elsewhere in wp-content, such as caching drop-ins, belong to a
+    release and are written again by their plugins.
+uninstall:
+  keepData: true
+  notes: The database, its user and the site's files are kept unless you choose to remove them.
+tests:
+  inputs:
+    domain: blog.example.test
+    adminEmail: admin@example.test
+    adminPassword: correct-horse-battery-staple
+    databaseName: acme_wordpress
+    databaseServer: dbserver_01kbg000000000000000000mdb
+    databasePassword: another-long-database-password
+  timeoutSeconds: 900
