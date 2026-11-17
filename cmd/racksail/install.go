@@ -187,6 +187,6 @@ func holdOnImage(cmd *cobra.Command, found bool, err error) error {
 		return err
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "racksail: %v\n", err)
-	waitForEnter(cmd, "Fix the answers or what they need, then press Enter to look for them again.")
+	waitForEnter(cmd, cmd.OutOrStdout(), "Fix the answers or what they need, then press Enter to look for them again.")
 	return nil
 }

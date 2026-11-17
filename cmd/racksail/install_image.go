@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
@@ -40,7 +41,7 @@ func lookForAnswers(cmd *cobra.Command, b *system.Backend) ([]byte, error) {
 	if err != nil && !errors.Is(err, system.ErrNotFound) {
 		return nil, err
 	}
-	data, source, err := installer.FindAnswers(ctx, b, string(cmdline))
+	data, source, err := installer.FindAnswersAtBoot(ctx, b, string(cmdline), time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +65,16 @@ func interactive(cmd *cobra.Command) bool {
 // one of them may install or rescue at a time.
 const installerLock = "/run/racksail/installer.lock"
 
+// installerOutput is a copy of what the console that installs from answers
+// says. The consoles waiting for the lock show it as it grows, so a serial
+// console, such as a server's remote console or the end-to-end harness's,
+// follows an install that runs on the screen, a failure and its reason
+// included, and the other way round.
+const installerOutput = "/run/racksail/installer.out"
+
 // lockInstaller takes the lock, waiting for another console's installer to
-// finish when wait is true and failing at once otherwise.
+// finish when wait is true, and showing what it says meanwhile, and failing
+// at once otherwise.
 func lockInstaller(out io.Writer, wait bool) (unlock func(), err error) {
 	if err := os.MkdirAll(filepath.Dir(installerLock), 0o755); err != nil {
 		return nil, err
@@ -79,8 +88,16 @@ func lockInstaller(out io.Writer, wait bool) (unlock func(), err error) {
 			f.Close()
 			return nil, errors.New("the installer is busy on another console; finish or leave it there first")
 		}
-		fmt.Fprintln(out, "The installer is running on another console. This one shows how it went once it's done.")
-		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		fmt.Fprintln(out, "The installer is running on another console. This one follows it.")
+		stop, followed := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(followed)
+			followOutput(installerOutput, out, time.Second, stop)
+		}()
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		close(stop)
+		<-followed
+		if err != nil {
 			f.Close()
 			return nil, err
 		}
@@ -88,11 +105,54 @@ func lockInstaller(out io.Writer, wait bool) (unlock func(), err error) {
 	return func() { f.Close() }, nil
 }
 
+// mirrorOutput starts the copy of what this console says at file, and
+// returns where to write it: out and the copy.
+func mirrorOutput(out io.Writer, file string) (io.Writer, func(), error) {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return out, func() {}, err
+	}
+	return io.MultiWriter(out, f), func() { f.Close() }, nil
+}
+
+// followOutput shows what file holds, and what is added to it, on out, until
+// stop is closed. A file that shrank was started again by a new install, and
+// is shown from its start.
+func followOutput(file string, out io.Writer, every time.Duration, stop <-chan struct{}) {
+	var shown int64
+	showNew := func() {
+		f, err := os.Open(file)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		if info, err := f.Stat(); err != nil || info.Size() < shown {
+			shown = 0
+		}
+		if _, err := f.Seek(shown, io.SeekStart); err != nil {
+			return
+		}
+		n, _ := io.Copy(out, f)
+		shown += n
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		showNew()
+		select {
+		case <-stop:
+			showNew()
+			return
+		case <-tick.C:
+		}
+	}
+}
+
 // waitForEnter asks the person at the console to press Enter, and reports
 // whether they did: false when nobody can, as when the installer runs
 // without a terminal.
-func waitForEnter(cmd *cobra.Command, prompt string) bool {
-	fmt.Fprintln(cmd.OutOrStdout(), prompt)
+func waitForEnter(cmd *cobra.Command, out io.Writer, prompt string) bool {
+	fmt.Fprintln(out, prompt)
 	_, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	return err == nil
 }
@@ -117,8 +177,7 @@ func newSession(cmd *cobra.Command, b *system.Backend, source string, simulated 
 
 // installed says the install is done and restarts the machine, at once when
 // the answers say to, or when the person at the console presses Enter.
-func installed(cmd *cobra.Command, s *installer.Session, a *installer.Answers, simulated bool) error {
-	out := cmd.OutOrStdout()
+func installed(cmd *cobra.Command, out io.Writer, s *installer.Session, a *installer.Answers, simulated bool) error {
 	fmt.Fprintln(out, "Racksail is installed. Remove the installer's USB stick or disc; after the reboot, the server's screen shows the panel's address.")
 	if a.Mode == installer.ModeRestore {
 		fmt.Fprintln(out, "Once the panel starts and its Backups module is on, it restores the old server from its backup; the setup wizard shows how far it got.")
@@ -129,7 +188,7 @@ func installed(cmd *cobra.Command, s *installer.Session, a *installer.Answers, s
 		return nil
 	case simulated:
 		return nil
-	case !a.Reboot && !waitForEnter(cmd, "Press Enter to restart the server."):
+	case !a.Reboot && !waitForEnter(cmd, out, "Press Enter to restart the server."):
 		return nil
 	}
 	return s.Power(cmd.Context(), "reboot")
@@ -155,10 +214,17 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 		return err
 	}
 	if !dryRun && installer.Installed(ctx, b.Files) {
-		return installed(cmd, s, a, simulated)
+		return installed(cmd, out, s, a, simulated)
 	}
 	if dryRun {
 		return showInstallPlan(cmd, s, a)
+	}
+	if !simulated {
+		// Without the copy, the other consoles only miss what this one says.
+		if mirrored, done, err := mirrorOutput(out, installerOutput); err == nil {
+			defer done()
+			out = mirrored
+		}
 	}
 	machine, err := s.Survey(ctx)
 	if err != nil {
@@ -188,11 +254,11 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 		if dev, exportErr := s.ExportLog(ctx); exportErr == nil {
 			fmt.Fprintf(out, "The log is on %s as %s.\n", dev, installer.LogFile)
 		}
-		if !waitForEnter(cmd, "Press Enter to try again.") {
+		if !waitForEnter(cmd, out, "Press Enter to try again.") {
 			return err
 		}
 	}
-	return installed(cmd, s, a, simulated)
+	return installed(cmd, out, s, a, simulated)
 }
 
 // showInstallPlan prints what installing would do, step by step, without

@@ -2,9 +2,11 @@ package installer
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -129,6 +131,73 @@ func TestFindAnswersOnAUSBStick(t *testing.T) {
 	for _, mt := range mounts {
 		if mt.Target == answersMount {
 			t.Error("the stick is still mounted")
+		}
+	}
+}
+
+// Right after the image boots, a USB stick may not have shown up when the
+// installer first looks; it keeps looking until the machine has been up for
+// AnswersSettle, and later starts look once.
+func TestFindAnswersAtBoot(t *testing.T) {
+	ctx := context.Background()
+	m := installerMachine(t)
+	b := m.Backend()
+	// No /proc/uptime: look once.
+	if data, _, err := FindAnswersAtBoot(ctx, b, "", time.Millisecond); err != nil || data != nil {
+		t.Fatalf("without an uptime: %q, %v", data, err)
+	}
+	if err := simWrite(ctx, b.Files, "/proc/uptime", []byte("4.25 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if up, ok := Uptime(ctx, b.Files); !ok || up != 4250*time.Millisecond {
+		t.Fatalf("Uptime = %v, %v", up, ok)
+	}
+	stick := system.Disk{
+		Name: "sdu", Path: "/dev/sdu", Model: "SIM USB", Serial: "SIMUSB3", SizeBytes: 8 * 1000 * 1000 * 1000, Transport: "usb", Removable: true,
+		FSType: "vfat", Label: "RACKSAIL", UUID: "9876-ABCD",
+	}
+	if err := simWrite(ctx, b.Files, answersMount+"/"+AnswersFile, []byte(answersYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugged := make(chan error, 1)
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		plugged <- m.AddDisk(stick)
+	}()
+	data, source, err := FindAnswersAtBoot(ctx, b, "", 5*time.Millisecond)
+	if err != nil || string(data) != answersYAML || source != "/dev/sdu" {
+		t.Fatalf("a stick that shows up late: %q, %q, %v", data, source, err)
+	}
+	if err := <-plugged; err != nil {
+		t.Fatal(err)
+	}
+
+	// Once the machine has been up long enough, nothing more turns up.
+	other := installerMachine(t)
+	if err := simWrite(ctx, other.Backend().Files, "/proc/uptime", []byte("19.99 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if data, _, err := FindAnswersAtBoot(ctx, other.Backend(), "", time.Hour); err != nil || data != nil {
+		t.Fatalf("nothing plugged in: %q, %v", data, err)
+	}
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Errorf("waited %s past the settle time", waited)
+	}
+	if err := simWrite(ctx, other.Backend().Files, "/proc/uptime", []byte("3.00 3.10\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, _, err := FindAnswersAtBoot(cancelled, other.Backend(), "", time.Hour); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled wait: %v", err)
+	}
+	for _, bad := range []string{"", "soon 1.0", "-3 1.0"} {
+		if err := simWrite(ctx, other.Backend().Files, "/proc/uptime", []byte(bad), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if up, ok := Uptime(ctx, other.Backend().Files); ok {
+			t.Errorf("Uptime(%q) = %v", bad, up)
 		}
 	}
 }

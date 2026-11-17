@@ -10,7 +10,9 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -109,6 +111,61 @@ func FindAnswers(ctx context.Context, b *system.Backend, cmdline string) (data [
 		return nil, dev, fmt.Errorf("%s is labelled %s but has no %s at its root", dev, AnswersLabel, AnswersFile)
 	}
 	return data, dev, err
+}
+
+// AnswersSettle is how long after the machine starts the installer image
+// keeps looking for an answers volume it hasn't found yet. The image starts
+// the installer on its consoles while USB sticks may still be showing up,
+// and an installer that looked once would show its questions to nobody.
+const AnswersSettle = 20 * time.Second
+
+// FindAnswersAtBoot is FindAnswers for an installer started right after the
+// image booted: while the machine has been up for less than AnswersSettle
+// and there are no answers yet, it looks again every interval. Later starts,
+// and systems that don't say how long they've been up, look once.
+func FindAnswersAtBoot(ctx context.Context, b *system.Backend, cmdline string, every time.Duration) (data []byte, source string, err error) {
+	// The uptime is read once; the wait is then measured on this process's
+	// own clock.
+	var deadline time.Time
+	for {
+		data, source, err := FindAnswers(ctx, b, cmdline)
+		if err != nil || data != nil {
+			return data, source, err
+		}
+		if deadline.IsZero() {
+			up, ok := Uptime(ctx, b.Files)
+			if !ok || up >= AnswersSettle {
+				return nil, "", nil
+			}
+			deadline = time.Now().Add(AnswersSettle - up)
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil, "", nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		case <-time.After(min(every, left)):
+		}
+	}
+}
+
+// Uptime reads how long the machine has been running from /proc/uptime.
+func Uptime(ctx context.Context, f system.Files) (time.Duration, bool) {
+	data, err := f.ReadFile(ctx, "/proc/uptime", 256)
+	if err != nil {
+		return 0, false
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) == 0 {
+		return 0, false
+	}
+	seconds, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil || seconds < 0 {
+		return 0, false
+	}
+	return time.Duration(seconds * float64(time.Second)), true
 }
 
 // answersVolume finds the volume labelled RACKSAIL: a partition of a USB
