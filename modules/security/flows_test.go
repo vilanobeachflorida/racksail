@@ -125,7 +125,8 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 // found with, puts it back owned by the account's user without replacing
 // a file that is there now, and deletes it for good.
 func TestQuarantineReleaseAndPurge(t *testing.T) {
-	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), New())...)
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
 	backend := e.Machine.Backend()
 	const slug = "acme"
 	if err := backend.Users.CreateUser(ctx, system.User{Name: slug, Home: system.AccountDir(slug), Shell: "/usr/sbin/nologin"}); err != nil {
@@ -151,6 +152,27 @@ func TestQuarantineReleaseAndPurge(t *testing.T) {
 	}
 	if _, err := backend.Files.Stat(ctx, quarantineFolder(id)+"/file"); err == nil {
 		t.Error("a refused file was left in the quarantine")
+	}
+
+	// The quarantine lives in the agent's own state, and a link put where
+	// it belongs is refused rather than followed.
+	if !strings.HasPrefix(QuarantineDir, system.AgentStateDir+"/") {
+		t.Fatalf("the quarantine is at %s, outside the agent's state", QuarantineDir)
+	}
+	if err := backend.Files.RemoveAll(ctx, StateDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Files.Symlink(ctx, system.AccountDir(slug), StateDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Quarantine.Call(ctx, e.Agent, in, agent.CallOptions{}); err == nil {
+		t.Fatal("the quarantine followed a link")
+	}
+	if _, err := backend.Files.Stat(ctx, file); err != nil {
+		t.Fatalf("a refused quarantine moved the file: %v", err)
+	}
+	if err := backend.Files.Remove(ctx, StateDir); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := Quarantine.Call(ctx, e.Agent, in, agent.CallOptions{Check: true}); err != nil {
 		t.Fatal(err)
@@ -209,6 +231,28 @@ func TestQuarantineReleaseAndPurge(t *testing.T) {
 	}
 	if res, err := Purge.Call(ctx, e.Agent, PurgeInput{ID: id}, agent.CallOptions{}); err != nil || res.Changed {
 		t.Fatalf("purge again = %+v, %v", res, err)
+	}
+
+	// Removing the module keeps the quarantine with its data and deletes it
+	// without.
+	if err := backend.Files.WriteFile(ctx, file, []byte(wso), 0o640, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Quarantine.Call(ctx, e.Agent, QuarantineInput{ID: id, Account: slug, Path: "shell.php"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := m.PlanTransition(ctx, modules.TransitionRequest{Remove: true, KeepData: true}); err != nil || len(plan.Steps) != 0 {
+		t.Fatalf("removal keeping data = %+v, %v", plan, err)
+	}
+	plan, err := m.PlanTransition(ctx, modules.TransitionRequest{Remove: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.Execute(ctx, e.Agent, plan.Steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.Files.Stat(ctx, StateDir); err == nil {
+		t.Error("removing the module without its data left its state")
 	}
 }
 

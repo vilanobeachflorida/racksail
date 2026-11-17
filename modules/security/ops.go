@@ -27,10 +27,13 @@ import (
 // Where the module keeps what it moves out of accounts' reach, and the
 // programs it runs.
 const (
+	// StateDir is the module's part of the agent's own state, which the
+	// panel and the agent's generic operations can't reach.
+	StateDir = system.AgentStateDir + "/security"
 	// QuarantineDir holds one folder per quarantined file, readable by
-	// root alone, so nothing an account runs and nothing the panel serves
-	// can reach it.
-	QuarantineDir = system.StateDir + "/security/quarantine"
+	// root alone, so nothing an account runs, nothing the panel serves and
+	// nothing the panel's own user can reach it.
+	QuarantineDir = StateDir + "/quarantine"
 	clamdscan     = "/usr/bin/clamdscan"
 	clamscan      = "/usr/bin/clamscan"
 	clamdUnit     = "clamav-daemon.service"
@@ -418,12 +421,51 @@ type quarantineMeta struct {
 
 func quarantineFolder(id string) string { return QuarantineDir + "/" + id }
 
+// stateFiles is the agent's own state, reached without following any
+// symbolic link below it.
+func stateFiles(env *agent.Env) system.Files {
+	return env.System.Files.Beneath(system.AgentStateDir)
+}
+
+// ensureStateDirs makes the module's folders in the agent's state, owned by
+// root and closed to everyone else, and refuses one that is there already
+// but is a link, isn't a folder or isn't root's.
+func ensureStateDirs(ctx context.Context, env *agent.Env, dirs ...string) error {
+	if err := ensureRootDir(ctx, env.System.Files.Beneath(path.Dir(system.AgentStateDir)), system.AgentStateDir); err != nil {
+		return err
+	}
+	state := stateFiles(env)
+	for _, d := range dirs {
+		if err := ensureRootDir(ctx, state, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ensureRootDir(ctx context.Context, files system.Files, dir string) error {
+	info, err := files.Stat(ctx, dir)
+	if err == nil {
+		if info.IsSymlink() || !info.IsDir() || info.UID != 0 {
+			return fmt.Errorf("%s isn't a folder of root's: %w", dir, system.ErrInvalid)
+		}
+		return nil
+	}
+	if !errors.Is(err, system.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		return fmt.Errorf("making %s: %w", dir, err)
+	}
+	return nil
+}
+
 // Quarantine moves a file out of an account's files.
 var Quarantine = agent.Register(agent.Def[QuarantineInput, QuarantineOutput]{
 	Name:    "security.Quarantine",
 	Summary: "Move an account's file into quarantine",
-	Description: "Copies one of an account's files into the quarantine, which only root reads, checks the copy, and removes the " +
-		"file from the account's folder, reaching it without following symbolic links.",
+	Description: "Copies one of an account's files into the quarantine in the agent's own state, which only root reads, checks the " +
+		"copy, and removes the file from the account's folder, following no symbolic link on either side.",
 	Effects: func(in QuarantineInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "move", Target: path.Join(system.AccountDir(in.Account), in.Path), Detail: "into quarantine"}}
 	},
@@ -445,26 +487,27 @@ var Quarantine = agent.Register(agent.Def[QuarantineInput, QuarantineOutput]{
 			return QuarantineOutput{Result: agent.Changed(effect), Size: info.Size, Mode: uint32(info.Mode.Perm())}, nil
 		}
 		dir := quarantineFolder(in.ID)
-		if err := ensureQuarantineDir(ctx, env, dir); err != nil {
+		if err := ensureStateDirs(ctx, env, StateDir, QuarantineDir, dir); err != nil {
 			return QuarantineOutput{}, err
 		}
+		state := stateFiles(env)
 		r, err := files.Open(ctx, src)
 		if err != nil {
 			return QuarantineOutput{}, err
 		}
 		h := sha256.New()
-		err = env.System.Files.WriteFrom(ctx, dir+"/file", io.TeeReader(r, h), 0o600, system.Owner{User: "root", Group: "root"})
+		err = state.WriteFrom(ctx, dir+"/file", io.TeeReader(r, h), 0o600, system.Owner{})
 		r.Close()
 		if err != nil {
 			return QuarantineOutput{}, fmt.Errorf("copying %s into quarantine: %w", in.Path, err)
 		}
 		sum := hex.EncodeToString(h.Sum(nil))
 		if in.SHA256 != "" && sum != in.SHA256 {
-			_ = env.System.Files.RemoveAll(ctx, dir)
+			_ = state.RemoveAll(ctx, dir)
 			return QuarantineOutput{}, fmt.Errorf("%s changed since it was found: %w", in.Path, system.ErrInvalid)
 		}
 		meta, _ := json.Marshal(quarantineMeta{Account: in.Account, Path: in.Path, SHA256: sum, Size: info.Size, Mode: uint32(info.Mode.Perm()), At: time.Now().UTC()})
-		if err := env.System.Files.WriteFile(ctx, dir+"/meta.json", meta, 0o600, system.Owner{User: "root", Group: "root"}); err != nil {
+		if err := state.WriteFile(ctx, dir+"/meta.json", meta, 0o600, system.Owner{}); err != nil {
 			return QuarantineOutput{}, err
 		}
 		if err := files.Remove(ctx, src); err != nil {
@@ -473,19 +516,6 @@ var Quarantine = agent.Register(agent.Def[QuarantineInput, QuarantineOutput]{
 		return QuarantineOutput{Result: agent.Changed(effect), SHA256: sum, Size: info.Size, Mode: uint32(info.Mode.Perm())}, nil
 	},
 })
-
-func ensureQuarantineDir(ctx context.Context, env *agent.Env, dir string) error {
-	root := system.Owner{User: "root", Group: "root"}
-	for _, d := range []string{system.StateDir + "/security", QuarantineDir, dir} {
-		if _, err := env.System.Files.Stat(ctx, d); err == nil {
-			continue
-		}
-		if err := env.System.Files.Mkdir(ctx, d, 0o700, root); err != nil && !errors.Is(err, system.ErrExists) {
-			return fmt.Errorf("making %s: %w", d, err)
-		}
-	}
-	return nil
-}
 
 // ReleaseInput puts a quarantined file back.
 type ReleaseInput struct {
@@ -530,8 +560,11 @@ var Release = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 			return agent.Result{}, fmt.Errorf("%s is there now: %w", in.Path, system.ErrExists)
 		}
 		dir := quarantineFolder(in.ID)
-		if _, err := env.System.Files.Stat(ctx, dir+"/file"); err != nil {
+		state := stateFiles(env)
+		if info, err := state.Stat(ctx, dir+"/file"); err != nil {
 			return agent.Result{}, fmt.Errorf("the quarantined file: %w", err)
+		} else if !info.Mode.IsRegular() {
+			return agent.Result{}, fmt.Errorf("the quarantined file isn't a regular file: %w", system.ErrInvalid)
 		}
 		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: dst, Detail: "out of quarantine"}
 		if env.Check {
@@ -541,7 +574,7 @@ var Release = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 		if mode == 0 {
 			mode = 0o644
 		}
-		r, err := env.System.Files.Open(ctx, dir+"/file")
+		r, err := state.Open(ctx, dir+"/file")
 		if err != nil {
 			return agent.Result{}, err
 		}
@@ -550,7 +583,7 @@ var Release = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 		if err != nil {
 			return agent.Result{}, fmt.Errorf("writing %s: %w", in.Path, err)
 		}
-		if err := env.System.Files.RemoveAll(ctx, dir); err != nil {
+		if err := state.RemoveAll(ctx, dir); err != nil {
 			return agent.Result{}, err
 		}
 		return agent.Changed(effect), nil
@@ -580,17 +613,41 @@ var Purge = agent.Register(agent.Def[PurgeInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in PurgeInput) (agent.Result, error) {
 		dir := quarantineFolder(in.ID)
-		if _, err := env.System.Files.Stat(ctx, dir); err != nil {
+		return removeState(ctx, env, dir)
+	},
+})
+
+// removeState deletes a path in the module's state, which is unchanged when
+// it is gone already.
+func removeState(ctx context.Context, env *agent.Env, p string) (agent.Result, error) {
+	state := stateFiles(env)
+	if _, err := state.Stat(ctx, p); err != nil {
+		if errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return agent.Unchanged(), nil
 		}
-		effect := system.Effect{Type: system.EffectFile, Action: "delete", Target: dir}
-		if env.Check {
-			return agent.Changed(effect), nil
-		}
-		if err := env.System.Files.RemoveAll(ctx, dir); err != nil {
-			return agent.Result{}, err
-		}
+		return agent.Result{}, err
+	}
+	effect := system.Effect{Type: system.EffectFile, Action: "delete", Target: p}
+	if env.Check {
 		return agent.Changed(effect), nil
+	}
+	if err := state.RemoveAll(ctx, p); err != nil {
+		return agent.Result{}, err
+	}
+	return agent.Changed(effect), nil
+}
+
+// ClearState deletes the module's state: the quarantined files and the key
+// integrity monitoring hashes with.
+var ClearState = agent.Register(agent.Def[agent.Empty, agent.Result]{
+	Name:        "security.ClearState",
+	Summary:     "Delete the security module's state",
+	Description: "Deletes what the security module keeps in the agent's own state: the files in quarantine and the key integrity monitoring hashes files with.",
+	Effects: func(agent.Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: StateDir}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
+		return removeState(ctx, env, StateDir)
 	},
 })
 

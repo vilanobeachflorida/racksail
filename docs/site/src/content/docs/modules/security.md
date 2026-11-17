@@ -43,12 +43,12 @@ Each file a scan found something in is a finding, on **Security scanning → Fin
 
 ## Quarantine
 
-Quarantined files live in `/var/lib/racksail/security/quarantine`, which only root reads, so nothing the account runs and nothing the panel serves can reach them. **Security scanning → Quarantine** lists them with where each was and why.
+Quarantined files live in the agent's own state, `/var/lib/racksail-agent/security/quarantine`, which only root reads, so nothing the account runs, nothing the panel serves and not even the panel's own user can reach them. **Security scanning → Quarantine** lists them with where each was and why.
 
 - **Put back** writes the file where it was, owned by the account's user. It never replaces a file that is there now, and marks the finding as safe.
 - **Delete for good** deletes it at once.
 
-Quarantined files are deleted for good after **quarantine days** (90 by default). They stay out of backups on purpose, so a restore never brings malware back.
+Quarantined files are deleted for good after **quarantine days** (90 by default). They stay out of backups on purpose, so a restore never brings malware back. Removing the module without its data deletes them; removing it with its data keeps them.
 
 ## Deploys
 
