@@ -44,7 +44,8 @@ type DNSMoves interface {
 	// zones at most ttl seconds, remembering on each what it had.
 	LowerTTLs(ctx context.Context, rd store.Reader, account store.ID, ttl uint32) ([]changeset.Change, error)
 	// Repoint returns the changes that point the records of the account's
-	// zones holding one of from's addresses at to's address of the same
-	// family, and give back the TTLs LowerTTLs lowered.
+	// zones holding one of from's addresses at to's first address of the
+	// same family, public for a public one and private for a private one,
+	// and give back the TTLs LowerTTLs lowered.
 	Repoint(ctx context.Context, rd store.Reader, account store.ID, from, to []netip.Addr) ([]changeset.Change, error)
 }

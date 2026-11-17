@@ -130,8 +130,11 @@ func (r *records) Repoint(ctx context.Context, rd store.Reader, account store.ID
 		changed := false
 		if spec.Type == TypeA || spec.Type == TypeAAAA {
 			if a, err := netip.ParseAddr(spec.Value); err == nil && slices.Contains(from, a.Unmap()) {
+				// A public address is replaced only by a public one, and a
+				// private one by a private one: a record people reach
+				// mustn't end up on an address only the cluster reaches.
 				for _, b := range to {
-					if b.Is4() == a.Unmap().Is4() {
+					if b.Is4() == a.Unmap().Is4() && b.IsPrivate() == a.Unmap().IsPrivate() {
 						spec.Value, changed = b.String(), true
 						break
 					}

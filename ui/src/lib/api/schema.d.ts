@@ -1820,6 +1820,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cluster/moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List moves
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server, which the new server reaches. Lists the moves you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listClusterMoves"];
+        put?: never;
+        /**
+         * Create an account move
+         * @description Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server, which the new server reaches. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createClusterMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/moves/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an account move
+         * @description Returns one account move: its settings (spec), and what Racksail last saw of it (status). Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server, which the new server reaches.
+         */
+        get: operations["getClusterMove"];
+        /**
+         * Change an account move
+         * @description Replaces the account move's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateClusterMove"];
+        post?: never;
+        /**
+         * Delete an account move
+         * @description Deletes the account move and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteClusterMove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/moves/{id}/actions/cutover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the account on the new server
+         * @description Copies the account's files a last time, has its resources run on the new server, puts the files in place there and points its DNS records at the new server, giving back their TTLs. The old server keeps serving the old copy to whoever cached the old addresses until you finish the move. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["cutoverClusterMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/moves/{id}/actions/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the account's old copy
+         * @description Removes what the account had on the old server, its files and its sites' configuration, and the copies the move made on the new one. Do it once the TTLs have run out and nobody reaches the old server any more. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["finishClusterMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/moves/{id}/actions/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy the account's files to the new server again
+         * @description Copies the account's files to the new server again, so the cutover starts from a recent copy. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["syncClusterMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/moves/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an account move's history
+         * @description Returns every recorded version of the account move's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getClusterMoveHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cluster/placement": {
         parameters: {
             query?: never;
@@ -2058,6 +2190,230 @@ export interface paths {
          * @description Makes a new one-time join token for a server that hasn't joined yet, as when the first one expired or was lost, as a change you can preview and undo. The old token stops working once the change set is applied, and the answer holds the new one with the command that joins the server, shown this once.
          */
         post: operations["newClusterServerToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List standby pairs
+         * @description Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. Lists the standby pairs you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listClusterStandbyPairs"];
+        put?: never;
+        /**
+         * Create a standby pair
+         * @description Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createClusterStandby"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-pairs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a standby pair
+         * @description Returns one standby pair: its settings (spec), and what Racksail last saw of it (status). Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them.
+         */
+        get: operations["getClusterStandby"];
+        /**
+         * Change a standby pair
+         * @description Replaces the standby pair's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateClusterStandby"];
+        post?: never;
+        /**
+         * Delete a standby pair
+         * @description Deletes the standby pair and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteClusterStandby"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-pairs/{id}/actions/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy the primary to the standby now
+         * @description Makes a copy now rather than when the next is due: what changed since the last copy, and fresh database dumps. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["copyClusterStandby"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-pairs/{id}/actions/failback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return the accounts to the primary
+         * @description Copies what the accounts and databases are now on the standby back to the primary, runs them there again and sends their traffic back. The standby then keeps copies again. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["failbackClusterStandby"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-pairs/{id}/actions/failover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the primary's accounts on the standby
+         * @description Runs the primary's accounts and database servers on the standby from the last copy, loads the databases' dumps, and sends their traffic to the standby. What changed on the primary since the last copy isn't on the standby. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["failoverClusterStandby"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-pairs/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a standby pair's history
+         * @description Returns every recorded version of the standby pair's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getClusterStandbyHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-panel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List standby panel
+         * @description Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there. Lists the standby panel you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listClusterStandbyPanel"];
+        put?: never;
+        /**
+         * Create a standby panel
+         * @description Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createClusterPanelStandby"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-panel/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a standby panel
+         * @description Returns one standby panel: its settings (spec), and what Racksail last saw of it (status). Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there.
+         */
+        get: operations["getClusterPanelStandby"];
+        /**
+         * Change a standby panel
+         * @description Replaces the standby panel's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateClusterPanelStandby"];
+        post?: never;
+        /**
+         * Delete a standby panel
+         * @description Deletes the standby panel and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteClusterPanelStandby"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/standby-panel/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a standby panel's history
+         * @description Returns every recorded version of the standby panel's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getClusterPanelStandbyHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the cluster
+         * @description Streams the cluster's hub and where the next account goes as Server-Sent Events: a hub event carries what getClusterHub answers and a ranking event what rankClusterServers answers for accounts, each once at the start and again whenever it changes.
+         */
+        get: operations["streamCluster"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -20025,21 +20381,60 @@ export interface components {
             /** @description The server's ID */
             server: string;
         };
+        ClusterCopiedSubvolume: {
+            /** @description Its last copy on the standby */
+            copy: string;
+            /** @description Its last snapshot on the primary, which the next copy is sent from */
+            snapshot: string;
+            /**
+             * @description The subvolume on the primary
+             * @example /srv/racksail
+             */
+            source: string;
+        };
+        ClusterFailoverSpec: {
+            /** @description For floating-ip, the failover address that moves to the standby */
+            address?: string;
+            /**
+             * Format: int64
+             * @description How long the primary may not answer before an automatic failover, in minutes; 5 when left out
+             */
+            afterMinutes?: number;
+            /** @description Fail over on its own once the primary hasn't answered for afterMinutes */
+            automatic?: boolean;
+            /**
+             * @description dns points the accounts' DNS records at the standby; floating-ip moves a failover address to it through its provider. dns when left out
+             * @enum {string}
+             */
+            method?: "dns" | "floating-ip";
+            /** @description For floating-ip, the failover provider entry that routes the address to the standby */
+            provider?: string;
+        };
         ClusterHubInfo: {
             /** @description Where it listens */
             address?: string;
             /** @description The servers whose agents are connected */
             connected: components["schemas"]["ClusterConnection"][] | null;
-            /** @description Why the hub isn't running, when it should */
-            error?: string;
             /** @description The SHA-256 fingerprint of the panel's CA */
             fingerprint?: string;
             /** @description The host and port new servers join at */
             join?: string;
+            /** @description Why the hub isn't running, when it should */
+            problem?: components["schemas"]["ClusterHubProblem"];
             /** @description Whether the hub listens */
             running: boolean;
             /** @description The panel's Racksail release, which the servers should run too */
             version: string;
+        };
+        ClusterHubProblem: {
+            /** @description The error code that translates the message */
+            code: string;
+            /** @description The message in English */
+            message: string;
+            /** @description What fills in the message */
+            params?: {
+                [key: string]: unknown;
+            };
         };
         ClusterJoinTicket: {
             /** @description The change set that adds the server or keeps its new token's hash */
@@ -20059,6 +20454,292 @@ export interface components {
             server?: string;
             /** @description The one-time join token, which isn't kept anywhere and isn't shown again; empty for a dry run */
             token?: string;
+        };
+        /** @description Account move: Moves an account to another server of the cluster while it keeps running: its files are copied there, as often as you like, with the TTLs of its DNS records kept short; the cutover copies them once more, runs the account's sites and apps on the new server and points its records there. The old server keeps its copy for whoever still has the old addresses until you finish the move. Databases stay on their database server, which the new server reaches. */
+        ClusterMove: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the account move should be: its settings */
+            spec: components["schemas"]["ClusterMoveSpec"];
+            /** @description What Racksail last saw of the account move, as its reconciler reports */
+            status?: components["schemas"]["ClusterMoveStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new account move. */
+        ClusterMoveCreateRequest: {
+            /** @description An ID chosen up front, starting with move_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new account move's settings */
+            spec: components["schemas"]["ClusterMoveSpec"];
+        };
+        /** @description One page of moves. */
+        ClusterMoveList: {
+            /** @description The moves on this page */
+            items: components["schemas"]["ClusterMove"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ClusterMoveSpec: {
+            /** @description The account that moves. It can't be changed. */
+            account: string;
+            /**
+             * @description manual waits for the cutover action once the files are copied, so you can check them and copy again first; auto cuts over as soon as the first copy is done. manual when left out
+             * @enum {string}
+             */
+            cutover?: "manual" | "auto";
+            /** @description The server the account moves to; the panel's own when left out. It can't be changed. */
+            to?: string;
+            /**
+             * Format: int64
+             * @description How long resolvers may keep the account's DNS records while it moves, in seconds, so they soon learn the new server; 300 when left out
+             */
+            ttl?: number;
+        };
+        ClusterMoveStatus: {
+            /**
+             * Format: int64
+             * @description What the last copy sent, in bytes
+             */
+            bytes?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many times the files were copied
+             */
+            copies: number;
+            /**
+             * Format: date-time
+             * @description When the account began running on the new server
+             */
+            cutOver?: string;
+            /** @description Why the last step failed */
+            error?: string;
+            /** @description The server the account ran on when the move began; empty for the panel's own */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description When the files were last copied
+             */
+            lastCopy?: string;
+            /** @description Whether the TTLs of the account's DNS records are kept short */
+            lowered?: boolean;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The files and directories copied */
+            paths?: string[] | null;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The account's resources that run on the new server once it cuts over */
+            resources?: string[] | null;
+            /**
+             * @description copying the files, ready for the cutover, cutting over, cut over (the old server still has its copy), finished (the old copy is gone), or failed
+             * @enum {string}
+             */
+            stage?: "copying" | "ready" | "cutting-over" | "cut-over" | "finished" | "failed";
+        };
+        /** @description New settings for a account move. */
+        ClusterMoveUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The account move's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ClusterMoveSpec"];
+        };
+        /** @description Standby panel: Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there. */
+        ClusterPanelStandby: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the standby panel should be: its settings */
+            spec: components["schemas"]["ClusterPanelStandbySpec"];
+            /** @description What Racksail last saw of the standby panel, as its reconciler reports */
+            status?: components["schemas"]["ClusterPanelStandbyStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new standby panel. */
+        ClusterPanelStandbyCreateRequest: {
+            /** @description An ID chosen up front, starting with panelstandby_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new standby panel's settings */
+            spec: components["schemas"]["ClusterPanelStandbySpec"];
+        };
+        /** @description One page of standby panel. */
+        ClusterPanelStandbyList: {
+            /** @description The standby panel on this page */
+            items: components["schemas"]["ClusterPanelStandby"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ClusterPanelStandbySpec: {
+            /** @description The server of the cluster that keeps the replica and can become the panel */
+            server: string;
+            /**
+             * Format: int64
+             * @description How often Litestream writes what changed in the panel's database to the replica, in seconds; 1 when left out
+             */
+            syncSeconds?: number;
+        };
+        ClusterPanelStandbyStatus: {
+            /**
+             * Format: int64
+             * @description What the last shipment sent, in bytes
+             */
+            bytes?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the last shipment failed */
+            error?: string;
+            /** @description Whether the key the panel's secrets are sealed with is on the standby */
+            keyCopied?: boolean;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: date-time
+             * @description When the replica last reached the standby
+             */
+            shipped?: string;
+            /** @description The Litestream release that streams the database */
+            version?: string;
+        };
+        /** @description New settings for a standby panel. */
+        ClusterPanelStandbyUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The standby panel's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ClusterPanelStandbySpec"];
         };
         /** @description Placement: How new accounts are spread over the cluster's servers: on the server with the most room left or filling one at a time, keeping some memory and disk free on each, on servers with the web role that aren't drained and answer. Placing something on a server by hand is checked against the same rules. */
         ClusterPlacement: {
@@ -20129,12 +20810,12 @@ export interface components {
             next?: string;
         };
         ClusterPlacementRanking: {
+            /** @description Whether no server can take a new account; the first server listed says why, unless there is none */
+            full?: boolean;
             /** @description The server the next account goes to; left out when none can take it */
             next?: components["schemas"]["ClusterRanked"];
             /** @description The placement settings in force, with their defaults filled in */
             policy: components["schemas"]["ClusterPlacementSpec"];
-            /** @description Why no server can take a new account */
-            reason?: string;
             /** @description Every server, the eligible first and best first, with why the others can't take an account */
             servers: components["schemas"]["ClusterRanked"][] | null;
         };
@@ -20142,7 +20823,7 @@ export interface components {
         ClusterPlacementSpec: {
             /**
              * Format: int64
-             * @description The share of each server's disk, in percent, kept free. 15 when left out
+             * @description The share of each server's disk, in percent, kept free. 15 when left out; 0 keeps none free
              */
             diskReserve?: number;
             /** @description Let new accounts go on the panel's own server too, as on a small cluster */
@@ -20158,7 +20839,7 @@ export interface components {
             maxAccounts?: number;
             /**
              * Format: int64
-             * @description The share of each server's memory, in percent, kept free: a server with less available takes no new accounts. 10 when left out
+             * @description The share of each server's memory, in percent, kept free: a server with less available takes no new accounts. 10 when left out; 0 keeps none free
              */
             memoryReserve?: number;
             /**
@@ -20257,8 +20938,8 @@ export interface components {
             online: boolean;
             /** @description Whether this is the server the panel runs on */
             panel?: boolean;
-            /** @description Why the server can't take a new account */
-            reason?: string;
+            /** @description Why the server can't take a new account, as a code with what fills it in */
+            refusal?: components["schemas"]["ClusterRefusal"];
             /** @description The server's roles */
             roles?: string[] | null;
             /**
@@ -20270,6 +20951,27 @@ export interface components {
             server?: string;
             /** @description How the server's release stands to the panel's */
             skew?: string;
+        };
+        ClusterRefusal: {
+            /**
+             * @description panel: the settings keep accounts off the panel's own server; drained; offline: its agent doesn't answer; skew: its release doesn't work with the panel's; role: it lacks the role; label: it lacks a label; accounts: it has as many accounts as it may; memory or disk: less than the reserve is free
+             * @enum {string}
+             */
+            code: "panel" | "drained" | "offline" | "skew" | "role" | "label" | "accounts" | "memory" | "disk";
+            /**
+             * Format: int64
+             * @description How many accounts it has
+             */
+            count?: number;
+            /** @description The label it lacks, as name=value */
+            label?: string;
+            /**
+             * Format: int64
+             * @description The share of memory or disk kept free, in percent
+             */
+            percent?: number;
+            /** @description The role it lacks */
+            role?: string;
         };
         /** @description Server: Another server of the cluster. Add it here, then run the join command the panel shows on it once: its agent trades the one-time token for a certificate, pins the panel's own authority, and from then on connects out to the panel over mutual TLS, so the server needs no open management port. Roles and labels decide what placement puts on it, and the panel keeps reading its health and capacity. */
         ClusterServer: {
@@ -20369,6 +21071,13 @@ export interface components {
              * @example web2
              */
             name: string;
+            /**
+             * @description The addresses the server serves sites and mail at, which the DNS records of accounts moved to it point at; its address when left out
+             * @example [
+             *       "203.0.113.12"
+             *     ]
+             */
+            publicAddresses?: string[] | null;
             /** @description What the server is for: web, database, mail, dns, storage, vms or backups. New accounts go only to servers with the web role */
             roles?: ("web" | "database" | "mail" | "dns" | "storage" | "vms" | "backups")[] | null;
         };
@@ -20444,6 +21153,8 @@ export interface components {
             observedGeneration?: number;
             /** @description Whether the server's agent is connected to the panel */
             online: boolean;
+            /** @description The addresses of the cluster's other servers, the panel's included, that the server's firewall lets in */
+            peers?: string[] | null;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -20479,6 +21190,180 @@ export interface components {
             };
             /** @description The server's new settings, which replace the old ones whole */
             spec: components["schemas"]["ClusterServerSpec"];
+        };
+        /** @description Standby pair: Keeps a warm copy of a server on another one: its data subvolumes go to the standby with Btrfs send and receive every few minutes, only what changed, with a dump of every database it serves. Failing over runs its accounts and database servers on the standby from the last copy and sends their traffic there by DNS or by moving a failover address; failing back copies what changed back and returns them. */
+        ClusterStandby: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the standby pair should be: its settings */
+            spec: components["schemas"]["ClusterStandbySpec"];
+            /** @description What Racksail last saw of the standby pair, as its reconciler reports */
+            status?: components["schemas"]["ClusterStandbyStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new standby pair. */
+        ClusterStandbyCreateRequest: {
+            /** @description An ID chosen up front, starting with standby_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new standby pair's settings */
+            spec: components["schemas"]["ClusterStandbySpec"];
+        };
+        /** @description One page of standby pairs. */
+        ClusterStandbyList: {
+            /** @description The standby pairs on this page */
+            items: components["schemas"]["ClusterStandby"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ClusterStandbySpec: {
+            /** @description A backups destination new backup policies also send to, such as a repository the standby keeps */
+            destination?: string;
+            /**
+             * Format: int64
+             * @description How often a copy is made, in minutes; each sends only what changed since the last. 15 when left out
+             */
+            everyMinutes?: number;
+            /** @description How traffic reaches the standby once it takes over */
+            failover?: components["schemas"]["ClusterFailoverSpec"];
+            /**
+             * Format: int64
+             * @description How many copies the standby keeps; 3 when left out
+             */
+            keep?: number;
+            /**
+             * @description What the pair is called
+             * @example web1-standby
+             */
+            name: string;
+            /** @description Stop making copies until resumed */
+            paused?: boolean;
+            /** @description The server whose accounts and databases are copied; the panel's own when left out. It can't be changed. */
+            primary?: string;
+            /** @description The server that keeps the copies and takes over. It can't be changed. */
+            standby: string;
+        };
+        ClusterStandbyStatus: {
+            /**
+             * Format: int64
+             * @description What the last copy sent, in bytes
+             */
+            bytes?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Where the last copy is on the standby */
+            copy?: string;
+            /** @description The databases whose dumps the last copy holds */
+            databases?: string[] | null;
+            /**
+             * Format: date-time
+             * @description Since when the primary hasn't answered
+             */
+            down?: string;
+            /** @description Why the last copy, failover or failback failed */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description When the standby took over
+             */
+            failedOver?: string;
+            /**
+             * Format: date-time
+             * @description When the last copy was made
+             */
+            lastCopy?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the next copy is due
+             */
+            nextCopy?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The failover address's provider entry before the failover, which failing back gives back */
+            provider?: string;
+            /** @description What runs on the standby since it took over */
+            resources?: string[] | null;
+            /**
+             * @description standing by with copies, failing over, failed over (the standby serves), or failing back
+             * @enum {string}
+             */
+            state?: "standing-by" | "failing-over" | "failed-over" | "failing-back";
+            /** @description The subvolumes copied, with the last copy of each */
+            subvolumes?: components["schemas"]["ClusterCopiedSubvolume"][] | null;
+        };
+        /** @description New settings for a standby pair. */
+        ClusterStandbyUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The standby pair's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ClusterStandbySpec"];
         };
         ClusterTokenBody: {
             /**
@@ -52587,6 +53472,412 @@ export interface operations {
             };
         };
     };
+    listClusterMoves: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of moves */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterMoveList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createClusterMove: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterMoveCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterMove: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account move's ID, which starts with move_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account move */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterMove"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateClusterMove: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account move's ID, which starts with move_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterMoveUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteClusterMove: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the account move since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account move's ID, which starts with move_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the account move from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cutoverClusterMove: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account move's ID, which starts with move_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishClusterMove: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account move's ID, which starts with move_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncClusterMove: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account move's ID, which starts with move_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterMoveHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account move's ID, which starts with move_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listClusterPlacement: {
         parameters: {
             query?: {
@@ -53328,6 +54619,708 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listClusterStandbyPairs: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of standby pairs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterStandbyList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createClusterStandby: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterStandbyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterStandby: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The standby pair's ID, which starts with standby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The standby pair */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterStandby"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateClusterStandby: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The standby pair's ID, which starts with standby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterStandbyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteClusterStandby: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the standby pair since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The standby pair's ID, which starts with standby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the standby pair from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    copyClusterStandby: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The standby pair's ID, which starts with standby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    failbackClusterStandby: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The standby pair's ID, which starts with standby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    failoverClusterStandby: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The standby pair's ID, which starts with standby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterStandbyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The standby pair's ID, which starts with standby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listClusterStandbyPanel: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of standby panel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPanelStandbyList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createClusterPanelStandby: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterPanelStandbyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterPanelStandby: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The standby panel's ID, which starts with panelstandby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The standby panel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPanelStandby"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateClusterPanelStandby: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The standby panel's ID, which starts with panelstandby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterPanelStandbyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteClusterPanelStandby: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the standby panel since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The standby panel's ID, which starts with panelstandby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the standby panel from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getClusterPanelStandbyHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The standby panel's ID, which starts with panelstandby_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamCluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events: hub and ranking events, and a problem event saying why the ranking couldn't be read */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;
