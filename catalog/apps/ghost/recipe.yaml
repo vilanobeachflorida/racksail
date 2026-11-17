@@ -64,7 +64,9 @@ resources:
     kind: containers.stack
     spec:
       name: "${inputs.name}"
-      description: Ghost and its MySQL database, served at ${inputs.domain}
+      description: >-
+        Ghost and its MySQL database at ${inputs.domain}. Until the owner's account is created at /ghost/,
+        whoever opens that address first creates it.
       source: https://github.com/TryGhost/ghost-docker
       compose: |
         services:

@@ -48,7 +48,9 @@ resources:
     kind: containers.stack
     spec:
       name: "${inputs.name}"
-      description: Umami and its PostgreSQL database, served at ${inputs.domain}
+      description: >-
+        Umami and its PostgreSQL database at ${inputs.domain}. It starts with the account admin, whose password
+        is umami, until you change it.
       source: https://github.com/umami-software/umami/blob/master/docker-compose.yml
       compose: |
         services:
