@@ -598,8 +598,9 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	}
 	// What the new version drops is kept, detached, when it holds data
 	// worth keeping, as uninstalling with the data decides, or when what
-	// stays refers to it, with what it refers to; the rest goes, the
-	// resources made last first.
+	// stays refers to it, with what it refers to or its entry in the
+	// installed recipe depends on; the rest goes, the resources made last
+	// first.
 	var gone []InstalledResource
 	specs := map[store.ID][]byte{}
 	kept := map[store.ID]bool{}
@@ -629,7 +630,7 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		}
 		gone = append(gone, res)
 	}
-	keepReferenced(gone, specs, kept)
+	keepReferenced(gone, specs, e.needs(before, gone), kept)
 	var dropped []changeset.Change
 	for i := len(gone) - 1; i >= 0; i-- {
 		res := gone[i]

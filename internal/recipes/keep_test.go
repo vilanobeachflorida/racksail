@@ -260,7 +260,7 @@ func TestUninstallKeepsWhatHoldsData(t *testing.T) {
 
 // An upgrade to a version that drops resources keeps those that hold data
 // worth keeping, as uninstalling with the data does, and what they refer
-// to, detached from the installation, and removes the rest.
+// to or need, detached from the installation, and removes the rest.
 func TestUpgradeKeepsWhatItDropsThatHoldsData(t *testing.T) {
 	ctx := context.Background()
 	v1 := wordpress + "health:\n  - {type: resource, target: wordpress}\n"
@@ -273,16 +273,25 @@ func TestUpgradeKeepsWhatItDropsThatHoldsData(t *testing.T) {
 		name                   string
 		dataKinds, holds       map[string]bool
 		keepSite, keepDatabase bool
+		// byName installs a 6.8.3 whose site gives its database's name
+		// rather than its ID, so only its entry in the recipe ties them.
+		byName bool
 	}{
 		// The site refers to its database, which stays with it.
-		{"the site holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"web.site": true}, true, true},
-		{"the database holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"databases.database": true}, false, true},
-		{"neither holds any now", map[string]bool{"web.site": true, "databases.database": true}, nil, false, false},
-		{"sites hold none of their own", map[string]bool{"databases.database": true}, map[string]bool{"web.site": true, "databases.database": true}, false, true},
+		{"the site holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"web.site": true}, true, true, false},
+		{"the database holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"databases.database": true}, false, true, false},
+		{"neither holds any now", map[string]bool{"web.site": true, "databases.database": true}, nil, false, false, false},
+		{"sites hold none of their own", map[string]bool{"databases.database": true}, map[string]bool{"web.site": true, "databases.database": true}, false, true, false},
+		// What the kept site's entry in 6.8.3 depends on stays with it.
+		{"the site needs a database that holds none", map[string]bool{"web.site": true}, map[string]bool{"web.site": true}, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCatalogServer(t)
-			c.add(v1, nil)
+			installed := v1
+			if tc.byName {
+				installed = strings.Replace(v1, `database: "${resources.db.id}"`, "database: wordpress", 1)
+			}
+			c.add(installed, nil)
 			p := newPanel(t, func(o *EngineOptions) {
 				o.DataKinds = func(kind string) bool { return tc.dataKinds[kind] }
 				o.HoldsData = func(ctx context.Context, r *store.Resource) (bool, error) { return tc.holds[r.Kind], nil }
