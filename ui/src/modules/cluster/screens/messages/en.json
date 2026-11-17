@@ -225,6 +225,7 @@
   "cluster.panelStandby.keyCopied": "Copied",
   "cluster.panelStandby.promote": "If the panel's server is lost, run this as root on the standby, then point the panel's name at it.",
   "cluster.panelStandby.copy": "Copy the command",
+  "cluster.panelStandby.ship": "Ship now",
   "cluster.panelStandby.remove": "Remove",
   "cluster.panelStandby.setUp": "Set up the standby panel",
   "cluster.panelStandby.changeTitle": "Set up a standby panel",

@@ -76,12 +76,12 @@ const standbyKind = {
     { name: "failback", title: "Fail back", summary: "Return it to the primary", risk: "high" },
   ],
 };
-const panelStandbyKind = kind(
-  "cluster.panel_standby",
-  "Standby panel",
-  "standby-panel",
-  "panelstandby",
-);
+const panelStandbyKind = {
+  ...kind("cluster.panel_standby", "Standby panel", "standby-panel", "panelstandby"),
+  actions: [
+    { name: "ship", title: "Ship now", summary: "Send the replica now", risk: "low", long: true },
+  ],
+};
 
 const web2 = {
   id: "srv_01k70000000000000000000001",
@@ -673,12 +673,21 @@ describe("standby and failover", () => {
   });
 
   it("shows the standby panel's replica and the command that promotes it", async () => {
-    show("/cluster/standby", {
+    const { sent } = show("/cluster/standby", {
       "GET /api/v1/cluster/standby-panel": () => json({ items: [panelStandby] }),
+      [`POST /api/v1/cluster/standby-panel/${panelStandby.id}/actions/ship`]: () =>
+        json(changeSet({ id: "chg_ship", title: "Ship the panel's replica to its standby" })),
     });
     expect(await screen.findByText("sudo racksail agent promote --yes")).toBeInTheDocument();
     expect(screen.getByText("Copied")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy the command/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ship now" }));
+    await waitFor(() =>
+      expect(
+        posted(sent, `/api/v1/cluster/standby-panel/${panelStandby.id}/actions/ship`),
+      ).not.toEqual([]),
+    );
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
   it("previews setting up a standby panel on a joined server", async () => {

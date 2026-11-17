@@ -107,13 +107,20 @@ func TestShipPanel(t *testing.T) {
 	if got := read(t, standby, ReplicaDir+"/ltx/0002.ltx"); got != "more" {
 		t.Errorf("a new file of the replica on web2 holds %q", got)
 	}
-	// What Litestream deletes goes from web2 too.
+	// What Litestream deletes goes from web2 too, here at once with Ship
+	// now.
 	if err := panel.Remove(ctx, replica+"/ltx/0001.ltx"); err != nil {
 		t.Fatal(err)
 	}
-	m.shipPanel(ctx)
+	write(t, panel, replica+"/ltx/0003.ltx", "now", 0o600, system.Owner{})
+	e.MustApply(t, changeset.Request{Title: "Ship the panel's replica now", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: PanelStandby.Name(), ID: id, Action: "ship",
+	}}})
 	if _, err := standby.Stat(ctx, ReplicaDir+"/ltx/0001.ltx"); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("a file Litestream deleted is still on web2: %v", err)
+	}
+	if got := read(t, standby, ReplicaDir+"/ltx/0003.ltx"); got != "now" {
+		t.Errorf("Ship now left web2 with %q", got)
 	}
 
 	ps, err = PanelStandby.Get(ctx, e.Store, id)
@@ -200,6 +207,12 @@ func TestPromotedPanel(t *testing.T) {
 	m.shipPanel(ctx)
 	if _, err := standby.Stat(ctx, ReplicaDir); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("the replica was shipped to the server that is the panel now: %v", err)
+	}
+	// Nor does Ship now, which says why.
+	if _, err := e.Submit(t, changeset.Request{Title: "Ship the panel's replica now", DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: PanelStandby.Name(), ID: id, Action: "ship",
+	}}}); !ErrPanelPromoted.Is(err) {
+		t.Errorf("Ship now on the standby panel naming the panel: %v", err)
 	}
 	if promotedHere(PanelStandbySpec{Server: "srv_other"}, ps.Status) {
 		t.Error("a standby panel naming another server would still ship nothing")

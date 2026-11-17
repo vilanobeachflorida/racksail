@@ -20,13 +20,9 @@ func TestMergeStatus(t *testing.T) {
 		_, merges := rec.(reconcile.StatusMerger)
 		_, acts := rec.(reconcile.ActionPlanner)
 		switch rec.Kind() {
-		case Server.Name(), Move.Name(), Standby.Name():
+		case Server.Name(), Move.Name(), Standby.Name(), PanelStandby.Name():
 			if !merges || !acts {
 				t.Errorf("%s merges %v, has actions %v", rec.Kind(), merges, acts)
-			}
-		case PanelStandby.Name():
-			if !merges {
-				t.Errorf("%s doesn't merge its status", rec.Kind())
 			}
 		}
 	}

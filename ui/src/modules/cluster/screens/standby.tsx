@@ -182,6 +182,7 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
   const [server, setServer] = useState("");
   const [copied, setCopied] = useState(false);
   const joined = servers.filter((s) => !s.deletedAt && s.status?.joinedAt);
+  const ship = kind?.actions?.find((a) => a.name === "ship");
   const setUp = () => {
     if (!kind || server === "") {
       return;
@@ -241,6 +242,20 @@ function PanelStandbyCard({ servers }: { servers: readonly Server[] }) {
                   <Copy aria-hidden="true" />
                   {t(copied ? m("cluster.ticket.copied") : m("cluster.panelStandby.copy"))}
                 </Button>
+                {kind &&
+                ship &&
+                standby.status?.promotedServer !== standby.spec.server &&
+                allowed("cluster.panel_standby.ship") ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      changes.launch({ kind, resources: [asResource(standby)], action: ship })
+                    }
+                  >
+                    {t(m("cluster.panelStandby.ship"))}
+                  </Button>
+                ) : null}
                 {kind && allowed("cluster.panel_standby.delete") ? (
                   <Button
                     variant="ghost"

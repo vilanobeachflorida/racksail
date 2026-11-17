@@ -35,5 +35,6 @@ var (
 	ErrArchitecture       = i18n.Define("cluster.architecture", http.StatusUnprocessableEntity, "Litestream has no build for {arch} servers.")
 	ErrPanelStandbyBehind = i18n.Define("cluster.panel_standby_behind", http.StatusServiceUnavailable, "The panel's replica hasn't reached the standby panel on {server} for {minutes, plural, one {# minute} other {# minutes}}, so the standby is that far behind.")
 	ErrLitestreamDown     = i18n.Define("cluster.litestream_down", http.StatusServiceUnavailable, "Litestream hasn't run on the panel's server for {minutes, plural, one {# minute} other {# minutes}}, so the replica doesn't follow the panel's database: {reason}.")
+	ErrPanelPromoted      = i18n.Define("cluster.panel_standby_promoted", http.StatusConflict, "{server} is the panel now, so the standby panel ships nothing there. Have it name another server of the cluster, or remove it.")
 	ErrStandbyBehind      = i18n.Define("cluster.standby_behind", http.StatusServiceUnavailable, "The standby pair {name} hasn't copied for {minutes, plural, one {# minute} other {# minutes}}, longer than three of its copies take.")
 )

@@ -110,6 +110,9 @@ type Module struct {
 	// joinMu has join tokens redeemed one at a time, so a token works
 	// once.
 	joinMu sync.Mutex
+	// shipping has the standby panel shipped once at a time, by the
+	// minute and by Ship now.
+	shipping sync.Mutex
 	// listen, when set, is where the hub listens instead of the hub port
 	// on the panel's address; tests use it.
 	listen string
@@ -764,6 +767,9 @@ func (m *Module) Hints() []modules.Hint {
 		{Kind: PanelStandby.Name(), Description: "Keeps a server ready to become the panel: Litestream streams the panel's database to it. " +
 			"If the panel's server is lost, run sudo racksail agent promote on the standby.",
 			Examples: []string{"Keep a standby panel on web-2"}},
+		{Kind: PanelStandby.Name(), Action: "ship", Description: "Sends the panel's replica and secrets to the standby panel's server now rather than within the minute, " +
+			"as just before taking the panel's server down, so a promote right after misses little.",
+			Examples: []string{"Ship the panel's replica to the standby now"}},
 		{Kind: Placement.Name(), Description: "How new accounts are spread over the cluster: balanced puts each on the server with the most room, " +
 			"packed fills servers one at a time; servers short of free memory or disk, drained, offline or too far behind the panel's release are passed over.",
 			Examples: []string{"Keep accounts off the panel's own server", "Only place accounts on servers labelled region=eu"}},

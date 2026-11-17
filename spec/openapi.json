@@ -80029,6 +80029,90 @@
         "x-racksail-risk": "low"
       }
     },
+    "/api/v1/cluster/standby-panel/{id}/actions/ship": {
+      "post": {
+        "description": "Sends what the replica gained since it last went, with the panel's secrets, to the standby now rather than within the minute, as just before taking the panel's server down. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
+        "operationId": "shipClusterPanelStandby",
+        "parameters": [
+          {
+            "description": "The standby panel's ID, which starts with panelstandby_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Send the replica to the standby now",
+        "tags": [
+          "Multi-server"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "cluster.panel_standby",
+        "x-racksail-long": true,
+        "x-racksail-operation": "ship",
+        "x-racksail-permission": "cluster.panel_standby.ship",
+        "x-racksail-risk": "low"
+      }
+    },
     "/api/v1/cluster/standby-panel/{id}/history": {
       "get": {
         "description": "Returns every recorded version of the standby panel's settings, oldest first, with the change set that wrote it and who made the change.",

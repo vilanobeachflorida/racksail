@@ -138,6 +138,12 @@ var PanelStandby = store.Define[PanelStandbySpec, PanelStandbyStatus](store.Kind
 		"which goes to that server every minute with the panel's secrets and the key they are encrypted with. If the panel's server is lost, " +
 		"run sudo racksail agent promote on the standby: it restores the database from the replica, puts the secrets in place and starts the panel there.",
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskLow, Delete: store.RiskMedium},
+	Actions: []store.Action{{
+		Name: "ship", Title: "Ship now", Summary: "Send the replica to the standby now",
+		Description: "Sends what the replica gained since it last went, with the panel's secrets, to the standby now rather than within the minute, " +
+			"as just before taking the panel's server down.",
+		Risk: store.RiskLow, Long: true, Past: "shipped", ChangeTitle: "Ship the panel's replica to its standby",
+	}},
 	UI: store.UIHints{
 		Icon: "database", TitleField: "server",
 		Columns: []store.Column{{Field: "spec.server"}, {Field: "status.shipped", Format: "relative"}, {Field: "status.phase", Format: "status"}},
@@ -231,6 +237,37 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 	return st, nil
 }
 
+// PlanAction implements reconcile.ActionPlanner: shipping now sends the
+// standby what the minute's shipment would.
+func (r *panelStandbyReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := PanelStandby.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	if req.Action != "ship" {
+		return reconcile.ActionPlan{}, fmt.Errorf("unknown action %s", req.Action)
+	}
+	if promotedHere(obj.Spec, obj.Status) {
+		name := string(obj.Spec.Server)
+		if req.Read != nil {
+			name = serverLabel(ctx, req.Read, obj.Spec.Server)
+		}
+		return reconcile.ActionPlan{}, ErrPanelPromoted.New("server", name)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: []system.Effect{
+		{Type: system.EffectFile, Action: "receive", Target: ReplicaDir, Server: string(obj.Spec.Server)},
+	}}}, nil
+}
+
+// ApplyAction implements reconcile.ActionApplier, failing when the replica
+// didn't reach the standby.
+func (r *panelStandbyReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	if req.Action != "ship" {
+		return nil, fmt.Errorf("unknown action %s", req.Action)
+	}
+	return nil, r.m.shipStandbyPanel(ctx)
+}
+
 // promotedHere reports whether the standby panel names the server that
 // became the panel, which can't stand by for itself.
 func promotedHere(spec PanelStandbySpec, st PanelStandbyStatus) bool {
@@ -305,17 +342,29 @@ func (m *Module) checkPanelStandby(ctx context.Context, rd store.Reader, spec Pa
 // secrets to the standby, installing Litestream there the first time, and
 // the key the secrets are encrypted with once.
 func (m *Module) shipPanel(ctx context.Context) {
+	// The status says what went wrong.
+	_ = m.shipStandbyPanel(ctx)
+}
+
+// shipStandbyPanel ships once, as the minute's shipment and Ship now do,
+// one at a time, and returns why the replica didn't reach the standby.
+func (m *Module) shipStandbyPanel(ctx context.Context) error {
+	m.shipping.Lock()
+	defer m.shipping.Unlock()
 	svc := m.services()
 	if svc == nil {
-		return
+		return ErrHubUnavailable.New("reason", "the cluster module hasn't started")
 	}
 	list, _, err := PanelStandby.List(ctx, svc.Store, store.Query{Limit: 1})
-	if err != nil || len(list) == 0 || list[0].Deleted() {
-		return
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 || list[0].Deleted() {
+		return nil
 	}
 	ps := list[0]
 	if promotedHere(ps.Spec, ps.Status) {
-		return
+		return nil
 	}
 	sent, keyed, err := m.ship(ctx, ps)
 	now := time.Now().UTC()
@@ -352,6 +401,7 @@ func (m *Module) shipPanel(ctx context.Context) {
 		// the one before keeps nothing of the panel's.
 		m.dropPanelCopies(ctx, ps.ID, ps.Status.KeyServer)
 	}
+	return err
 }
 
 // ship sends the replica and the secrets to the standby, and the key when
