@@ -22,15 +22,18 @@ func newInstallCommand() *cobra.Command {
 	var dryRun, simulated, convert bool
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Turn this Debian 13 server into a Racksail server, from an answers file",
-		Long: "Reads an answers file (see spec/schemas/answers.schema.json) and carries it out. The convert mode " +
-			"sets up the running Debian 13 system: Racksail's users, directories and services; --convert does that " +
-			"without an answers file. The install mode erases disks, so it runs from the Racksail installer image, " +
-			"where racksail install with no answers file looks for one on a USB stick labelled RACKSAIL or at the " +
-			"URL of the racksail.answers kernel parameter. --dry-run shows the plan without changing anything; " +
-			"--sim carries it out on a simulated server, or a simulated installer image for the install mode.",
+		Short: "Install Racksail from the installer image, or turn this Debian 13 server into a Racksail server",
+		Long: "On the Racksail installer image, racksail install looks for an answers file (see " +
+			"spec/schemas/answers.schema.json) on a USB stick labelled RACKSAIL or at the URL of the racksail.answers " +
+			"kernel parameter and carries it out unattended; without one it shows the terminal installer, which can " +
+			"also install from a browser, restore a server from its backup or rescue an installed one. The install " +
+			"and restore modes erase disks, so they run only from the image. On a running Debian 13 system, the " +
+			"convert mode sets up Racksail's users, directories and services; --convert does that without an answers " +
+			"file. --dry-run shows the plan without changing anything; --sim carries it out on a simulated server, or " +
+			"a simulated installer image, where the terminal installer runs too.",
 		Example: "  racksail install --convert --dry-run\n  sudo racksail install --convert\n" +
-			"  sudo racksail install --answers answers.yaml\n  racksail install --sim --answers install.yaml",
+			"  sudo racksail install --answers answers.yaml\n  racksail install --sim --answers install.yaml\n" +
+			"  racksail install --sim",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var data []byte
@@ -45,7 +48,14 @@ func newInstallCommand() *cobra.Command {
 			case answersPath == "" && convert:
 				data = []byte("format: 1\nmode: convert\n")
 			case answersPath == "" && image != nil:
-				data, err = findImageAnswers(cmd, image, !simulated)
+				data, err = lookForAnswers(cmd, image)
+				if errors.Is(err, errNoAnswers) && interactive(cmd) && !dryRun {
+					source := binary
+					if source == "" {
+						source = installer.ImageSource
+					}
+					return terminalInstall(cmd, image, source, simulated)
+				}
 			case answersPath == "":
 				return errors.New("give an answers file with --answers, or use --convert to set up this server as it is")
 			case answersPath == "-":

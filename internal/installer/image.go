@@ -273,6 +273,29 @@ func ParseAuthorizedKeys(data []byte, comment string) ([]string, error) {
 	return keys, nil
 }
 
+// FetchGitHubKeys returns the public keys GitHub publishes for an
+// account.
+func FetchGitHubKeys(ctx context.Context, p system.Packages, user string) ([]string, error) {
+	if !githubUser.MatchString(user) {
+		return nil, fmt.Errorf("%q isn't a GitHub account name", user)
+	}
+	u := "https://github.com/" + user + ".keys"
+	rc, err := p.Fetch(ctx, u)
+	if err != nil {
+		return nil, fmt.Errorf("fetching %s's keys from GitHub: %w", user, err)
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, maxAnswersBytes))
+	if err != nil {
+		return nil, fmt.Errorf("fetching %s's keys from GitHub: %w", user, err)
+	}
+	keys, err := ParseAuthorizedKeys(data, "github.com/"+user)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", u, err)
+	}
+	return keys, nil
+}
+
 // ImportGitHubKeys adds the public keys GitHub publishes for the answers'
 // GitHub account to the admin's SSH keys. An account with no keys is an
 // error when the admin has no other way to sign in.
@@ -281,22 +304,9 @@ func ImportGitHubKeys(ctx context.Context, p system.Packages, a *Answers) error 
 	if user == "" {
 		return nil
 	}
-	if !githubUser.MatchString(user) {
-		return fmt.Errorf("%q isn't a GitHub account name", user)
-	}
-	u := "https://github.com/" + user + ".keys"
-	rc, err := p.Fetch(ctx, u)
+	keys, err := FetchGitHubKeys(ctx, p, user)
 	if err != nil {
-		return fmt.Errorf("fetching %s's keys from GitHub: %w", user, err)
-	}
-	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, maxAnswersBytes))
-	if err != nil {
-		return fmt.Errorf("fetching %s's keys from GitHub: %w", user, err)
-	}
-	keys, err := ParseAuthorizedKeys(data, "github.com/"+user)
-	if err != nil {
-		return fmt.Errorf("%s: %w", u, err)
+		return err
 	}
 	if len(keys) == 0 && a.Account.PasswordHash == "" && len(a.Account.SSHKeys) == 0 {
 		return fmt.Errorf("the GitHub account %s has no SSH keys, and the admin has no other way to sign in", user)

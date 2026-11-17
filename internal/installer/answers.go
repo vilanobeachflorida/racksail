@@ -228,3 +228,18 @@ func (a *Answers) Check() error {
 	}
 	return errors.Join(errs...)
 }
+
+// Validate checks answers built in code, as the terminal installer and the
+// browser mode build them, as strictly as an answers file is checked.
+func (a *Answers) Validate() error {
+	data, err := yaml.Marshal(a)
+	if err != nil {
+		return err
+	}
+	_, err = ParseAnswers(data)
+	return err
+}
+
+// Check checks the restore answer on its own, as the terminal installer's
+// restore screen does before it asks anything else.
+func (r *Restore) Check() error { return errors.Join(r.check()...) }

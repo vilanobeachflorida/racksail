@@ -2,6 +2,7 @@ package installer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -97,6 +98,48 @@ func simMmdebstrap(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 	return system.Output{}, nil
 }
 
+// simJoinGroups adds a user to groups of /etc/group, as useradd --groups
+// does.
+func simJoinGroups(ctx context.Context, f system.Files, root, name string, groups []string) error {
+	p := path.Join(root, "/etc/group")
+	cur, err := f.ReadFile(ctx, p, 0)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(strings.TrimRight(string(cur), "\n"), "\n")
+	for i, line := range lines {
+		fields := strings.Split(line, ":")
+		if len(fields) != 4 || !slices.Contains(groups, fields[0]) {
+			continue
+		}
+		members := strings.FieldsFunc(fields[3], func(r rune) bool { return r == ',' })
+		if !slices.Contains(members, name) {
+			members = append(members, name)
+		}
+		fields[3] = strings.Join(members, ",")
+		lines[i] = strings.Join(fields, ":")
+	}
+	return f.WriteFile(ctx, p, []byte(strings.Join(lines, "\n")+"\n"), 0o644, system.Owner{})
+}
+
+// simSetShadow sets a user's password hash in /etc/shadow, as useradd and
+// usermod --password do.
+func simSetShadow(ctx context.Context, f system.Files, root, name, hash string) error {
+	p := path.Join(root, "/etc/shadow")
+	cur, err := f.ReadFile(ctx, p, 0)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	var lines []string
+	for line := range strings.SplitSeq(strings.TrimRight(string(cur), "\n"), "\n") {
+		if line != "" && !strings.HasPrefix(line, name+":") {
+			lines = append(lines, line)
+		}
+	}
+	lines = append(lines, name+":"+hash+":20000:0:99999:7:::")
+	return f.WriteFile(ctx, p, []byte(strings.Join(lines, "\n")+"\n"), 0o640, system.Owner{})
+}
+
 func simAppendPasswd(ctx context.Context, f system.Files, root, name, home, shell string) error {
 	p := path.Join(root, "/etc/passwd")
 	cur, err := f.ReadFile(ctx, p, 0)
@@ -161,6 +204,31 @@ func simChroot(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 			return system.Output{}, err
 		}
 		if err := mkdirAll(ctx, f, path.Join(root, "/home", name)); err != nil {
+			return system.Output{}, err
+		}
+		if i := slices.Index(args, "--groups"); i >= 0 && i+1 < len(args) {
+			if err := simJoinGroups(ctx, f, root, name, strings.Split(args[i+1], ",")); err != nil {
+				return system.Output{}, err
+			}
+		}
+		if i := slices.Index(args, "--password"); i >= 0 && i+1 < len(args) {
+			if err := simSetShadow(ctx, f, root, name, args[i+1]); err != nil {
+				return system.Output{}, err
+			}
+		}
+	case "/usr/sbin/usermod":
+		i := slices.Index(args, "--password")
+		if i < 0 || i+1 >= len(args) || len(operands) != 1 {
+			return system.Output{ExitCode: 2, Stderr: []byte("usermod: give --password and one user\n")}, nil
+		}
+		passwd, err := f.ReadFile(ctx, path.Join(root, "/etc/passwd"), 0)
+		if err != nil {
+			return system.Output{}, err
+		}
+		if !strings.Contains("\n"+string(passwd), "\n"+operands[0]+":") {
+			return system.Output{ExitCode: 6, Stderr: []byte("usermod: user '" + operands[0] + "' does not exist\n")}, nil
+		}
+		if err := simSetShadow(ctx, f, root, operands[0], args[i+1]); err != nil {
 			return system.Output{}, err
 		}
 	case "/usr/bin/chown":

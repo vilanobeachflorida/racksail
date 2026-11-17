@@ -30,22 +30,9 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Installing would:") || !strings.Contains(out, "storage wipe /dev/vda") || strings.Contains(out, "[1/8]") {
 		t.Errorf("dry run = %s, %v", out, err)
 	}
+	// Without a terminal there is nobody to answer the terminal installer.
 	if _, err := run(t, "install", "--sim"); !errors.Is(err, errNoAnswers) {
 		t.Errorf("no answers on the image: %v", err)
-	}
-	// At a console, the installer looks again when Enter is pressed, and
-	// stops when there is nobody to press it.
-	look := newInstallCommand()
-	var looked strings.Builder
-	look.SetIn(strings.NewReader("\n"))
-	look.SetOut(&looked)
-	look.SetContext(context.Background())
-	m, err := installer.SimulatedImage()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := findImageAnswers(look, m.Backend(), true); !errors.Is(err, errNoAnswers) || strings.Count(looked.String(), "Press Enter to look for the answers again.") != 2 {
-		t.Errorf("looking twice = %q, %v", looked.String(), err)
 	}
 	for in, want := range map[string]bool{"\n": true, "": false} {
 		cmd := newInstallCommand()
@@ -71,5 +58,26 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 	}
 	if out, err := run(t, "install", "--sim", "--answers", restore); err != nil || !strings.Contains(out, "[8/8] Unmount the new system") || !strings.Contains(out, "restores") {
 		t.Errorf("restore = %s, %v", out, err)
+	}
+}
+
+func TestTheSimulatedConsoleOnlySaysItWouldRestart(t *testing.T) {
+	m, err := installer.SimulatedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := installer.NewSession(context.Background(), m.Backend(), installer.ImageSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	env := &consoleEnv{Session: s, simulated: true, out: &out}
+	if err := env.Power(context.Background(), "poweroff"); err != nil || out.String() != "The machine would shut down now.\n" {
+		t.Errorf("power = %q, %v", out.String(), err)
+	}
+	for _, c := range m.Calls() {
+		if c.Area == "exec" {
+			t.Errorf("the simulated console ran %s", c)
+		}
 	}
 }
