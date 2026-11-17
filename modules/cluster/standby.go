@@ -1192,6 +1192,13 @@ func (m *Module) watchStandbys(ctx context.Context) {
 		if p.Deleted() {
 			continue
 		}
+		if gone := goneServer(ctx, svc.Store, p.Spec); gone != "" {
+			msg := "The server " + serverLabel(ctx, svc.Store, gone) + " was removed from the cluster, so the pair neither copies nor fails over any more. Remove the pair."
+			if p.Status.Error != msg || p.Status.Down != nil {
+				_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Error, st.Down = msg, nil })
+			}
+			continue
+		}
 		up := true
 		if p.Spec.Primary != "" {
 			up, _ = m.online(p.Spec.Primary)
@@ -1218,6 +1225,22 @@ func (m *Module) watchStandbys(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// goneServer returns the server of a pair that was removed from the
+// cluster, or "" while both are there. A primary that is gone doesn't
+// count as down: failing over to the standby would bring nothing back.
+func goneServer(ctx context.Context, rd store.Reader, spec StandbySpec) store.ID {
+	for _, id := range []store.ID{spec.Primary, spec.Standby} {
+		if id == "" {
+			continue
+		}
+		s, err := Server.Get(ctx, rd, id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && s.Deleted()) {
+			return id
+		}
+	}
+	return ""
 }
 
 // publishStandby records one of the module's events about a pair.

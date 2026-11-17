@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -565,5 +566,50 @@ func TestFailoverAndFailbackAgain(t *testing.T) {
 	}
 	if r, err := e.Store.Get(ctx, page); err != nil || r.Server != "" {
 		t.Errorf("the page runs on %q after failing back, %v", r.Server, err)
+	}
+}
+
+// A pair whose server was removed from the cluster stops copying, and its
+// primary being gone never fails it over, however long it has been down.
+func TestPairWithServerRemoved(t *testing.T) {
+	e, m, web2, _ := clusterOfTwo(t)
+	ctx := t.Context()
+	long := time.Now().UTC().Add(-time.Hour)
+	pair := func(primary, standby store.ID) store.ID {
+		id := store.NewID(Standby.Info().Prefix)
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+			return tx.Create(ctx, &store.Resource{
+				Meta: store.Meta{ID: id, Kind: Standby.Name(), Scope: store.ServerScope()},
+				Spec: modulestest.JSON(t, StandbySpec{Name: "pair-" + string(id), Primary: primary, Standby: standby, Paused: true,
+					Failover: FailoverSpec{Automatic: true}}),
+				Status: modulestest.JSON(t, StandbyStatus{State: StateStandingBy, Copy: "copy", LastCopy: &long, Down: &long}),
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	lostPrimary, lostStandby, whole := pair("srv_gone", web2), pair(web2, "srv_lost"), pair("", web2)
+	for _, id := range []store.ID{lostPrimary, lostStandby, whole} {
+		if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Settle(t)
+	m.watchStandbys(ctx)
+	for id, want := range map[store.ID]string{lostPrimary: "srv_gone", lostStandby: "srv_lost"} {
+		p, err := Standby.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(p.Status.Error, "The server "+want+" was removed") || p.Status.Down != nil || p.Status.Phase != store.PhaseDegraded {
+			t.Errorf("a pair whose server %s is gone shows %+v", want, p.Status)
+		}
+		if p.Status.State != StateStandingBy {
+			t.Errorf("a pair whose server %s is gone went %s", want, p.Status.State)
+		}
+	}
+	if p, _ := Standby.Get(ctx, e.Store, whole); p.Status.Error != "" {
+		t.Errorf("a pair with both servers says %q", p.Status.Error)
 	}
 }

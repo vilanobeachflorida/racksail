@@ -19,6 +19,8 @@ var (
 	ErrSkew            = i18n.Define("cluster.version_skew", http.StatusConflict, "{server} runs Racksail {version}, which this panel ({panel}) doesn't work with: {reason}.")
 	ErrUpgrade         = i18n.Define("cluster.upgrade_failed", http.StatusConflict, "The panel can't upgrade {server}: {reason}.")
 	ErrServerHosts     = i18n.Define("cluster.server_hosts", http.StatusConflict, "{count} resources are still placed on {server}, such as {example}. Remove them, or move those that can move to other servers, before removing it.")
+	ErrServerPanel     = i18n.Define("cluster.server_panel_standby", http.StatusConflict, "{server} keeps the standby panel. Have the standby panel use another server, or remove it, before removing {server}.")
+	ErrServerMoving    = i18n.Define("cluster.server_moving", http.StatusConflict, "The move {move} of the account {account} still uses {server}. Let it finish, or remove it, before removing {server}.")
 	ErrTokenByHand     = i18n.Define("cluster.token_by_hand", http.StatusForbidden, "Join tokens are made only by adding a server or giving it a new join token, which needs the cluster.server.join permission.")
 	ErrMoveAccount     = i18n.Define("cluster.move_account", http.StatusUnprocessableEntity, "{account} isn't an account here, so it can't move.")
 	ErrMoveSame        = i18n.Define("cluster.move_same", http.StatusUnprocessableEntity, "The account {account} already runs on that server.")

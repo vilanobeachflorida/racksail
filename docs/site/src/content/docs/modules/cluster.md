@@ -35,7 +35,7 @@ The module can't be turned off while the cluster has servers. Removing it with i
 
 ### Removing a server
 
-Removing a server cuts its agent off at once. A server that still has anything placed on it, accounts, virtual machines or any other resource, can't be removed; move those that can move first, or remove them.
+Removing a server cuts its agent off at once. A server that still has anything placed on it, accounts, virtual machines or any other resource, can't be removed; move those that can move first, or remove them. Nor can the server that keeps the standby panel, or one an unfinished move goes from or to. A standby pair whose server was removed neither copies nor fails over any more, and says so until it is removed.
 
 ## Roles and labels
 

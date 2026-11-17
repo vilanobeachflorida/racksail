@@ -253,6 +253,39 @@ func TestJoinConnectAndPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Nor can the standby panel's server go, or one a move that hasn't
+	// finished goes to; a finished move doesn't hold it.
+	for _, c := range []struct {
+		r    *store.Resource
+		want interface{ Is(error) bool }
+	}{
+		{&store.Resource{Meta: store.Meta{ID: store.NewID(PanelStandby.Info().Prefix), Kind: PanelStandby.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, PanelStandbySpec{Server: id})}, ErrServerPanel},
+		{&store.Resource{Meta: store.Meta{ID: store.NewID(Move.Info().Prefix), Kind: Move.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, MoveSpec{Account: "acct_moving", To: id}), Status: modulestest.JSON(t, MoveStatus{Stage: StageCopying})}, ErrServerMoving},
+		{&store.Resource{Meta: store.Meta{ID: store.NewID(Move.Info().Prefix), Kind: Move.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, MoveSpec{Account: "acct_moved", To: id}), Status: modulestest.JSON(t, MoveStatus{Stage: StageFinished})}, nil},
+	} {
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, c.r) }); err != nil {
+			t.Fatal(err)
+		}
+		s, _ = Server.Get(ctx, e.Store, id)
+		cs, err := e.Submit(t, changeset.Request{Title: "Remove web2", DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpDelete, Kind: Server.Name(), ID: id, Revision: s.Revision,
+		}}})
+		switch {
+		case c.want == nil && err != nil:
+			t.Errorf("a finished move holds the server it went to: %v", err)
+		case c.want == nil && cs.State != changeset.StatePlanned:
+			t.Errorf("previewing the removal ended %s", cs.State)
+		case c.want != nil && !c.want.Is(err):
+			t.Errorf("removing a server a %s uses: %v", c.r.Kind, err)
+		}
+		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Purge(ctx, c.r.ID) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	drained := s.Spec
 	drained.Drain = true
 	e.MustApply(t, changeset.Request{Title: "Drain web2", Changes: []changeset.Change{{

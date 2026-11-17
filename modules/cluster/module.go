@@ -386,7 +386,8 @@ func openingsFor(spec ServerSpec, panelPrivate bool) []capabilities.FirewallOpen
 
 // checkRemovable refuses removing a server that anything is still placed
 // on, accounts or any other resource: once it is gone, their reconciles and
-// actions would go to a server that isn't there.
+// actions would go to a server that isn't there. Nor can the standby
+// panel's server go, or one an unfinished move goes from or to.
 func (m *Module) checkRemovable(ctx context.Context, c *hooks.Context) error {
 	ch := c.Change
 	if ch == nil || ch.Kind != Server.Name() {
@@ -402,14 +403,37 @@ func (m *Module) checkRemovable(ctx context.Context, c *hooks.Context) error {
 		reg = svc.Kinds
 	}
 	n, example, err := placedOn(ctx, rd, reg, ch.ID)
-	if err != nil || n == 0 {
+	if err != nil {
 		return err
 	}
 	name := string(ch.ID)
 	if s, err := Server.Get(ctx, rd, ch.ID); err == nil {
 		name = s.Spec.Name
 	}
-	return ErrServerHosts.New("server", name, "count", n, "example", example)
+	if n > 0 {
+		return ErrServerHosts.New("server", name, "count", n, "example", example)
+	}
+	// Removing the module removes moves and the standby panel before the
+	// servers, in the same change set, so these are gone by then.
+	panels, _, err := PanelStandby.List(ctx, rd, store.Query{Limit: 1})
+	if err != nil {
+		return err
+	}
+	for _, p := range panels {
+		if !p.Deleted() && p.Spec.Server == ch.ID {
+			return ErrServerPanel.New("server", name)
+		}
+	}
+	moves, _, err := Move.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	for _, mv := range moves {
+		if !mv.Deleted() && mv.Status.Stage != StageFinished && (mv.Spec.To == ch.ID || mv.Status.From == ch.ID) {
+			return ErrServerMoving.New("server", name, "move", string(mv.ID), "account", string(mv.Spec.Account))
+		}
+	}
+	return nil
 }
 
 // serverSecondaries keeps a secondary of every zone on each joined server

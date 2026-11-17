@@ -9,6 +9,8 @@
   "error.cluster.version_skew": "{server} runs Racksail {version}, which this panel ({panel}) doesn't work with: {reason}.",
   "error.cluster.upgrade_failed": "The panel can't upgrade {server}: {reason}.",
   "error.cluster.server_hosts": "{count} resources are still placed on {server}, such as {example}. Remove them, or move those that can move to other servers, before removing it.",
+  "error.cluster.server_panel_standby": "{server} keeps the standby panel. Have the standby panel use another server, or remove it, before removing {server}.",
+  "error.cluster.server_moving": "The move {move} of the account {account} still uses {server}. Let it finish, or remove it, before removing {server}.",
   "error.cluster.token_by_hand": "Join tokens are made only by adding a server or giving it a new join token, which needs the cluster.server.join permission.",
   "error.cluster.move_account": "{account} isn't an account here, so it can't move.",
   "error.cluster.move_same": "The account {account} already runs on that server.",
