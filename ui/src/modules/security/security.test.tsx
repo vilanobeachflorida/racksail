@@ -1,11 +1,13 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
-import { screen, waitFor, within } from "@testing-library/react";
+import { renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import type { ResourceCommandContext } from "@/modules/types";
-import { fakeApi, renderShell } from "@/test/render";
-import type { Finding } from "./api";
+import { fakeApi, fakeLive, json, Providers, renderShell } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import { type Finding, useAccountFindings } from "./api";
 import security from "./index";
 import entryWords from "./messages/en.json";
 import errors from "./messages/errors/en.json";
@@ -78,6 +80,20 @@ describe("security scanning", () => {
     expect(navigate).toHaveBeenCalledWith(
       "/web/sites/site_01jq0000000000000000000001?tab=security.findings",
     );
+  });
+
+  it("keeps in the shell's catalogs what the shell shows before a screen opens", () => {
+    const shown = [
+      security.name,
+      rest.description,
+      ...(security.nav ?? []).map((e) => e.label),
+      ...(security.routes ?? []).map((r) => r.title),
+      ...(security.homeCards ?? []).map((c) => c.title),
+      ...(rest.settings ?? []).flatMap((p) => [p.title, p.description]),
+      ...(rest.commands ?? []).map((c) => c.label),
+      ...(rest.tabs ?? []).map((t) => t.title),
+    ];
+    expect(shown.map((d) => d?.id).filter((id) => !id || !(id in entry))).toEqual([]);
   });
 
   it("names each screen and shows the module only to those who may read findings", () => {
@@ -242,6 +258,175 @@ describe("security scanning", () => {
     expect(await screen.findByText("2+")).toBeTruthy();
     expect(await screen.findByText("0")).toBeTruthy();
   });
+
+  it("allows ClamAV from its settings page through a preview", async () => {
+    let body: unknown;
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/modules/security": () => json(moduleInfo),
+      "GET /api/v1/core/modules/mod_security": () =>
+        json(resourceOf("mod_security", "core.module", { module: "security", enabled: true })),
+      "PUT /api/v1/core/modules/mod_security": async (request) => {
+        body = await request.json();
+        return json(changeSet({ id: "chg_clamav", title: "Allow ClamAV", risk: "low" }));
+      },
+    });
+    show(api, "/settings/security/general");
+    expect(await screen.findByText("Not allowed")).toBeTruthy();
+    expect(screen.getByText(/About 30 MB to download and 400 MB on disk/)).toBeTruthy();
+    expect(
+      screen.getByLabelText("Keep site files holding a web shell from going live"),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Allow ClamAV" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: { module: "security", enabled: true, optIn: ["clamav"] },
+        revision: 3,
+      }),
+    );
+  });
+
+  it("shows the settings as they are to someone who may not change them", async () => {
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/modules/security": () => json(moduleInfo),
+      "GET /api/v1/core/modules/mod_security": () =>
+        json(
+          resourceOf("mod_security", "core.module", {
+            module: "security",
+            enabled: true,
+            settings: { blockDeploys: false },
+          }),
+        ),
+    });
+    renderShell({
+      modules: [security],
+      messages: { ...shellMessages, ...entry, ...errors },
+      path: "/settings/security/general",
+      api,
+      states: { security: "on" },
+      can: (permission) => permission === "core.module.read",
+    });
+    expect(
+      await screen.findByText("Keep site files holding a web shell from going live"),
+    ).toBeTruthy();
+    expect(screen.getByText("Off")).toBeTruthy();
+    expect(screen.getByText("Only someone who may change modules can change these.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review changes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Allow ClamAV" })).toBeNull();
+  });
+
+  it("runs a scan from the module's own list after a preview, and links to its form", async () => {
+    let action = "";
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/security/scans": () => json({ items: [scan] }),
+      "POST /api/v1/security/scans/secscan_1/actions/run": (request) => {
+        action = new URL(request.url).searchParams.get("dryRun") ?? "";
+        return json(changeSet({ id: "chg_run", title: "Scan now", risk: "low" }));
+      },
+    });
+    show(api, "/security/scans");
+    expect(await screen.findByText("nightly")).toBeTruthy();
+    expect(screen.getByText("Web shells and malware")).toBeTruthy();
+    expect(screen.getByText("Every day at 3:00 UTC, and on uploads")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
+      "href",
+      "/security/scans/secscan_1/edit",
+    );
+    expect(screen.getByRole("link", { name: "Add a scan" })).toHaveAttribute(
+      "href",
+      "/security/scans/new",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
+    await waitFor(() => expect(action).toBe("true"));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("checks the system files and accepts their changes from the integrity screen", async () => {
+    const actions: string[] = [];
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/security/integrity/report": () => json(report),
+      "POST /api/v1/security/integrity/secint_1/actions/accept": () => {
+        actions.push("accept");
+        return json(changeSet({ id: "chg_accept", title: "Accept", risk: "medium" }));
+      },
+    });
+    show(api, "/security/changes");
+    expect(await screen.findByText("The key the files are hashed with changed")).toBeTruthy();
+    expect(screen.getByText("/etc/ssh/sshd_config")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Check now" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Accept changes" }));
+    await waitFor(() => expect(actions).toEqual(["accept"]));
+  });
+
+  it("shows sections only to those who may open them", async () => {
+    const api = fakeApi({ "GET /api/v1/security/findings": reply({ items: [] }) });
+    renderShell({
+      modules: [security],
+      messages: { ...shellMessages, ...entry, ...errors },
+      path: "/security/findings",
+      api,
+      states: { security: "on" },
+      can: (permission) => permission === "security.finding.read",
+    });
+    const nav = await screen.findByRole("navigation", { name: "Security scanning" });
+    expect(within(nav).getByRole("link", { name: "Findings" })).toBeTruthy();
+    expect(within(nav).queryByRole("link", { name: "Scans" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Quarantine" })).toBeNull();
+  });
+
+  it("loads the findings again as scans find", async () => {
+    let reads = 0;
+    const { live, sources } = fakeLive();
+    const api = fakeApi({
+      "GET /api/v1/security/findings": () => {
+        reads++;
+        return reply({ items: reads > 1 ? [finding] : [] })();
+      },
+    });
+    renderShell({
+      modules: [security],
+      messages: { ...shellMessages, ...entry, ...errors },
+      path: "/security/findings",
+      api,
+      states: { security: "on" },
+      live,
+    });
+    expect(await screen.findByText("Nothing needs a look")).toBeTruthy();
+    const events = sources.find((s) => s.url.includes("type=security."));
+    expect(events).toBeTruthy();
+    events?.open();
+    events?.emit("event", { type: "security.finding.created" });
+    expect(await screen.findByText(finding.path)).toBeTruthy();
+  });
+
+  it("pages a site's findings by its folder", async () => {
+    const queries: string[] = [];
+    const next = { ...finding, id: "f0123456789abcdef01234568", path: "sites/blog/old.php" };
+    const api = fakeApi({
+      "GET /api/v1/security/findings": (request) => {
+        const url = new URL(request.url);
+        queries.push(`${url.searchParams.get("folder")}|${url.searchParams.get("cursor") ?? ""}`);
+        return reply(
+          url.searchParams.get("cursor") ? { items: [next] } : { items: [finding], next: "p2" },
+        )();
+      },
+    });
+    const { result } = renderHook(() => useAccountFindings(account, "sites/blog"), {
+      wrapper: ({ children }) => <Providers api={api}>{children}</Providers>,
+    });
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
+    expect(result.current.hasNextPage).toBe(true);
+    await result.current.fetchNextPage();
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(2));
+    expect(result.current.data?.pages.flatMap((p) => p.items ?? []).map((f) => f.path)).toEqual([
+      finding.path,
+      next.path,
+    ]);
+    expect(queries).toEqual(["sites/blog|", "sites/blog|p2"]);
+  });
 });
 
 const quarantined = {
@@ -273,3 +458,104 @@ function show(api: ReturnType<typeof fakeApi>, path: string) {
     states: { security: "on" },
   });
 }
+
+function kindOf(name: string, plural: string, path: string, actions: string[] = []): Kind {
+  return {
+    name,
+    module: name.split(".")[0],
+    title: name,
+    plural,
+    description: `${name} for tests.`,
+    prefix: plural.slice(0, 4),
+    scope: "server",
+    path,
+    risks: { create: "low", update: "low", delete: "low" },
+    actions: actions.map((a) => ({ name: a, title: a, summary: a, risk: "low" })),
+    indexes: [],
+    events: [],
+    backup: { covered: false },
+    ui: { titleField: "name" },
+    spec: { type: "object", properties: {} },
+    status: { type: "object", properties: {} },
+    inputs: {},
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const kinds = [
+  kindOf("core.module", "modules", "/api/v1/core/modules"),
+  kindOf("security.scan", "scans", "/api/v1/security/scans", ["run"]),
+  kindOf("security.integrity", "integrity", "/api/v1/security/integrity", ["check", "accept"]),
+];
+
+function resourceOf(id: string, kind: string, spec: unknown, status: unknown = {}): Resource {
+  return {
+    id,
+    kind,
+    scope: { level: "server" },
+    generation: 1,
+    revision: 3,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-18T10:00:00Z",
+    spec,
+    status,
+  } as Resource;
+}
+
+const scan = resourceOf(
+  "secscan_1",
+  "security.scan",
+  { name: "nightly", webShells: true, malware: true, schedule: "daily", hour: 3, onUpload: true },
+  {
+    open: 2,
+    last: {
+      run: "r1",
+      started: "2026-11-10T03:00:00Z",
+      outcome: "ok",
+      files: 10,
+      bytes: 1,
+      found: 0,
+    },
+  },
+);
+
+const moduleInfo = {
+  resource: "mod_security",
+  manifest: {
+    id: "security",
+    name: "Security scanning",
+    upstream: [
+      {
+        id: "clamav",
+        name: "ClamAV",
+        license: "GPL-2.0-only",
+        optIn: true,
+        downloadMB: 30,
+        diskMB: 400,
+      },
+    ],
+    settings: {
+      type: "object",
+      properties: {
+        maxFileMB: { type: "integer", minimum: 1, maximum: 2048, default: 100 },
+        blockDeploys: { type: "boolean", default: true },
+      },
+    },
+  },
+};
+
+const report = {
+  integrity: "secint_1",
+  baseline: { taken: "2026-11-01T03:00:00Z", files: 1200 },
+  check: {
+    id: "secchk_1",
+    integrity: "secint_1",
+    at: "2026-11-10T03:00:00Z",
+    files: 1200,
+    changed: 1,
+    added: 0,
+    removed: 0,
+    rekeyed: true,
+    changes: [{ path: "/etc/ssh/sshd_config", change: "changed", what: ["mode"] }],
+  },
+};

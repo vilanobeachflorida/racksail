@@ -22,6 +22,7 @@ const (
 	EventPurged           = "security.file.purged"
 	EventIntegrityChanged = "security.integrity.changed"
 	EventDeployRefused    = "security.deploy.refused"
+	EventRunFinished      = "security.run.finished"
 	PointRunAfter         = "security.run.after"
 )
 
@@ -42,6 +43,9 @@ type DeployRefusal struct {
 	// RolledBack says the files went live and the release was rolled back,
 	// as a release fetched from Git is once it is checked.
 	RolledBack bool `json:"rolledBack,omitempty" doc:"Whether the files went live first and the site was rolled back to its previous release"`
+	// Live says the files went live and stay, on a site edited in place or
+	// one with no release to go back to.
+	Live bool `json:"live,omitempty" doc:"Whether the files went live and stay, since the site has no release to go back to"`
 }
 
 // Events implements modules.EventProvider.
@@ -52,7 +56,8 @@ func (m *Module) Events() []events.Type {
 		{Name: EventReleased, Description: "A quarantined file was put back into an account's files.", Severity: events.SeverityNotice, Data: QuarantinedFile{}},
 		{Name: EventPurged, Description: "A quarantined file was deleted for good.", Severity: events.SeverityNotice, Data: QuarantinedFile{}},
 		{Name: EventIntegrityChanged, Description: "System files changed, appeared or went since integrity monitoring's baseline.", Severity: events.SeverityWarning, Data: CheckSummary{}},
-		{Name: EventDeployRefused, Description: "A site's deploy was refused because it holds a known web shell.", Severity: events.SeverityWarning, Data: DeployRefusal{}},
+		{Name: EventRunFinished, Description: "A run of a scan finished, whatever it found, so what it found and resolved can be shown.", Severity: events.SeverityInfo, Data: Run{}},
+		{Name: EventDeployRefused, Description: "A site's new files were refused, or rolled back once live, because they hold a known web shell; or were found live with nothing to go back to.", Severity: events.SeverityWarning, Data: DeployRefusal{}},
 	}
 }
 
@@ -126,10 +131,10 @@ func (t *monitor) Collect(ctx context.Context) ([]capabilities.MetricSample, err
 	m := t.m
 	var out []capabilities.MetricSample
 	rec := m.records()
-	if rows, err := rec.list(ctx, recordQuery{Kind: recFinding, All: true, States: []string{StateOpen}}); err == nil {
+	if counts, err := rec.countBy(ctx, recordQuery{Kind: recFinding, All: true, States: []string{StateOpen}}, "severity"); err == nil {
 		bySeverity := map[string]float64{string(SeverityCritical): 0, string(SeverityHigh): 0, string(SeverityMedium): 0}
-		for _, f := range decodeRows[Finding](rows) {
-			bySeverity[string(f.Severity)]++
+		for sev, n := range counts {
+			bySeverity[sev] += float64(n)
 		}
 		keys := make([]string, 0, len(bySeverity))
 		for k := range bySeverity {
@@ -140,8 +145,8 @@ func (t *monitor) Collect(ctx context.Context) ([]capabilities.MetricSample, err
 			out = append(out, capabilities.MetricSample{Name: "racksail_security_findings_open", Help: "Findings nobody has dealt with yet, by severity.", Labels: map[string]string{"severity": k}, Value: bySeverity[k]})
 		}
 	}
-	if rows, err := rec.list(ctx, recordQuery{Kind: recQuarantine, All: true}); err == nil {
-		out = append(out, capabilities.MetricSample{Name: "racksail_security_quarantined_files", Help: "Files the quarantine holds.", Value: float64(len(rows))})
+	if n, err := rec.count(ctx, recordQuery{Kind: recQuarantine, All: true}); err == nil {
+		out = append(out, capabilities.MetricSample{Name: "racksail_security_quarantined_files", Help: "Files the quarantine holds.", Value: float64(n)})
 	}
 	for _, outcome := range []string{"ok", "found", "failed"} {
 		out = append(out, capabilities.MetricSample{Name: "racksail_security_runs_total", Help: "Runs of scans since the panel started, by how they ended.", Counter: true, Labels: map[string]string{"outcome": outcome}, Value: m.counts.get("runs_" + outcome)})

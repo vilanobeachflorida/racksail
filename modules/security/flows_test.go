@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -389,7 +390,9 @@ func TestIntegrityBaselineAndChanges(t *testing.T) {
 		}
 	}
 
-	// A new key means a new baseline, not every file changed.
+	// A new key changes every digest: the checks say contents can't be
+	// compared, still compare the rest, and leave the baseline alone until
+	// someone accepts a new one.
 	if err := backend.Files.Remove(ctx, integrityKeyFile); err != nil {
 		t.Fatal(err)
 	}
@@ -399,8 +402,124 @@ func TestIntegrityBaselineAndChanges(t *testing.T) {
 	if _, err := EnsureIntegrityKey.Call(ctx, e.Agent, agent.Empty{}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if b, ok := run(false).(BaselineSummary); !ok || b.Files != 3 {
-		t.Fatalf("the check with a new key = %+v", b)
+	if c, ok := run(false).(CheckSummary); !ok || !c.Rekeyed || c.Changed != 0 || c.Added != 1 {
+		t.Fatalf("the check with a new key = %+v", c)
+	}
+	items, err := m.inboxItems(ctx, inbox.Query{All: true, Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(items, func(it inbox.Item) bool { return it.Code == "integrity_rekeyed" }) {
+		t.Fatalf("inbox = %+v", items)
+	}
+	if b, ok := run(true).(BaselineSummary); !ok || b.Files != 3 {
+		t.Fatalf("the baseline with the new key = %+v", b)
+	}
+	if c, ok := run(false).(CheckSummary); !ok || c.Rekeyed || c.Changed+c.Added+c.Removed != 0 {
+		t.Fatalf("after accepting the new key = %+v", c)
+	}
+}
+
+// Changing what is watched never absorbs a change: a file left out keeps
+// its place in the baseline and is compared again once it is watched
+// again, and only files the baseline never covered join it on their own.
+func TestIntegrityWatchChangesKeepTheBaseline(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	backend := e.Machine.Backend()
+	const watched, more = "/etc/racksail-test", "/etc/racksail-more"
+	for _, dir := range []string{watched, more} {
+		if err := backend.Files.Mkdir(ctx, dir, 0o755, rootOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(p, content string) {
+		t.Helper()
+		if err := backend.Files.WriteFile(ctx, p, []byte(content), 0o755, rootOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(watched+"/sshd", "the real one")
+	write(watched+"/motd", "hello")
+	write(more+"/cron", "daily")
+	spec := IntegritySpec{Paths: []string{watched}, Schedule: ScheduleOff}
+	e.MustApply(t, changeset.Request{Title: "Integrity", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Integrity.Name(), Scope: store.ServerScope(), Spec: mustJSON(spec),
+	}}})
+	objs, _, err := Integrity.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(objs) != 1 {
+		t.Fatal(objs, err)
+	}
+	id := objs[0].ID
+	setSpec := func(s IntegritySpec) {
+		t.Helper()
+		e.MustApply(t, changeset.Request{Title: "Watch", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Integrity.Name(), ID: id, Spec: mustJSON(s)}}})
+	}
+	run := func() any {
+		t.Helper()
+		res, err := m.runIntegrity(ctx, &jobs.Job{ID: store.NewID("job")}, mustJSON(integrityArgs{Integrity: id}), quietReporter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if b, ok := run().(BaselineSummary); !ok || b.Files != 2 {
+		t.Fatalf("the first baseline = %+v", b)
+	}
+
+	// Left out, changed, and watched again.
+	spec.Exclude = []string{"sshd"}
+	setSpec(spec)
+	write(watched+"/sshd", "a trojan")
+	if c, ok := run().(CheckSummary); !ok || c.Changed+c.Added+c.Removed != 0 {
+		t.Fatalf("while left out = %+v", c)
+	}
+	spec.Exclude = nil
+	setSpec(spec)
+	c, ok := run().(CheckSummary)
+	if !ok || c.Changed != 1 || c.Added+c.Removed != 0 {
+		t.Fatalf("once watched again = %+v", c)
+	}
+	if last, _ := m.checkOf(ctx, id); len(last.Changes) != 1 || path.Base(last.Changes[0].Path) != "sshd" {
+		t.Fatalf("changes = %+v", last.Changes)
+	}
+
+	// A new folder's files join the baseline, and are checked from then on.
+	spec.Paths = []string{watched, more}
+	setSpec(spec)
+	if c, ok := run().(CheckSummary); !ok || c.Changed != 1 || c.Added != 0 {
+		t.Fatalf("with a new folder = %+v", c)
+	}
+	write(more+"/cron", "hourly")
+	if c, ok := run().(CheckSummary); !ok || c.Changed != 2 {
+		t.Fatalf("after changing the new folder's file = %+v", c)
+	}
+
+	// A file that appears in a folder while it isn't watched is reported
+	// once it is watched again, even with changes accepted meanwhile.
+	spec.Paths = []string{watched}
+	setSpec(spec)
+	run()
+	write(more+"/backdoor", "nc -l")
+	if _, err := m.runIntegrity(ctx, &jobs.Job{ID: store.NewID("job")}, mustJSON(integrityArgs{Integrity: id, Baseline: true}), quietReporter{}); err != nil {
+		t.Fatal(err)
+	}
+	spec.Paths = []string{watched, more}
+	setSpec(spec)
+	if c, ok := run().(CheckSummary); !ok || c.Changed != 1 || c.Added != 1 {
+		t.Fatalf("once the folder is watched again = %+v", c)
+	}
+	added := ""
+	if last, _ := m.checkOf(ctx, id); len(last.Changes) == 2 {
+		for _, ch := range last.Changes {
+			if ch.Change == "added" {
+				added = ch.Path
+			}
+		}
+	}
+	if added != more+"/backdoor" {
+		t.Fatalf("added %q", added)
 	}
 }
 
@@ -519,5 +638,49 @@ func TestUploadsAreScannedIntoTheInbox(t *testing.T) {
 	}
 	if items, _ := m.inboxItems(ctx, inbox.Query{All: true}); len(items) != 0 {
 		t.Errorf("the inbox after marking it safe = %+v", items)
+	}
+}
+
+// A burst of uploads past what the subscription holds is read back from
+// the timeline, each upload handed over once.
+func TestDroppedUploadsAreCaughtUp(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	feed := m.followUploads(ctx)
+	if feed == nil || feed.log == nil {
+		t.Fatal("the uploads aren't followed from the timeline")
+	}
+	defer feed.sub.Close()
+	const burst = 300
+	for i := range burst {
+		if err := e.Events.Publish(ctx, events.Event{
+			Type: eventUploadFinished, Severity: events.SeverityInfo, Scope: store.ServerScope(),
+			Data: mustJSON(uploadEvent{Paths: []string{fmt.Sprintf("u%d", i)}}),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if feed.sub.Dropped() == 0 {
+		t.Fatal("the burst fit the subscription")
+	}
+	seen := map[int64]bool{}
+	handle := func(ev events.Event) {
+		if seen[ev.Seq] {
+			t.Fatalf("upload %d handed over twice", ev.Seq)
+		}
+		seen[ev.Seq] = true
+	}
+	for len(feed.sub.C) > 0 {
+		ev := <-feed.sub.C
+		if feed.take(ev) {
+			handle(ev)
+		}
+		if err := feed.catchUp(ctx, handle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen) != burst {
+		t.Fatalf("%d of %d uploads handed over", len(seen), burst)
 	}
 }

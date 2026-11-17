@@ -6,7 +6,7 @@ import { Badge } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import type { ResourceContext } from "../types";
-import { base, useAccountFindings } from "./api";
+import { base, useAccountFindings, useSecurityUpdates } from "./api";
 import { SecurityMessages } from "./catalog";
 import { m } from "./ids";
 
@@ -14,9 +14,10 @@ import { m } from "./ids";
 function Tab({ kind, resource }: ResourceContext) {
   const intl = useIntl();
   const account = kind === "core.account" ? resource.id : resource.scope.id;
-  const findings = useAccountFindings(account);
   const site =
     kind === "web.site" ? (resource.spec as { name?: string } | undefined)?.name : undefined;
+  const findings = useAccountFindings(account, site ? `sites/${site}` : undefined);
+  useSecurityUpdates();
   if (findings.isPending) {
     return <Skeleton className="h-32 w-full" />;
   }
@@ -29,10 +30,10 @@ function Tab({ kind, resource }: ResourceContext) {
       />
     );
   }
-  const items = (findings.data.items ?? []).filter(
-    (f) => f.state !== "resolved" && (!site || f.path.startsWith(`sites/${site}/`)),
-  );
-  if (items.length === 0) {
+  const items = findings.data.pages
+    .flatMap((p) => p.items ?? [])
+    .filter((f) => f.state !== "resolved");
+  if (items.length === 0 && !findings.hasNextPage) {
     return (
       <EmptyState
         icon={ShieldCheck}
@@ -66,8 +67,17 @@ function Tab({ kind, resource }: ResourceContext) {
           </li>
         ))}
       </ul>
-      <div>
-        <Button asChild variant="outline">
+      <div className="flex flex-wrap gap-2">
+        {findings.hasNextPage ? (
+          <Button
+            variant="outline"
+            busy={findings.isFetchingNextPage}
+            onClick={() => void findings.fetchNextPage()}
+          >
+            {intl.formatMessage(m("security.more"))}
+          </Button>
+        ) : null}
+        <Button asChild variant="ghost">
           <Link to={`${base}/findings`}>{intl.formatMessage(m("security.tab.open"))}</Link>
         </Button>
       </div>

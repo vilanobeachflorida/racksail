@@ -41484,6 +41484,8 @@ export interface components {
             integrity: string;
             /** @description What went wrong, when it failed */
             message?: string;
+            /** @description Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted */
+            rekeyed?: boolean;
             /**
              * Format: int64
              * @description Files that went
@@ -41517,6 +41519,8 @@ export interface components {
             files: number;
             /** @description What went wrong, when it failed */
             message?: string;
+            /** @description Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted */
+            rekeyed?: boolean;
             /**
              * Format: int64
              * @description Files that went
@@ -41605,6 +41609,11 @@ export interface components {
             account: string;
             /** @description Who last changed its state */
             by?: string;
+            /**
+             * Format: date-time
+             * @description When its state last changed
+             */
+            changed?: string;
             /**
              * @description What found it: rules for Racksail's web-shell rules, clamav for ClamAV
              * @enum {string}
@@ -41744,6 +41753,10 @@ export interface components {
             baseline?: components["schemas"]["SecurityBaselineSummary"];
             /** @description The last check, with the files that differ */
             check?: components["schemas"]["SecurityCheck"];
+            /** @description Why the last check couldn't finish, when it couldn't */
+            failed?: string;
+            /** @description Integrity monitoring's resource, once it is set up */
+            integrity?: string;
             /** @description Why the baseline was recorded */
             note?: string;
             /** @description The folders the baseline covers */
@@ -88065,6 +88078,8 @@ export interface operations {
                 account?: string;
                 /** @description Only what this scan found */
                 scan?: string;
+                /** @description Only findings of files below this folder of the account's files, such as sites/blog; needs account */
+                folder?: string;
                 /** @description How many to list; 100 when left out */
                 limit?: number;
                 /** @description Where to go on from: the previous page's next */

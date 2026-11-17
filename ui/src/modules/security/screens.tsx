@@ -1,17 +1,16 @@
-import { Link, useRouterState } from "@tanstack/react-router";
-import { ShieldAlert, ShieldCheck } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { FileCheck, ShieldAlert, ShieldCheck } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
-import { usePageTitle } from "@/app/page-title";
-import { ScreenMessages } from "@/app/screens/catalog";
 import { newIdempotencyKey } from "@/app/screens/changes/api";
+import { runAction } from "@/app/screens/resources/api";
+import { useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
-import { Badge } from "@/design/components/ui/display";
+import { Alert, Badge } from "@/design/components/ui/display";
 import { Input } from "@/design/components/ui/input";
-import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, StatTile } from "@/design/components/ui/states";
 import {
   Table,
@@ -44,81 +43,9 @@ import {
   useRuns,
   useSecurityActions,
 } from "./api";
-import { SecurityMessages } from "./catalog";
+import { useSecurityChange } from "./change";
 import { m } from "./ids";
-
-/** A screen of the module, with the panel's screens' words and the module's own. */
-function SecurityScreen({ children }: { children: ReactNode }) {
-  return (
-    <ScreenMessages>
-      <SecurityMessages>
-        <div className="flex flex-col gap-6">
-          <Sections />
-          {children}
-        </div>
-      </SecurityMessages>
-    </ScreenMessages>
-  );
-}
-
-/** The module's screens, as links between them. */
-function Sections() {
-  const intl = useIntl();
-  const can = usePermission();
-  const path = useRouterState({ select: (s) => s.location.pathname });
-  const sections = [
-    { to: base, label: m("security.section.overview"), show: true },
-    { to: `${base}/findings`, label: m("security.section.findings"), show: true },
-    { to: `${base}/quarantine`, label: m("security.section.quarantine"), show: true },
-    { to: `${base}/scans`, label: m("security.section.scans"), show: true },
-    {
-      to: `${base}/changes`,
-      label: m("security.section.integrity"),
-      show: can("security.integrity.read"),
-    },
-  ];
-  return (
-    <nav aria-label={intl.formatMessage(m("security.sections"))} className="flex flex-wrap gap-2">
-      {sections
-        .filter((s) => s.show)
-        .map((s) => (
-          <Link
-            key={s.to}
-            to={s.to}
-            aria-current={path === s.to ? "page" : undefined}
-            className="rounded-md px-3 py-1.5 text-sm hover:bg-muted focus-visible:focus-ring aria-[current=page]:bg-muted aria-[current=page]:font-medium"
-          >
-            {intl.formatMessage(s.label)}
-          </Link>
-        ))}
-    </nav>
-  );
-}
-
-function Header({
-  title,
-  description,
-  actions,
-}: {
-  title: string;
-  description?: string;
-  actions?: ReactNode;
-}) {
-  usePageTitle(title);
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="font-semibold text-2xl">{title}</h1>
-        {description ? <p className="text-muted-foreground">{description}</p> : null}
-      </div>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
-    </div>
-  );
-}
-
-function Loading() {
-  return <Skeleton className="h-40 w-full" />;
-}
+import { Header, Loading, SecurityScreen } from "./parts";
 
 const severityVariant = { critical: "danger", high: "warning", medium: "info" } as const;
 
@@ -241,7 +168,7 @@ function PreviewedAction({
           </label>
           <Input
             id={fieldId}
-            className="border-critical-border bg-critical-surface font-mono text-critical-text"
+            className="font-mono"
             value={value}
             onChange={(e) => onEdit(e.target.value)}
             autoComplete="off"
@@ -250,7 +177,11 @@ function PreviewedAction({
         </div>
       ) : null}
       <div
-        className="rounded-md border border-critical-border px-3 py-2 text-sm"
+        className={
+          destructive
+            ? "rounded-md border border-critical-border px-3 py-2 text-sm"
+            : "rounded-md border border-border px-3 py-2 text-sm"
+        }
         aria-live="polite"
       >
         {state.step === "loading"
@@ -520,7 +451,9 @@ function FindingActions({
       {x.entry ? null : (
         <PreviewedAction
           trigger={
-            <Button size="sm">{intl.formatMessage(m("security.findings.quarantine"))}</Button>
+            <Button size="sm" variant="outline">
+              {intl.formatMessage(m("security.findings.quarantine"))}
+            </Button>
           }
           title={intl.formatMessage(m("security.findings.quarantineTitle"), { file })}
           description={intl.formatMessage(m("security.findings.quarantineDescription"))}
@@ -793,21 +726,83 @@ function Quarantine() {
   );
 }
 
+/** Checking the watched files now and accepting what changed, each previewed first. */
+function IntegrityActions({ id, differs }: { id: string; differs: boolean }) {
+  const intl = useIntl();
+  const api = useSecurityActions().api;
+  const can = usePermission();
+  const kind = useKinds().data?.find((k) => k.name === "security.integrity");
+  const change = useSecurityChange();
+  if (!kind) {
+    return null;
+  }
+  const act = (action: "check" | "accept", title: string, description: string) =>
+    change.start(title, description, {
+      send: (options) =>
+        runAction(api, kind, id, action, action === "accept" ? {} : undefined, options),
+    });
+  return (
+    <>
+      {can("security.integrity.check") ? (
+        <Button
+          variant={differs ? "outline" : "default"}
+          onClick={() =>
+            act(
+              "check",
+              intl.formatMessage(m("security.integrity.checkTitle")),
+              intl.formatMessage(m("security.integrity.checkDescription")),
+            )
+          }
+        >
+          {intl.formatMessage(m("security.integrity.check"))}
+        </Button>
+      ) : null}
+      {differs && can("security.integrity.accept") ? (
+        <Button
+          onClick={() =>
+            act(
+              "accept",
+              intl.formatMessage(m("security.integrity.acceptTitle")),
+              intl.formatMessage(m("security.integrity.acceptDescription")),
+            )
+          }
+        >
+          {intl.formatMessage(m("security.integrity.accept"))}
+        </Button>
+      ) : null}
+      {change.dialog}
+    </>
+  );
+}
+
 function Integrity() {
   const intl = useIntl();
   const f = useFormat();
+  const can = usePermission();
   const report = useIntegrityReport(true);
+  const check = report.data?.check;
+  const pending = check && !check.accepted;
+  const differs = Boolean(
+    pending && (check.rekeyed || check.changed + check.added + check.removed > 0),
+  );
+  const id = report.data?.integrity;
   return (
     <>
       <Header
         title={intl.formatMessage(m("security.section.integrity"))}
         description={intl.formatMessage(m("security.integrity.description"))}
         actions={
-          <Button asChild variant="outline">
-            <Link to={`${base}/integrity`}>
-              {intl.formatMessage(m("security.integrity.settings"))}
-            </Link>
-          </Button>
+          <>
+            {id && report.data?.baseline ? <IntegrityActions id={id} differs={differs} /> : null}
+            {can("security.integrity.update") ? (
+              <Button asChild variant="ghost">
+                <Link to={`${base}/integrity`}>
+                  <FileCheck aria-hidden="true" />
+                  {intl.formatMessage(m("security.integrity.settings"))}
+                </Link>
+              </Button>
+            ) : null}
+          </>
         }
       />
       {report.isPending ? (
@@ -832,7 +827,17 @@ function Integrity() {
               taken: f.dateTime(new Date(report.data.baseline.taken)),
             })}
           </p>
-          {report.data.check && (report.data.check.changes ?? []).length > 0 ? (
+          {report.data.failed ? (
+            <Alert tone="danger" title={intl.formatMessage(m("security.integrity.failed"))}>
+              {report.data.failed}
+            </Alert>
+          ) : null}
+          {pending && check.rekeyed ? (
+            <Alert tone="warning" title={intl.formatMessage(m("security.integrity.rekeyed"))}>
+              {intl.formatMessage(m("security.integrity.rekeyedHelp"))}
+            </Alert>
+          ) : null}
+          {check && (check.changes ?? []).length > 0 ? (
             <Table>
               <TableHeader>
                 <TableRow>
@@ -841,7 +846,7 @@ function Integrity() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(report.data.check.changes ?? []).map((c) => (
+                {(check.changes ?? []).map((c) => (
                   <TableRow key={c.path}>
                     <TableCell className="break-all font-mono text-xs">{c.path}</TableCell>
                     <TableCell>

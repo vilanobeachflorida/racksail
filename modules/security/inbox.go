@@ -40,6 +40,27 @@ func reaches(q inbox.Query, scope store.Scope) bool {
 	return false
 }
 
+// findingsReached reads the open findings of the owners a query reaches,
+// newest first, so someone with a few accounts sees theirs however many
+// the server holds.
+func findingsReached(q inbox.Query) recordQuery {
+	fq := recordQuery{Kind: recFinding, States: []string{StateOpen}, Limit: maxInboxFindings}
+	if q.All {
+		fq.All = true
+		return fq
+	}
+	for _, s := range q.Scopes {
+		switch s.Level {
+		case store.ScopeServer:
+			fq.All, fq.Accounts = true, nil
+			return fq
+		case store.ScopeAccount:
+			fq.Accounts = append(fq.Accounts, string(s.ID))
+		}
+	}
+	return fq
+}
+
 func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
 	svc := m.services()
 	if svc == nil || svc.Store == nil {
@@ -50,14 +71,11 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 		now = m.clock()
 	}
 	var out []inbox.Item
-	rows, err := m.records().list(ctx, recordQuery{Kind: recFinding, All: true, States: []string{StateOpen}, Limit: 5000})
+	rows, err := m.records().list(ctx, findingsReached(q))
 	if err != nil {
 		return nil, err
 	}
 	for _, f := range decodeRows[Finding](rows) {
-		if len(out) >= maxInboxFindings {
-			break
-		}
 		if !reaches(q, f.Scope) {
 			continue
 		}
@@ -114,9 +132,9 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 	if reaches(q, store.ServerScope()) {
 		if objs, _, err := Integrity.List(ctx, svc.Store, store.Query{Limit: 1}); err == nil && len(objs) > 0 && !objs[0].Deleted() {
 			in := objs[0]
-			if last := in.Status.Last; last != nil && !last.Failed && !last.Accepted && last.Changed+last.Added+last.Removed > 0 {
+			if last := in.Status.Last; last != nil && !last.Failed && !last.Accepted && (last.Rekeyed || last.Changed+last.Added+last.Removed > 0) {
 				meta := in.Meta
-				out = append(out, inbox.Item{
+				item := inbox.Item{
 					ID: "security.integrity", Category: inbox.CategoryAlert, Severity: events.SeverityWarning, Code: "integrity_changed",
 					Params: map[string]string{"count": strconv.Itoa(last.Changed + last.Added + last.Removed), "changed": strconv.Itoa(last.Changed), "added": strconv.Itoa(last.Added), "removed": strconv.Itoa(last.Removed)},
 					Title:  fmt.Sprintf("%d system files differ from the baseline", last.Changed+last.Added+last.Removed),
@@ -124,7 +142,14 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 					Version: fmt.Sprintf("%d-%d-%d", last.Changed, last.Added, last.Removed),
 					Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "See what changed", Target: string(in.ID)}},
 					Access:  inbox.Access{Resource: &meta},
-				})
+				}
+				if last.Rekeyed {
+					// Contents went uncompared, which matters more than the
+					// count.
+					item.Code, item.Version = "integrity_rekeyed", "rekeyed-"+item.Version
+					item.Title = "The key system files are hashed with changed, so their contents can't be checked until a new baseline is accepted"
+				}
+				out = append(out, item)
 			}
 		}
 		if info := m.clamAVInfo(); info != nil && info.Updated != nil && now.Sub(*info.Updated) > signaturesStale {

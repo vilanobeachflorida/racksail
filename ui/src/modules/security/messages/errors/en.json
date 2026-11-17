@@ -7,6 +7,8 @@
   "error.security.clamav_missing": "A scan looks for malware, but ClamAV isn't installed. Allow ClamAV in the module's settings.",
   "error.security.clamav_off": "ClamAV isn't in use. Turn on malware scanning in a scan first.",
   "error.security.clamav_updater": "ClamAV's signature updater is {state}, so its signatures go out of date.",
+  "error.security.deploy_too_large": "The new files of {site} hold more PHP than one check reads before they go live, more than {files} files or 1 GiB, so they didn't go live. Leave out what the site doesn't need, or have an admin turn off blocking deploys in the security scanning settings while it deploys.",
+  "error.security.deploy_unchecked": "The new files of {site} couldn't be checked for web shells, so they didn't go live: {reason}. Try again in a moment.",
   "error.security.file_moved": "{path} isn't there as it was found: it was moved, deleted or changed since. Scan it again to see what is there now.",
   "error.security.finding_state": "The finding is {state} already.",
   "error.security.in_archive": "{file} is inside the upload {path}, which can't be quarantined file by file. Delete the upload instead.",

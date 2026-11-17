@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -764,6 +765,9 @@ type ScanReleaseInput struct {
 	Path    string `json:"path" doc:"The archive or folder within the account's files"`
 	// Format is zip, tar or tar.gz for an archive, dir for a folder.
 	Format string `json:"format" enum:"zip,tar,tar.gz,dir" doc:"zip, tar or tar.gz for an archive, dir for a folder"`
+	// From passes over the files an earlier call read, so a release past
+	// one call's bounds is read in parts.
+	From int `json:"from,omitempty" minimum:"0" doc:"How many of the files the rules read to pass over first, as the next of an earlier call that stopped at its bounds"`
 }
 
 // Validate implements agent.Input.
@@ -773,6 +777,8 @@ func (in ScanReleaseInput) Validate() error {
 		return fmt.Errorf("%q isn't an account", in.Account)
 	case in.Format != "zip" && in.Format != "tar" && in.Format != "tar.gz" && in.Format != "dir":
 		return fmt.Errorf("format %q", in.Format)
+	case in.From < 0:
+		return fmt.Errorf("from %d", in.From)
 	}
 	return checkRelative("path", in.Path)
 }
@@ -793,15 +799,17 @@ type ScanReleaseOutput struct {
 	Matches []FileMatch `json:"matches" doc:"The files a rule matched, with the surest rule of each"`
 	Files   int         `json:"files" doc:"How many files the rules read"`
 	// Truncated says the check stopped at its bounds, so files past them
-	// went unread.
+	// went unread; Next is the From that reads on from there.
 	Truncated bool `json:"truncated,omitempty" doc:"Whether the check stopped at its bounds before reading everything"`
+	Next      int  `json:"next,omitempty" doc:"When the check stopped at its bounds, the from that reads on where it stopped"`
 }
 
 // Bounds of what one check reads, so a large release or an archive that
 // unpacks to far more than it weighs can't hold a deploy up or run the
 // agent out of memory.
+var maxReleaseFiles = 200_000
+
 const (
-	maxReleaseFiles = 200_000
 	maxReleaseBytes = 1 << 30
 	// maxArchiveBytes bounds what an archive may unpack to while it is
 	// read, files the rules skip included.
@@ -834,13 +842,20 @@ var ScanRelease = agent.Register(agent.Def[ScanReleaseInput, ScanReleaseOutput]{
 			out.Dir = strings.TrimPrefix(strings.TrimPrefix(target, root), "/")
 		}
 		var read int64
+		seen := 0
 		check := func(name string, size int64, open func() (io.ReadCloser, error)) error {
-			if out.Files >= maxReleaseFiles || read > maxReleaseBytes {
-				return errBounds
-			}
 			if !Scannable(name, size) {
 				return nil
 			}
+			if seen < in.From {
+				seen++
+				return nil
+			}
+			if out.Files >= maxReleaseFiles || read > maxReleaseBytes {
+				out.Next = seen
+				return errBounds
+			}
+			seen++
 			r, err := open()
 			if err != nil {
 				return err
@@ -902,6 +917,9 @@ func walkFiles(ctx context.Context, files system.Files, dir, rel string, check e
 	if err != nil {
 		return err
 	}
+	// In the same order each time, so a check read in parts carries on
+	// where it stopped.
+	slices.SortFunc(entries, func(a, b system.FileInfo) int { return strings.Compare(a.Path, b.Path) })
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return err

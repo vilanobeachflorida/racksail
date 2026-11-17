@@ -11,6 +11,15 @@ const go =
 export default defineRest({
   description: m("security.description"),
   icon: ShieldCheck,
+  settings: [
+    {
+      id: "general",
+      title: m("security.settings.title"),
+      description: m("security.settings.description"),
+      page: () => import("./settings"),
+      permission: "core.module.read",
+    },
+  ],
   commands: [
     {
       id: "findings",
@@ -84,7 +93,7 @@ export default defineRest({
       actions: () => [{ id: "open", label: m("security.inbox.open"), run: go("/security") }],
     },
     {
-      codes: ["integrity_changed"],
+      codes: ["integrity_changed", "integrity_rekeyed"],
       actions: () => [
         {
           id: "changes",

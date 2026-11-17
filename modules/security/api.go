@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -42,10 +43,12 @@ type RunList struct {
 
 // IntegrityReport is integrity monitoring's baseline and last check.
 type IntegrityReport struct {
-	Baseline *BaselineSummary `json:"baseline,omitempty" doc:"The baseline the files are checked against"`
-	Paths    []string         `json:"paths,omitempty" doc:"The folders the baseline covers"`
-	Note     string           `json:"note,omitempty" doc:"Why the baseline was recorded"`
-	Check    *Check           `json:"check,omitempty" doc:"The last check, with the files that differ"`
+	Integrity store.ID         `json:"integrity,omitempty" doc:"Integrity monitoring's resource, once it is set up"`
+	Failed    string           `json:"failed,omitempty" doc:"Why the last check couldn't finish, when it couldn't"`
+	Baseline  *BaselineSummary `json:"baseline,omitempty" doc:"The baseline the files are checked against"`
+	Paths     []string         `json:"paths,omitempty" doc:"The folders the baseline covers"`
+	Note      string           `json:"note,omitempty" doc:"Why the baseline was recorded"`
+	Check     *Check           `json:"check,omitempty" doc:"The last check, with the files that differ"`
 }
 
 // Engines describes what scans look with.
@@ -58,6 +61,7 @@ type findingsInput struct {
 	State   string   `query:"state" enum:"open,quarantined,ignored,resolved," doc:"Only findings in this state"`
 	Account store.ID `query:"account" doc:"Only findings in this account's files"`
 	Scan    store.ID `query:"scan" doc:"Only what this scan found"`
+	Folder  string   `query:"folder" maxLength:"1024" doc:"Only findings of files below this folder of the account's files, such as sites/blog; needs account"`
 	Limit   int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 100 when left out"`
 	Cursor  string   `query:"cursor" maxLength:"200" doc:"Where to go on from: the previous page's next"`
 }
@@ -190,6 +194,21 @@ func (r *reader) narrow(q *recordQuery) {
 	q.All, q.Accounts, q.Server = false, accounts, server
 }
 
+// readsSomewhere checks that the signed-in actor holds perm on some scope,
+// as anyone who reads an account's findings does.
+func (m *Module) readsSomewhere(ctx context.Context, svc *modules.Services, perm auth.Permission) error {
+	actor, err := api.Actor(ctx)
+	if err != nil {
+		return err
+	}
+	if sa, ok := svc.Authorizer.(auth.ScopeAuthorizer); ok {
+		if scopes, all, err := sa.Scopes(ctx, actor, perm); err == nil && (all || len(scopes) > 0) {
+			return nil
+		}
+	}
+	return api.Authorize(ctx, svc.Authorizer, perm, auth.Target{Scope: store.ServerScope()})
+}
+
 // rowScope is who a row belongs to: its account, or the server.
 func rowScope(r recordRow) store.Scope {
 	if r.Account == "" {
@@ -280,6 +299,13 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if in.Account != "" {
 				q.All, q.Accounts = false, []string{string(in.Account)}
 			}
+			if in.Folder != "" {
+				clean, ok := cleanScanPath(strings.TrimSuffix(in.Folder, "/"))
+				if !ok || clean == "" || in.Account == "" {
+					return nil, i18n.Invalid(i18n.Field("query.folder", ErrBadFilePath, "path", in.Folder))
+				}
+				q.Folder = clean + "/"
+			}
 			limit := in.Limit
 			if limit == 0 {
 				limit = 100
@@ -308,7 +334,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 					return &findingOutput{Status: answer(in.DryRun), Body: f}, nil
 				}
 				actor, _ := api.Actor(ctx)
-				f.State, f.By = in.Body.State, actor.String()
+				f.State, f.By, f.Changed = in.Body.State, actor.String(), m.clock()
 				if err := m.putFinding(ctx, f); err != nil {
 					return nil, err
 				}
@@ -398,7 +424,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			}
 			return api.Keyed(ctx, "restoreSecurityQuarantined", in.KeyedParams, func() (*quarantinedOutput, error) {
 				_, err := Release.Call(ctx, svc.Agent, ReleaseInput{ID: qf.ID, Account: slug, Path: dest, Mode: qf.Mode}, agent.CallOptions{Check: in.DryRun})
-				if errors.Is(err, system.ErrExists) {
+				if taken(err) {
 					return nil, ErrRestoreTaken.New("path", dest)
 				}
 				if in.DryRun || err != nil {
@@ -410,7 +436,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				if row, err := m.records().get(ctx, recFinding, qf.Finding); err == nil {
 					var f Finding
 					if json.Unmarshal(row.Doc, &f) == nil {
-						f.State, f.Quarantine, f.By = StateIgnored, "", actor.String()
+						f.State, f.Quarantine, f.By, f.Changed = StateIgnored, "", actor.String(), m.clock()
 						_ = m.putFinding(ctx, f)
 					}
 				}
@@ -473,6 +499,10 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				return nil, err
 			}
 			if len(objs) > 0 && !objs[0].Deleted() {
+				out.Integrity = objs[0].ID
+				if last := objs[0].Status.Last; last != nil && last.Failed {
+					out.Failed = last.Message
+				}
 				if b, ok := m.baselineOf(ctx, objs[0].ID); ok {
 					summary := b.BaselineSummary
 					out.Baseline, out.Paths, out.Note = &summary, b.Paths, b.Note
@@ -488,11 +518,17 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		"Lists Racksail's rules for PHP web shells and, once a scan looks for malware, ClamAV's version, the age of its signatures and whether "+
 			"its scanner and signature updater run.", "show engines", PermFindingRead, store.RiskRead),
 		func(ctx context.Context, _ *struct{}) (*enginesOutput, error) {
-			if err := api.Authorize(ctx, svc.Authorizer, PermFindingRead, auth.Target{Scope: store.ServerScope()}); err != nil {
-				return nil, err
+			// Anyone who may read findings somewhere may see the rules;
+			// ClamAV's state is the server's, for those who read its
+			// findings.
+			server := api.Authorize(ctx, svc.Authorizer, PermFindingRead, auth.Target{Scope: store.ServerScope()}) == nil
+			if !server {
+				if err := m.readsSomewhere(ctx, svc, PermFindingRead); err != nil {
+					return nil, err
+				}
 			}
 			out := Engines{Rules: Rules()}
-			if malware, _ := malwareElsewhere(ctx, svc.Store, ""); malware && svc.Agent != nil {
+			if malware, _ := malwareElsewhere(ctx, svc.Store, ""); server && malware && svc.Agent != nil {
 				if info, err := ClamAVInfo.Call(ctx, svc.Agent, ClamInfoInput{}, agent.CallOptions{}); err == nil {
 					out.ClamAV = &info
 					m.mu.Lock()
@@ -535,10 +571,21 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 // movedOr reports a file the agent found missing, or not as it was found,
 // as moved; anything else is returned as it is.
 func movedOr(err error, path string) error {
-	if errors.Is(err, system.ErrNotFound) || errors.Is(err, system.ErrInvalid) {
+	if notFound(err) || agent.ErrInvalidInput.Is(err) || errors.Is(err, system.ErrInvalid) {
 		return ErrFileMoved.New("path", path)
 	}
 	return err
+}
+
+// notFound and taken report what an agent call found missing or already
+// there. An agent reached over the network sends only its error's code,
+// not the machine's error under it, so both are matched.
+func notFound(err error) bool {
+	return agent.ErrNotFound.Is(err) || errors.Is(err, system.ErrNotFound)
+}
+
+func taken(err error) bool {
+	return agent.ErrConflict.Is(err) || errors.Is(err, system.ErrExists)
 }
 
 // authorizedFinding reads a finding the signed-in actor may act on with

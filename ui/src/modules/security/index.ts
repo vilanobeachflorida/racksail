@@ -24,13 +24,20 @@ export default defineModule({
       permission: "security.finding.read",
     },
   ],
-  // Scans and integrity monitoring's settings are the panel's own screens
-  // of the module's kinds, at /security/scans and /security/integrity.
+  // A scan's own page and integrity monitoring's settings are the panel's
+  // screens of the module's kinds.
   routes: [
     { path: "/", title: m("security.name"), screen: screen("Overview") },
     { path: "/findings", title: m("security.route.findings"), screen: screen("Findings") },
     { path: "/quarantine", title: m("security.route.quarantine"), screen: screen("Quarantine") },
     { path: "/changes", title: m("security.route.integrity"), screen: screen("Integrity") },
+    { path: "/scans", title: m("security.route.scans"), screen: screen("Scans") },
+    { path: "/scans/new", title: m("security.route.newScan"), screen: screen("NewScan") },
+    {
+      path: "/scans/$scanId/edit",
+      title: m("security.route.editScan"),
+      screen: screen("EditScan"),
+    },
   ],
   homeCards: [
     {

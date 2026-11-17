@@ -432,7 +432,7 @@ func (sr *scanRun) hashOf(ctx context.Context, acct store.ID, rel string) string
 func (sr *scanRun) found(ctx context.Context, f Finding) error {
 	now := sr.m.clock()
 	f.ID = f.key()
-	f.FirstSeen, f.LastSeen, f.State = now, now, StateOpen
+	f.FirstSeen, f.LastSeen, f.State, f.Changed = now, now, StateOpen, now
 	rec := sr.m.records()
 	if row, err := rec.get(ctx, recFinding, f.ID); err == nil {
 		var old Finding
@@ -440,6 +440,9 @@ func (sr *scanRun) found(ctx context.Context, f Finding) error {
 			f.FirstSeen = old.FirstSeen
 			if old.State == StateIgnored && old.SHA256 == f.SHA256 {
 				f.State, f.By = StateIgnored, old.By
+			}
+			if old.State == f.State {
+				f.Changed = old.Changed
 			}
 			if sr.seen[f.ID] {
 				// ClamAV found what the rules found in this run already:
@@ -498,7 +501,7 @@ func (sr *scanRun) resolveGone(ctx context.Context) {
 		if (f.Engine == "clamav" && !sr.scan.Spec.Malware) || (f.Engine == "rules" && !sr.scan.Spec.WebShells) {
 			continue
 		}
-		f.State, f.By = StateResolved, "scan "+sr.scan.Spec.Name
+		f.State, f.By, f.Changed = StateResolved, "scan "+sr.scan.Spec.Name, sr.m.clock()
 		_ = sr.m.putFinding(ctx, f)
 	}
 }
@@ -529,6 +532,14 @@ func (m *Module) finishRun(ctx context.Context, sr *scanRun) {
 	} else {
 		m.writeScanStatus(ctx, sr.scan.ID, func(*ScanStatus) {})
 	}
+	severity := events.SeverityInfo
+	if run.Outcome == "failed" {
+		severity = events.SeverityError
+	}
+	m.publish(ctx, events.Event{
+		Type: EventRunFinished, Severity: severity, Subject: sr.scan.ID, Kind: Scan.Name(), Scope: run.Scope, Job: run.Job,
+		Message: fmt.Sprintf("The scan %s read %d files: %s", sr.scan.Spec.Name, run.Files, run.Outcome),
+	}, run)
 	if svc := m.services(); svc != nil && svc.Hooks != nil {
 		svc.Hooks.Notify(ctx, hooks.Point(PointRunAfter), auth.System("security"), RunAfter{Run: run, Findings: m.findingsOfRun(ctx, sr)})
 	}
@@ -660,9 +671,10 @@ func (m *Module) forgetAccount(ctx context.Context, acct store.ID) error {
 	return nil
 }
 
-// putFinding keeps a finding.
+// putFinding keeps a finding, listed by when something last happened to
+// it.
 func (m *Module) putFinding(ctx context.Context, f Finding) error {
-	row, err := encodeRow(recFinding, f.ID, string(f.Account), f.State, string(f.Scan), f.LastSeen, f)
+	row, err := encodeRow(recFinding, f.ID, string(f.Account), f.State, string(f.Scan), f.touched(), f)
 	if err != nil {
 		return err
 	}
@@ -705,7 +717,7 @@ func (m *Module) quarantine(ctx context.Context, f *Finding, by string) (Quarant
 	if err := m.records().put(ctx, row); err != nil {
 		return QuarantinedFile{}, err
 	}
-	f.State, f.Quarantine, f.By = StateQuarantined, id, by
+	f.State, f.Quarantine, f.By, f.Changed = StateQuarantined, id, by, now
 	if err := m.putFinding(ctx, *f); err != nil {
 		return QuarantinedFile{}, err
 	}

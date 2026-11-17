@@ -52358,6 +52358,10 @@
             "description": "What went wrong, when it failed",
             "type": "string"
           },
+          "rekeyed": {
+            "description": "Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted",
+            "type": "boolean"
+          },
           "removed": {
             "description": "Files that went",
             "format": "int64",
@@ -52410,6 +52414,10 @@
           "message": {
             "description": "What went wrong, when it failed",
             "type": "string"
+          },
+          "rekeyed": {
+            "description": "Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted",
+            "type": "boolean"
           },
           "removed": {
             "description": "Files that went",
@@ -52595,6 +52603,11 @@
           },
           "by": {
             "description": "Who last changed its state",
+            "type": "string"
+          },
+          "changed": {
+            "description": "When its state last changed",
+            "format": "date-time",
             "type": "string"
           },
           "engine": {
@@ -52865,6 +52878,14 @@
           "check": {
             "$ref": "#/components/schemas/SecurityCheck",
             "description": "The last check, with the files that differ"
+          },
+          "failed": {
+            "description": "Why the last check couldn't finish, when it couldn't",
+            "type": "string"
+          },
+          "integrity": {
+            "description": "Integrity monitoring's resource, once it is set up",
+            "type": "string"
           },
           "note": {
             "description": "Why the baseline was recorded",
@@ -144186,6 +144207,17 @@
             "name": "scan",
             "schema": {
               "description": "Only what this scan found",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only findings of files below this folder of the account's files, such as sites/blog; needs account",
+            "explode": false,
+            "in": "query",
+            "name": "folder",
+            "schema": {
+              "description": "Only findings of files below this folder of the account's files, such as sites/blog; needs account",
+              "maxLength": 1024,
               "type": "string"
             }
           },

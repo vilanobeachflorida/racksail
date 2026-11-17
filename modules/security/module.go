@@ -43,6 +43,12 @@ type Module struct {
 	// clamInfo is what was last learned of ClamAV, at clamAt.
 	clamInfo *ClamInfo
 	clamAt   time.Time
+	// prunedAt is when old records were last deleted.
+	prunedAt time.Time
+	// checking are the checks of new live files started lately, by
+	// checkKey, so a release reached by several hooks, or seen going live
+	// by the module itself as well, is checked once.
+	checking map[string]time.Time
 	stop     context.CancelFunc
 	done     chan struct{}
 	// now is the module's clock, which tests set.

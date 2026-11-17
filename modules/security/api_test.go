@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -247,5 +248,92 @@ func TestQuarantinePreview(t *testing.T) {
 	resp = api.Post(url, "Idempotency-Key: quarantine-2")
 	if resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), "security.file_moved") {
 		t.Fatalf("the preview of a file gone since = %d %s", resp.Code, resp.Body)
+	}
+}
+
+// A site's findings are listed by its folder, a page at a time; the rules
+// are there for anyone who reads findings, ClamAV's state only for those
+// who read the server's; and the inbox reads an owner's own findings
+// however many others the server holds.
+func TestScopedReads(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	mine, theirs := e.Account(t), e.Account(t)
+	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	put := func(scope store.Scope, p string, at time.Time) {
+		t.Helper()
+		f := Finding{
+			Account: scope.ID, Scope: scope, Path: p, Engine: "rules", Rule: "php.eval.request",
+			Title: "Runs PHP code a request sends", Severity: SeverityHigh, State: StateOpen, FirstSeen: at, LastSeen: at,
+		}
+		f.ID = f.key()
+		if err := m.putFinding(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 3 {
+		put(mine, fmt.Sprintf("sites/blog/x%d.php", i), base.Add(time.Duration(i)*time.Minute))
+	}
+	put(mine, "sites/blog2/x.php", base.Add(time.Hour))
+	put(mine, "sites/shop/x.php", base.Add(time.Hour))
+	// More of another account's, newer than the owner's, than the inbox
+	// shows.
+	for i := range maxInboxFindings + 10 {
+		put(theirs, fmt.Sprintf("sites/other/x%d.php", i), base.Add(2*time.Hour+time.Duration(i)*time.Second))
+	}
+
+	api := apiAs(t, e, m, owner(mine.ID))
+	var seen []string
+	url := "/api/v1/security/findings?account=" + string(mine.ID) + "&folder=sites/blog&limit=2"
+	for cursor, pages := "", 0; pages < 5; pages++ {
+		resp := api.Get(url + cursor)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("the site's findings = %d %s", resp.Code, resp.Body)
+		}
+		page := decodeBody[FindingList](t, resp.Body.Bytes())
+		for _, f := range page.Items {
+			seen = append(seen, f.Path)
+		}
+		if page.Next == "" {
+			break
+		}
+		cursor = "&cursor=" + page.Next
+	}
+	if strings.Join(seen, ",") != "sites/blog/x2.php,sites/blog/x1.php,sites/blog/x0.php" {
+		t.Fatalf("the site's findings = %v", seen)
+	}
+	for _, bad := range []string{"folder=../x&account=" + string(mine.ID), "folder=sites/blog"} {
+		if resp := api.Get("/api/v1/security/findings?" + bad); resp.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s = %d %s", bad, resp.Code, resp.Body)
+		}
+	}
+
+	resp := api.Get("/api/v1/security/engines")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("the engines for an owner = %d %s", resp.Code, resp.Body)
+	}
+	if eng := decodeBody[Engines](t, resp.Body.Bytes()); len(eng.Rules) == 0 || eng.ClamAV != nil {
+		t.Errorf("the engines for an owner = %+v", eng)
+	}
+	stranger := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "stranger", Source: auth.SourceUI}
+	if resp := apiAs(t, e, m, stranger).Get("/api/v1/security/engines"); resp.Code != http.StatusForbidden {
+		t.Errorf("the engines for someone with no grants = %d %s", resp.Code, resp.Body)
+	}
+
+	items, err := m.inboxItems(ctx, inbox.Query{Scopes: []store.Scope{mine}, Now: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 5 {
+		t.Fatalf("the owner's inbox holds %d items", len(items))
+	}
+	for _, it := range items {
+		if it.Scope != mine {
+			t.Fatalf("the owner's inbox holds %+v", it)
+		}
+	}
+	if all, _ := m.inboxItems(ctx, inbox.Query{All: true, Now: base}); len(all) != maxInboxFindings {
+		t.Errorf("the admin's inbox holds %d findings", len(all))
 	}
 }

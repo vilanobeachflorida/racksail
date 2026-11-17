@@ -23,6 +23,8 @@ var (
 	ErrBadSystemPath = i18n.Define("security.bad_system_path", http.StatusUnprocessableEntity, "{path} isn't one of the system folders integrity monitoring can watch.")
 	ErrAccountsOnly  = i18n.Define("security.accounts_only", http.StatusUnprocessableEntity, "An account's scan covers its own files. Leave the accounts out.")
 	ErrWebShell      = i18n.Define("security.web_shell", http.StatusUnprocessableEntity, "The deploy holds a known web shell: {file} matches \"{rule}\". Remove it and deploy again, or mark its finding as safe if you know it is.")
+	ErrUnchecked     = i18n.Define("security.deploy_unchecked", http.StatusServiceUnavailable, "The new files of {site} couldn't be checked for web shells, so they didn't go live: {reason}. Try again in a moment.")
+	ErrTooLarge      = i18n.Define("security.deploy_too_large", http.StatusUnprocessableEntity, "The new files of {site} hold more PHP than one check reads before they go live, more than {files} files or 1 GiB, so they didn't go live. Leave out what the site doesn't need, or have an admin turn off blocking deploys in the security scanning settings while it deploys.")
 	ErrNotFound      = i18n.Define("security.not_found", http.StatusNotFound, "{what} isn't there any more.")
 	ErrInArchive     = i18n.Define("security.in_archive", http.StatusConflict, "{file} is inside the upload {path}, which can't be quarantined file by file. Delete the upload instead.")
 	ErrFindingState  = i18n.Define("security.finding_state", http.StatusConflict, "The finding is {state} already.")
@@ -166,6 +168,9 @@ type CheckSummary struct {
 	Failed   bool      `json:"failed,omitempty" doc:"Whether the check couldn't finish"`
 	Message  string    `json:"message,omitempty" doc:"What went wrong, when it failed"`
 	Accepted bool      `json:"accepted,omitempty" doc:"Whether the changes were accepted into a new baseline since"`
+	// Rekeyed says the key files are hashed with isn't the baseline's, so
+	// contents went uncompared until a new baseline is accepted.
+	Rekeyed bool `json:"rekeyed,omitempty" doc:"Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted"`
 }
 
 // IntegrityStatus is what the module last saw of the watched files.
@@ -230,9 +235,9 @@ var Scan = store.Define[ScanSpec, ScanStatus](store.KindInfo{
 		Icon: "shield-check", TitleField: "name",
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.schedule", Format: "badge"}, {Field: "status.last.finished", Format: "date"}, {Field: "status.open"}, {Field: "status.phase", Format: "status"}},
 		Groups: []store.FieldGroup{
-			{Name: "What it reads", Fields: []string{"accounts", "paths"}},
-			{Name: "What it looks for", Fields: []string{"webShells", "malware", "quarantine"}},
-			{Name: "When", Fields: []string{"schedule", "hour", "onUpload"}},
+			{Name: "reads", Fields: []string{"accounts", "paths"}},
+			{Name: "looks", Fields: []string{"webShells", "malware", "quarantine"}},
+			{Name: "when", Fields: []string{"schedule", "hour", "onUpload"}},
 		},
 		Fields: map[string]store.FieldHint{
 			"accounts": {Widget: "resource", Kind: "core.account"},

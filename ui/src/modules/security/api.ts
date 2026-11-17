@@ -1,6 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { type Notice, resourceStream } from "@/app/screens/resources/queries";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { streams } from "@/lib/api/operations";
+import { useLiveEvents } from "@/lib/live";
 
 /*
  * What the module's screens read besides the generic operations of its
@@ -54,19 +58,74 @@ export function useFindingCount(state: FindingState) {
   });
 }
 
-/** What scans found in one account's files. */
-export function useAccountFindings(account: string | undefined) {
+/**
+ * What scans found in one account's files, or below one of its folders,
+ * such as a site's, a page at a time from the newest.
+ */
+export function useAccountFindings(account: string | undefined, folder?: string) {
   const api = useApi();
-  return useQuery({
-    queryKey: [...key, "findings", "account", account ?? ""],
+  return useInfiniteQuery({
+    queryKey: [...key, "findings", "account", account ?? "", folder ?? ""],
     enabled: account !== undefined,
-    queryFn: () =>
+    initialPageParam: "",
+    queryFn: ({ pageParam }) =>
       unwrap(
         api.GET("/api/v1/security/findings", {
-          params: { query: { account: account ?? "", limit: 500 } },
+          params: {
+            query: {
+              account: account ?? "",
+              limit: pageSize,
+              ...(folder ? { folder } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
         }),
       ),
+    getNextPageParam: (page) => page.next || undefined,
   });
+}
+
+/** How long a burst of updates settles before what they touched loads again. */
+const settleMs = 250;
+
+/**
+ * Loads what the module's screens show again as scans run and find, files
+ * go into quarantine and come out, and scans or integrity monitoring
+ * change, once a burst of updates has settled.
+ */
+export function useSecurityUpdates() {
+  const client = useQueryClient();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+      }
+    },
+    [],
+  );
+  const reload = () => {
+    if (timer.current) {
+      return;
+    }
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void client.invalidateQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: ["resources", "security.scan"] });
+      void client.invalidateQueries({ queryKey: ["resources", "security.integrity"] });
+    }, settleMs);
+  };
+  useLiveEvents(`${streams.events}?type=security.*`, ["event"], reload, reload);
+  useLiveEvents<Notice>(
+    resourceStream,
+    ["notice"],
+    (event) => {
+      if (event.data.kind.startsWith("security.")) {
+        reload();
+      }
+    },
+    reload,
+  );
 }
 
 /** The quarantine's files, a page at a time from the newest. */

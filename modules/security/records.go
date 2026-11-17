@@ -68,8 +68,20 @@ type Finding struct {
 	Quarantine string    `json:"quarantine,omitempty" doc:"The quarantined file, while the quarantine holds it"`
 	FirstSeen  time.Time `json:"firstSeen" doc:"When it was first found"`
 	LastSeen   time.Time `json:"lastSeen" doc:"When a scan last found it"`
+	// Changed is when its state last changed, which with LastSeen orders
+	// lists and says when a resolved finding is old enough to forget.
+	Changed time.Time `json:"changed,omitzero" doc:"When its state last changed"`
 	// By is who dealt with it.
 	By string `json:"by,omitempty" doc:"Who last changed its state"`
+}
+
+// touched is when something last happened to a finding: a scan found it,
+// or its state changed.
+func (f Finding) touched() time.Time {
+	if f.Changed.After(f.LastSeen) {
+		return f.Changed
+	}
+	return f.LastSeen
 }
 
 // key names a finding by its file, so finding it again updates the same
@@ -156,6 +168,9 @@ type recordQuery struct {
 	All    bool
 	States []string
 	Owner  string
+	// Folder keeps the rows whose path lies below this folder, which ends
+	// with a slash.
+	Folder string
 	Limit  int
 	// Before and BeforeID list the rows after one in the order lists
 	// keep, newest first: older rows, and rows of the same time with a
@@ -189,7 +204,29 @@ type records interface {
 	// removeOf deletes the rows of one kind that an account or an owner
 	// has, for what goes when an account or a scan does.
 	removeOf(ctx context.Context, kind, account, owner string) error
+	// count counts the rows a query selects, whatever its limit.
+	count(ctx context.Context, q recordQuery) (int, error)
+	// countBy counts the rows a query selects by the value of one of their
+	// records' fields, such as findings by severity.
+	countBy(ctx context.Context, q recordQuery, field string) (map[string]int, error)
+	// prune deletes what a retention rule no longer keeps, and says how
+	// many rows went.
+	prune(ctx context.Context, rule retention) (int, error)
 }
+
+// retention says which rows of a kind are kept: those in States, or in
+// every state when it is empty, that are newer than Before, and at most
+// Keep of them, newest first, or Keep of each owner's with PerOwner.
+type retention struct {
+	Kind     string
+	States   []string
+	Before   time.Time
+	Keep     int
+	PerOwner bool
+}
+
+// countFields are the fields of records countBy may count by.
+var countFields = map[string]bool{"severity": true}
 
 var errNoRecord = errors.New("no such record")
 
@@ -236,6 +273,14 @@ func (q recordQuery) matches(r recordRow) bool {
 	}
 	if q.Owner != "" && r.Owner != q.Owner {
 		return false
+	}
+	if q.Folder != "" {
+		var doc struct {
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(r.Doc, &doc) != nil || !strings.HasPrefix(doc.Path, q.Folder) {
+			return false
+		}
 	}
 	return q.Before.IsZero() || r.At.Before(q.Before) || (r.At.Equal(q.Before) && q.BeforeID != "" && r.ID < q.BeforeID)
 }
@@ -304,6 +349,60 @@ func (m *memoryRecords) removeOf(_ context.Context, kind, account, owner string)
 	return nil
 }
 
+func (m *memoryRecords) count(ctx context.Context, q recordQuery) (int, error) {
+	q.Limit = 0
+	rows, err := m.list(ctx, q)
+	return len(rows), err
+}
+
+func (m *memoryRecords) countBy(ctx context.Context, q recordQuery, field string) (map[string]int, error) {
+	if !countFields[field] {
+		return nil, errors.New("records can't be counted by " + field)
+	}
+	q.Limit = 0
+	rows, err := m.list(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, r := range rows {
+		var doc map[string]any
+		if json.Unmarshal(r.Doc, &doc) != nil {
+			continue
+		}
+		v, _ := doc[field].(string)
+		out[v]++
+	}
+	return out, nil
+}
+
+func (m *memoryRecords) prune(ctx context.Context, rule retention) (int, error) {
+	rows, err := m.list(ctx, recordQuery{Kind: rule.Kind, All: true, States: rule.States})
+	if err != nil {
+		return 0, err
+	}
+	kept := map[string]int{}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	gone := 0
+	// rows are newest first, so each owner's first Keep rows stay.
+	for _, r := range rows {
+		group := ""
+		if rule.PerOwner {
+			group = r.Owner
+		}
+		old := !rule.Before.IsZero() && r.At.Before(rule.Before)
+		over := rule.Keep > 0 && kept[group] >= rule.Keep
+		if old || over {
+			delete(m.rows, r.Kind+"/"+r.ID)
+			gone++
+			continue
+		}
+		kept[group]++
+	}
+	return gone, nil
+}
+
 // sqlRecords keeps rows in the panel's database.
 type sqlRecords struct{ db *store.DB }
 
@@ -337,8 +436,9 @@ func (s *sqlRecords) get(ctx context.Context, kind, id string) (recordRow, error
 	return r, err
 }
 
-func (s *sqlRecords) list(ctx context.Context, q recordQuery) ([]recordRow, error) {
-	query := `SELECT kind, id, account, state, owner, at, doc FROM security_records WHERE kind = ?`
+// where is the condition of a query, and false when it selects nothing.
+func (q recordQuery) where() (string, []any, bool) {
+	query := `kind = ?`
 	args := []any{q.Kind}
 	if !q.All {
 		accounts := append([]string(nil), q.Accounts...)
@@ -346,7 +446,7 @@ func (s *sqlRecords) list(ctx context.Context, q recordQuery) ([]recordRow, erro
 			accounts = append(accounts, "")
 		}
 		if len(accounts) == 0 {
-			return nil, nil
+			return "", nil, false
 		}
 		query += ` AND account IN (` + placeholders(len(accounts)) + `)`
 		for _, a := range accounts {
@@ -363,12 +463,26 @@ func (s *sqlRecords) list(ctx context.Context, q recordQuery) ([]recordRow, erro
 		query += ` AND owner = ?`
 		args = append(args, q.Owner)
 	}
+	if q.Folder != "" {
+		// The paths below a folder ending in a slash sort between it and
+		// the same name ending in the byte after the slash.
+		query += ` AND json_extract(doc, '$.path') >= ? AND json_extract(doc, '$.path') < ?`
+		args = append(args, q.Folder, strings.TrimSuffix(q.Folder, "/")+"0")
+	}
 	if !q.Before.IsZero() {
 		at := store.FormatTime(q.Before)
 		query += ` AND (at < ? OR (at = ? AND id < ?))`
 		args = append(args, at, at, q.BeforeID)
 	}
-	query += ` ORDER BY at DESC, id DESC`
+	return query, args, true
+}
+
+func (s *sqlRecords) list(ctx context.Context, q recordQuery) ([]recordRow, error) {
+	cond, args, ok := q.where()
+	if !ok {
+		return nil, nil
+	}
+	query := `SELECT kind, id, account, state, owner, at, doc FROM security_records WHERE ` + cond + ` ORDER BY at DESC, id DESC`
 	if q.Limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, q.Limit)
@@ -409,6 +523,70 @@ func (s *sqlRecords) removeOf(ctx context.Context, kind, account, owner string) 
 	}
 	_, err := s.db.Exec(ctx, query, args...)
 	return err
+}
+
+func (s *sqlRecords) count(ctx context.Context, q recordQuery) (int, error) {
+	cond, args, ok := q.where()
+	if !ok {
+		return 0, nil
+	}
+	var n int
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM security_records WHERE `+cond, args...).Scan(&n)
+	return n, err
+}
+
+func (s *sqlRecords) countBy(ctx context.Context, q recordQuery, field string) (map[string]int, error) {
+	if !countFields[field] {
+		return nil, errors.New("records can't be counted by " + field)
+	}
+	out := map[string]int{}
+	cond, args, ok := q.where()
+	if !ok {
+		return out, nil
+	}
+	rows, err := s.db.Reader().QueryContext(ctx,
+		`SELECT COALESCE(json_extract(doc, '$.`+field+`'), ''), COUNT(*) FROM security_records WHERE `+cond+` GROUP BY 1`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v string
+		var n int
+		if err := rows.Scan(&v, &n); err != nil {
+			return nil, err
+		}
+		out[v] = n
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlRecords) prune(ctx context.Context, rule retention) (int, error) {
+	cond, args, _ := recordQuery{Kind: rule.Kind, All: true, States: rule.States}.where()
+	gone := 0
+	if !rule.Before.IsZero() {
+		res, err := s.db.Exec(ctx, `DELETE FROM security_records WHERE `+cond+` AND at < ?`, append(args, store.FormatTime(rule.Before))...)
+		if err != nil {
+			return gone, err
+		}
+		n, _ := res.RowsAffected()
+		gone += int(n)
+	}
+	if rule.Keep > 0 {
+		partition := ""
+		if rule.PerOwner {
+			partition = `PARTITION BY owner `
+		}
+		res, err := s.db.Exec(ctx, `DELETE FROM security_records WHERE kind = ? AND id IN (
+			SELECT id FROM (SELECT id, ROW_NUMBER() OVER (`+partition+`ORDER BY at DESC, id DESC) AS n FROM security_records WHERE `+cond+`)
+			WHERE n > ?)`, append(append([]any{rule.Kind}, args...), rule.Keep)...)
+		if err != nil {
+			return gone, err
+		}
+		n, _ := res.RowsAffected()
+		gone += int(n)
+	}
+	return gone, nil
 }
 
 func placeholders(n int) string {

@@ -3,19 +3,19 @@ title: "Security scanning"
 description: "Malware and web-shell scanning, and system file integrity."
 ---
 
-The security scanning module looks for what an attacker leaves behind. Scans read accounts' files for PHP web shells with Racksail's own rules and, once you allow it, for malware with [ClamAV](https://www.clamav.net/). Deploys of sites that hold a known web shell are refused before they go live, and releases found to hold one once live are rolled back. Integrity monitoring watches the server's system files, such as those in `/etc` and `/usr/bin`, and tells you when they change. Open **Security scanning** in the rail: the overview counts what needs a look, lists the latest runs and shows what scans look with.
+The security scanning module looks for what an attacker leaves behind. Scans read accounts' files for PHP web shells with Racksail's own rules and, once you allow it, for malware with [ClamAV](https://www.clamav.net/). A site's new files that hold a known web shell are kept from going live, whether they come from a deploy, a push, a rollback or a catalog app's install or upgrade. Integrity monitoring watches the server's system files, such as those in `/etc` and `/usr/bin`, and tells you when they change. Open **Security scanning** in the rail: the overview counts what needs a look, lists the latest runs and shows what scans look with.
 
 Scans read files through **Files and terminal**, so turn that module on first; without it scans wait and say so.
 
 ## Scans
 
-A scan reads files and reports what it finds. Add one on **Security scanning → Scans**; its form asks:
+A scan reads files and reports what it finds. **Security scanning → Scans** lists the scans with what each looks for, when it runs, how it last went and its open findings. Add one with **Add a scan**, or change one with **Edit**; the form asks:
 
 - **What it reads.** A scan of the server reads every account's files, or only the accounts you pick. An account's own scan, which an account's owner can add, reads that account's files. **Paths** narrow it to folders such as `sites`.
 - **What it looks for.** **Web shells** runs Racksail's rules for PHP. **Malware** adds ClamAV. **Quarantine** moves what the scan finds into quarantine at once; otherwise it is only reported.
 - **When.** Hourly, daily or weekly at the hour you choose (UTC), or only when you start it. **Scan uploads** also scans files as they are uploaded through the file manager, and sites' new releases as they are deployed.
 
-**Scan now** on a scan starts it as a job, whose log names each file it finds something in. The run's outcome, the files it read and what it found show on the overview, and the scan's status counts its open findings. While **Files and terminal** is off, a scan's status says it is waiting for it, the attention inbox says so too, and a scan started anyway records a failed run that says why.
+**Scan now** on a scan starts it as a job, after a preview of the change, and the job's log names each file it finds something in. The run's outcome, the files it read and what it found show on the overview, and the scan's status counts its open findings. While **Files and terminal** is off, a scan's status says it is waiting for it, the attention inbox says so too, and a scan started anyway records a failed run that says why.
 
 Deleting a scan deletes its runs and its findings; files it quarantined stay in quarantine until their time is up. Deleting an account deletes what scans found in its files, its scans' runs and its quarantined files.
 
@@ -31,7 +31,7 @@ The overview lists every rule under **What scans look with**. Files larger than 
 
 ### ClamAV
 
-ClamAV is opt-in, since its scanner loads its signatures into about 1 GB of memory. To use it, allow ClamAV in the module's settings, then turn on **Malware** in a scan. Racksail installs ClamAV from Debian the first time a scan needs it, writes its configuration from the module's settings and keeps its signature updater, `clamav-freshclam`, running. The scanner, `clamav-daemon`, starts when a scan needs it and stops ten minutes after the last one. It follows no symbolic link, so a link in one account's files can't make it read another's.
+ClamAV is opt-in, since its scanner loads its signatures into about 1 GB of memory. To use it, open **Settings → Security scanning**, choose **Allow ClamAV** and apply the change, then turn on **Malware** in a scan. Allowing it installs nothing yet; **Stop allowing ClamAV** makes malware scans fail until it is allowed again. Racksail installs ClamAV from Debian the first time a scan needs it, writes its configuration from the module's settings and keeps its signature updater, `clamav-freshclam`, running. The scanner, `clamav-daemon`, starts when a scan needs it and stops ten minutes after the last one. It follows no symbolic link, so a link in one account's files can't make it read another's.
 
 The signatures are checked for several times a day (**signature checks a day**, 12 by default). **Check for new signatures** on the overview asks right away, and the attention inbox says when the signatures are more than three days old. Once no scan looks for malware, ClamAV's services stop; its packages are removed with the module.
 
@@ -59,28 +59,41 @@ Quarantined files are deleted for good after **quarantine days** (90 by default)
 
 ## Deploys
 
-While **block deploys** is on, as it is by default, deploys, pushes and refreshes of [sites](../web/) are checked before anything goes live. The check reads what the change would make live: an uploaded archive, or the files of the site it copies from, as pushing staging to production and refreshing staging from production do, read through that site's current release the way the copy reads them. A file a critical or high rule matches stops the change, and the change says which file and which rule; a preview of the change shows the refusal too, without recording it. Remove the file and deploy again. If you know the file is safe, mark its finding **It's safe**: a deploy that holds the same contents then goes ahead.
+While **block deploys** is on, as it is by default, every way a [site](../web/)'s files go live is checked:
 
-A release built from Git, or downloaded from an archive's URL, only exists once it is checked out or downloaded, so it is read as soon as it is live. If it holds a known web shell, the module rolls the site back to the ready release before it, as a change of its own that names the file and what it matched, and the finding and the `security.deploy.refused` event say it was rolled back. A site edited in place has no release to go back to, so what is found in it is reported, not rolled back.
+- **Deploys, pushes and refreshes** are checked before anything goes live. The check reads what the change would make live: an uploaded archive, or the files of the site it copies from, as pushing staging to production and refreshing staging from production do, read through that site's current release the way the copy reads them.
+- **Rollbacks**, and changes of a site's settings that make a release kept on the server live again, such as undoing a rollback, are checked before the release goes live. A release already found to hold a web shell is refused at once.
+- **Releases that only exist once live**, built from Git or downloaded from an app's address, are read as soon as they are live. That covers installing a [catalog](../marketplace/) app and upgrading it to a new release, which download the app's release without a deploy.
+- **Releases web hosting makes live by itself**, outside any change, as when a site waited for its runtime to be built first, are read about a minute after they go live.
 
-When the check before a change can't finish in time, as when the agent is away, the change goes ahead and the check once it is live reads its files. With **block deploys** off, nothing is refused or rolled back. Either way, each scan that scans uploads and reads the account's files scans a site's new release as soon as it is live.
+A file a critical or high rule matches stops the change, and the change says which file and which rule; a preview of the change shows the refusal too, without recording it. Remove the file and deploy again. If you know the file is safe, mark its finding **It's safe**: a deploy that holds the same contents then goes ahead.
+
+A release found to hold a known web shell once live is rolled back to the ready release before it, passing over any release with a finding of its own, as a change of the module's that names the file and what it matched; the finding and the `security.deploy.refused` event say it was rolled back. A new site with no release before it, and a site edited in place, have nothing to go back to: their files stay live, and the finding and the event say so.
+
+The check is a security policy, so it fails closed. When the files can't be read in time, as when the agent is away, the change is refused and says why; try again in a moment. A release with more PHP than one check reads before it goes live, 200,000 files or 1 GiB, is refused too; once live, a release is read in parts however large it is. A check once live that can't finish fails its job, which the attention inbox shows. With **block deploys** off, nothing is refused or rolled back. Either way, each scan that scans uploads and reads the account's files scans a site's new release as soon as it is live.
 
 ## File integrity
 
 Integrity monitoring records a baseline of system files: a digest of each file's contents, its permissions, owner and, for a link, its target. It then checks the files against it on a schedule and lists what changed, appeared or went on **Security scanning → File integrity**, and in the attention inbox. Set it up at **Security scanning → File integrity → Watched folders and actions**; by default it watches `/etc`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`, `/usr/local/sbin`, the systemd units in `/usr/lib/systemd/system`, `/boot` and `/root/.ssh`, leaving out logs and files that change on their own, such as `resolv.conf`.
 
-The first baseline is recorded within a minute of setting integrity monitoring up. **Check now** checks right away. After a change you expect, such as a package upgrade, **Accept changes** records the files as they are as the new baseline, with a note of why. Changing the watched folders records a new baseline on the next check. The digests are HMAC-SHA-256, keyed with a key that only the agent reads and that stays out of the panel's database, so a digest of a secret file, such as `/etc/shadow`, can't be used to test guesses of what it holds; files that not everyone may read are recorded without their size. Nothing of what the files hold leaves the agent, and integrity monitoring can only watch system folders, never accounts' files. When the key changes, as after the module is removed and set up again, the next check records a new baseline.
+The first baseline is recorded within a minute of setting integrity monitoring up. **Check now** on **Security scanning → File integrity** checks right away. After a change you expect, such as a package upgrade, **Accept changes** records the files as they are as the new baseline. Both preview the change first.
+
+Nothing changes the baseline without someone accepting it. Files you stop watching, as when you exclude a folder, keep their place in the baseline, so once they are watched again they are compared with what they were, and a file that appeared there meanwhile is reported as new; leaving `/usr/bin` out for a while can't hide a change made meanwhile, even if changes are accepted in between. Only files the baseline never covered, such as those of a folder you add, join it on their own. The digests are HMAC-SHA-256, keyed with a key that only the agent reads and that stays out of the panel's database, so a digest of a secret file, such as `/etc/shadow`, can't be used to test guesses of what it holds; files that not everyone may read are recorded without their size. Nothing of what the files hold leaves the agent, and integrity monitoring can only watch system folders, never accounts' files. When the key changes, as after the agent's state is lost or restored, contents can't be compared with the baseline any more. The checks then compare permissions, owners and which files are there, the screen and the attention inbox say the key changed, and nothing else changes until someone accepts a new baseline.
 
 ## Settings
 
-The module's settings are:
+The module's settings are on **Settings → Security scanning**, which also allows ClamAV. Changing them previews the change first, like any other:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Largest file | 100 MB | Files larger than this are counted as skipped. |
 | Signature checks a day | 12 | How often ClamAV checks for new signatures. |
 | Quarantine days | 90 | How long quarantined files are kept. |
-| Block deploys | On | Whether deploys, pushes and refreshes holding a known web shell are refused, and releases found to hold one once live rolled back. |
+| Block deploys | On | Whether a site's new files holding a known web shell are kept from going live: refused before they go live, or rolled back once live. |
+
+### What the module keeps
+
+Scans' runs are kept for 90 days, and at most the newest 500 of each scan. Resolved findings are kept for 90 days after they were resolved, and at most the newest 10,000. Open, quarantined and ignored findings stay as long as their file does, since scans and deploy checks act on them. The module deletes what is past this once an hour.
 
 ## Permissions
 
@@ -93,12 +106,13 @@ The module's settings are:
 | `security.quarantine.manage` | Put quarantined files back or delete them. |
 | `security.integrity.read` | See which system files changed. |
 | `security.signatures.update` | Have ClamAV check for new signatures now. |
+| `core.module.update` | Allow ClamAV and change the module's settings. |
 
-Scan, finding and quarantine permissions can be granted on one account; those of integrity monitoring and ClamAV only on the server.
+Scan, finding and quarantine permissions can be granted on one account; those of integrity monitoring and ClamAV only on the server. The module's screens show only the sections someone may open, and someone who reads one account's findings sees the rules scans use, but not ClamAV's state, which is the server's.
 
 ## Events, hooks and metrics
 
-The module publishes `security.finding.created`, `security.file.quarantined`, `security.file.released`, `security.file.purged`, `security.integrity.changed` and `security.deploy.refused`, which webhooks and automations can follow. Observe hooks at `security.run.after` get each run with what it found, to tell someone or open a ticket.
+The module publishes `security.finding.created`, `security.file.quarantined`, `security.file.released`, `security.file.purged`, `security.integrity.changed`, `security.deploy.refused` and `security.run.finished`, which webhooks and automations can follow, and which keep the module's screens current as scans run and find. Files uploaded in a burst faster than the module takes them are read back from the event timeline, so each is scanned. Observe hooks at `security.run.after` get each run with what it found, to tell someone or open a ticket.
 
 Monitoring records `racksail_security_findings_open` by severity, `racksail_security_quarantined_files`, `racksail_security_runs_total` by outcome, `racksail_security_found_total`, `racksail_security_deploys_refused_total` and `racksail_security_integrity_changes`, and watches ClamAV's signature updater while a scan looks for malware. The health report checks that the updater runs and that the last integrity check finished.
 
@@ -106,4 +120,4 @@ Monitoring records `racksail_security_findings_open` by severity, `racksail_secu
 
 Besides the operations of scans and integrity monitoring, the API has `GET /api/v1/security/findings`, `POST /api/v1/security/findings/{id}/state`, `POST /api/v1/security/findings/{id}/quarantine`, `GET /api/v1/security/quarantine`, `POST /api/v1/security/quarantine/{id}/restore`, `DELETE /api/v1/security/quarantine/{id}`, `GET /api/v1/security/runs`, `GET /api/v1/security/integrity/report`, `GET /api/v1/security/engines` and `POST /api/v1/security/clamav/signatures`. Each that changes something takes `dryRun` and an `Idempotency-Key`, and is recorded in the audit log. A dry run changes nothing: a quarantine's checks with the agent that the file is still there to move, and a restore's that nothing is in the way.
 
-The lists answer a page at a time, newest first, with only what the caller may see. `limit` sets how many rows a page holds (100 by default, at most 500), and the answer's `next`, empty on the last page, is the `cursor` that gets the next one.
+The lists answer a page at a time, newest first, with only what the caller may see. `limit` sets how many rows a page holds (100 by default, at most 500), and the answer's `next`, empty on the last page, is the `cursor` that gets the next one. `GET /api/v1/security/findings` takes `account`, and with it `folder`, such as `sites/blog`, for the findings of one site; a site's and an account's **Security** tab list theirs this way.

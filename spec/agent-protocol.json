@@ -17301,6 +17301,12 @@
             ],
             "type": "string"
           },
+          "from": {
+            "description": "How many of the files the rules read to pass over first, as the next of an earlier call that stopped at its bounds",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "path": {
             "description": "The archive or folder within the account's files",
             "type": "string"
@@ -17334,6 +17340,11 @@
               "array",
               "null"
             ]
+          },
+          "next": {
+            "description": "When the check stopped at its bounds, the from that reads on where it stopped",
+            "format": "int64",
+            "type": "integer"
           },
           "truncated": {
             "description": "Whether the check stopped at its bounds before reading everything",

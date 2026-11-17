@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -63,10 +64,12 @@ func (m *Module) enqueueReleaseCheck(ctx context.Context, args releaseArgs) {
 }
 
 // runReleaseCheck reads a site's live files with the web-shell rules once
-// they went live. Each critical or high match nobody marked as safe is a
-// finding; while deploys are blocked, a release that holds one and is
-// still live is rolled back to the one before it. A site edited in place
-// has no release to go back to, so what is found there is only reported.
+// they went live, in parts when they are more than one call reads. Each
+// critical or high match nobody marked as safe is a finding; while deploys
+// are blocked, a release that holds one and is still live is rolled back
+// to the one before it. A site edited in place, or one with nothing to go
+// back to, keeps its files, and what is found there is only reported. A
+// check that can't finish fails, so the failed job tells people.
 func (m *Module) runReleaseCheck(ctx context.Context, job *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
 	var args releaseArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
@@ -93,47 +96,58 @@ func (m *Module) runReleaseCheck(ctx context.Context, job *jobs.Job, raw json.Ra
 	}
 	cctx, cancel := context.WithTimeout(ctx, releaseCheckTimeout)
 	defer cancel()
-	res, err := ScanRelease.Call(cctx, svc.Agent, ScanReleaseInput{Account: slug, Path: dir, Format: "dir"}, agent.CallOptions{Owner: args.Site})
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", dir, err)
-	}
-	out.Files = res.Files
-	if res.Truncated {
-		r.Log(slog.LevelWarn, "the release is larger than one check reads; the files past its bounds are left to scans", "files", res.Files)
-	}
-	var first *Finding
-	for _, match := range res.Matches {
-		if !match.Severity.blocks() || m.markedSafe(ctx, args.Account, match.SHA256) {
-			continue
+	in := ScanReleaseInput{Account: slug, Path: dir, Format: "dir"}
+	var findings []Finding
+	for {
+		res, err := ScanRelease.Call(cctx, svc.Agent, in, agent.CallOptions{Owner: args.Site})
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", dir, err)
 		}
-		out.Matches = append(out.Matches, match)
-		r.Log(slog.LevelWarn, "found "+match.Title, "path", path.Join(dir, match.Path), "rule", match.Rule)
-		if first == nil {
-			first = &Finding{
-				Account: args.Account, Scope: store.AccountScope(args.Account), Path: path.Join(dir, match.Path), Engine: "rules",
-				Rule: match.Rule, Title: match.Title, Severity: match.Severity, Line: match.Line, SHA256: match.SHA256, Size: match.Size,
-				By: "deploy check",
+		read := dir
+		if res.Dir != "" {
+			read = res.Dir
+		}
+		out.Files += res.Files
+		for _, match := range res.Matches {
+			if !match.Severity.blocks() || m.markedSafe(ctx, args.Account, match.SHA256) {
+				continue
 			}
-		} else {
-			m.refusedQuietly(ctx, Finding{
-				Account: args.Account, Scope: store.AccountScope(args.Account), Path: path.Join(dir, match.Path), Engine: "rules",
+			out.Matches = append(out.Matches, match)
+			r.Log(slog.LevelWarn, "found "+match.Title, "path", path.Join(read, match.Path), "rule", match.Rule)
+			findings = append(findings, Finding{
+				Account: args.Account, Scope: store.AccountScope(args.Account), Path: path.Join(read, match.Path), Engine: "rules",
 				Rule: match.Rule, Title: match.Title, Severity: match.Severity, Line: match.Line, SHA256: match.SHA256, Size: match.Size,
 				By: "deploy check",
 			})
 		}
+		if !res.Truncated || res.Next <= in.From {
+			break
+		}
+		in.From = res.Next
+		r.Progress(int64(out.Files), 0, fmt.Sprintf("read %d files", out.Files))
 	}
-	if first == nil {
+	if len(findings) == 0 {
 		return out, nil
 	}
-	rolledBack := false
+	how := outcomeLive
 	if !site.direct() && m.settingsOf(ctx).BlockDeploys {
-		if id, err := m.rollBack(ctx, args, site, *first); err != nil {
-			r.Log(slog.LevelWarn, "couldn't roll the release back", "error", err)
-		} else if id != "" {
-			out.Rollback, rolledBack = id, true
+		id, err := m.rollBack(ctx, args, site, findings[0])
+		switch {
+		case err != nil:
+			// The release stays live; the finding and the failed job say so.
+			for _, f := range findings {
+				m.refusedQuietly(ctx, f)
+			}
+			m.refused(ctx, findings[0], args.Site, site.Name, args.Action, outcomeLive)
+			return out, fmt.Errorf("rolling %s back: %w", site.Name, err)
+		case id != "":
+			out.Rollback, how = id, outcomeRolledBack
 		}
 	}
-	m.refused(ctx, *first, args.Site, site.Name, args.Action, rolledBack)
+	for _, f := range findings[1:] {
+		m.refusedQuietly(ctx, f)
+	}
+	m.refused(ctx, findings[0], args.Site, site.Name, args.Action, how)
 	return out, nil
 }
 
@@ -142,11 +156,14 @@ func (m *Module) runReleaseCheck(ctx context.Context, job *jobs.Job, raw json.Ra
 func (m *Module) refusedQuietly(ctx context.Context, f Finding) {
 	now := m.clock()
 	f.ID = f.key()
-	f.State, f.FirstSeen, f.LastSeen = StateOpen, now, now
+	f.State, f.FirstSeen, f.LastSeen, f.Changed = StateOpen, now, now, now
 	if row, err := m.records().get(ctx, recFinding, f.ID); err == nil {
 		var old Finding
 		if json.Unmarshal(row.Doc, &old) == nil {
 			f.FirstSeen, f.Scan = old.FirstSeen, old.Scan
+			if old.State == StateOpen {
+				f.Changed = old.Changed
+			}
 		}
 	}
 	if err := m.putFinding(ctx, f); err != nil {
@@ -155,8 +172,10 @@ func (m *Module) refusedQuietly(ctx context.Context, f Finding) {
 }
 
 // rollBack asks web hosting to make the release before a refused one live
-// again, as the module itself. Without a ready release to go back to,
-// nothing is asked and the finding alone tells people.
+// again, as the module itself: the one live before, or else the newest
+// ready one older than it, passing over any that holds a finding of a web
+// shell. Without such a release, nothing is asked and the finding alone
+// tells people.
 func (m *Module) rollBack(ctx context.Context, args releaseArgs, site siteSpec, f Finding) (store.ID, error) {
 	svc := m.services()
 	if svc == nil || svc.Pipeline == nil {
@@ -166,21 +185,7 @@ func (m *Module) rollBack(ctx context.Context, args releaseArgs, site siteSpec, 
 	if !ok || st.Release != args.Release {
 		return "", nil
 	}
-	previous := ""
-	for _, rel := range st.Releases {
-		if rel.ID == args.Previous && rel.Ready && rel.ID != args.Release {
-			previous = rel.ID
-		}
-	}
-	if previous == "" {
-		// The release before the deploy is gone; web hosting picks the
-		// newest ready one before the live release, if there is one.
-		for _, rel := range st.Releases {
-			if rel.Ready && rel.ID != args.Release && releaseNumber(rel.ID) < releaseNumber(args.Release) && releaseNumber(rel.ID) > releaseNumber(previous) {
-				previous = rel.ID
-			}
-		}
-	}
+	previous := m.rollbackTarget(ctx, args, site, st)
 	if previous == "" {
 		return "", nil
 	}
@@ -192,13 +197,51 @@ func (m *Module) rollBack(ctx context.Context, args releaseArgs, site siteSpec, 
 		Actor: auth.System("security"),
 		Title: fmt.Sprintf("Roll %s back to %s: %s matches %s", site.Name, previous, f.Path, f.Title),
 		Changes: []changeset.Change{{
-			Op: changeset.OpAction, Kind: "web.site", ID: args.Site, Action: "rollback", Input: input,
+			Op: changeset.OpAction, Kind: "web.site", ID: args.Site, Action: actionRollback, Input: input,
 		}},
 	})
 	if err != nil {
 		return "", err
 	}
+	// The release gone back to holds no known shell, so the module doesn't
+	// check it again as it goes live.
+	m.firstCheck(checkKey("", args.Site, previous))
 	return cs.ID, nil
+}
+
+// rollbackTarget picks the release a refused one is rolled back to.
+func (m *Module) rollbackTarget(ctx context.Context, args releaseArgs, site siteSpec, st siteStatus) string {
+	clean := func(id string) bool {
+		if id == "" || id == args.Release || !st.ready(id) {
+			return false
+		}
+		_, shell := m.openFindingUnder(ctx, args.Account, path.Join("sites", site.Name, "releases", id))
+		return !shell
+	}
+	if clean(args.Previous) {
+		return args.Previous
+	}
+	candidates := []string{}
+	for _, rel := range st.Releases {
+		if releaseNumber(rel.ID) < releaseNumber(args.Release) {
+			candidates = append(candidates, rel.ID)
+		}
+	}
+	slices.SortFunc(candidates, func(a, b string) int { return releaseNumber(b) - releaseNumber(a) })
+	for _, id := range candidates {
+		if clean(id) {
+			return id
+		}
+	}
+	return ""
+}
+
+// ownRollback reports whether a change set is the module's own rollback of
+// a release found to hold a web shell, which goes back to a release that
+// was live before and is let through unchecked, so a slow check can't
+// keep a shell live.
+func ownRollback(cs *changeset.ChangeSet) bool {
+	return cs != nil && cs.Actor != nil && cs.Actor.Type == auth.ActorSystem && cs.Actor.Name == "security"
 }
 
 // releaseNumber reads a release's number from its ID, such as 12 from r12.

@@ -69,8 +69,10 @@ settings:
       type: boolean
       default: true
       description: >-
-        Whether deploys, pushes and refreshes of sites that hold a known web shell are refused, and
-        releases found to hold one once live are rolled back to the release before.
+        Whether a site's new files that hold a known web shell are kept from going live. Deploys,
+        pushes, refreshes and rollbacks are checked before they go live, and refused when their
+        files can't be checked in time; releases that only exist once live, such as a catalog app's
+        install or upgrade, are checked then and rolled back to the release before.
 permissions:
   - name: security.finding.read
     description: See what scans found in the files one may read, and the scans' runs.

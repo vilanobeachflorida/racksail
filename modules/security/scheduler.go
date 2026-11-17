@@ -24,21 +24,119 @@ const clamInfoEvery = time.Hour
 // waitingFiles is why scans wait while Files and terminal is off.
 const waitingFiles = "files"
 
+// What the module keeps of what is over: a scan's runs for runDays, and
+// its newest maxRunsPerScan of them, and resolved findings for
+// resolvedDays after they were resolved, and the newest maxResolved of
+// them. Open, quarantined and ignored findings stay, since a scan or a
+// deploy check acts on them. The rows are pruned every pruneEvery.
+const (
+	runDays        = 90
+	maxRunsPerScan = 500
+	resolvedDays   = 90
+	maxResolved    = 10_000
+	pruneEvery     = time.Hour
+)
+
 // uploadEvent is the part of files.upload.finished the module reads.
 type uploadEvent struct {
 	Account store.ID `json:"account"`
 	Paths   []string `json:"paths"`
 }
 
+// timeline is what the module reads of the events kept, to catch up on
+// uploads its subscription had no room for.
+type timeline interface {
+	EventsAfter(ctx context.Context, seq int64, limit int) ([]events.Event, error)
+	LastSeq(ctx context.Context) (int64, error)
+}
+
+// uploadFeed follows the uploads as they finish. A burst can outrun the
+// subscription's buffer; the uploads it drops are read from the timeline,
+// from the last one handled, so none goes unscanned.
+type uploadFeed struct {
+	sub     *events.Subscription
+	log     timeline
+	last    int64
+	dropped int64
+}
+
+func (m *Module) followUploads(ctx context.Context) *uploadFeed {
+	svc := m.services()
+	if svc == nil || svc.Events == nil {
+		return nil
+	}
+	f := &uploadFeed{sub: svc.Events.Subscribe(events.Filter{Types: []string{eventUploadFinished}}, 256)}
+	if log, ok := svc.Events.(timeline); ok {
+		if last, err := log.LastSeq(ctx); err == nil {
+			f.log, f.last = log, last
+		}
+	}
+	return f
+}
+
+// take reports whether an upload the subscription delivered is still to
+// be handled, which it isn't once the timeline was read past it.
+func (f *uploadFeed) take(e events.Event) bool {
+	if f.log == nil || e.Seq == 0 {
+		return true
+	}
+	if e.Seq <= f.last {
+		return false
+	}
+	f.last = e.Seq
+	return true
+}
+
+// catchUp hands over the uploads the subscription dropped, read from the
+// timeline after the last one handled.
+func (f *uploadFeed) catchUp(ctx context.Context, handle func(events.Event)) error {
+	if f == nil || f.log == nil || f.sub.Dropped() == f.dropped {
+		return nil
+	}
+	f.dropped = f.sub.Dropped()
+	for {
+		batch, err := f.log.EventsAfter(ctx, f.last, 200)
+		if err != nil {
+			return err
+		}
+		for _, e := range batch {
+			f.last = max(f.last, e.Seq)
+			if e.Type == eventUploadFinished {
+				handle(e)
+			}
+		}
+		if len(batch) < 200 {
+			return nil
+		}
+	}
+}
+
+func (m *Module) catchUpUploads(ctx context.Context, feed *uploadFeed) {
+	if err := feed.catchUp(ctx, func(e events.Event) { m.uploaded(ctx, e) }); err != nil {
+		m.log().Warn("catching up on uploads", "error", err)
+	}
+}
+
+// eventUploadFinished is the event Files and terminal publishes once an
+// upload is in place.
+const eventUploadFinished = "files.upload.finished"
+
 // schedule runs until ctx ends: every minute it starts the scans and
 // checks that are due, deletes expired quarantined files and stops an
-// idle scanner, and in between it scans files as they are uploaded.
+// idle scanner, and in between it scans files as they are uploaded and
+// notes the releases sites make live.
 func (m *Module) schedule(ctx context.Context) {
 	var uploads <-chan events.Event
-	if svc := m.services(); svc != nil && svc.Events != nil {
-		sub := svc.Events.Subscribe(events.Filter{Types: []string{"files.upload.finished"}}, 256)
-		defer sub.Close()
-		uploads = sub.C
+	feed := m.followUploads(ctx)
+	if feed != nil {
+		defer feed.sub.Close()
+		uploads = feed.sub.C
+	}
+	var written <-chan store.Notice
+	sites := m.watchSites(ctx)
+	if sites != nil {
+		defer sites.w.Close()
+		written = sites.w.C
 	}
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -48,8 +146,20 @@ func (m *Module) schedule(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case e := <-uploads:
-			m.uploaded(ctx, e)
+			if feed.take(e) {
+				m.uploaded(ctx, e)
+			}
+			m.catchUpUploads(ctx, feed)
+		case n, ok := <-written:
+			if !ok {
+				written = nil
+				continue
+			}
+			m.siteWritten(ctx, sites, n)
 		case <-tick.C:
+			m.catchUpUploads(ctx, feed)
+			m.catchUpSites(ctx, sites)
+			m.checkNoticed(ctx, sites, m.clock())
 			m.tick(ctx)
 		}
 	}
@@ -113,6 +223,33 @@ func (m *Module) tick(ctx context.Context) {
 	m.expireQuarantine(ctx, now)
 	m.stopIdleClam(ctx, now)
 	m.refreshClamInfo(ctx, now)
+	m.mu.Lock()
+	due := now.Sub(m.prunedAt) >= pruneEvery
+	if due {
+		m.prunedAt = now
+	}
+	m.mu.Unlock()
+	if due {
+		m.pruneRecords(ctx, now)
+	}
+}
+
+// pruneRecords deletes the runs and resolved findings past what the module
+// keeps.
+func (m *Module) pruneRecords(ctx context.Context, now time.Time) {
+	for _, rule := range []retention{
+		{Kind: recRun, Before: now.AddDate(0, 0, -runDays), Keep: maxRunsPerScan, PerOwner: true},
+		{Kind: recFinding, States: []string{StateResolved}, Before: now.AddDate(0, 0, -resolvedDays), Keep: maxResolved},
+	} {
+		n, err := m.records().prune(ctx, rule)
+		if err != nil {
+			m.log().Warn("deleting old records", "kind", rule.Kind, "error", err)
+			continue
+		}
+		if n > 0 {
+			m.log().Debug("deleted old records", "kind", rule.Kind, "count", n)
+		}
+	}
 }
 
 func (m *Module) isRunning(key string) bool {
@@ -153,7 +290,7 @@ func (m *Module) purge(ctx context.Context, q QuarantinedFile, by string) error 
 	if row, err := m.records().get(ctx, recFinding, q.Finding); err == nil {
 		var f Finding
 		if json.Unmarshal(row.Doc, &f) == nil && f.Quarantine == q.ID {
-			f.State, f.Quarantine, f.By = StateResolved, "", by
+			f.State, f.Quarantine, f.By, f.Changed = StateResolved, "", by, m.clock()
 			_ = m.putFinding(ctx, f)
 		}
 	}
