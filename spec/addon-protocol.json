@@ -1426,6 +1426,10 @@
             ],
             "type": "string"
           },
+          "sha256": {
+            "description": "The SHA-256 of the file, checked once it is fetched",
+            "type": "string"
+          },
           "url": {
             "description": "What is fetched, over HTTPS",
             "examples": [
