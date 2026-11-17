@@ -104,17 +104,28 @@ resources:
       rules:
         # The command-line tools and the libraries, which Joomla's own
         # server settings keep from visitors, are kept from them here too.
+        # So is the script Joomla Update unpacks a new version with, over
+        # the live release alone, whether an admin or an automated update
+        # starts it: Joomla moves with the releases of this recipe.
         access:
           - {path: /cli, deny: [0.0.0.0/0, "::/0"]}
           - {path: /libraries, deny: [0.0.0.0/0, "::/0"]}
+          - {path: /administrator/components/com_joomlaupdate, deny: [0.0.0.0/0, "::/0"]}
       secretNames: [JOOMLA_ADMIN_PASSWORD]
       secrets: '{"JOOMLA_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
       build:
         commands:
           # What admins installed into the live release, which the package
-          # doesn't hold, comes along; the package's own files win.
+          # doesn't hold, comes along; the package's own files win. A package
+          # older than the Joomla the live release runs, which someone
+          # updated in place, is refused rather than deployed over the newer
+          # database.
           - >-
             php -r '$live = "../../current"; if (!is_dir($live)) exit(0);
+            $version = function (string $dir) { $xml = @simplexml_load_file("$dir/administrator/manifests/files/joomla.xml"); return $xml ? trim((string) $xml->version) : ""; };
+            $have = $version($live); $new = $version(".");
+            if ($have !== "" && $new !== "" && version_compare($have, $new, ">")) {
+            fwrite(STDERR, "The live release runs Joomla $have, newer than the $new this package holds.\n"); exit(1); }
             $copy = function ($from, $to) use (&$copy) { if (is_link($from) || file_exists($to)) return;
             if (!is_dir($from)) { if (!copy($from, $to)) exit(1); return; }
             if (!mkdir($to, 0755)) exit(1); foreach (scandir($from) as $f) { if ($f !== "." && $f !== "..") $copy("$from/$f", "$to/$f"); } };
@@ -176,8 +187,9 @@ upgrade:
     is brought up to date before it goes live. The database isn't part of the snapshot, so dump it first, with the
     database's Dump action, to have a point to restore it to. configuration.php and the images are kept. Read the release
     notes of a new major version first: its own upgrade steps, such as extensions it no longer runs, still apply.
-    Update Joomla with this recipe rather than Joomla Update in its administrator, which changes the live release
-    alone.
+    Joomla moves with this recipe: Joomla Update in its administrator can't unpack a new version over the live
+    release, and a package older than the Joomla the live release runs is refused rather than deployed over its
+    database.
 uninstall:
   keepData: true
   notes: The database, its user and the site's files, configuration.php included, are kept unless you choose to remove them.
