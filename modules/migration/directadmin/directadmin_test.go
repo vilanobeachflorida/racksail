@@ -129,7 +129,7 @@ func checkPlan(t *testing.T, inv *hooks.ImportInventory) {
 	if len(plan.Plan.Limits) != len(want) || !slices.Equal(plan.Plan.Features, []string{"hosting.shell"}) {
 		t.Errorf("the plan = %+v", plan.Plan)
 	}
-	if !warned(inv, "plan:bronze", "150000 files (inodes), 3 FTP accounts, 0 mailing lists, 5 domain pointers") {
+	if !warned(inv, "plan:bronze", "without its limits of 150000 files (inodes), 3 FTP accounts, 0 mailing lists, 5 domain pointers") {
 		t.Errorf("no warning of the limits that don't come over: %+v", inv.Warnings)
 	}
 	if !warned(inv, "", "created by the reseller resell") {

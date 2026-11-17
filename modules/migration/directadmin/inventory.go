@@ -70,9 +70,7 @@ func (b *backup) sites() []site {
 				s.redirects = append(s.redirects, p.Domain)
 			}
 		}
-		for _, x := range domainExtras {
-			s.skip = append(s.skip, x)
-		}
+		s.skip = append(s.skip, domainExtras...)
 		s.exclude = []string{"/logs/", "/stats/", "/public_ftp/", "/private_html"}
 		for _, sub := range d.subs {
 			s.exclude = append(s.exclude, "/public_html/"+sub+"/")
@@ -132,8 +130,14 @@ func (b *backup) inventory() (*hooks.ImportInventory, map[string]htaccess.Result
 	if len(b.php) == 0 && slices.ContainsFunc(sites, func(s site) bool { return s.php }) {
 		b.warn("", "The backup doesn't say which PHP versions the old server's slots ran, so its sites run this server's default PHP; name them in the migration's settings and scan again to keep them")
 	}
+	certs := map[string]Certificate{}
+	for _, d := range b.domains {
+		if c, ok := b.certificateItem(d, items, keep); ok {
+			certs[d.name] = c
+		}
+	}
 	for _, s := range sites {
-		b.siteItem(s, sites, dbs, items, keep, reports)
+		b.siteItem(s, sites, dbs, certs, items, keep, reports)
 	}
 	b.mailItems(items, keep)
 	b.zoneItems(items, keep)
@@ -236,10 +240,10 @@ func (b *backup) plan() (capabilities.ArchiveItem, bool) {
 		}
 	}
 	if len(lost) > 0 {
-		b.warn(key, "The package %s limits %s, which plans here have no limits on, so the plan comes over without them", name, strings.Join(lost, ", "))
+		b.warn(key, "The plan %s comes over without its limits of %s, which plans here don't have", name, strings.Join(lost, ", "))
 	}
 	if on(b.user["aftp"]) {
-		b.warn(key, "The package %s has anonymous FTP, which Racksail doesn't serve", name)
+		b.warn(key, "The plan %s comes over without anonymous FTP, which Racksail doesn't serve", name)
 	}
 	return capabilities.ArchiveItem{Type: capabilities.ItemPlan, Key: key, Title: name,
 		Plan: &capabilities.PlanItem{Name: name, Limits: limits, Features: features}}, true
@@ -324,9 +328,9 @@ func (b *backup) databaseItems(items *[]capabilities.ArchiveItem, keep keeper) [
 	return names
 }
 
-// siteItem adds a site, and the certificate of its domain when it is for
-// the site's name.
-func (b *backup) siteItem(s site, sites []site, dbs []string, items *[]capabilities.ArchiveItem, keep keeper, reports map[string]htaccess.Result) {
+// siteItem adds a site, with what it runs on, its database and its
+// domain's certificate.
+func (b *backup) siteItem(s site, sites []site, dbs []string, certs map[string]Certificate, items *[]capabilities.ArchiveItem, keep keeper, reports map[string]htaccess.Result) {
 	runtime, version := "static", ""
 	if s.php && (b.truncated || b.hasPHP(s, sites)) {
 		runtime, version = "php", b.phpVersion(s.slot)
@@ -372,39 +376,37 @@ func (b *backup) siteItem(s site, sites []site, dbs []string, items *[]capabilit
 			}
 		}
 	}
-	if ckey, ok := b.certificateItem(s.of, items, keep); ok {
-		if c, _ := ParseCertificate(b.files[s.of.cert]); c.covers(s.domain) {
-			it.Site.Certificate = ckey
-		}
+	// The domain's certificate, when it is for the site's name, as a
+	// wildcard one is for the domain's subdomains.
+	if c, ok := certs[s.of.name]; ok && c.covers(s.domain) {
+		it.Site.Certificate = source.Key(capabilities.ItemCertificate, s.of.name)
 	}
 	keep(items, it)
 }
 
-// certificateItem adds the certificate of a domain once, when it hasn't
-// expired and its key is in the backup, and returns its key.
-func (b *backup) certificateItem(d *domain, items *[]capabilities.ArchiveItem, keep keeper) (string, bool) {
+// certificateItem adds the certificate of a domain, when it hasn't expired
+// and its key is in the backup.
+func (b *backup) certificateItem(d *domain, items *[]capabilities.ArchiveItem, keep keeper) (Certificate, bool) {
 	if d.cert == "" {
-		return "", false
+		return Certificate{}, false
 	}
 	key := source.Key(capabilities.ItemCertificate, d.name)
-	if slices.ContainsFunc(*items, func(it capabilities.ArchiveItem) bool { return it.Key == key }) {
-		return key, true
-	}
 	cert, ok := ParseCertificate(b.files[d.cert])
 	switch {
 	case !ok:
-		return "", false
+		b.warn(key, "%s's certificate in the backup can't be read, so it doesn't come over; the edge obtains a new one once the domain points here", d.name)
+		return Certificate{}, false
 	case d.key == "":
 		b.warn(key, "%s's certificate has no private key in the backup, so it doesn't come over; the edge obtains a new one once the domain points here", d.name)
-		return "", false
+		return Certificate{}, false
 	case cert.NotAfter.Before(time.Now()):
 		b.warn(key, "%s's certificate expired on %s, so it doesn't come over; the edge obtains a new one once the domain points here", d.name, cert.NotAfter.Format(time.DateOnly))
-		return "", false
+		return Certificate{}, false
 	}
 	ok = keep(items, capabilities.ArchiveItem{Type: capabilities.ItemCertificate, Key: key, Title: d.name,
 		Certificate: &capabilities.CertificateItem{Hosts: cert.Hosts, NotAfter: cert.NotAfter},
 		Data:        []capabilities.ItemData{{Name: "pem", Type: capabilities.ContentCertificate, Format: capabilities.FormatPEM}}})
-	return key, ok
+	return cert, ok
 }
 
 // address is a destination of an alias of a domain as an address: one
