@@ -242,17 +242,14 @@ func (sr *scanRun) accounts(ctx context.Context) ([]store.ID, error) {
 	case len(sr.scan.Spec.Accounts) > 0:
 		return sr.scan.Spec.Accounts, nil
 	}
-	objs, _, err := account.Kind.List(ctx, sr.svc.Store, store.Query{Limit: 10000})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]store.ID, 0, len(objs))
-	for _, o := range objs {
+	var out []store.ID
+	err := each(ctx, sr.svc.Store, account.Kind, store.Query{}, func(o *store.Object[account.AccountSpec, account.AccountStatus]) bool {
 		if !o.Deleted() {
 			out = append(out, o.ID)
 		}
-	}
-	return out, nil
+		return true
+	})
+	return out, err
 }
 
 func (sr *scanRun) readAll(ctx context.Context) error {

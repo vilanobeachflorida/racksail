@@ -200,6 +200,95 @@ func parseClamOutput(stdout []byte) ClamScanOutput {
 	return res
 }
 
+// invoke runs another operation within this one, on the same machine and
+// in the same mode.
+func invoke[Out any](ctx context.Context, env *agent.Env, op agent.Entry, in any) (Out, error) {
+	var out Out
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return out, err
+	}
+	res, err := op.Invoke(ctx, env, raw)
+	if err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(res, &out)
+}
+
+// maxClamConfig bounds each of ClamAV's files.
+const maxClamConfig = 64 << 10
+
+// ClamConfigInput is ClamAV's configuration, as the module renders it.
+type ClamConfigInput struct {
+	Clamd     []byte `json:"clamd" doc:"The scanner's settings, written to /etc/clamav/clamd.conf"`
+	Freshclam []byte `json:"freshclam" doc:"The signature updater's settings, written to /etc/clamav/freshclam.conf"`
+	// RestartScanner is left out while a scan may be using the scanner,
+	// which then reads its settings when it next starts.
+	RestartScanner bool `json:"restartScanner,omitempty" doc:"Restart the scanner when its settings changed and it runs; left out while a scan may be using it, which then reads them when it next starts"`
+}
+
+// Validate implements agent.Input.
+func (in ClamConfigInput) Validate() error {
+	if len(in.Clamd) == 0 || len(in.Freshclam) == 0 {
+		return errors.New("give both of ClamAV's files")
+	}
+	if len(in.Clamd) > maxClamConfig || len(in.Freshclam) > maxClamConfig {
+		return fmt.Errorf("ClamAV's files are larger than %d bytes", maxClamConfig)
+	}
+	return nil
+}
+
+// WriteClamConfig writes ClamAV's configuration and has its services read
+// it: the signature updater, which reads its settings only as it starts,
+// is restarted when they changed, as is the scanner when it may be.
+var WriteClamConfig = agent.Register(agent.Def[ClamConfigInput, agent.Result]{
+	Name:    "security.WriteClamConfig",
+	Summary: "Write ClamAV's configuration",
+	Description: "Writes clamd.conf and freshclam.conf, then restarts the signature updater when its file changed and it runs, so it " +
+		"checks for signatures as often as asked, and the scanner when its file changed, it runs and it may be restarted. Nothing " +
+		"happens when both files are as asked.",
+	Effects: func(in ClamConfigInput) []system.Effect {
+		return []system.Effect{
+			{Type: system.EffectFile, Action: "write", Target: clamdConf, DiskBytes: int64(len(in.Clamd))},
+			{Type: system.EffectFile, Action: "write", Target: freshclamConf, DiskBytes: int64(len(in.Freshclam))},
+		}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in ClamConfigInput) (agent.Result, error) {
+		res := agent.Unchanged()
+		var restart []string
+		for _, f := range []struct {
+			path    string
+			content []byte
+			unit    string
+			may     bool
+		}{{clamdConf, in.Clamd, clamdUnit, in.RestartScanner}, {freshclamConf, in.Freshclam, freshclamUnit, true}} {
+			r, err := invoke[agent.Result](ctx, env, agent.WriteFile, agent.WriteFileInput{Path: f.path, Content: f.content, Mode: 0o644})
+			if err != nil {
+				return agent.Result{}, err
+			}
+			if !r.Changed {
+				continue
+			}
+			res.Changed = true
+			res.Effects = append(res.Effects, r.Effects...)
+			if f.may {
+				restart = append(restart, f.unit)
+			}
+		}
+		for _, u := range restart {
+			if st, err := env.System.Units.Status(ctx, u); err != nil || !st.Active() {
+				continue
+			}
+			r, err := invoke[agent.Result](ctx, env, agent.RestartUnit, agent.UnitInput{Name: u})
+			if err != nil {
+				return agent.Result{}, fmt.Errorf("restarting %s to read its settings: %w", u, err)
+			}
+			res.Effects = append(res.Effects, r.Effects...)
+		}
+		return res, nil
+	},
+})
+
 // ClamInfoInput asks nothing.
 type ClamInfoInput struct{}
 

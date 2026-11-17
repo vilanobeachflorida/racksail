@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 var rootOwner = system.Owner{User: "root", Group: "root"}
@@ -125,6 +127,53 @@ func TestMalwareScanInstallsClamAV(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Change the scan", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Scan.Name(), ID: scans[0].ID, Spec: mustJSON(spec)}}})
 	if st, _ := backend.Units.Status(ctx, clamdUnit); st.ActiveState != "active" {
 		t.Errorf("changing the scan stopped the scanner: %+v", st)
+	}
+
+	// Changing the module's settings has the services that run read them
+	// at once: the signature updater checks as often as asked, and the
+	// scanner, which no scan uses now, reads the largest file it scans.
+	// The panel's reconcile queue runs, as it does in the panel.
+	queueCtx, stopQueue := context.WithCancel(ctx)
+	queueDone := make(chan struct{})
+	go func() {
+		defer close(queueDone)
+		e.Runner.Run(queueCtx, time.Hour)
+	}()
+	e.Machine.ResetCalls()
+	modID, _ := e.Manager.Resource("security")
+	mod, err := modules.Kind.Get(ctx, e.Store, modID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modSpec := mod.Spec
+	modSpec.Settings = map[string]any{"signatureChecks": 24, "maxFileMB": 200}
+	e.MustApply(t, changeset.Request{Title: "Change the settings", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: modID, Spec: mustJSON(modSpec)}}})
+	restarted := func(unit string) bool {
+		return slices.ContainsFunc(e.Machine.Calls(), func(c sim.Call) bool { return c.Area == "units" && c.Op == "restart" && c.Target == unit })
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !restarted(freshclamUnit) || !restarted(clamdUnit) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the services weren't restarted to read the new settings: %+v", e.Machine.Calls())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if conf, _ := backend.Files.ReadFile(ctx, freshclamConf, 0); !strings.Contains(string(conf), "Checks 24\n") {
+		t.Errorf("freshclam.conf = %q", conf)
+	}
+	if conf, _ := backend.Files.ReadFile(ctx, clamdConf, 0); !strings.Contains(string(conf), "MaxFileSize 200M\n") {
+		t.Errorf("clamd.conf = %q", conf)
+	}
+	stopQueue()
+	<-queueDone
+	// Settings as they are restart nothing.
+	e.Settle(t)
+	e.Machine.ResetCalls()
+	if _, err := WriteClamConfig.Call(ctx, e.Agent, ClamConfigInput{Clamd: renderClamd(settingsFrom(ctx, e.Store)), Freshclam: renderFreshclam(settingsFrom(ctx, e.Store)), RestartScanner: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if restarted(freshclamUnit) || restarted(clamdUnit) {
+		t.Errorf("unchanged settings restarted a service: %+v", e.Machine.Calls())
 	}
 
 	// Uploads of more files than one call of the scanner takes are scanned

@@ -162,6 +162,9 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	regs := []hooks.Registration{{
 		Point: hooks.KindPoint(account.Kind.Name(), "delete", changeset.StageApplied), Kind: hooks.Observe, Owner: "module:security",
 		Label: "Forget a deleted account's findings and quarantined files", OnObserve: m.accountDeleted,
+	}, {
+		Point: hooks.KindPoint(modules.Kind.Name(), "update", changeset.StageApplied), Kind: hooks.Observe, Owner: "module:security",
+		Label: "Have ClamAV follow the security module's settings", OnObserve: m.settingsApplied,
 	}}
 	// Web hosting is used, not needed: without its sites there is nothing
 	// to check.
@@ -185,6 +188,33 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		})
 	}
 	return regs
+}
+
+// settingsApplied is the observe hook once the module's settings change:
+// a malware scan is reconciled again, which writes ClamAV's files from
+// them and restarts the services that read them. One is enough, since
+// each writes the same files.
+func (m *Module) settingsApplied(ctx context.Context, c *hooks.Context) {
+	svc := m.services()
+	if svc == nil || svc.Modules == nil || svc.Store == nil || c.ChangeSet == nil {
+		return
+	}
+	id, ok := svc.Modules.Resource("security")
+	if !ok || !slices.ContainsFunc(c.Changes, func(i int) bool {
+		return i >= 0 && i < len(c.ChangeSet.Changes) && c.ChangeSet.Changes[i].ID == id
+	}) {
+		return
+	}
+	err := eachScan(ctx, svc.Store, func(s *store.Object[ScanSpec, ScanStatus]) bool {
+		if !s.Spec.Malware {
+			return true
+		}
+		svc.Modules.Enqueue(s.ID, "the security module's settings changed")
+		return false
+	})
+	if err != nil {
+		m.log().Warn("following the module's settings", "error", err)
+	}
 }
 
 // accountDeleted is the observe hook once an account is deleted: what the

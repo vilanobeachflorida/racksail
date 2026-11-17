@@ -25,16 +25,12 @@ func actorOf(ctx context.Context) string {
 // malwareElsewhere reports whether a scan other than id looks for
 // malware, so ClamAV stays while one does.
 func malwareElsewhere(ctx context.Context, rd store.Reader, id store.ID) (bool, error) {
-	objs, _, err := Scan.List(ctx, rd, store.Query{Limit: 1000})
-	if err != nil {
-		return false, err
-	}
-	for _, o := range objs {
-		if o.ID != id && !o.Deleted() && o.Spec.Malware {
-			return true, nil
-		}
-	}
-	return false, nil
+	found := false
+	err := eachScan(ctx, rd, func(o *store.Object[ScanSpec, ScanStatus]) bool {
+		found = o.ID != id && o.Spec.Malware
+		return !found
+	})
+	return found, err
 }
 
 // clamSteps sets ClamAV up for malware scans: installed on first use,
@@ -42,8 +38,11 @@ func malwareElsewhere(ctx context.Context, rd store.Reader, id store.ID) (bool, 
 // running and the scanner left to start when a scan needs it rather
 // than at boot. stopScanner also stops the scanner, which its package
 // starts when it is installed; once ClamAV is set up, a scan may be using
-// it, and the scheduler stops it when it is idle instead.
-func clamSteps(ctx context.Context, rd store.Reader, s settings, stopScanner bool) ([]agent.Step, error) {
+// it, and the scheduler stops it when it is idle instead. The services
+// that run read new settings at once: the updater is restarted when its
+// settings changed, and the scanner too when restartScanner says no scan
+// uses it; otherwise it reads them when it next starts.
+func clamSteps(ctx context.Context, rd store.Reader, s settings, stopScanner, restartScanner bool) ([]agent.Step, error) {
 	man, err := modules.ParseManifest(manifest)
 	if err != nil {
 		return nil, err
@@ -53,8 +52,9 @@ func clamSteps(ctx context.Context, rd store.Reader, s settings, stopScanner boo
 		return nil, err
 	}
 	return append(steps,
-		agent.WriteFile.Titled("Configure ClamAV's scanner", agent.WriteFileInput{Path: clamdConf, Content: renderClamd(s), Mode: 0o644}),
-		agent.WriteFile.Titled("Configure ClamAV's signature updates", agent.WriteFileInput{Path: freshclamConf, Content: renderFreshclam(s), Mode: 0o644}),
+		WriteClamConfig.Titled("Configure ClamAV's scanner and signature updates", ClamConfigInput{
+			Clamd: renderClamd(s), Freshclam: renderFreshclam(s), RestartScanner: restartScanner && !stopScanner,
+		}),
 		agent.DisableUnits.Titled("Start ClamAV's scanner only when a scan needs it", agent.UnitsInput{Names: []string{clamdUnit}, Now: stopScanner, IfPresent: true}),
 		agent.EnableUnits.Titled("Keep ClamAV's signatures current", agent.UnitsInput{Names: []string{freshclamUnit}, Now: true, IfPresent: true}),
 	), nil
@@ -90,7 +90,7 @@ func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, S
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read), !ready)
+	steps, err := clamSteps(ctx, req.Read, settingsFrom(ctx, req.Read), !ready, !r.m.clamBusy())
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -104,16 +104,12 @@ func (r *scanReconciler) Plan(ctx context.Context, obj *store.Object[ScanSpec, S
 // clamSetUp reports whether a scan's status says ClamAV was set up for
 // it, which the plan reads rather than what runs in the panel now.
 func clamSetUp(ctx context.Context, rd store.Reader) (bool, error) {
-	objs, _, err := Scan.List(ctx, rd, store.Query{Limit: 1000})
-	if err != nil {
-		return false, err
-	}
-	for _, o := range objs {
-		if !o.Deleted() && o.Spec.Malware && o.Status.ClamAVReady {
-			return true, nil
-		}
-	}
-	return false, nil
+	ready := false
+	err := eachScan(ctx, rd, func(o *store.Object[ScanSpec, ScanStatus]) bool {
+		ready = o.Spec.Malware && o.Status.ClamAVReady
+		return !ready
+	})
+	return ready, err
 }
 
 // clamInstalled reports whether the module's status says ClamAV was

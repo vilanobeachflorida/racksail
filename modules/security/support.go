@@ -26,6 +26,35 @@ const (
 	PointRunAfter         = "security.run.after"
 )
 
+// each calls fn with every resource of a kind the query lists, a page at a
+// time, until fn returns false.
+func each[S, T any](ctx context.Context, rd store.Reader, kind *store.KindOf[S, T], q store.Query, fn func(*store.Object[S, T]) bool) error {
+	q.Limit = store.MaxLimit
+	for {
+		objs, next, err := kind.List(ctx, rd, q)
+		if err != nil {
+			return err
+		}
+		for _, o := range objs {
+			if !fn(o) {
+				return nil
+			}
+		}
+		if next == "" {
+			return nil
+		}
+		q.Cursor = next
+	}
+}
+
+// eachScan calls fn with every scan that isn't being deleted, until fn
+// returns false.
+func eachScan(ctx context.Context, rd store.Reader, fn func(*store.Object[ScanSpec, ScanStatus]) bool) error {
+	return each(ctx, rd, Scan, store.Query{}, func(s *store.Object[ScanSpec, ScanStatus]) bool {
+		return s.Deleted() || fn(s)
+	})
+}
+
 // RunAfter is what security.run.after's observe hooks are given.
 type RunAfter struct {
 	Run      Run       `json:"run" doc:"The run that ended"`

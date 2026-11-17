@@ -8,7 +8,9 @@ import (
 	"io"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // commandLine writes a command as its program and its arguments, one a
@@ -82,5 +84,61 @@ func TestArchiveReadsAreBounded(t *testing.T) {
 	b = &boundedReader{ctx: canceled, r: bytes.NewReader(make([]byte, 100)), left: 1000}
 	if _, err := b.Read(make([]byte, 10)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("read after the deadline: %v", err)
+	}
+}
+
+// ClamAV's services read new settings as they are written: the signature
+// updater whenever its file changed, the scanner only when it may be
+// restarted, and neither when nothing changed or in a dry run.
+func TestWriteClamConfigRestartsWhatReadsIt(t *testing.T) {
+	if err := agent.Err(); err != nil {
+		t.Fatal(err)
+	}
+	machine := sim.New(sim.Options{Hostname: "web"})
+	client := agent.NewLocal(machine.Backend(), nil)
+	pkgs := []system.PackageRequest{{Name: "clamav"}, {Name: "clamav-daemon"}, {Name: "clamav-freshclam"}}
+	if _, err := agent.InstallPackages.Call(ctx, client, agent.InstallPackagesInput{Packages: pkgs}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{clamdUnit, freshclamUnit} {
+		if err := machine.Backend().Units.Start(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restarts := func() map[string]int {
+		out := map[string]int{}
+		for _, c := range machine.Calls() {
+			if c.Area == "units" && c.Op == "restart" {
+				out[c.Target]++
+			}
+		}
+		return out
+	}
+	write := func(s settings, scanner, check bool) agent.Result {
+		t.Helper()
+		machine.ResetCalls()
+		res, err := WriteClamConfig.Call(ctx, client, ClamConfigInput{Clamd: renderClamd(s), Freshclam: renderFreshclam(s), RestartScanner: scanner}, agent.CallOptions{Check: check})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	s := defaultSettings()
+	if res := write(s, true, true); !res.Changed || len(restarts()) != 0 {
+		t.Fatalf("a dry run = %+v, restarts %v", res, restarts())
+	}
+	if res := write(s, false, false); !res.Changed || restarts()[freshclamUnit] != 1 || restarts()[clamdUnit] != 0 {
+		t.Fatalf("the first write = %+v, restarts %v", res, restarts())
+	}
+	if res := write(s, true, false); res.Changed || len(restarts()) != 0 {
+		t.Fatalf("the same settings again = %+v, restarts %v", res, restarts())
+	}
+	s.MaxFileMB = 300
+	if res := write(s, true, false); !res.Changed || restarts()[clamdUnit] != 1 || restarts()[freshclamUnit] != 0 {
+		t.Fatalf("a new largest file = %+v, restarts %v", res, restarts())
+	}
+	if err := (ClamConfigInput{Clamd: []byte("x")}).Validate(); err == nil {
+		t.Error("a configuration without freshclam.conf was accepted")
 	}
 }

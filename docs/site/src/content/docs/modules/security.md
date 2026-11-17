@@ -33,7 +33,7 @@ The overview lists every rule under **What scans look with**. Files larger than 
 
 ClamAV is opt-in, since its scanner loads its signatures into about 1 GB of memory. To use it, open **Settings → Security scanning**, choose **Allow ClamAV** and apply the change, then turn on **Malware** in a scan. Allowing it installs nothing yet; **Stop allowing ClamAV** makes malware scans fail until it is allowed again. Racksail installs ClamAV from Debian the first time a scan needs it, writes its configuration from the module's settings and keeps its signature updater, `clamav-freshclam`, running. The scanner, `clamav-daemon`, starts when a scan needs it and stops ten minutes after the last one. It follows no symbolic link, so a link in one account's files can't make it read another's.
 
-The signatures are checked for several times a day (**signature checks a day**, 12 by default). **Check for new signatures** on the overview asks right away, and the attention inbox says when the signatures are more than three days old. Once no scan looks for malware, ClamAV's services stop; its packages are removed with the module.
+The signatures are checked for several times a day (**signature checks a day**, 12 by default). Changing the module's settings rewrites ClamAV's configuration as soon as the change is applied: the signature updater restarts to read it, and so does the scanner when it runs and no scan is using it; otherwise the scanner reads it the next time it starts. **Check for new signatures** on the overview asks right away, and the attention inbox says when the signatures are more than three days old. Once no scan looks for malware, ClamAV's services stop; its packages are removed with the module.
 
 ## Findings
 
@@ -87,7 +87,7 @@ The module's settings are on **Settings → Security scanning**, which also allo
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Largest file | 100 MB | Files larger than this are counted as skipped. |
-| Signature checks a day | 12 | How often ClamAV checks for new signatures. |
+| Signature checks a day | 12 | How often ClamAV checks for new signatures; the signature updater restarts to follow a change. |
 | Quarantine days | 90 | How long quarantined files are kept. |
 | Block deploys | On | Whether a site's new files holding a known web shell are kept from going live: refused before they go live, or rolled back once live. |
 

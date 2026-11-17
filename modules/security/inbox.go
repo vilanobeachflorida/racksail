@@ -96,13 +96,9 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 		}
 		out = append(out, item)
 	}
-	scans, _, err := Scan.List(ctx, svc.Store, store.Query{Limit: 1000})
-	if err != nil {
-		return nil, err
-	}
-	for _, s := range scans {
-		if s.Deleted() || !reaches(q, s.Scope) {
-			continue
+	err = eachScan(ctx, svc.Store, func(s *store.Object[ScanSpec, ScanStatus]) bool {
+		if !reaches(q, s.Scope) {
+			return true
 		}
 		meta := s.Meta
 		if s.Status.Waiting == waitingFiles {
@@ -114,10 +110,10 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 				Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the scan", Target: string(s.ID)}},
 				Access:  inbox.Access{Resource: &meta},
 			})
-			continue
+			return true
 		}
 		if s.Status.Last == nil || s.Status.Last.Outcome != "failed" {
-			continue
+			return true
 		}
 		last := s.Status.Last
 		out = append(out, inbox.Item{
@@ -128,6 +124,10 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 			Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the scan", Target: string(s.ID)}},
 			Access:  inbox.Access{Resource: &meta},
 		})
+		return true
+	})
+	if err != nil {
+		return nil, err
 	}
 	if reaches(q, store.ServerScope()) {
 		if objs, _, err := Integrity.List(ctx, svc.Store, store.Query{Limit: 1}); err == nil && len(objs) > 0 && !objs[0].Deleted() {

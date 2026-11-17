@@ -174,33 +174,32 @@ func (m *Module) tick(ctx context.Context) {
 	ctx = auth.WithActor(ctx, auth.System("security"))
 	now := m.clock()
 	_, filesErr := capabilities.Files.Get(m.caps())
-	if scans, _, err := Scan.List(ctx, svc.Store, store.Query{Limit: 1000}); err == nil {
-		for _, s := range scans {
-			if s.Deleted() {
-				continue
-			}
-			// Scans read files through Files and terminal; while it is off
-			// they wait, saying so, rather than failing each minute.
-			waiting := ""
-			if filesErr != nil {
-				waiting = waitingFiles
-			}
-			if s.Status.Waiting != waiting {
-				m.writeScanStatus(ctx, s.ID, func(st *ScanStatus) { st.Waiting = waiting })
-			}
-			if waiting != "" || m.isRunning("scan:"+string(s.ID)) {
-				continue
-			}
-			var last time.Time
-			if s.Status.Last != nil {
-				last = s.Status.Last.Started
-			}
-			if due := s.Spec.Schedule.due(last, s.Spec.Hour, now); !due.IsZero() && !due.After(now) {
-				if _, err := m.enqueueScan(ctx, s, scanArgs{Trigger: "schedule"}); err != nil {
-					m.log().Warn("starting a scheduled scan", "scan", s.ID, "error", err)
-				}
+	err := eachScan(ctx, svc.Store, func(s *store.Object[ScanSpec, ScanStatus]) bool {
+		// Scans read files through Files and terminal; while it is off they
+		// wait, saying so, rather than failing each minute.
+		waiting := ""
+		if filesErr != nil {
+			waiting = waitingFiles
+		}
+		if s.Status.Waiting != waiting {
+			m.writeScanStatus(ctx, s.ID, func(st *ScanStatus) { st.Waiting = waiting })
+		}
+		if waiting != "" || m.isRunning("scan:"+string(s.ID)) {
+			return true
+		}
+		var last time.Time
+		if s.Status.Last != nil {
+			last = s.Status.Last.Started
+		}
+		if due := s.Spec.Schedule.due(last, s.Spec.Hour, now); !due.IsZero() && !due.After(now) {
+			if _, err := m.enqueueScan(ctx, s, scanArgs{Trigger: "schedule"}); err != nil {
+				m.log().Warn("starting a scheduled scan", "scan", s.ID, "error", err)
 			}
 		}
+		return true
+	})
+	if err != nil {
+		m.log().Warn("reading the scans", "error", err)
 	}
 	if objs, _, err := Integrity.List(ctx, svc.Store, store.Query{Limit: 1}); err == nil && len(objs) > 0 && !objs[0].Deleted() && !m.isRunning("integrity") {
 		in := objs[0]
@@ -256,6 +255,16 @@ func (m *Module) isRunning(key string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.running[key]
+}
+
+// clamBusy reports whether a scan is using ClamAV's scanner now, holding
+// clamLock shared, or the scheduler is stopping it.
+func (m *Module) clamBusy() bool {
+	if m.clamLock.TryLock() {
+		m.clamLock.Unlock()
+		return false
+	}
+	return true
 }
 
 // expireQuarantine deletes quarantined files whose time is up.
@@ -352,13 +361,12 @@ func (m *Module) refreshClamInfo(ctx context.Context, now time.Time) {
 	m.mu.Lock()
 	m.clamInfo, m.clamAt = &info, now
 	m.mu.Unlock()
-	if scans, _, err := Scan.List(ctx, svc.Store, store.Query{Limit: 1000}); err == nil {
-		for _, s := range scans {
-			if !s.Deleted() && s.Spec.Malware && s.Status.ClamAV != info.Version {
-				m.writeScanStatus(ctx, s.ID, func(st *ScanStatus) { st.ClamAV = info.Version })
-			}
+	_ = eachScan(ctx, svc.Store, func(s *store.Object[ScanSpec, ScanStatus]) bool {
+		if s.Spec.Malware && s.Status.ClamAV != info.Version {
+			m.writeScanStatus(ctx, s.ID, func(st *ScanStatus) { st.ClamAV = info.Version })
 		}
-	}
+		return true
+	})
 }
 
 // clamAVInfo returns what was last learned of ClamAV.
@@ -387,13 +395,9 @@ func (m *Module) scanNew(ctx context.Context, acct store.ID, paths []string, tri
 	if _, err := capabilities.Files.Get(m.caps()); err != nil {
 		return
 	}
-	scans, _, err := Scan.List(ctx, svc.Store, store.Query{Limit: 1000})
-	if err != nil {
-		return
-	}
-	for _, s := range scans {
-		if s.Deleted() || !s.Spec.OnUpload || !covers(s, acct) {
-			continue
+	err := eachScan(ctx, svc.Store, func(s *store.Object[ScanSpec, ScanStatus]) bool {
+		if !s.Spec.OnUpload || !covers(s, acct) {
+			return true
 		}
 		var mine []string
 		for _, p := range paths {
@@ -403,11 +407,15 @@ func (m *Module) scanNew(ctx context.Context, acct store.ID, paths []string, tri
 			}
 		}
 		if len(mine) == 0 {
-			continue
+			return true
 		}
 		if _, err := m.enqueueScan(ctx, s, scanArgs{Trigger: trigger, Account: acct, Paths: mine}); err != nil {
 			m.log().Warn("scanning new files", "scan", s.ID, "error", err)
 		}
+		return true
+	})
+	if err != nil {
+		m.log().Warn("reading the scans that scan new files", "error", err)
 	}
 }
 
