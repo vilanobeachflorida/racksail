@@ -1,9 +1,9 @@
 ---
 title: "PHP apps"
-description: "What the official catalog's WordPress, WooCommerce, Laravel, Symfony, Drupal, Joomla and Nextcloud recipes install, how they upgrade, and the rules a PHP app's recipe follows."
+description: "What the official catalog's WordPress, WooCommerce, Laravel, Symfony, Drupal, Joomla, Nextcloud and Magento Open Source recipes install, how they upgrade, and the rules a PHP app's recipe follows."
 ---
 
-The official catalog installs seven PHP apps as sites of the [web module](../../modules/web/), each with a database of its own on one of the server's MariaDB, MySQL or Percona servers. They are recipes like any other, so this page is also a guide to writing one of your own.
+The official catalog installs eight PHP apps as sites of the [web module](../../modules/web/), each with a database of its own on one of the server's MariaDB, MySQL or Percona servers. They are recipes like any other, so this page is also a guide to writing one of your own.
 
 ## The apps
 
@@ -16,10 +16,13 @@ The official catalog installs seven PHP apps as sites of the [web module](../../
 | Drupal | `drupal` | Public files; the hash salt, private files and configuration sync directory, outside the document root | `/user/login` |
 | Joomla | `joomla` | `configuration.php`, images, temporary files and logs | `/administrator/index.php` |
 | Nextcloud | `nextcloud` | The configuration, apps from the app store and the data directory | `/status.php` |
+| Magento Open Source | `magento-open-source` | `env.php`, media, imports, exports and logs; the module list moves from one release to the next | `/health_check.php` and the store's home page |
 
-WordPress, WooCommerce, Drupal, Joomla and Nextcloud are installed with an admin account from the install's inputs, so they are ready to sign in to once the install finishes. Laravel and Symfony install the framework's skeleton: a starting point, which you replace with your own app by switching the site's source to Git.
+WordPress, WooCommerce, Drupal, Joomla, Nextcloud and Magento are installed with an admin account from the install's inputs, so they are ready to sign in to once the install finishes. Laravel and Symfony install the framework's skeleton: a starting point, which you replace with your own app by switching the site's source to Git.
 
-Some ids aren't the app's bare name because the [tuning presets](../../modules/performance/#app-presets) for WordPress, WooCommerce, Laravel and Magento already are, and an id names one item in a catalog. Install the tuning preset for a WordPress, WooCommerce or Laravel site once it is up.
+Some ids aren't the app's bare name because the [tuning presets](../../modules/performance/#app-presets) for WordPress, WooCommerce, Laravel and Magento already are, and an id names one item in a catalog. Install the tuning preset for a WordPress, WooCommerce, Laravel or Magento site once it is up.
+
+Magento searches its catalog with OpenSearch, which its recipe doesn't install: start an OpenSearch 2 server the site can reach before installing, such as a container app on the same server, and give its host and port. The names of the store's indexes start with its database's, so stores can share one OpenSearch server. Its admin pages are at a path you choose that starts with `admin_`, which the Magento tuning preset's page cache leaves alone, and it runs in production mode, each release compiled and its static files deployed before it goes live.
 
 ## Installing one
 
@@ -29,7 +32,7 @@ Every PHP app asks for:
 - the database server, and a name and password for the database, which also name its user. On a server accounts share, the name starts with the account's name and an underscore, such as `acme_blog`;
 - the PHP version, from those the app supports.
 
-The database gets the utf8mb4 character set, and its user every right on it and none elsewhere. The connection reaches the app through the site's environment, as `DB_HOST`, `DB_PORT` or `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. WordPress and Drupal read it from there on every request, so a new database password needs no new release. Laravel reads it when each deploy caches its configuration, and Joomla and Nextcloud copy it into their own configuration when they are installed.
+The database gets the utf8mb4 character set, and its user every right on it and none elsewhere. The connection reaches the app through the site's environment, as `DB_HOST`, `DB_PORT` or `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. WordPress and Drupal read it from there on every request, so a new database password needs no new release. Laravel reads it when each deploy caches its configuration, and Joomla, Nextcloud and Magento copy it into their own configuration when they are installed.
 
 An app's installer only ever runs against an empty database. A database that holds tables, but has no configuration of the app's to use them with, stops the deploy rather than being installed over.
 
@@ -46,14 +49,15 @@ Every PHP app upgrades with `snapshot-then-replace`: the site's files and its da
 | Drupal | `drush updatedb`, and `drush cache:rebuild` once the release is live |
 | Joomla | Joomla's own removal of the files a new version dropped, and `maintenance:database --fix` |
 | Nextcloud | `occ upgrade` |
+| Magento Open Source | `setup:upgrade`, `setup:di:compile` and `setup:static-content:deploy`, and `cache:flush` once the release is live |
 
-Plugins and extensions installed from WordPress's, Joomla's and Nextcloud's dashboards are kept outside the release or brought into each new one, so a new version of the recipe replaces the app's own code only; update them from the app. Drupal modules belong in your own repository, added with Composer. Nextcloud moves one major version at a time, so take each major version of its recipe in turn, and read the release notes of a new Joomla major version first.
+Plugins and extensions installed from WordPress's, Joomla's and Nextcloud's dashboards are kept outside the release or brought into each new one, so a new version of the recipe replaces the app's own code only; update them from the app. Drupal modules and Magento extensions belong in your own repository, added with Composer. While a new Magento release compiles, the store keeps answering from the release before against the upgraded database, so upgrade it at a quiet time. Nextcloud moves one major version at a time, so take each major version of its recipe in turn, and read the release notes of a new Joomla major version first.
 
 Uninstalling keeps the database, its user and the site's files unless you choose to remove them.
 
 ## Downloads
 
-Each recipe pins the app's release by SHA-256 checksum and size, and the site deploys that same file, which the server checks again before unpacking anything. A build or hook command that fetches another upstream file, as WooCommerce's does for the plugin, checks it against a checksum the recipe pins too. Laravel, Symfony and Drupal fetch their libraries with Composer while they build; Drupal's lock file pins every one of them.
+Each recipe pins the app's release by SHA-256 checksum and size, and the site deploys that same file, which the server checks again before unpacking anything. A build or hook command that fetches another upstream file, as WooCommerce's does for the plugin, checks it against a checksum the recipe pins too. Laravel, Symfony, Drupal and Magento fetch their libraries with Composer while they build; Drupal's and Magento's lock files pin every one of them.
 
 ## Writing one
 
