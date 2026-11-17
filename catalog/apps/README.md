@@ -16,6 +16,7 @@ Rules for apps that upgrade by replacing their resources' settings, as every PHP
 - Keep length rules out of password inputs' `pattern`, since an upgrade checks the passwords it keeps against their patterns without knowing them.
 - A site whose app knows its own address sets `www: "off"`, so it is never redirected to the bare or www name.
 - Passwords reach the app through the site's `secrets`, never its `env`.
+- A scheduled job's end stops whatever it started, so when an app's cron leaves processes running, as Magento's does, the recipe runs that work as jobs of their own, or has the job wait for it.
 
 The PHP apps are tested end to end in [`test/catalog/phpapps`](../../test/catalog/phpapps): each is installed with its install test's inputs, checked, upgraded to a newer release and uninstalled on the simulated server, whose default database server is `dbserver_01kbg000000000000000000mdb`, the server their install tests name. See [PHP apps](../../docs/site/src/content/docs/recipes/php-apps.md) for what each one installs.
 

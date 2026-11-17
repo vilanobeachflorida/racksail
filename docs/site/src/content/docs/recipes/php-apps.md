@@ -22,7 +22,7 @@ WordPress, WooCommerce, Drupal, Joomla, Nextcloud and Magento are installed with
 
 Some ids aren't the app's bare name because the [tuning presets](../../modules/performance/#app-presets) for WordPress, WooCommerce, Laravel and Magento already are, and an id names one item in a catalog. Install the tuning preset for a WordPress, WooCommerce, Laravel or Magento site once it is up.
 
-Magento searches its catalog with OpenSearch, which its recipe doesn't install: start an OpenSearch 2 server the site can reach before installing, such as a container app on the same server, and give its host and port. The names of the store's indexes start with its database's, so stores can share one OpenSearch server. Its admin pages are at a path you choose that starts with `admin_`, which the Magento tuning preset's page cache leaves alone, and it runs in production mode, each release compiled and its static files deployed before it goes live.
+Magento searches its catalog with OpenSearch, which its recipe doesn't install: start an OpenSearch 2 server the site can reach before installing, such as a container app on the same server, and give its host and port. The names of the store's indexes start with its database's, so stores can share one OpenSearch server. Its admin pages are at a path you choose that starts with `admin_`, which the Magento tuning preset's page cache leaves alone, and it runs in production mode, each release compiled and its static files deployed before it goes live. Its cron runs as three scheduled jobs, each once a minute: the indexers, the message queue consumers, and the rest. The consumers run while their queues hold messages and stop once they are empty.
 
 ## Installing one
 
