@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"path"
 	"regexp"
+	"regexp/syntax"
 	"strings"
+	"sync"
 )
 
 // The web-shell rules find PHP files that let whoever reaches them run
@@ -50,15 +52,28 @@ type Rule struct {
 	ID       string   `json:"id" doc:"The rule's id" example:"php.shell.wso"`
 	Title    string   `json:"title" doc:"What the rule finds"`
 	Severity Severity `json:"severity" enum:"critical,high,medium" doc:"How sure the rule is: critical for a known shell, high for code that runs what a request sends, medium for code hidden the way shells hide"`
-	// find returns where the rule matches content first, or nil.
+	// re reads content whose ASCII letters were lowered; a rule without
+	// one finds its match with find, in the content as it is.
+	re   *regexp.Regexp
 	find func(content []byte) []int
+	// needs is what content holds wherever the rule matches.
+	needs *cond
 }
 
 // request is what a request sends PHP, by every name shells reach it.
 const request = `\$_(?:GET|POST|REQUEST|COOKIE|SERVER\s*\[\s*['"]HTTP_|FILES)|getallheaders\s*\(|php://input`
 
+// rule makes a rule of a case-insensitive pattern, which it matches
+// against lowered content, and works out what that content must hold.
 func rule(id, title string, sev Severity, pattern string) Rule {
-	return Rule{ID: id, Title: title, Severity: sev, find: regexp.MustCompile(pattern).FindIndex}
+	tree, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		panic("rule " + id + ": " + err.Error())
+	}
+	if err := lowerPattern(tree); err != nil {
+		panic("rule " + id + ": " + err.Error())
+	}
+	return Rule{ID: id, Title: title, Severity: sev, re: regexp.MustCompile(tree.String()), needs: needOf(tree).cond()}
 }
 
 // imageMagic are how GIF, PNG and JPEG files start. They are raw bytes,
@@ -102,8 +117,30 @@ var rules = []Rule{
 	rule("php.obfuscated.eval", "Runs code it unpacks from an encoded string", SeverityMedium, `(?i)\beval\s*\(\s*(?:@?\s*(?:base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|strrev|hex2bin|convert_uudecode)\s*\(\s*){2,}`),
 	rule("php.obfuscated.blob", "Runs code hidden in a long encoded string", SeverityMedium, `(?i)\b(?:eval|assert)\s*\(\s*(?:base64_decode|gzinflate|gzuncompress)\s*\(\s*['"][A-Za-z0-9+/=]{1000,}['"]`),
 	rule("php.obfuscated.chr", "Builds the names of what it runs from character codes", SeverityMedium, `(?i)(?:chr\(\s*\d{2,3}\s*\)\s*\.\s*){8,}`),
-	{ID: "php.hidden.image", Title: "PHP code inside an image", Severity: SeverityMedium, find: phpInImage},
+	{ID: "php.hidden.image", Title: "PHP code inside an image", Severity: SeverityMedium, find: phpInImage, needs: alwaysTrue},
 }
+
+// needles finds the strings the rules need, which the rules' conditions
+// refer to by their place in it.
+var needles = func() *automaton {
+	var strs []string
+	for _, r := range rules {
+		strs = r.needs.strings(strs)
+	}
+	strs = unique(strs)
+	of := make(map[string]int, len(strs))
+	for i, s := range strs {
+		of[s] = i
+	}
+	for _, r := range rules {
+		r.needs.index(of)
+	}
+	return newAutomaton(strs)
+}()
+
+// lowered holds the buffers content is lowered into, as large as the
+// largest file the rules read.
+var lowered = sync.Pool{New: func() any { return new([]byte) }}
 
 // Rules lists the web-shell rules.
 func Rules() []Rule { return append([]Rule(nil), rules...) }
@@ -168,6 +205,8 @@ func hasOpenTag(content []byte) bool {
 
 // ScanContent runs the rules over a file's contents and returns what
 // matched, the surest first. Content that holds no PHP matches nothing.
+// Only the rules whose strings the content holds run their expressions,
+// over a lowered copy made once one does.
 func ScanContent(name string, content []byte) []Match {
 	if len(content) > MaxRuleBytes {
 		content = content[:MaxRuleBytes]
@@ -175,13 +214,31 @@ func ScanContent(name string, content []byte) []Match {
 	if !LooksLikePHP(name, content) {
 		return nil
 	}
+	found := make([]bool, needles.count)
+	needles.find(content, found)
 	var out []Match
+	var low *[]byte
 	for _, r := range rules {
-		loc := r.find(content)
+		if !r.needs.holds(found) {
+			continue
+		}
+		var loc []int
+		if r.re != nil {
+			if low == nil {
+				low = lowered.Get().(*[]byte)
+				*low = lowerASCII(*low, content)
+			}
+			loc = r.re.FindIndex(*low)
+		} else {
+			loc = r.find(content)
+		}
 		if loc == nil {
 			continue
 		}
 		out = append(out, Match{Rule: r.ID, Title: r.Title, Severity: r.Severity, Line: 1 + bytes.Count(content[:loc[0]], []byte("\n"))})
+	}
+	if low != nil {
+		lowered.Put(low)
 	}
 	return out
 }

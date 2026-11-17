@@ -25,7 +25,7 @@ import (
 
 // deployCheckDeadline bounds the check of a deploy, within what validate
 // hooks may take.
-const deployCheckDeadline = 9 * time.Second
+var deployCheckDeadline = 9 * time.Second
 
 // The web.site operations and actions that put files live, which the
 // module checks.
@@ -352,12 +352,11 @@ func (m *Module) checkDeploy(ctx context.Context, c *hooks.Context) error {
 				// The release is gone, so the switch can't make it live.
 				continue
 			}
-			reason := i18n.From(err).Message
-			if cctx.Err() != nil {
-				reason = fmt.Sprintf("reading them took longer than the %d seconds a change may wait", int(deployCheckDeadline/time.Second))
-			}
 			m.log().Warn("checking a site's new files for web shells", "site", c.Change.ID, "path", t.input.Path, "error", err)
-			return ErrUnchecked.New("site", site.Name, "reason", reason)
+			if cctx.Err() != nil && ctx.Err() == nil {
+				return ErrCheckSlow.New("site", site.Name, "seconds", strconv.Itoa(int(deployCheckDeadline/time.Second)))
+			}
+			return ErrUnchecked.New("site", site.Name, "reason", i18n.From(err).Message)
 		}
 		if out.Truncated {
 			return ErrTooLarge.New("site", site.Name, "files", strconv.Itoa(maxReleaseFiles))

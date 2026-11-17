@@ -192,6 +192,16 @@ func TestDeployThatCantBeCheckedIsRefused(t *testing.T) {
 		t.Fatalf("the check of a missing folder = %v", err)
 	}
 
+	// A check that runs out of time says so, and what to do about it.
+	e.upload(t, "blog", "u0000000000000002.zip", map[string]string{"a.php": "<?php echo 1;"})
+	savedDeadline := deployCheckDeadline
+	deployCheckDeadline = time.Nanosecond
+	_, err = e.act(t, blog, "deploy", web.DeployInput{Upload: "u0000000000000002.zip"})
+	deployCheckDeadline = savedDeadline
+	if !ErrCheckSlow.Is(err) || !strings.Contains(err.Error(), "blocking deploys") {
+		t.Fatalf("the check that ran out of time = %v", err)
+	}
+
 	saved := maxReleaseFiles
 	maxReleaseFiles = 2
 	t.Cleanup(func() { maxReleaseFiles = saved })
