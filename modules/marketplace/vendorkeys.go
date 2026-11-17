@@ -2,6 +2,8 @@ package marketplace
 
 import (
 	_ "embed"
+	"maps"
+	"slices"
 
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 )
@@ -26,3 +28,7 @@ func init() {
 		}
 	}
 }
+
+// SigningKeys names the upstream keys the panel carries, which recipes may
+// name for gpg signatures.
+func SigningKeys() []string { return slices.Sorted(maps.Keys(vendorKeys)) }

@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/modules/databases"
+	"github.com/vilanobeachflorida/racksail/modules/marketplace"
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
@@ -53,6 +54,10 @@ type app struct {
 	// postgres says the app runs on PostgreSQL as well as MariaDB, so it
 	// is installed on both.
 	postgres bool
+	// signedBy names the key upstream signs the release with, which the
+	// recipe has the release checked against; empty when upstream signs
+	// none.
+	signedBy string
 }
 
 // job is when a scheduled job runs, as its timer's calendar event, and
@@ -157,6 +162,7 @@ var apps = []app{
 		log:      []string{"$ php -r", "$ php -r", "$ php occ upgrade --no-interaction"},
 		jobs:     map[string]job{"cron": {every5Minutes, "3600s"}},
 		postgres: true,
+		signedBy: "nextcloud",
 	},
 	{
 		id: "magento-open-source",
@@ -215,6 +221,7 @@ func testApp(t *testing.T, a app, server store.ID) {
 		t.Fatal(err)
 	}
 	next := nextVersion(t, r.Version)
+	checkSignatures(t, a, r)
 	if got := r.Tests.Inputs["databaseServer"]; got != string(serverID) {
 		t.Fatalf("the install test names database server %v, not the tests' %s", got, serverID)
 	}
@@ -526,6 +533,28 @@ func (te *env) checkUnits(t *testing.T, site *store.Object[web.SiteSpec, web.Sit
 	}
 	if slices.Sort(workers); !slices.Equal(workers, te.app.workers) {
 		t.Errorf("the site's workers are %q, want %q", workers, te.app.workers)
+	}
+}
+
+// checkSignatures checks that the release the app's site deploys is
+// checked against the signature of the key upstream signs it with, as the
+// recipe names it before the stand-ins replace it, and that the panel
+// carries that key, which a recipe can only name. Other downloads carry
+// no signature the app doesn't expect.
+func checkSignatures(t *testing.T, a app, r *recipes.Recipe) {
+	t.Helper()
+	sites := siteArchives(t, r)
+	for _, d := range r.Downloads {
+		_, release := sites[d.URL]
+		switch {
+		case release && a.signedBy != "" && (d.Signature == nil || d.Signature.Type != recipes.SignatureGPG || d.Signature.Key != a.signedBy):
+			t.Errorf("%s isn't checked against an OpenPGP signature by the %s key: %+v", d.URL, a.signedBy, d.Signature)
+		case d.Signature != nil && (!release || a.signedBy == ""):
+			t.Errorf("%s is checked against a signature by %s, which the tests don't expect", d.URL, d.Signature.Key)
+		}
+	}
+	if a.signedBy != "" && !slices.Contains(marketplace.SigningKeys(), a.signedBy) {
+		t.Errorf("the panel carries no signing key called %s", a.signedBy)
 	}
 }
 
