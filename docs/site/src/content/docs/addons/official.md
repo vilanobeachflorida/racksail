@@ -43,15 +43,19 @@ Each room is a **chat room**, a kind of resource the add-on adds, so once the ad
 
 | Field | What it holds |
 |---|---|
-| Webhook | The room's incoming webhook: `https://hooks.slack.com/services/…` from a Slack app's incoming webhooks, or `https://discord.com/api/webhooks/…` from a Discord channel's integrations |
-| Events | What to post about there: `deploys` of sites, `backups` that don't succeed, or both |
+| Webhook, `url` | The room's incoming webhook: `https://hooks.slack.com/services/…` from a Slack app's incoming webhooks, or `https://discord.com/api/webhooks/…` from a Discord channel's integrations |
+| Events, `events` | What to post about there: `deploys` of sites, `backups` that don't succeed, or both |
 
 A webhook's address is all it takes to post to its room, so the panel keeps it as a secret of the room: it is stored encrypted, never shown again once saved, and left out of the room's settings, history and logs, which hold only a reference to it. Leave the field empty when editing a room to keep the webhook it has. Through the API, a room's webhook goes in the request's `secrets`, as `url`, rather than in its settings:
 
 ```sh
-curl -X POST https://panel.example.com/api/v1/kinds/chat.room/resources \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"spec": {"events": ["deploys"]}, "secrets": {"url": "https://hooks.slack.com/services/T000/B000/XXXX"}}'
+curl -X POST https://panel.example.com:8443/api/v1/kinds/chat.room/resources \
+  -H "Authorization: Bearer $RACKSAIL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "spec": { "events": ["deploys"] },
+    "secrets": { "url": "https://hooks.slack.com/services/T000/B000/XXXX" }
+  }'
 ```
 
 The add-on posts once a change is done, so a room that is slow or doesn't answer never holds a deploy or a backup up. A post that fails is in the add-on's log, with the room's ID and the reason, such as what the service answered, but never the webhook's address.
