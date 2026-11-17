@@ -1,0 +1,103 @@
+format: 1
+kind: app
+id: umami
+name: Umami
+# renovate: datasource=docker depName=ghcr.io/umami-software/umami
+version: "3.4.1"
+summary: Privacy-friendly website analytics without cookies, with a dashboard for every site you track.
+description: >-
+  Runs Umami's official image with PostgreSQL 17 beside it as a container stack, the way Umami's own compose
+  file does: the database has a volume in the stack's data directory and is reached by Umami alone, on the
+  stack's own network. The dashboard is served with HTTPS at the domain you choose. Add the tracking script the
+  dashboard gives you to each site you want counted. Umami starts with one account, admin, whose password is
+  umami: sign in and change it right after installing.
+license: MIT AND PostgreSQL
+licenseClass: open-source
+homepage: https://umami.is/
+source: https://github.com/umami-software/umami
+icon: icon.svg
+categories: [analytics, privacy]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 768, diskMB: 2048, arch: [amd64, arm64]}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address of the dashboard and the tracking script, such as stats.example.com."
+    required: true
+  - name: name
+    type: string
+    label: Stack name
+    description: Names the stack, its containers and its data directory; another Umami on the same server needs another name.
+    default: umami
+    pattern: "[a-z0-9][a-z0-9-]{0,39}"
+  - name: databasePassword
+    type: password
+    label: Database password
+    description: "The password Umami signs in to its database with: at least 16 letters, digits, dots, hyphens, underscores or tildes."
+    required: true
+    pattern: "[A-Za-z0-9._~-]{16,128}"
+  - name: appSecret
+    type: secret
+    label: App secret
+    description: "A random string of at least 32 letters, digits, dots, hyphens, underscores or tildes, which Umami signs sign-ins and share links with."
+    required: true
+    pattern: "[A-Za-z0-9._~-]{32,256}"
+resources:
+  - name: stack
+    kind: containers.stack
+    spec:
+      name: "${inputs.name}"
+      description: Umami and its PostgreSQL database, served at ${inputs.domain}
+      source: https://github.com/umami-software/umami/blob/master/docker-compose.yml
+      compose: |
+        services:
+          umami:
+            image: ghcr.io/umami-software/umami:3.4.1@sha256:e69d1a7932e9dab0fc523edc7be1f3a53f3c261f57856fc2167ae74a8fc022e8
+            restart: unless-stopped
+            depends_on:
+              db:
+                condition: service_healthy
+            environment:
+              DATABASE_URL: postgresql://umami:${DB_PASSWORD:?the database needs a password}@db:5432/umami
+              APP_SECRET: ${APP_SECRET:?Umami needs its app secret}
+              DISABLE_TELEMETRY: "1"
+          db:
+            image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+            restart: unless-stopped
+            environment:
+              POSTGRES_DB: umami
+              POSTGRES_USER: umami
+              POSTGRES_PASSWORD: ${DB_PASSWORD:?the database needs a password}
+            volumes:
+              - db:/var/lib/postgresql/data
+            healthcheck:
+              test: ["CMD-SHELL", "pg_isready -U umami -d umami"]
+              interval: 5s
+              timeout: 5s
+              retries: 30
+        volumes:
+          db:
+      secretEnv: "DB_PASSWORD=${inputs.databasePassword}\nAPP_SECRET=${inputs.appSecret}"
+      secretEnvNames: [DB_PASSWORD, APP_SECRET]
+      web:
+        - {service: umami, port: 3000, publish: true, host: "${inputs.domain}", access: public, healthPath: /api/heartbeat}
+      updates: {policy: notify}
+health:
+  - {type: http, target: "https://${inputs.domain}/api/heartbeat", expect: "200", timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Upgrading pulls the new images, pinned by their digests, after a snapshot of the stack's volumes, and Umami
+    migrates its database when it starts. PostgreSQL moves to its new 17.x patch releases with the recipe; a new
+    major version needs a dump and a restore, which the recipe doesn't do for you. Versions 3 and later of Umami
+    only run on PostgreSQL, which this recipe has used from the start.
+uninstall:
+  keepData: true
+  notes: The stack's volumes, with the database and every site's statistics, are kept unless you choose to remove them.
+tests:
+  inputs:
+    domain: stats.example.test
+    databasePassword: staple-battery-horse-42
+    appSecret: 8f3a1c9e7b5d4f2a0c8e6b4d2f0a8c6e4b2d0f8a6c4e2b0d
+  timeoutSeconds: 600

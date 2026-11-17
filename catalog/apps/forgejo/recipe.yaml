@@ -1,0 +1,75 @@
+format: 1
+kind: app
+id: forgejo
+name: Forgejo
+# renovate: datasource=docker depName=codeberg.org/forgejo/forgejo
+version: "17.0.1"
+summary: A self-hosted Git forge with pull requests, issues, packages, a wiki and Actions.
+description: >-
+  Runs Forgejo's rootless image as a container app, with its repositories, attachments and SQLite database in
+  one data volume and its configuration in another, served with HTTPS at the domain you choose and with Git
+  over SSH on a port of its own. Open the address right after installing to finish Forgejo's setup page, which
+  has the database and addresses filled in already, and to create the administrator's account: until then,
+  anyone who reaches the address could. The SSH port in the setup page should be the one chosen here.
+license: GPL-3.0-or-later
+licenseClass: open-source
+homepage: https://forgejo.org/
+source: https://codeberg.org/forgejo/forgejo
+icon: icon.svg
+categories: [developer-tools, git]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 512, diskMB: 2048, arch: [amd64, arm64]}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address of the forge, such as git.example.com."
+    required: true
+  - name: name
+    type: string
+    label: App name
+    description: Names the container app and its data directory; another Forgejo on the same server needs another name.
+    default: forgejo
+    pattern: "[a-z0-9][a-z0-9-]{0,39}"
+  - name: sshPort
+    type: integer
+    label: SSH port
+    description: The port Git over SSH listens on, which clone addresses name. An account's apps use ports from the account's range.
+    default: 2222
+    min: 1024
+    max: 65535
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: "${inputs.name}"
+      description: Forgejo, served at ${inputs.domain}
+      image: codeberg.org/forgejo/forgejo:17.0.1-rootless
+      digest: sha256:5ef02fbcf22beef56b8c844952ffad58cfe177b6f98e46e6abb5df90b88dc8d3
+      env:
+        FORGEJO__server__DOMAIN: "${inputs.domain}"
+        FORGEJO__server__SSH_DOMAIN: "${inputs.domain}"
+        FORGEJO__server__ROOT_URL: "https://${inputs.domain}/"
+        FORGEJO__database__DB_TYPE: sqlite3
+      ports:
+        - {name: ssh, container: 2222, host: "${inputs.sshPort}", open: true}
+      volumes:
+        - {name: data, path: /var/lib/gitea}
+        - {name: config, path: /etc/gitea}
+      web: {port: 3000, publish: true, host: "${inputs.domain}", access: public, healthPath: /api/healthz}
+      restart: unless-stopped
+      updates: {policy: notify}
+health:
+  - {type: http, target: "https://${inputs.domain}/api/healthz", expect: "200", timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Upgrading pulls the new image, pinned by its digest, after a snapshot of both volumes, and Forgejo migrates
+    its database when it starts. Read the release notes of every major version in between first: some change
+    settings or need actions taken by hand.
+uninstall:
+  keepData: true
+  notes: The repositories, the database and the configuration are kept unless you choose to remove them.
+tests:
+  inputs: {domain: git.example.test}
+  timeoutSeconds: 600

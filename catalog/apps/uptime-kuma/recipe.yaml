@@ -1,0 +1,60 @@
+format: 1
+kind: app
+id: uptime-kuma
+name: Uptime Kuma
+# renovate: datasource=docker depName=louislam/uptime-kuma
+version: "2.5.9"
+summary: A monitoring dashboard that checks websites, ports and services and alerts you when one goes down.
+description: >-
+  Runs Uptime Kuma's rootless image as a container app, with its settings, monitors and history in an SQLite
+  database in its data volume, so the monitor keeps working when a database server it watches doesn't. The
+  dashboard and status pages are served with HTTPS at the domain you choose. Open the address right after
+  installing to create the administrator's account: until then, anyone who reaches the address could.
+license: MIT
+licenseClass: open-source
+homepage: https://uptime.kuma.pet/
+source: https://github.com/louislam/uptime-kuma
+icon: icon.svg
+categories: [monitoring, status-pages]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers], memoryMB: 256, diskMB: 1024, arch: [amd64, arm64]}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address of the dashboard and status pages, such as status.example.com."
+    required: true
+  - name: name
+    type: string
+    label: App name
+    description: Names the container app and its data directory; another Uptime Kuma on the same server needs another name.
+    default: uptime-kuma
+    pattern: "[a-z0-9][a-z0-9-]{0,39}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: "${inputs.name}"
+      description: Uptime Kuma, served at ${inputs.domain}
+      image: louislam/uptime-kuma:2.5.9-rootless
+      digest: sha256:ea1b2ceb6ef710a3d0d994debcc8cded062e534fb901f6e895f59caad68e0a9e
+      env:
+        UPTIME_KUMA_DB_TYPE: sqlite
+      volumes:
+        - {name: data, path: /app/data}
+      web: {port: 3001, publish: true, host: "${inputs.domain}", access: public, healthPath: /api/entry-page}
+      restart: unless-stopped
+      updates: {policy: notify}
+health:
+  - {type: http, target: "https://${inputs.domain}/api/entry-page", expect: "200", timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Upgrading pulls the new image, pinned by its digest, after a snapshot of the data volume, and Uptime Kuma
+    migrates its database when it starts, which can take several minutes for a long history.
+uninstall:
+  keepData: true
+  notes: The data volume, with every monitor and its history, is kept unless you choose to remove it.
+tests:
+  inputs: {domain: status.example.test}
+  timeoutSeconds: 600
