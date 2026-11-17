@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -321,43 +323,6 @@ func (d *diagnosis) conditionFindings(obj map[string]any, link, evidence string)
 	}
 }
 
-// checkFindings take what a checking operation answered with: every
-// object with a name and a state of its own, such as the panel's health
-// checks.
-func (d *diagnosis) checkFindings(body []byte, evidence, link string) int {
-	var v any
-	if json.Unmarshal(body, &v) != nil {
-		return 0
-	}
-	n := 0
-	var walk func(any, int)
-	walk = func(v any, depth int) {
-		if depth > 5 || n >= 40 {
-			return
-		}
-		switch t := v.(type) {
-		case map[string]any:
-			name := firstString(t, "name", "title", "check", "record", "nameserver", "server")
-			state, known := stateOf(t)
-			if name != "" && known {
-				detail := firstString(t, "message", "detail", "reason", "error", "value", "found")
-				d.add(Finding{Name: name, Status: state, Detail: detail, Evidence: evidence, Link: link})
-				n++
-				return
-			}
-			for _, val := range t {
-				walk(val, depth+1)
-			}
-		case []any:
-			for _, val := range t {
-				walk(val, depth+1)
-			}
-		}
-	}
-	walk(v, 0)
-	return n
-}
-
 func firstString(m map[string]any, keys ...string) string {
 	for _, k := range keys {
 		if s, ok := m[k].(string); ok && s != "" {
@@ -365,33 +330,6 @@ func firstString(m map[string]any, keys ...string) string {
 		}
 	}
 	return ""
-}
-
-// stateOf reads how a check went from the fields checks answer with.
-func stateOf(m map[string]any) (string, bool) {
-	for _, k := range []string{"ok", "passed", "pass", "valid", "match", "matches", "delegated", "propagated", "found", "answers"} {
-		if b, ok := m[k].(bool); ok {
-			if b {
-				return FindingOK, true
-			}
-			return FindingProblem, true
-		}
-	}
-	for _, k := range []string{"status", "state", "result", "level"} {
-		s, ok := m[k].(string)
-		if !ok {
-			continue
-		}
-		switch strings.ToLower(s) {
-		case "ok", "pass", "passed", "good", "valid", "ready", "healthy", "success", "true", "match":
-			return FindingOK, true
-		case "warn", "warning", "degraded", "pending", "partial", "unknown":
-			return FindingWarning, true
-		case "fail", "failed", "failing", "error", "bad", "invalid", "missing", "differs", "problem", "critical", "false":
-			return FindingProblem, true
-		}
-	}
-	return "", false
 }
 
 var siteLookup = lookup{list: "listWebSites", get: "getWebSite", prefix: "site", exact: []string{"domain", "name"}}
@@ -870,8 +808,8 @@ func (d *diagnosis) disk() {
 					f.Detail = fmt.Sprintf("It is %.0f%% full.", pct)
 				}
 			}
+			var text []string
 			if problems, _ := st["problems"].([]any); len(problems) > 0 {
-				var text []string
 				for _, pr := range problems {
 					if s, ok := pr.(string); ok {
 						text = append(text, s)
@@ -882,6 +820,21 @@ func (d *diagnosis) disk() {
 				if f.Status == FindingOK {
 					f.Status = FindingWarning
 				}
+			}
+			// A pool runs degraded without its redundancy; a disk warns
+			// before it fails.
+			switch health := firstString(st, "health"); health {
+			case "failing":
+				f.Status = FindingProblem
+			case "degraded", "warning":
+				if f.Status == FindingOK {
+					f.Status = FindingWarning
+				}
+			}
+			if health := firstString(st, "health"); health != "" && health != "healthy" && health != "unknown" {
+				text = append([]string{"Its health is " + health + "."}, text...)
+			}
+			if len(text) > 0 {
 				f.Detail = strings.TrimSpace(f.Detail + " " + strings.Join(text, " "))
 			}
 			d.add(f)
@@ -897,7 +850,10 @@ func (d *diagnosis) disk() {
 			Message string `json:"message"`
 		} `json:"checks"`
 	}
-	if d.getJSON("getHealth", nil, &health) {
+	// The health checks answer 503 when one fails, which is when they
+	// matter most.
+	status, body, err := d.m.chat.dispatch(d.ctx, healthTool, nil, false)
+	if err == nil && (status == http.StatusOK || status == http.StatusServiceUnavailable) && json.Unmarshal(body, &health) == nil {
 		for _, c := range health.Checks {
 			f := Finding{Name: c.Name, Status: FindingOK, Detail: c.Message, Evidence: "getHealth", Link: "/settings/general"}
 			if c.Status != "ok" {
@@ -907,6 +863,10 @@ func (d *diagnosis) disk() {
 		}
 	}
 }
+
+// healthTool reads the panel's health checks, which need no sign-in, so
+// the tools leave them out.
+var healthTool = Tool{Name: "getHealth", Method: http.MethodGet, Path: api.Prefix + "/health"}
 
 func number(m map[string]any, key string) float64 {
 	f, _ := m[key].(float64)

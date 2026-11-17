@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -97,6 +99,8 @@ type fixtures struct {
 	asked       []string
 	certs       []map[string]any
 	migrations  []map[string]any
+	pools       []map[string]any
+	disks       []map[string]any
 }
 
 func (f *fixtures) note(s string) {
@@ -241,7 +245,23 @@ func newDiagEnv(t *testing.T) (*testEnv, *fixtures) {
 			return map[string]any{"items": fx.migrations}, nil
 		})
 	})
-	return newTestEnvWith(t, modulestest.Options{}, web, mail, dns, migration), fx
+	storage := newFakeModule("storage", func(a huma.API) {
+		read(a, "listStoragePools", "/storage/pools", "storage.pool", func(in *listParams) (any, error) {
+			return map[string]any{"items": fx.pools}, nil
+		})
+		read(a, "listStorageDisks", "/storage/disks", "storage.disk", func(in *listParams) (any, error) {
+			return map[string]any{"items": fx.disks}, nil
+		})
+	})
+	fx.pools = []map[string]any{
+		object("pool_tank", map[string]any{"name": "tank"}, map[string]any{"phase": "ready", "health": "healthy", "usedBytes": 960, "sizeBytes": 1000}),
+		object("pool_fast", map[string]any{"name": "fast"}, map[string]any{"phase": "ready", "health": "degraded", "usedBytes": 500, "sizeBytes": 1000, "problems": []string{"One of its mirrors is missing a disk."}}),
+		object("pool_cold", map[string]any{"name": "cold"}, map[string]any{"phase": "ready", "health": "healthy", "usedBytes": 100, "sizeBytes": 1000}),
+	}
+	fx.disks = []map[string]any{
+		object("disk_sda", map[string]any{"device": "/dev/sda"}, map[string]any{"phase": "ready", "health": "failing", "sizeBytes": 1000, "problems": []string{"reallocated_sectors"}}),
+	}
+	return newTestEnvWith(t, modulestest.Options{}, web, mail, dns, migration, storage), fx
 }
 
 func runDiagnosis(t *testing.T, te *testEnv, check, target string) Report {
@@ -441,5 +461,42 @@ func TestDiagnoseWithoutModules(t *testing.T) {
 		if rep.Status != "unknown" || len(rep.Findings) == 0 || rep.Findings[0].Status != FindingSkipped {
 			t.Errorf("%s without its module = %+v", check, rep)
 		}
+	}
+}
+
+// Disks and pools are checked for how full they are and their health,
+// with the panel's own health checks.
+func TestDiagnoseDisk(t *testing.T) {
+	te, _ := newDiagEnv(t)
+	// The panel's health checks, one of them failing, which makes the
+	// health endpoint answer 503.
+	te.h = api.New(api.Options{Auth: testAuth{te.actors}, Modules: te.e.Registry, Services: te.e.Services, Log: slog.New(slog.DiscardHandler),
+		Health: []api.HealthCheck{
+			{Name: "agent", Check: func(context.Context) error { return nil }},
+			{Name: "backups", Check: func(context.Context) error {
+				return &i18n.Error{Code: "backups.down", Status: http.StatusServiceUnavailable, Message: "The backup service doesn't answer."}
+			}},
+		}}).Handler()
+	rep := runDiagnosis(t, te, CheckDisk, "")
+	if rep.Title != "Disks and pools" || rep.Status != "problem" {
+		t.Fatalf("report = %+v", rep)
+	}
+	if f, _ := finding(rep, "tank"); f.Status != FindingProblem || f.Detail != "It is 96% full." || f.Link != "/storage/pools/pool_tank" {
+		t.Errorf("a full pool = %+v", f)
+	}
+	if f, _ := finding(rep, "fast"); f.Status != FindingWarning || !strings.Contains(f.Detail, "Its health is degraded. One of its mirrors is missing a disk.") {
+		t.Errorf("a degraded pool = %+v", f)
+	}
+	if f, _ := finding(rep, "cold"); f.Status != FindingOK || f.Detail != "It is 10% full." {
+		t.Errorf("a pool that is fine = %+v", f)
+	}
+	if f, _ := finding(rep, "/dev/sda"); f.Status != FindingProblem || !strings.Contains(f.Detail, "Its health is failing. reallocated_sectors") || f.Link != "/storage/disks/disk_sda" {
+		t.Errorf("a failing disk = %+v", f)
+	}
+	if f, _ := finding(rep, "agent"); f.Status != FindingOK || f.Evidence != "getHealth" {
+		t.Errorf("a health check that passes = %+v", f)
+	}
+	if f, _ := finding(rep, "backups"); f.Status != FindingProblem || f.Detail != "The backup service doesn't answer." {
+		t.Errorf("a health check that fails = %+v", f)
 	}
 }

@@ -163,7 +163,7 @@ func TestAddonProvider(t *testing.T) {
 
 	// What the add-on fails with is the provider's error.
 	acme.mu.Lock()
-	acme.err = i18n.Define("acme.quota", http.StatusTooManyRequests, "The Acme quota is spent.").New()
+	acme.err = &i18n.Error{Code: "addons.provider_failed", Status: http.StatusTooManyRequests, Message: "The Acme quota is spent."}
 	acme.mu.Unlock()
 	te.ask("admin", conv.ID, map[string]any{"text": "Again?", "model": "acme/large-2"})
 	if se := lastFailure(te, conv.ID); se == nil || se.Code != "ai.provider_failed" || !strings.Contains(se.Message, "The Acme quota is spent.") {
