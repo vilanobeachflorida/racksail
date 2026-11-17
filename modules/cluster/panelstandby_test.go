@@ -89,11 +89,29 @@ func TestShipPanel(t *testing.T) {
 		t.Errorf("web2's own panel's key became %x", got)
 	}
 
-	// A secret that changes reaches web2 with the next shipment.
+	// A secret that changes reaches web2 with the next shipment, and of
+	// the replica only the files Litestream added: one web2 has, of the
+	// same size, isn't sent again.
 	write(t, panel, secrets+"/acct_1/password", "v2", 0o600, system.Owner{})
+	write(t, standby, ReplicaDir+"/ltx/0001.ltx", "REPLICA", 0o600, system.Owner{})
+	write(t, panel, replica+"/ltx/0002.ltx", "more", 0o600, system.Owner{})
 	m.shipPanel(ctx)
 	if got := read(t, standby, SecretsDir+"/acct_1/password"); got != "v2" {
 		t.Errorf("after the secret changed web2 holds %q", got)
+	}
+	if got := read(t, standby, ReplicaDir+"/ltx/0001.ltx"); got != "REPLICA" {
+		t.Errorf("a file of the replica web2 had was sent again: %q", got)
+	}
+	if got := read(t, standby, ReplicaDir+"/ltx/0002.ltx"); got != "more" {
+		t.Errorf("a new file of the replica on web2 holds %q", got)
+	}
+	// What Litestream deletes goes from web2 too.
+	if err := panel.Remove(ctx, replica+"/ltx/0001.ltx"); err != nil {
+		t.Fatal(err)
+	}
+	m.shipPanel(ctx)
+	if _, err := standby.Stat(ctx, ReplicaDir+"/ltx/0001.ltx"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("a file Litestream deleted is still on web2: %v", err)
 	}
 
 	ps, err = PanelStandby.Get(ctx, e.Store, id)

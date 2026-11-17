@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -373,17 +377,19 @@ func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, Pa
 		}
 	}
 	state := stateDir(svc)
-	staging := path.Join(DataDir, "panel", "ship")
-	sent, err = copyPaths(ctx, svc.Agent, standby, []string{panelReplica(state), path.Join(state, "secrets")}, staging, ps.ID)
+	sent, err = shipReplica(ctx, svc.Agent, standby, panelReplica(state), ReplicaDir, ps.ID)
 	if err != nil {
 		return sent, false, err
 	}
-	if err := placeArchive(ctx, standby, path.Join(staging, archiveName(0)), ReplicaDir, system.Owner{}, ps.ID); err != nil {
+	staging := path.Join(DataDir, "panel", "ship")
+	n, err := copyPaths(ctx, svc.Agent, standby, []string{path.Join(state, "secrets")}, staging, ps.ID)
+	sent += n
+	if err != nil {
 		return sent, false, err
 	}
 	// The secrets stay beside the replica, owned by root, until promoting
 	// puts them where the standby's own panel keeps its own.
-	if err := placeArchive(ctx, standby, path.Join(staging, archiveName(1)), SecretsDir, system.Owner{}, ps.ID); err != nil {
+	if err := placeArchive(ctx, standby, path.Join(staging, archiveName(0)), SecretsDir, system.Owner{}, ps.ID); err != nil {
 		return sent, false, err
 	}
 	if ps.Status.KeyCopied && ps.Status.KeyServer == ps.Spec.Server {
@@ -406,6 +412,88 @@ func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, Pa
 		return sent, false, err
 	}
 	return sent, true, nil
+}
+
+// shipReplica brings the standby's copy of the replica up to date file by
+// file. Litestream never changes a file of the replica once written, it
+// only adds files and deletes them, so a file there with the same name and
+// size is the same file: only what is new goes over, not the whole replica
+// every minute, and what Litestream deleted here goes there too.
+func shipReplica(ctx context.Context, from, to agent.Client, src, dst string, owner store.ID) (int64, error) {
+	up, ok := from.(agent.Streamer)
+	down, ok2 := to.(agent.Streamer)
+	if !ok || !ok2 {
+		return 0, errors.New("the servers' agents can't stream files here")
+	}
+	here, err := replicaFiles(ctx, from, src, owner)
+	if err != nil {
+		return 0, err
+	}
+	there, err := replicaFiles(ctx, to, dst, owner)
+	if err != nil {
+		return 0, err
+	}
+	var sent int64
+	made := map[string]bool{}
+	for _, rel := range slices.Sorted(maps.Keys(here)) {
+		if size, ok := there[rel]; ok && size == here[rel] {
+			continue
+		}
+		target := path.Join(dst, rel)
+		if dir := path.Dir(target); !made[dir] {
+			if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: owner}); err != nil {
+				return sent, err
+			}
+			made[dir] = true
+		}
+		pr, pw := io.Pipe()
+		c := &counter{r: pr}
+		go func() { pw.CloseWithError(up.Download(ctx, path.Join(src, rel), pw)) }()
+		err := down.Upload(ctx, agent.UploadInput{Path: target, Mode: 0o600}, c)
+		pr.CloseWithError(err)
+		if err != nil {
+			return sent, err
+		}
+		sent += c.n
+	}
+	for rel := range there {
+		if _, ok := here[rel]; !ok {
+			if _, err := agent.RemovePath.Call(ctx, to, agent.RemovePathInput{Path: path.Join(dst, rel)}, agent.CallOptions{Owner: owner}); err != nil {
+				return sent, err
+			}
+		}
+	}
+	return sent, nil
+}
+
+// replicaFiles lists the files under dir by their path in it, with their
+// sizes, leaving out those Litestream is still writing; a missing dir has
+// none.
+func replicaFiles(ctx context.Context, c agent.Client, dir string, owner store.ID) (map[string]int64, error) {
+	out := map[string]int64{}
+	var walk func(rel string) error
+	walk = func(rel string) error {
+		list, err := agent.ListDir.Call(ctx, c, agent.PathInput{Path: path.Join(dir, rel)}, agent.CallOptions{Owner: owner})
+		if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range list.Entries {
+			name := path.Join(rel, path.Base(e.Path))
+			switch {
+			case e.IsDir():
+				if err := walk(name); err != nil {
+					return err
+				}
+			case e.Mode.IsRegular() && !strings.HasSuffix(name, ".tmp"):
+				out[name] = e.Size
+			}
+		}
+		return nil
+	}
+	return out, walk("")
 }
 
 // panelKey returns the key the panel's secrets are encrypted with: the
