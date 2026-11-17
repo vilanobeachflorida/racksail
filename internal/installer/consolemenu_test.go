@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 func noOwner(string) error { return nil }
@@ -248,5 +249,29 @@ func TestConsoleRecordsAChangeNobodyKept(t *testing.T) {
 		case <-time.After(15 * time.Second):
 			t.Fatal("the change that went back wasn't recorded")
 		}
+	}
+}
+
+// A console started after an update writes its drop-in again as this
+// version does, for the binary it already ran.
+func TestAConsoleStartedAfterAnUpdateRefreshesItsDropIn(t *testing.T) {
+	c, _, _ := testConsole(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	old := "[Service]\nExecStart=\nExecStart=-/usr/local/bin/racksail console\n"
+	for _, dir := range []string{"/usr/local", "/usr/local/lib", "/usr/local/lib/systemd", "/usr/local/lib/systemd/system", filepath.Dir(motd.ConsoleDropInPath)} {
+		if err := c.Backend.Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Backend.Files.WriteFile(ctx, motd.ConsoleDropInPath, []byte(old), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Backend.Files.ReadFile(ctx, motd.ConsoleDropInPath, 0)
+	if err != nil || string(got) != string(motd.ConsoleDropIn("/usr/local/bin/racksail")) {
+		t.Errorf("drop-in = %q, %v", got, err)
 	}
 }
