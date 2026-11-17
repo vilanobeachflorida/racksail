@@ -3,7 +3,9 @@ package automations
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -837,3 +839,100 @@ func TestRunRecordRedaction(t *testing.T) {
 		t.Errorf("a stranger's view = %v", err)
 	}
 }
+
+// customers says which reseller each account belongs to, as the module
+// that keeps resellers tells the authorizer.
+type customers map[store.ID]store.ID
+
+func (c customers) ResellerOf(ctx context.Context, account store.ID) (store.ID, error) {
+	return c[account], nil
+}
+
+func (c customers) AccountsOf(ctx context.Context, reseller store.ID) ([]store.ID, error) {
+	var out []store.ID
+	for account, r := range c {
+		if r == reseller {
+			out = append(out, account)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// put stores workflows as they are, without the pipeline, which keeps no
+// resellers in these tests, and returns their IDs in order.
+func (e *harness) put(t *testing.T, scope store.Scope, specs ...WorkflowSpec) []store.ID {
+	t.Helper()
+	ids := make([]store.ID, len(specs))
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		for i, spec := range specs {
+			ids[i] = store.NewID(Workflow.Info().Prefix)
+			r := &store.Resource{Meta: store.Meta{ID: ids[i], Kind: Workflow.Name(), Scope: scope}, Spec: modulestest.JSON(t, spec)}
+			if err := tx.Create(ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// A reseller's workflow reads its customers' resources and its own, however
+// many other owners' the server holds and however long before they came.
+func TestResellerRead(t *testing.T) {
+	e := newEnv(t)
+	reseller := store.NewID("rsl")
+	first, second, stranger := e.Account(t), e.Account(t), e.Account(t)
+	e.Services.Authorizer.(*auth.RoleAuthorizer).SetOwnership(customers{first.ID: reseller, second.ID: reseller})
+	named := func(name string) WorkflowSpec {
+		return WorkflowSpec{Name: name, Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
+	}
+	var others []WorkflowSpec
+	for i := range 150 {
+		others = append(others, named(fmt.Sprintf("Other %d", i)))
+	}
+	e.put(t, stranger, others...)
+	for i := range 10 {
+		e.put(t, []store.Scope{first, second}[i%2], named(fmt.Sprintf("Customer %d", i)))
+	}
+	read := func(limit int) WorkflowSpec {
+		return WorkflowSpec{Name: fmt.Sprintf("Reader %d", limit), Steps: []Step{{ID: "look", Type: StepRead, Read: &ReadStep{Kind: Workflow.Name(), Limit: limit},
+			Set: map[string]string{"count": "result.count", "scopes": "result.items.map(i, i.scope)"}}}}
+	}
+	ids := e.put(t, store.ResellerScope(reseller), read(0), read(4))
+
+	run := e.settle(t, e.runNow(t, ids[0], RunInput{}).ID)
+	if run.State != RunSucceeded {
+		t.Fatalf("the run = %s %s", run.State, run.Error)
+	}
+	// Ten customers' workflows and the reseller's own two.
+	if run.Vars["count"] != 12.0 {
+		t.Errorf("the reseller's workflow read %v workflows", run.Vars["count"])
+	}
+	allowed := []string{store.ResellerScope(reseller).String(), first.String(), second.String()}
+	for _, sc := range run.Vars["scopes"].([]any) {
+		if !slices.Contains(allowed, sc.(string)) {
+			t.Errorf("the reseller's workflow read one of %s", sc)
+		}
+	}
+	if run = e.settle(t, e.runNow(t, ids[1], RunInput{}).ID); run.State != RunSucceeded || run.Vars["count"] != 4.0 {
+		t.Errorf("a read of 4 = %s %v %s", run.State, run.Vars["count"], run.Error)
+	}
+
+	// An account's workflow reads its own account's, and a kind it may not
+	// read fails the step rather than reading nothing.
+	own := e.create(t, first, WorkflowSpec{Name: "Own", Steps: []Step{
+		{ID: "look", Type: StepRead, Read: &ReadStep{Kind: Workflow.Name()}, Set: map[string]string{"count": "result.count"}},
+		{ID: "modules", Type: StepRead, Read: &ReadStep{Kind: "core.module"}},
+	}})
+	run = e.settle(t, e.runNow(t, own.ID, RunInput{}).ID)
+	if run.Vars["count"] != 6.0 {
+		t.Errorf("the account's workflow read %v workflows", run.Vars["count"])
+	}
+	if run.State != RunFailed || !strings.Contains(run.Steps[1].Error, "may not read core.module") {
+		t.Errorf("reading modules from an account = %s: %s", run.State, run.Steps[1].Error)
+	}
+}
+

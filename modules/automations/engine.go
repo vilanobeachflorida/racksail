@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -744,21 +745,23 @@ func (m *Module) recipeStep(ctx context.Context, svc *modules.Services, wf *stor
 	return m.changeOutcome(st, rec, cs, run.DryRun)
 }
 
-// readStep reads resources the workflow may read.
+// readStep reads resources the workflow may read. A list reads the store
+// as every list operation does, narrowed to what the workflow's identity
+// reaches, such as a reseller's customers' accounts, and goes on page after
+// page until it has as many resources as it asked for, however many others
+// the server holds.
 func (m *Module) readStep(ctx context.Context, svc *modules.Services, wf *store.Object[WorkflowSpec, WorkflowStatus], st Step, vars scope) outcome {
 	r := st.Read
 	ctx, identity := identityContext(ctx, svc, wf)
-	perm := auth.KindPermission(r.Kind, "read")
-	may := func(res *store.Resource) bool {
-		return svc.Authorizer != nil && svc.Authorizer.Authorize(ctx, identity, perm, auth.Target{Scope: res.Scope, Object: res.ID}) == nil
-	}
 	if r.Resource != "" {
 		id, err := m.exprs.renderText(r.Resource, vars)
 		if err != nil {
 			return failed(err)
 		}
 		res, err := svc.Store.Get(ctx, store.ID(strings.TrimSpace(id)))
-		if err != nil || res.Kind != r.Kind || res.Deleted() || !may(res) {
+		may := err == nil && svc.Authorizer != nil &&
+			svc.Authorizer.Authorize(ctx, identity, auth.KindPermission(r.Kind, "read"), auth.Target{Scope: res.Scope, Object: res.ID}) == nil
+		if !may || res.Kind != r.Kind || res.Deleted() {
 			return failed(fmt.Errorf("there's no %s %s the workflow may read", r.Kind, id))
 		}
 		return done(resourceView(res))
@@ -768,21 +771,28 @@ func (m *Module) readStep(ctx context.Context, svc *modules.Services, wf *store.
 		limit = 100
 	}
 	q := store.Query{Kind: r.Kind, Labels: r.Labels, Limit: min(limit, store.MaxLimit)}
-	if wf.Scope.Level != store.ScopeServer {
+	if wf.Scope.Level == store.ScopeAccount {
 		sc := wf.Scope
-		if wf.Scope.Level == store.ScopeAccount {
-			q.Scope = &sc
-		}
-	}
-	page, err := svc.Store.List(ctx, q)
-	if err != nil {
-		return failed(err)
+		q.Scope = &sc
 	}
 	items := []any{}
-	for _, res := range page.Items {
-		if !res.Deleted() && may(res) && len(items) < limit {
-			items = append(items, resourceView(res))
+	for len(items) < limit {
+		page, err := api.List(ctx, svc.Authorizer, svc.Store, q)
+		if err != nil {
+			if i18n.ErrForbidden.Is(err) {
+				return failed(fmt.Errorf("the workflow may not read %s resources", r.Kind))
+			}
+			return failed(err)
 		}
+		for _, res := range page.Items {
+			if len(items) < limit {
+				items = append(items, resourceView(res))
+			}
+		}
+		if page.Next == "" || page.Next == q.Cursor {
+			break
+		}
+		q.Cursor = page.Next
 	}
 	return done(map[string]any{"items": items, "count": len(items)})
 }
