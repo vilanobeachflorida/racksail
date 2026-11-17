@@ -7406,6 +7406,16 @@
               "failed"
             ],
             "type": "string"
+          },
+          "subvolumes": {
+            "description": "The paths that are Btrfs subvolumes of their own, sent as snapshots, with the last copy of each on the new server; the other paths go as archives",
+            "items": {
+              "$ref": "#/components/schemas/ClusterCopiedSubvolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [

@@ -14,10 +14,11 @@
 // Racksail's firewall. Calls to a server whose release is too far from the
 // panel's are refused, except to upgrade it, one server at a time.
 //
-// A move copies an account's files to its new server as archives, as many
-// times as asked, with its DNS TTLs kept short, then cuts over: a last
-// copy, its resources placed on the new server and its records pointed
-// there. A standby pair copies a server's data subvolumes to another with
+// A move copies an account's files to its new server as many times as
+// asked, subvolumes of their own as Btrfs snapshots sent from the last
+// copy and the rest as archives, with its DNS TTLs kept short, then cuts
+// over: a last copy, its resources placed on the new server and its
+// records pointed there. A standby pair copies a server's data subvolumes to another with
 // Btrfs send and receive, with dumps of its databases, and fails over by
 // DNS or by moving a failover address, and back. A standby panel streams
 // the panel's database with Litestream to a server, with the panel's

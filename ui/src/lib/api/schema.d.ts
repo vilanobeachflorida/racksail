@@ -20592,6 +20592,8 @@ export interface components {
              * @enum {string}
              */
             stage?: "copying" | "ready" | "cutting-over" | "cut-over" | "finished" | "failed";
+            /** @description The paths that are Btrfs subvolumes of their own, sent as snapshots, with the last copy of each on the new server; the other paths go as archives */
+            subvolumes?: components["schemas"]["ClusterCopiedSubvolume"][] | null;
         };
         /** @description New settings for a account move. */
         ClusterMoveUpdateRequest: {

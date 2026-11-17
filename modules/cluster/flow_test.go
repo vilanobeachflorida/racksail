@@ -347,6 +347,109 @@ func TestMoveCopyCutoverAndFinish(t *testing.T) {
 	}
 }
 
+// An account whose files are a subvolume of their own moves as snapshots:
+// only the newest snapshot stays on the panel's server and the newest copy
+// on web2, a copy is made whole again when web2 lost the last one, the
+// cutover puts the last copy in place and finishing drops the snapshots on
+// both servers.
+func TestMoveSendsSubvolumes(t *testing.T) {
+	ctx := t.Context()
+	e, _, web2, machine := clusterOfTwo(t)
+	panel, standby := e.Machine.Backend(), machine.Backend()
+	scope, page := accountWithPage(t, e, "# v1\n")
+	dir := pageDir(page)
+	// The page's files become a subvolume of their own, as the files of an
+	// account with a disk quota are.
+	if err := panel.Files.RemoveAll(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := panel.Btrfs.CreateSubvolume(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	write(t, panel.Files, dir+"/home.md", "# v1\n", 0o644, system.Owner{})
+
+	e.MustApply(t, changeset.Request{Title: "Move the account to web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: web2}),
+	}}})
+	e.Settle(t)
+	moves, _, err := Move.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(moves) != 1 {
+		t.Fatalf("moves = %v, %v", moves, err)
+	}
+	mv := moves[0]
+	if mv.Status.Stage != StageReady || len(mv.Status.Subvolumes) != 1 || mv.Status.Subvolumes[0].Source != dir || mv.Status.Bytes == 0 {
+		t.Fatalf("after the first copy: %+v", mv.Status)
+	}
+	staging := moveStaging(mv.ID)
+	if _, err := standby.Files.Stat(ctx, staging+"/"+archiveName(0)); err == nil {
+		t.Error("the subvolume went as an archive too")
+	}
+	if got := read(t, standby.Files, inCopy(mv.Status.Subvolumes, dir+"/home.md")); got != "# v1\n" {
+		t.Errorf("the first copy holds %q", got)
+	}
+	first := mv.Status.Subvolumes[0]
+
+	copyAgain := func(content string) CopiedSubvolume {
+		t.Helper()
+		write(t, panel.Files, dir+"/home.md", content, 0o644, system.Owner{})
+		e.MustApply(t, changeset.Request{Title: "Copy the account again", Changes: []changeset.Change{{
+			Op: changeset.OpAction, Kind: Move.Name(), ID: mv.ID, Action: "sync",
+		}}})
+		mv, err = Move.Get(ctx, e.Store, mv.ID)
+		if err != nil || mv.Status.Stage != StageReady || len(mv.Status.Subvolumes) != 1 {
+			t.Fatalf("after copying again: %+v, %v", mv.Status, err)
+		}
+		c := mv.Status.Subvolumes[0]
+		if got := read(t, standby.Files, c.Copy+"/home.md"); got != content {
+			t.Errorf("the copy holds %q, want %q", got, content)
+		}
+		copies, err := standby.Files.ReadDir(ctx, staging+"/snapshots")
+		if err != nil || len(copies) != 1 {
+			t.Errorf("web2 keeps %v, %v; want only the newest copy", copies, err)
+		}
+		return c
+	}
+	second := copyAgain("# v2\n")
+	if second.Snapshot == first.Snapshot || second.Copy == first.Copy {
+		t.Fatalf("the second copy is the first: %+v", second)
+	}
+	if _, err := panel.Files.Stat(ctx, first.Snapshot); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the first copy's snapshot is still on the panel's server: %v", err)
+	}
+	// Without the last copy on web2, the next one goes whole.
+	if err := standby.Btrfs.DeleteSubvolume(ctx, second.Copy); err != nil {
+		t.Fatal(err)
+	}
+	copyAgain("# v3\n")
+
+	write(t, panel.Files, dir+"/home.md", "# v4\n", 0o644, system.Owner{})
+	e.MustApply(t, changeset.Request{Title: "Cut the move over", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Move.Name(), ID: mv.ID, Action: "cutover",
+	}}})
+	mv, err = Move.Get(ctx, e.Store, mv.ID)
+	if err != nil || mv.Status.Stage != StageCutOver || len(mv.Status.Subvolumes) != 1 {
+		t.Fatalf("after the cutover: %+v, %v", mv.Status, err)
+	}
+	if got := read(t, standby.Files, dir+"/home.md"); got != "# v4\n" {
+		t.Errorf("the page on web2 = %q", got)
+	}
+	last := mv.Status.Subvolumes[0]
+
+	e.MustApply(t, changeset.Request{Title: "Finish the move", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Move.Name(), ID: mv.ID, Action: "finish",
+	}}})
+	if _, err := standby.Files.Stat(ctx, staging); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the move's copies are still on web2: %v", err)
+	}
+	if _, err := panel.Files.Stat(ctx, last.Snapshot); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the last copy's snapshot is still on the panel's server: %v", err)
+	}
+	if got := read(t, standby.Files, dir+"/home.md"); got != "# v4\n" {
+		t.Errorf("the page on web2 after finishing = %q", got)
+	}
+}
+
 // A cutover the panel stopped in the middle of, after running the page on
 // web2 but before putting its files there, can be tried again and still
 // puts them there.

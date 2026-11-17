@@ -15,17 +15,17 @@ import (
 // The cluster's own agent operations. Everything else it does goes through
 // the agent's built-in operations, on whichever server's agent it is.
 
-// PlaceCopyInput puts back what a standby copy holds.
+// PlaceCopyInput puts back what a standby's or a move's copy holds.
 type PlaceCopyInput struct {
 	// From is inside a copy this server received from another one.
-	From string `json:"from" doc:"A file or directory inside a copy this server received, under the cluster's directory"`
+	From string `json:"from" doc:"A file or directory inside a copy this server received for a standby pair or a move, under the cluster's directory"`
 	To   string `json:"to" doc:"Where it goes on this server; made when missing"`
 }
 
 // Validate implements agent.Input.
 func (in PlaceCopyInput) Validate() error {
-	if !path.IsAbs(in.From) || path.Clean(in.From) != in.From || !strings.HasPrefix(in.From, DataDir+"/standby/") {
-		return fmt.Errorf("what is placed comes from a copy under %s/standby", DataDir)
+	if !path.IsAbs(in.From) || path.Clean(in.From) != in.From || !strings.HasPrefix(in.From, DataDir+"/standby/") && !strings.HasPrefix(in.From, DataDir+"/moves/") {
+		return fmt.Errorf("what is placed comes from a copy under %s/standby or %s/moves", DataDir, DataDir)
 	}
 	if err := agent.CheckRead(in.From); err != nil {
 		return err
@@ -44,12 +44,13 @@ type PlaceCopyResult struct {
 	Skipped int64 `json:"skipped,omitempty" doc:"Links that would have pointed outside where they were placed, which were left out"`
 }
 
-// PlaceCopy copies what a standby copy holds into place on the standby,
-// as a failover does with the last copy of the primary's files.
+// PlaceCopy copies what a copy holds into place on the server that
+// received it, as a failover does with the last copy of the primary's
+// files and a cutover with the last copy of a moving account's.
 var PlaceCopy = agent.Register(agent.Def[PlaceCopyInput, PlaceCopyResult]{
 	Name:    "cluster.PlaceCopy",
-	Summary: "Put a standby copy's files in place",
-	Description: "Copies a file or directory out of a copy this server received from its primary into where it belongs here, replacing what is there, " +
+	Summary: "Put a copy's files in place",
+	Description: "Copies a file or directory out of a copy this server received from another server, for a standby pair or a move, into where it belongs here, replacing what is there, " +
 		"with the modes and owners the files had. Symbolic links are copied as links, never followed, and those that would point outside are left out.",
 	Effects: func(in PlaceCopyInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "restore", Target: in.To, Destructive: true}}

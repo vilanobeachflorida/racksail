@@ -3040,7 +3040,7 @@
         "additionalProperties": false,
         "properties": {
           "from": {
-            "description": "A file or directory inside a copy this server received, under the cluster's directory",
+            "description": "A file or directory inside a copy this server received for a standby pair or a move, under the cluster's directory",
             "type": "string"
           },
           "to": {
@@ -41487,7 +41487,7 @@
     },
     "/v1/ops/cluster.PlaceCopy": {
       "post": {
-        "description": "Copies a file or directory out of a copy this server received from its primary into where it belongs here, replacing what is there, with the modes and owners the files had. Symbolic links are copied as links, never followed, and those that would point outside are left out.",
+        "description": "Copies a file or directory out of a copy this server received from another server, for a standby pair or a move, into where it belongs here, replacing what is there, with the modes and owners the files had. Symbolic links are copied as links, never followed, and those that would point outside are left out.",
         "operationId": "cluster.PlaceCopy",
         "parameters": [
           {
@@ -41592,7 +41592,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Put a standby copy's files in place",
+        "summary": "Put a copy's files in place",
         "tags": [
           "cluster"
         ]

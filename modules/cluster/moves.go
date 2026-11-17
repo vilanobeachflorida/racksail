@@ -31,6 +31,11 @@ import (
 // server, puts the files in place there and points the records at it. The
 // old server keeps its copy, still serving whoever cached the old
 // addresses, until finishing the move removes the account from it.
+//
+// Directories that are Btrfs subvolumes of their own, as the files of an
+// account with a disk quota are, go as snapshots, each copy after the
+// first sending only what changed since the one before, so the last copy
+// a cutover makes is short; the others go as archives, whole each time.
 
 // DataDir is where the cluster keeps what moves and standby copies bring
 // to a server, on the filesystem accounts' data is on.
@@ -68,16 +73,17 @@ type MoveSpec struct {
 type MoveStatus struct {
 	store.Status
 	// From is the server the account ran on when the move began.
-	From      store.ID   `json:"from,omitempty" doc:"The server the account ran on when the move began; empty for the panel's own"`
-	Stage     string     `json:"stage,omitempty" enum:"copying,ready,cutting-over,cut-over,finished,failed" doc:"copying the files, ready for the cutover, cutting over, cut over (the old server still has its copy), finished (the old copy is gone), or failed"`
-	Copies    int        `json:"copies" doc:"How many times the files were copied"`
-	LastCopy  *time.Time `json:"lastCopy,omitempty" doc:"When the files were last copied"`
-	Bytes     int64      `json:"bytes,omitempty" doc:"What the last copy sent, in bytes"`
-	Resources []store.ID `json:"resources,omitempty" doc:"The account's resources that run on the new server once it cuts over"`
-	Paths     []string   `json:"paths,omitempty" doc:"The files and directories copied"`
-	Lowered   bool       `json:"lowered,omitempty" doc:"Whether the TTLs of the account's DNS records are kept short"`
-	CutOver   *time.Time `json:"cutOver,omitempty" doc:"When the account began running on the new server"`
-	Error     string     `json:"error,omitempty" doc:"Why the last step failed"`
+	From       store.ID          `json:"from,omitempty" doc:"The server the account ran on when the move began; empty for the panel's own"`
+	Stage      string            `json:"stage,omitempty" enum:"copying,ready,cutting-over,cut-over,finished,failed" doc:"copying the files, ready for the cutover, cutting over, cut over (the old server still has its copy), finished (the old copy is gone), or failed"`
+	Copies     int               `json:"copies" doc:"How many times the files were copied"`
+	LastCopy   *time.Time        `json:"lastCopy,omitempty" doc:"When the files were last copied"`
+	Bytes      int64             `json:"bytes,omitempty" doc:"What the last copy sent, in bytes"`
+	Resources  []store.ID        `json:"resources,omitempty" doc:"The account's resources that run on the new server once it cuts over"`
+	Paths      []string          `json:"paths,omitempty" doc:"The files and directories copied"`
+	Subvolumes []CopiedSubvolume `json:"subvolumes,omitempty" doc:"The paths that are Btrfs subvolumes of their own, sent as snapshots, with the last copy of each on the new server; the other paths go as archives"`
+	Lowered    bool              `json:"lowered,omitempty" doc:"Whether the TTLs of the account's DNS records are kept short"`
+	CutOver    *time.Time        `json:"cutOver,omitempty" doc:"When the account began running on the new server"`
+	Error      string            `json:"error,omitempty" doc:"Why the last step failed"`
 }
 
 // Move is the cluster.move kind.
@@ -220,7 +226,7 @@ func (r *moveReconciler) Apply(ctx context.Context, obj *store.Object[MoveSpec, 
 	}
 	st.Status.ObservedGeneration = obj.Generation
 	if obj.Deleted() {
-		m.dropStaging(ctx, obj.Spec.To, obj.ID)
+		m.dropMoveCopies(ctx, obj, st)
 		if st.Lowered && st.CutOver == nil {
 			// The account stays where it is, so its records keep pointing
 			// there, with their own TTLs again.
@@ -402,7 +408,7 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 		_ = m.writeMove(ctx, id, func(st *MoveStatus) { st.Lowered = true })
 	}
 	progress(1, 4, "Copying the account's files to the new server")
-	sent, err := copyPaths(ctx, from, to, paths, path.Join(DataDir, "moves", string(id)), id)
+	sent, copied, archived, err := m.sendMove(ctx, from, to, mv, paths)
 	if err != nil {
 		return err
 	}
@@ -414,12 +420,21 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 	_ = m.writeMove(ctx, id, func(st *MoveStatus) {
 		st.Copies++
 		st.LastCopy, st.Bytes, st.Paths, st.Resources, st.Stage = &now, sent, paths, ids, StageReady
+		st.Subvolumes = copied
 	})
 	if !cutover {
 		m.publishMove(ctx, mv, EventMoveCopied, "The account's files were copied to its new server.")
 		return nil
 	}
 	_ = m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage = StageCuttingOut })
+	// The new server must be able to put the snapshots in place before
+	// anything runs there, or the account would run there without its
+	// files: an agent of an older release only places a standby's copies.
+	for _, c := range copied {
+		if _, err := PlaceCopy.Call(ctx, to, PlaceCopyInput{From: c.Copy, To: c.Source}, agent.CallOptions{Owner: id, Check: true}); err != nil {
+			return err
+		}
+	}
 	progress(2, 4, "Running the account's resources on the new server")
 	servers := &servers{m: m}
 	for _, r := range resources {
@@ -432,7 +447,12 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 		return err
 	}
 	progress(3, 4, "Putting the account's files in place")
-	if err := placePaths(ctx, from, to, paths, path.Join(DataDir, "moves", string(id)), id); err != nil {
+	for _, c := range copied {
+		if _, err := PlaceCopy.Call(ctx, to, PlaceCopyInput{From: c.Copy, To: c.Source}, agent.CallOptions{Owner: id}); err != nil {
+			return err
+		}
+	}
+	if err := placePaths(ctx, from, to, archived, moveStaging(id), id); err != nil {
 		return err
 	}
 	if err := m.repoint(ctx, mv, m.serverAddrs(ctx, mv.Status.From), m.serverAddrs(ctx, mv.Spec.To)); err != nil {
@@ -500,7 +520,7 @@ func (m *Module) finishMove(ctx context.Context, id store.ID) error {
 			return err
 		}
 	}
-	m.dropStaging(ctx, mv.Spec.To, id)
+	m.dropMoveCopies(ctx, mv, mv.Status)
 	if err := m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage, st.Error = StageFinished, "" }); err != nil {
 		return err
 	}
@@ -587,6 +607,160 @@ func (m *Module) dataPaths(ctx context.Context, resources []*store.Resource) ([]
 	return slices.DeleteFunc(out, func(p string) bool {
 		return slices.ContainsFunc(out, func(q string) bool { return q != p && strings.HasPrefix(p, q+"/") })
 	}), nil
+}
+
+// moveStaging is where a move keeps its copies on the new server.
+func moveStaging(id store.ID) string { return path.Join(DataDir, "moves", string(id)) }
+
+// sendMove copies a move's paths to the new server: those that are
+// subvolumes of their own as snapshots, the others as archives. It returns
+// what went over, the subvolumes copied and the paths sent as archives,
+// which the cutover puts in place each in its own way.
+func (m *Module) sendMove(ctx context.Context, from, to agent.Client, mv *store.Object[MoveSpec, MoveStatus], paths []string) (int64, []CopiedSubvolume, []string, error) {
+	sent, copied, err := sendSubvolumes(ctx, from, to, mv, ownSubvolumes(ctx, from, paths))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	// Kept at once, so the snapshots are found to send the next copy from,
+	// and to drop, even if the archives fail.
+	if len(copied) > 0 || len(mv.Status.Subvolumes) > 0 {
+		if err := m.writeMove(ctx, mv.ID, func(st *MoveStatus) { st.Subvolumes = copied }); err != nil {
+			return 0, nil, nil, err
+		}
+	}
+	var archived []string
+	for _, p := range paths {
+		if inCopy(copied, p) == "" {
+			archived = append(archived, p)
+		}
+	}
+	n, err := copyPaths(ctx, from, to, archived, moveStaging(mv.ID), mv.ID)
+	return sent + n, copied, archived, err
+}
+
+// ownSubvolumes are the paths that are writable Btrfs subvolumes of their
+// own on a server, with no other subvolume inside them, so a snapshot
+// holds all of what is in them and nothing else; an account without a
+// disk quota has its files in the subvolume all accounts share, which
+// isn't sent for one of them.
+func ownSubvolumes(ctx context.Context, c agent.Client, paths []string) []string {
+	list, err := agent.ListSubvolumes.Call(ctx, c, agent.MountPointInput{Mount: dataMount}, agent.CallOptions{})
+	if err != nil {
+		return nil
+	}
+	var own []string
+	for _, p := range paths {
+		is, nested := false, false
+		for _, sv := range list.Subvolumes {
+			switch {
+			case sv.Path == p:
+				is = !sv.ReadOnly
+			case strings.HasPrefix(sv.Path, p+"/"):
+				nested = true
+			}
+		}
+		if is && !nested {
+			own = append(own, p)
+		}
+	}
+	return own
+}
+
+// sendSubvolumes snapshots subvolumes on the old server and receives the
+// snapshots on the new one, each sending only what changed since the last
+// copy when both servers still have that copy's snapshot. Only the newest
+// snapshot of each subvolume stays on the old server and only the newest
+// copy on the new one, to send the next copy from.
+func sendSubvolumes(ctx context.Context, from, to agent.Client, mv *store.Object[MoveSpec, MoveStatus], subvolumes []string) (int64, []CopiedSubvolume, error) {
+	id := mv.ID
+	base := path.Join(moveStaging(id), "snapshots")
+	last := ""
+	if len(mv.Status.Subvolumes) > 0 {
+		last = path.Base(path.Dir(mv.Status.Subvolumes[0].Copy))
+	}
+	stamp := copyStamp(time.Now().UTC(), last)
+	var mine []agent.Snapshot
+	if len(subvolumes) > 0 {
+		label := "cluster_move_" + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
+		snaps, err := agent.SnapshotPaths.Call(ctx, from, agent.SnapshotPathsInput{Paths: subvolumes, Label: label}, agent.CallOptions{Owner: id})
+		if err != nil {
+			return 0, nil, err
+		}
+		var others []agent.Snapshot
+		for _, s := range snaps.Snapshots {
+			if slices.Contains(subvolumes, s.Source) {
+				mine = append(mine, s)
+			} else {
+				others = append(others, s)
+			}
+		}
+		dropSnaps(ctx, from, others, id)
+	}
+	if len(mine) == 0 {
+		// Nothing goes as a snapshot any more, so what earlier copies sent
+		// that way isn't needed to send from.
+		if len(mv.Status.Subvolumes) > 0 {
+			dropSnaps(ctx, from, staleSnapshots(mv.Status.Subvolumes, nil), id)
+			_ = pruneCopies(ctx, to, base, 0, id)
+		}
+		return 0, nil, nil
+	}
+	src, ok := from.(agent.Streamer)
+	dst, ok2 := to.(agent.Streamer)
+	if !ok || !ok2 {
+		dropSnaps(context.WithoutCancel(ctx), from, mine, id)
+		return 0, nil, errors.New("the servers' agents can't stream snapshots here")
+	}
+	exists := func(c agent.Client, p string) bool {
+		st, err := agent.StatPath.Call(ctx, c, agent.PathInput{Path: p}, agent.CallOptions{Owner: id})
+		return err == nil && st.Exists
+	}
+	dest := path.Join(base, stamp)
+	if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: dest, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: id}); err != nil {
+		dropSnaps(context.WithoutCancel(ctx), from, mine, id)
+		return 0, nil, err
+	}
+	var sent int64
+	var copied []CopiedSubvolume
+	for _, s := range mine {
+		parent := ""
+		for _, p := range mv.Status.Subvolumes {
+			if p.Source == s.Source && p.Snapshot != "" && exists(from, p.Snapshot) && exists(to, p.Copy) {
+				parent = p.Snapshot
+			}
+		}
+		pr, pw := io.Pipe()
+		c := &counter{r: pr}
+		go func() {
+			pw.CloseWithError(src.SendSnapshot(ctx, agent.SnapshotStreamInput{Snapshot: s.Path, Parent: parent}, pw))
+		}()
+		err := dst.ReceiveSnapshot(ctx, dest, c)
+		pr.CloseWithError(err)
+		if err != nil {
+			dropSnaps(context.WithoutCancel(ctx), from, mine, id)
+			_ = dropCopy(context.WithoutCancel(ctx), to, dest, id)
+			return 0, nil, err
+		}
+		sent += c.n
+		copied = append(copied, CopiedSubvolume{Source: s.Source, Snapshot: s.Path, Copy: path.Join(dest, path.Base(s.Path))})
+	}
+	// A copy that can't be dropped yet only costs space until the next
+	// copy, or the end of the move, drops it.
+	dropSnaps(ctx, from, staleSnapshots(mv.Status.Subvolumes, copied), id)
+	_ = pruneCopies(ctx, to, base, 1, id)
+	return sent, copied, nil
+}
+
+// staleSnapshots are the snapshots earlier copies were sent from that
+// kept doesn't hold.
+func staleSnapshots(earlier, kept []CopiedSubvolume) []agent.Snapshot {
+	var old []agent.Snapshot
+	for _, p := range earlier {
+		if p.Snapshot != "" && !slices.ContainsFunc(kept, func(c CopiedSubvolume) bool { return c.Snapshot == p.Snapshot }) {
+			old = append(old, agent.Snapshot{Source: p.Source, Path: p.Snapshot})
+		}
+	}
+	return old
 }
 
 // archiveName is where a path's archive goes in a move's or standby's
@@ -681,14 +855,20 @@ func (c *counter) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// dropStaging removes the copies a move or a standby made on a server.
-func (m *Module) dropStaging(ctx context.Context, server, id store.ID) {
-	client, err := m.agentOf(ctx, server)
-	if err != nil {
+// dropMoveCopies removes what a move kept: its copies on the new server,
+// the snapshots it received there among them, and the snapshots it sent
+// them from on the old one.
+func (m *Module) dropMoveCopies(ctx context.Context, mv *store.Object[MoveSpec, MoveStatus], st MoveStatus) {
+	if to, err := m.agentOf(ctx, mv.Spec.To); err == nil {
+		staging := moveStaging(mv.ID)
+		_ = pruneCopies(ctx, to, path.Join(staging, "snapshots"), 0, mv.ID)
+		_, _ = agent.RemovePath.Call(ctx, to, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{Owner: mv.ID})
+	}
+	if len(st.Subvolumes) == 0 {
 		return
 	}
-	for _, dir := range []string{path.Join(DataDir, "moves", string(id))} {
-		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir, Recursive: true}, agent.CallOptions{Owner: id})
+	if from, err := m.agentOf(ctx, st.From); err == nil {
+		dropSnaps(ctx, from, staleSnapshots(st.Subvolumes, nil), mv.ID)
 	}
 }
 

@@ -26,6 +26,7 @@ func TestPlaceCopyInputValidate(t *testing.T) {
 	}{
 		{"a copy into an account's files", PlaceCopyInput{From: copyRoot + "/acme", To: "/srv/racksail/accounts/acme"}, true},
 		{"from outside the copies", PlaceCopyInput{From: "/etc", To: "/srv/racksail/accounts/acme"}, false},
+		{"a move's copy", PlaceCopyInput{From: DataDir + "/moves/move_1/snapshots/20261116T230000000/acme", To: "/srv/racksail/accounts/acme"}, true},
 		{"from the cluster's other files", PlaceCopyInput{From: DataDir + "/panel/replica", To: "/srv/racksail/accounts/acme"}, false},
 		{"from an unclean path", PlaceCopyInput{From: copyRoot + "/../../panel", To: "/srv/racksail/accounts/acme"}, false},
 		{"into the root", PlaceCopyInput{From: copyRoot + "/acme", To: "/"}, false},

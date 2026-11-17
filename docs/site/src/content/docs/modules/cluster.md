@@ -72,7 +72,7 @@ A move takes an account to another server while it keeps running. Start one from
 2. Choose how short its DNS records are kept while it moves, 300 seconds unless you change it, from 30 to 3600, and whether the cutover waits for you.
 3. Check the preview and apply it.
 
-The move then copies the account's files to the new server, as an archive of each of its directories, and with the DNS module keeps the TTLs of the account's records short, so resolvers soon learn the new address. Nothing changes for the account's visitors yet. **Copy again** copies the files once more, as often as you like; each copy sends everything again, so a large account takes as long each time.
+The move then copies the account's files to the new server and with the DNS module keeps the TTLs of the account's records short, so resolvers soon learn the new address. Nothing changes for the account's visitors yet. **Copy again** copies the files once more, as often as you like. Directories that are Btrfs subvolumes of their own, as the files of an account with a disk quota are, go as snapshots: after the first copy, each sends only what changed since the one before, so copying again shortly before the cutover keeps the cutover short. Other directories go as archives, whole each time.
 
 **Cut over** makes a last copy, runs the account and everything it owns on the new server, puts the files in place there and points the account's records that held the old server's addresses at the new server's, giving back their TTLs. Records follow a server's public addresses to the new server's public ones, and private to private; give a server its public addresses with **Edit** on its screen for its records to follow it. A move set to cut over by itself does this as soon as the first copy is done.
 
@@ -127,7 +127,7 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 
 ## Limits
 
-- Moves copy an account's directories in full each time, rather than only what changed.
+- Moves copy directories that aren't subvolumes of their own, such as the files of an account without a disk quota, in full each time.
 - Standby pairs copy databases as dumps made with each copy, not as replicas that follow every change.
 - A database server on one server is reached from another over the network, which its own settings must allow.
 - Joined servers let each other in on every port, not only those Racksail uses.
