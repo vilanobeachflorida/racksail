@@ -26,6 +26,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -179,6 +180,10 @@ type Kind struct {
 	specDoc   json.RawMessage
 	statusDoc json.RawMessage
 	inputDocs map[string]json.RawMessage
+	// secretFields are the settings that hold secrets, whose values values
+	// describes: the settings hold references to them, which spec allows.
+	secretFields []string
+	values       *jsonschema.Schema
 	// definition tells two definitions of the kind apart.
 	definition string
 }
@@ -198,7 +203,33 @@ func NewKind(inst, addonName string, d hooks.AddonKind) (*Kind, error) {
 	bad := func(what string, err error) error {
 		return ErrKindSchema.Wrap(err, "schema", what, "kind", d.Name, "reason", err.Error())
 	}
-	if k.spec, k.specDoc, err = compileSchema(d.Schema, d.Name+".spec"); err != nil {
+	specDoc := d.Schema
+	if len(d.Secrets) > 0 {
+		// The schema describes the secrets' values, which the panel checks
+		// when it plans; the settings it keeps hold references instead.
+		if k.values, _, err = compileSchema(d.Schema, d.Name+".values"); err != nil {
+			return nil, bad("settings schema", err)
+		}
+		k.info.UI.Fields = map[string]store.FieldHint{}
+		specDoc = cloneDoc(d.Schema)
+		for _, path := range d.Secrets {
+			prop, ok := hooks.SchemaProperty(specDoc, path)
+			if !ok {
+				return nil, bad("settings schema", fmt.Errorf("the secret field %s isn't one of its properties", path))
+			}
+			desc, _ := prop["description"].(string)
+			desc = strings.TrimSuffix(strings.TrimSpace(desc), ".")
+			if desc != "" {
+				desc += ". "
+			}
+			clear(prop)
+			prop["type"] = "string"
+			prop["description"] = desc + "A secret: send its value in the change's secrets, as " + path + ", and the settings hold a reference to it"
+			k.info.UI.Fields[path] = store.FieldHint{Sensitive: true, Widget: "password"}
+			k.secretFields = append(k.secretFields, path)
+		}
+	}
+	if k.spec, k.specDoc, err = compileSchema(specDoc, d.Name+".spec"); err != nil {
 		return nil, bad("settings schema", err)
 	}
 	if k.status, k.statusDoc, err = compileSchema(d.Status, d.Name+".status"); err != nil {
@@ -264,6 +295,107 @@ func (k *Kind) Validate(ctx context.Context, r, old *store.Resource) error {
 		return i18n.Invalid(fields...)
 	}
 	return nil
+}
+
+// checkSecrets checks the values of a resource's secret fields against the
+// kind's schema, read through rd, which serves the values a change set
+// brings while it is planned. What it says of a value that doesn't fit
+// never repeats the value, as refusals are recorded.
+func (k *Kind) checkSecrets(ctx context.Context, res *store.Resource, rd secrets.Reader) error {
+	if k.values == nil || rd == nil || res.Deleted() {
+		return nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(res.Spec, &doc); err != nil || doc == nil {
+		// Validate refuses settings that aren't an object.
+		return nil
+	}
+	for _, path := range k.secretFields {
+		ref, _ := docValue(doc, path).(string)
+		if ref == "" {
+			// A field that holds no secret, such as one cleared, is checked
+			// as one left out: its schema describes values, not emptiness.
+			removeDocValue(doc, path)
+			continue
+		}
+		value, err := rd.Get(ctx, secrets.Ref(ref))
+		if err != nil {
+			return err
+		}
+		setDocValue(doc, path, string(value))
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	found := validateDoc(k.values, raw, "spec")
+	if len(found) == 0 {
+		return nil
+	}
+	fields := make([]i18n.FieldError, 0, len(found))
+	for _, f := range found {
+		path := strings.TrimPrefix(f.Path, "spec.")
+		switch {
+		case slices.Contains(k.secretFields, path) && f.Code == i18n.ErrRequired.Code:
+			fields = append(fields, i18n.Field("secrets."+path, i18n.ErrRequired))
+		case slices.Contains(k.secretFields, path):
+			fields = append(fields, i18n.Field("secrets."+path, i18n.ErrBadValue, "reason", "it isn't a value "+path+" takes"))
+		default:
+			fields = append(fields, i18n.Field(f.Path, i18n.ErrBadValue, "reason", "it doesn't fit with the values of the secret fields"))
+		}
+	}
+	return i18n.Invalid(fields...)
+}
+
+// cloneDoc copies a JSON document deeply.
+func cloneDoc(doc map[string]any) map[string]any {
+	raw, _ := json.Marshal(doc)
+	var out map[string]any
+	json.Unmarshal(raw, &out)
+	return out
+}
+
+// docValue returns the value at a dotted path of a decoded JSON object.
+func docValue(doc map[string]any, path string) any {
+	var at any = doc
+	for _, name := range strings.Split(path, ".") {
+		m, ok := at.(map[string]any)
+		if !ok {
+			return nil
+		}
+		at = m[name]
+	}
+	return at
+}
+
+// setDocValue sets the value at a dotted path of a decoded JSON object
+// whose objects along the way are there.
+func setDocValue(doc map[string]any, path string, v any) {
+	names := strings.Split(path, ".")
+	at := doc
+	for _, name := range names[:len(names)-1] {
+		m, ok := at[name].(map[string]any)
+		if !ok {
+			return
+		}
+		at = m
+	}
+	at[names[len(names)-1]] = v
+}
+
+// removeDocValue removes the value at a dotted path of a decoded JSON
+// object, when it is there.
+func removeDocValue(doc map[string]any, path string) {
+	names := strings.Split(path, ".")
+	at := doc
+	for _, name := range names[:len(names)-1] {
+		m, ok := at[name].(map[string]any)
+		if !ok {
+			return
+		}
+		at = m
+	}
+	delete(at, names[len(names)-1])
 }
 
 // validateInput checks an action's input against its schema.
@@ -660,6 +792,11 @@ func leftBehind(kind *Kind, res *store.Resource) []system.Effect {
 func (k kindReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
 	if kind, gone := k.dropped(ctx, req); gone {
 		return reconcile.Plan{Effects: leftBehind(kind, req.Resource)}, nil
+	}
+	if kind, ok := k.r.kindOf(k.kind); ok {
+		if err := kind.checkSecrets(ctx, req.Resource, req.Secrets); err != nil {
+			return reconcile.Plan{}, err
+		}
 	}
 	plan, err := k.plan(ctx, req.Resource, nil)
 	if err != nil {

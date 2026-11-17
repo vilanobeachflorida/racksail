@@ -1,0 +1,15 @@
+format: 1
+id: cloudflare-dns
+name: Cloudflare DNS
+version: 1.0.0
+license: AGPL-3.0-or-later
+source: https://github.com/vilanobeachflorida/racksail/tree/main/addons/cloudflare-dns
+author: Racksail maintainers
+description: Keeps the records of zones hosted at Cloudflare, so the DNS module and dynamic DNS manage them as they do the server's own zones, with an API token limited to the zones it keeps.
+apiVersions: [v1]
+provides: [dns]
+permissions:
+  network: [api.cloudflare.com]
+  resources:
+    cpu: 10%
+    memoryMB: 32

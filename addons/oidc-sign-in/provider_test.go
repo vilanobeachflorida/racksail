@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/addons/internal/catalogtest"
 	"github.com/vilanobeachflorida/racksail/addons/oidc-sign-in/oidc/oidctest"
 )
 
@@ -27,7 +28,9 @@ type panel struct {
 }
 
 func newPanel(t *testing.T, idp *oidctest.Server, settings map[string]any) *panel {
-	return &panel{t: t, handler: addon(slog.New(slog.DiscardHandler)).Handler(), idp: idp, extra: settings}
+	a := oidcSignIn(newProvider())
+	a.Log = slog.New(slog.DiscardHandler)
+	return &panel{t: t, handler: a.Handler(), idp: idp, extra: settings}
 }
 
 func (p *panel) settings() map[string]any {
@@ -289,8 +292,8 @@ func TestSlowSignIns(t *testing.T) {
 	idp := oidctest.New(t)
 	p := newPanel(t, idp, nil)
 	prov := newProvider()
-	a := addon(slog.New(slog.DiscardHandler))
-	a.Capabilities["auth-provider"]["begin"], a.Capabilities["auth-provider"]["complete"] = prov.begin, prov.complete
+	a := oidcSignIn(prov)
+	a.Log = slog.New(slog.DiscardHandler)
 	p.handler = a.Handler()
 	redirect, state := p.begin()
 	q := idp.SignIn(t, redirect, "user-1")
@@ -324,4 +327,8 @@ func TestSettingsAreChecked(t *testing.T) {
 	if len(idp.Requests()) != 0 {
 		t.Error("settings that can't work reached the provider")
 	}
+}
+
+func TestCatalogManifest(t *testing.T) {
+	catalogtest.Manifest(t, oidcSignIn(newProvider()))
 }

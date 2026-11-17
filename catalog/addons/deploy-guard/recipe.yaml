@@ -1,0 +1,22 @@
+format: 1
+kind: addon
+id: deploy-guard
+name: Deploy guard
+version: 1.0.0
+summary: Refuse deploys of sites labelled deploy-freeze, until the label comes off or until a date.
+description: >-
+  Label a site deploy-freeze=true to hold its deploys until the label is taken off, or deploy-freeze=2026-12-24
+  to hold them until the end of that day in UTC. A deploy of a frozen site is refused before anything is planned,
+  with the reason shown to the person deploying. It reads nothing of a site but its labels, and is a small example
+  of a validate hook built with the Go SDK.
+license: AGPL-3.0-or-later
+licenseClass: open-source
+homepage: https://github.com/vilanobeachflorida/racksail/tree/main/addons/deploy-guard
+source: https://github.com/vilanobeachflorida/racksail/tree/main/addons/deploy-guard
+icon: icon.svg
+categories: [developer-tools, security]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+health:
+  - {type: unit, target: racksail-addon@deploy-guard.service}
+tests:
+  timeoutSeconds: 120

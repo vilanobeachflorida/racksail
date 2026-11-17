@@ -422,9 +422,11 @@ ci-lint:
 	$(GO) run $(ACTIONLINT)
 	shellcheck $$(git ls-files '*.sh' iso/auto/config 'iso/config/hooks/*' | grep -v '^\.')
 
-# The official add-ons in addons/, a Go module of their own: the LDAP and
-# OpenID Connect sign-ins. Each add-on's version is its catalog manifest's,
-# and its archive holds its program, called addon, as the panel unpacks it.
+# The official add-ons in addons/, a Go module of their own built with the
+# Go SDK: the LDAP and OpenID Connect sign-ins, Cloudflare DNS, the deploy
+# guard and the chat notifier. Each add-on's version is its catalog
+# manifest's, and its archive holds its program, called addon, as the panel
+# unpacks it.
 ADDONS = $(shell git ls-files 'addons/*/main.go' | grep -v '^addons/internal/' | xargs -n 1 dirname | xargs -n 1 basename)
 
 .PHONY: addons addons-check

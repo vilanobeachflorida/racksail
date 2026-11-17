@@ -36,6 +36,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -295,6 +296,8 @@ type env struct {
 	dir    string
 	admin  *auth.Actor
 	fake   *fakeAddon
+	// secrets keeps the values of secret fields changes bring.
+	secrets *secrets.Memory
 }
 
 // addonRecipe is the recipe of an add-on item: what every catalog item
@@ -415,8 +418,17 @@ func newEnv(t *testing.T) *env {
 	}
 	queue := jobs.NewMemory(ctx, jobs.MemoryOptions{Log: log})
 	t.Cleanup(func() { queue.Stop(context.Background()) })
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.NewBox(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.secrets = secrets.NewMemory(box)
 	engine, err := changeset.NewEngine(changeset.Options{
-		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: bus, Audit: bus,
+		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: bus, Audit: bus, Secrets: e.secrets,
 		Hooks: &hooks.Runner{Registry: reg, Events: bus, Audit: bus, Log: log}, Authorizer: auth.NewRoleAuthorizer(nil), Log: log,
 	})
 	if err != nil {
@@ -631,12 +643,14 @@ func TestChecks(t *testing.T) {
 	if _, err := Check(account(t, accountManifest), true); err != nil {
 		t.Errorf("an account's add-on at the points of changes: %v", err)
 	}
+	// One hook at a time, so the one tried never overlaps the other.
+	single := strings.Replace(accountManifest, "  - {point: web.site.*.applied, kind: observe}\n", "", 1)
 	for _, point := range []string{"auth.login.validate", "core.os_upgrade.check", "core.boot", "modules.web.on", "backups.run.*", "web.site.create.*", "core.update.before"} {
 		kind := "validate"
 		if !strings.HasSuffix(point, ".validate") && !strings.HasSuffix(point, ".check") {
 			kind = "observe"
 		}
-		man := strings.Replace(accountManifest, "{point: web.site.create.validate, kind: validate", "{point: \""+point+"\", kind: "+kind, 1)
+		man := strings.Replace(single, "{point: web.site.create.validate, kind: validate", "{point: \""+point+"\", kind: "+kind, 1)
 		if _, err := Check(account(t, man), true); !errors.Is(err, ErrTenancy) {
 			t.Errorf("an account's add-on at %s: %v", point, err)
 		}

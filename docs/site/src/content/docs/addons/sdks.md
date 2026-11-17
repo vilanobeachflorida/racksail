@@ -19,6 +19,8 @@ An add-on is a program that answers HTTP and JSON on a Unix socket. The panel ca
 
 Every request carries `Racksail-Hook-API`, the hook API version the panel speaks. An add-on answers within its hook's deadline, with at most 8 MiB, and answers an error as [problem details](https://www.rfc-editor.org/rfc/rfc9457) whose `detail` says what went wrong in plain words; the panel shows it, and the hook's [failure mode](../hooks/#order-deadlines-and-failures) decides what happens to the change.
 
+Hook, capability and kind calls come with their `Content-Length`. A route's body is passed on as it comes, in chunks without a length, so an add-on with routes reads a body to its end rather than by its length; the HTTP servers of Go and Node.js do that already, and Python's `http.server` doesn't.
+
 ### The socket
 
 systemd listens on the add-on's socket and starts the add-on the first time the panel connects, handing it the socket as file descriptor 3, with `LISTEN_PID` set to the add-on's process ID and `LISTEN_FDS` to `1`. Serve on that descriptor. To run the add-on by hand, let it listen on a path of your choosing instead, as the examples below do with `--socket`.
@@ -47,13 +49,15 @@ It answers with:
 | observe | Anything; the panel doesn't wait for it to finish its work |
 | system | `{"config": …}`: the patched configuration |
 
+The panel calls the add-on once for each hook it declares, with the point the hook runs at but not which hook the call is for. So two hooks of the same level mustn't cover the same points, as `web.site.*.validate` and `web.*.deploy.validate` both cover `web.site.deploy.validate`, where `*` stands for any part of a segment; the panel refuses a manifest whose hooks do. One hook that looks at `point` does the job of both.
+
 ### Kind calls
 
 To plan and apply a resource of a kind the add-on adds, the panel posts to `/kinds/<kind>/plan` and then `/kinds/<kind>/apply`:
 
 | Field | What it holds |
 |---|---|
-| `resource` | The resource: its `id`, `kind`, `scope`, `labels`, `generation`, its settings in `spec`, its `status`, and `deleted` while it is deleted |
+| `resource` | The resource: its `id`, `kind`, `scope`, `labels`, `generation`, its settings in `spec`, its `status`, and `deleted` while it is deleted. A [secret field](../hooks/#secret-fields) holds a reference, whose value the add-on reads with `GET /secrets/<reference>` |
 | `action` | When an action of the resource is planned or applied rather than its settings, the action's `name` and its `input` |
 | `dir` | The only directory the plan's steps may touch, the add-on's own, which it can read |
 | `results` | For apply, what each step of the plan returned |
@@ -385,7 +389,7 @@ The panel installs an add-on from an archive that holds its program, an executab
 
 ## The SDK packages
 
-The SDKs in [sdk/](https://github.com/vilanobeachflorida/racksail/tree/main/sdk) follow the protocol's hook API versions: each lists the versions it speaks, newest first, and says whether it speaks one. They have nothing else, so the examples above don't need them.
+The SDKs in [sdk/](https://github.com/vilanobeachflorida/racksail/tree/main/sdk) follow the protocol's hook API versions: each lists the versions it speaks, newest first, and says whether it speaks one. The examples above need none of them.
 
 | Language | Package | The versions it speaks | Whether it speaks one |
 |---|---|---|---|
@@ -394,3 +398,34 @@ The SDKs in [sdk/](https://github.com/vilanobeachflorida/racksail/tree/main/sdk)
 | Python | `racksail-addon`, imported as `racksail_addon` | `racksail_addon.API_VERSIONS` | `racksail_addon.supports("v1")` |
 
 When the hook API gets a new version, every SDK speaks it in the same release, and deprecated versions keep working for a published period.
+
+### The Go SDK
+
+The Go package serves everything above for you. An add-on starts from its manifest and registers what it answers, and each registration adds itself to the manifest with the hook level it needs, so `go run . manifest` always prints the `addon.yaml` that matches what the program serves:
+
+```go
+a := addon.New(addon.Manifest{ID: "deploy-guard", Name: "Deploy guard", Version: "1.0.0", ...})
+a.Validate(addon.Hook{Point: "web.site.deploy.validate"}, func(ctx context.Context, c *addon.ValidateCall) error {
+	if c.Change.Labels["deploy-freeze"] == "true" {
+		return addon.Deny("Deploys of this site are frozen.")
+	}
+	return nil
+})
+a.Main()
+```
+
+| What | The Go SDK |
+|---|---|
+| Hooks | `Validate`, `Modify`, `Observe` and `System`, with `addon.Deny` for a refusal. Observe hooks answer at once and run in the background, so a slow one never trips the circuit breaker |
+| Capabilities | `ProvideDNS`, `ProvideSignIn`, `ProvideSecondStep`, `ProvideNotifier`, and `Provide` for any method |
+| Kinds an add-on adds | `Kind`, with the steps a plan may use: `addon.WriteFile`, `addon.EnsureDir`, `addon.RemovePath`, `addon.ReadFile`, `addon.StatPath` and `addon.ListDir` |
+| Routes and screens | `Route` and `Screens`, with `addon.RequestActor` and `addon.FrameOf` for who asks and the frame's address |
+| The panel's API | `addon.Panel`, which `Main` connects from the environment, with `List`, `All`, `Get`, `Create`, `Update`, `Delete`, `Action` and `Secret` |
+
+Its `addontest` package fakes the panel for an add-on's tests: it checks the manifest as the panel does, calls the add-on's hooks, capabilities, kinds and routes with only what its permissions let it read, serves the API the add-on calls back and holds those calls to the same permissions, in the panel's order. Changes come filled in as the panel fills them in, in change sets with a title and a risk, and route bodies come in chunks, as the panel's proxy passes them on. A modify hook that changes a field it may not write or adds a change it may not make, a plan whose steps leave the add-on's directory and a DNS provider that answers with records outside the zone fail there as the panel would refuse them.
+
+The official [Cloudflare DNS](https://github.com/vilanobeachflorida/racksail/tree/main/addons/cloudflare-dns), [deploy guard](https://github.com/vilanobeachflorida/racksail/tree/main/addons/deploy-guard) and [chat notifier](https://github.com/vilanobeachflorida/racksail/tree/main/addons/chat-notifier) add-ons are built with it, and are worth reading as examples of a provider, a validate hook, and observe hooks with a kind of their own, as are the [LDAP](https://github.com/vilanobeachflorida/racksail/tree/main/addons/ldap-sign-in) and [OpenID Connect](https://github.com/vilanobeachflorida/racksail/tree/main/addons/oidc-sign-in) sign-ins, which provide `auth-provider`. [Write an add-on](../develop/) walks through building one.
+
+### The Python and TypeScript SDKs
+
+The Python package, `racksail_addon`, and the TypeScript one, `@racksail/addon-sdk`, serve the same protocol with nothing but their language's standard library and Node.js. An `Addon` starts from the manifest as a dictionary or an object, and registers hooks with `validate`, `modify`, `observe` and `system`, capabilities with `provide` or a typed helper for each the panel knows, such as `provide_sign_in` or `provideSignIn`, kinds with `kind`, and routes, each with the summary the API's documentation shows, and screens with `route` and `screens`; `run` serves the socket systemd passes, or `--socket`, and prints the manifest with `manifest`. Each has a client of the panel's API and a fake panel for tests, `racksail_addon.testing.FakePanel` and `FakePanel` from `@racksail/addon-sdk/testing`, which call the add-on with only what its permissions let it read, fill in change sets and hold its calls back to the same permissions as `addontest` does. The TypeScript SDK types every body of the protocol. Their READMEs in [sdk/python](https://github.com/vilanobeachflorida/racksail/tree/main/sdk/python) and [sdk/ts](https://github.com/vilanobeachflorida/racksail/tree/main/sdk/ts) show a whole add-on and its test.

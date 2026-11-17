@@ -1,0 +1,50 @@
+format: 1
+id: chat-notifier
+name: Chat notifier
+version: 1.0.0
+license: AGPL-3.0-or-later
+source: https://github.com/vilanobeachflorida/racksail/tree/main/addons/chat-notifier
+author: Racksail maintainers
+description: Posts to Slack and Discord rooms when a site is deployed and when a backup doesn't succeed. A small example of observe hooks.
+apiVersions: [v1]
+hooks:
+  - point: web.site.deploy.applied
+    kind: observe
+  - point: backups.run.after
+    kind: observe
+permissions:
+  hooks: [observe, system]
+  read:
+    - kind: web.site
+      fields: [domains]
+    - kind: chat.room
+  secrets: true
+  network: [hooks.slack.com, discord.com]
+  resources:
+    cpu: 5%
+    memoryMB: 32
+kinds:
+  - name: chat.room
+    prefix: room
+    scope: server
+    title: Chat room
+    plural: chat-rooms
+    description: A Slack or Discord room the chat notifier posts to, by the room's incoming webhook. The webhook's address is all it takes to post there, so the panel keeps it as a secret.
+    schema:
+      additionalProperties: false
+      properties:
+        events:
+          description: "What to post about: deploys of sites, and backups that don't succeed"
+          items:
+            enum: [deploys, backups]
+          minItems: 1
+          type: array
+          uniqueItems: true
+        url:
+          description: The room's incoming webhook, from Slack or Discord
+          maxLength: 500
+          pattern: ^https://(hooks\.slack\.com/services|discord\.com/api/webhooks)/[A-Za-z0-9/_-]+$
+          type: string
+      required: [url, events]
+      type: object
+    secrets: [url]

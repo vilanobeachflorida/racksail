@@ -1,0 +1,20 @@
+format: 1
+id: deploy-guard
+name: Deploy guard
+version: 1.0.0
+license: AGPL-3.0-or-later
+source: https://github.com/vilanobeachflorida/racksail/tree/main/addons/deploy-guard
+author: Racksail maintainers
+description: Refuses deploys of sites labelled deploy-freeze, until the label is taken off or until the date it names. A small example of a validate hook.
+apiVersions: [v1]
+hooks:
+  - point: web.site.deploy.validate
+    kind: validate
+permissions:
+  hooks: [validate]
+  read:
+    - kind: web.site
+      labels: true
+  resources:
+    cpu: 5%
+    memoryMB: 32
