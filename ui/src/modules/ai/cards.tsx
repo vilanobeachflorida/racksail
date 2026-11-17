@@ -159,7 +159,7 @@ function LogCard({ card, onExplain }: { card: Card; onExplain: (line: string) =>
               aria-pressed={picked === i}
               onClick={() => setPicked(picked === i ? null : i)}
               className={cn(
-                "block w-full whitespace-pre-wrap break-all rounded px-1 text-left hover:bg-accent",
+                "block w-full whitespace-pre-wrap break-all rounded px-1 text-start hover:bg-accent",
                 picked === i && "bg-accent text-accent-foreground",
               )}
             >

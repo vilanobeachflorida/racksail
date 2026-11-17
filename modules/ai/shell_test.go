@@ -102,3 +102,72 @@ func TestShellCommandsAreAudited(t *testing.T) {
 		t.Errorf("the command that failed = %+v %+v", failed, d)
 	}
 }
+
+// Nothing proposed in a conversation runs once it is read-only: making it
+// read-only refuses what waits for approval, and an approval racing the
+// switch is refused too.
+func TestReadOnlyRunsNothingProposedBefore(t *testing.T) {
+	te := newTestEnv(t)
+	te.settings(map[string]any{"shellTool": true})
+	_ = te.e.Machine.Backend().Files.Mkdir(ctx, system.AgentStateDir, 0o700, system.Owner{})
+	if err := te.e.Machine.Backend().Files.WriteFile(ctx, shellMarker, nil, 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	te.e.Machine.SetProgram("/bin/sh", func(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
+		ran = true
+		return system.Output{}, nil
+	})
+	conv := te.conversation("admin", ModeAsk)
+	path := "/api/v1/ai/conversations/" + string(conv.ID)
+	propose := func() string {
+		t.Helper()
+		te.chat.script(use(toolShell, map[string]string{"command": "reboot", "reason": "to restart"}))
+		d := te.ask("admin", conv.ID, map[string]any{"text": "Restart the server"})
+		if len(d.Waiting) != 1 {
+			t.Fatalf("waiting = %v", d.Waiting)
+		}
+		return d.Waiting[0]
+	}
+
+	// An approval that comes after the conversation became read-only.
+	call := propose()
+	c, err := te.m.records().Conversation(ctx, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Mode = ModeReadOnly
+	if err := te.m.records().PutConversation(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if code1, body := te.do("admin", http.MethodPost, path+"/shell/"+call, nil); code1 != http.StatusConflict || code(t, body) != "ai.read_only" {
+		t.Errorf("approving in a read-only conversation = %d %s", code1, body)
+	}
+	te.chat.script(say("Fine."))
+	if code2, body := te.do("admin", http.MethodPost, path+"/approvals/"+call, map[string]bool{"approve": false}); code2 != http.StatusAccepted {
+		t.Errorf("refusing in a read-only conversation = %d %s", code2, body)
+	}
+	te.settle("admin", conv.ID)
+
+	// Making it read-only refuses what waits.
+	c.Mode = ModeAsk
+	if err := te.m.records().PutConversation(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	call = propose()
+	code3, body := te.do("admin", http.MethodPatch, path, map[string]any{"mode": ModeReadOnly})
+	var d ConversationDetail
+	if err := json.Unmarshal(body, &d); code3 != http.StatusOK || err != nil {
+		t.Fatalf("making it read-only = %d %s", code3, body)
+	}
+	if len(d.Waiting) != 0 || d.Mode != ModeReadOnly {
+		t.Errorf("after making it read-only: mode %s, waiting %v", d.Mode, d.Waiting)
+	}
+	r := toolResults(d)
+	if last := r[len(r)-1]; last.Tool.CallID != call || last.Tool.State != CallDenied || !strings.Contains(last.Text, "read-only") {
+		t.Errorf("the call = %+v", last)
+	}
+	if ran {
+		t.Error("a command ran")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -144,7 +145,7 @@ func (m *Module) choices(ctx context.Context, svc *modules.Services, p party) ([
 			return nil, false, err
 		}
 		for _, pr := range provs {
-			if pr.Deleted() || pr.Spec.Disabled || (acc != nil && len(acc.Providers) > 0 && !contains(acc.Providers, pr.Spec.Name)) {
+			if pr.Deleted() || pr.Spec.Disabled || (acc != nil && len(acc.Providers) > 0 && !slices.Contains(acc.Providers, pr.Spec.Name)) {
 				continue
 			}
 			for _, model := range pr.Spec.Models {
@@ -158,15 +159,6 @@ func (m *Module) choices(ctx context.Context, svc *modules.Services, p party) ([
 		}
 	}
 	return out, localOnly, nil
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // ConversationDetail is a conversation with its messages.
@@ -418,12 +410,23 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if in.Body.Title != nil {
 				c.Title = strings.TrimSpace(*in.Body.Title)
 			}
+			toReadOnly := false
 			if in.Body.Mode != nil {
+				toReadOnly = *in.Body.Mode == ModeReadOnly && c.Mode != ModeReadOnly
 				c.Mode = *in.Body.Mode
 			}
 			if !in.DryRun {
+				if toReadOnly && m.chat.busy(c.ID) {
+					return nil, ErrBusy.New()
+				}
 				if err := m.records().PutConversation(ctx, c); err != nil {
 					return nil, err
+				}
+				// What waits for approval can't run any more, so it is refused.
+				if toReadOnly {
+					if err := m.denyWaiting(ctx, c.ID, "The person made the conversation read-only, so it didn't run."); err != nil {
+						return nil, err
+					}
 				}
 			}
 			d, err := m.detail(ctx, c)
@@ -534,7 +537,7 @@ func (m *Module) registerConversations(a huma.API, svc *modules.Services, base s
 			if in.DryRun {
 				return &sentOutput{Status: http.StatusOK, Body: Sent{Message: msg, Model: model.Ref}}, nil
 			}
-			if err := m.denyWaiting(ctx, c.ID); err != nil {
+			if err := m.denyWaiting(ctx, c.ID, "The person moved on without approving this, so it didn't run."); err != nil {
 				return nil, err
 			}
 			msg, err = m.records().AppendMessage(ctx, c.ID, msg)
@@ -622,7 +625,7 @@ func titleFrom(text string) string {
 
 // denyWaiting refuses the calls waiting for approval, as a new message
 // moves on from them.
-func (m *Module) denyWaiting(ctx context.Context, conv store.ID) error {
+func (m *Module) denyWaiting(ctx context.Context, conv store.ID, why string) error {
 	msgs, err := m.records().Messages(ctx, conv)
 	if err != nil {
 		return err
@@ -634,7 +637,7 @@ func (m *Module) denyWaiting(ctx context.Context, conv store.ID) error {
 				name = msg.Tool.Name
 			}
 		}
-		denied := Message{Role: RoleTool, Text: "The person moved on without approving this, so it didn't run.", Created: m.clock(),
+		denied := Message{Role: RoleTool, Text: why, Created: m.clock(),
 			Tool: &ToolResult{CallID: id, Name: name, State: CallDenied, Risk: store.RiskRead}}
 		if _, err := m.records().AppendMessage(ctx, conv, denied); err != nil {
 			return err
@@ -651,8 +654,13 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	if err != nil {
 		return err
 	}
-	if !contains(waitingCalls(msgs), callID) {
+	if !slices.Contains(waitingCalls(msgs), callID) {
 		return ErrNoApproval.New()
+	}
+	// A conversation made read-only since the call waited runs nothing,
+	// whatever was proposed in it before.
+	if approve && c.Mode == ModeReadOnly {
+		return ErrReadOnly.New()
 	}
 	if m.chat.busy(c.ID) {
 		return ErrBusy.New()

@@ -32,6 +32,7 @@
   "error.ai.provider_not_allowed": "This account's people may not use {provider}.",
   "error.ai.provider_taken": "There is already a provider called {value}.",
   "error.ai.provider_type": "{type} isn't an API the assistant speaks.",
+  "error.ai.read_only": "The conversation is read-only, so nothing proposed in it runs. Change its mode first.",
   "error.ai.shell_confirm": "Shell commands run from their own approval, which asks you to confirm it's you.",
   "error.ai.shell_off": "The assistant's shell tool is turned off."
 }

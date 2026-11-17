@@ -32,6 +32,7 @@ var (
 	ErrConversationGone   = i18n.Define("ai.conversation_not_found", http.StatusNotFound, "There is no such conversation.")
 	ErrBusy               = i18n.Define("ai.busy", http.StatusConflict, "The assistant is still answering in this conversation. Wait for it, or stop it.")
 	ErrNoApproval         = i18n.Define("ai.approval_not_found", http.StatusNotFound, "Nothing is waiting for your approval with that ID.")
+	ErrReadOnly           = i18n.Define("ai.read_only", http.StatusConflict, "The conversation is read-only, so nothing proposed in it runs. Change its mode first.")
 	ErrProviderFailed     = i18n.Define("ai.provider_failed", http.StatusBadGateway, "{provider} answered with an error: {reason}")
 	ErrLocalUnavailable   = i18n.Define("ai.local_unavailable", http.StatusServiceUnavailable, "The local model service isn't set up, or didn't answer.")
 	ErrDiagnosisUnknown   = i18n.Define("ai.diagnosis_unknown", http.StatusUnprocessableEntity, "{check} isn't a diagnosis the assistant runs.")
