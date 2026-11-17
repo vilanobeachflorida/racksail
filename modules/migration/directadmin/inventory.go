@@ -408,9 +408,13 @@ func (b *backup) certificateItem(d *domain, items *[]capabilities.ArchiveItem, k
 }
 
 // address is a destination of an alias of a domain as an address: one
-// with its domain, or a local name, which is at the alias's domain.
+// with its domain, or a local name, which is at the alias's domain. Pipes,
+// files and Exim's words, which start with |, / and :, are none.
 func address(to, domain string) (string, bool) {
 	to = strings.ToLower(strings.TrimSpace(to))
+	if to == "" || strings.ContainsAny(to[:1], "|/:") || strings.ContainsAny(to, " \t") {
+		return "", false
+	}
 	if localPart(to) {
 		to += "@" + domain
 	}
