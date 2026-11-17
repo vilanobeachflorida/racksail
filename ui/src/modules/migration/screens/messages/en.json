@@ -136,6 +136,8 @@
   "migration.warning.no_importer": "Nothing on this server imports {type} yet, so they stay behind.",
   "migration.warning.htaccess_apache": "{site} runs on the Apache-compatible stack, since its .htaccess files say things only Apache does.",
   "migration.warning.nothing_selected": "Nothing is chosen to come over.",
+  "migration.source.cpanel.title": "cPanel",
+  "migration.source.cpanel.description": "Accounts with their sites, databases, mail, DNS zones, certificates, cron jobs and FTP users, from cpmove archives or live through a WHM API token.",
   "migration.source.cwp.title": "CentOS Web Panel",
   "migration.source.cwp.description": "Accounts, sites, databases, mail, DNS zones, certificates, cron jobs and FTP users from a CWP server, read over SSH as root.",
   "migration.source.ssh.title": "Any server over SSH",
