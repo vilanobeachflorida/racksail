@@ -1,0 +1,876 @@
+package migration
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+	fixtures "github.com/vilanobeachflorida/racksail/test/fixtures/migration"
+)
+
+// Two sources only the tests have, which read what comes over from an
+// archive uploaded or fetched, and from a directory mounted here, the way
+// a panel's backup and an old server's disk are read: the framework
+// connects their reach, copies their transfers and takes the rest through
+// as it does for any source.
+const (
+	archiveSource = "test-archive"
+	mountedSource = "test-mounted"
+)
+
+func init() {
+	source.Register(source.Source{
+		Name: archiveSource, Title: "A backup archive", Description: "An account's sites and databases from a backup archive.",
+		Reaches: []source.Reach{source.ReachUpload, source.ReachDownload},
+		Fields: []source.Field{
+			{Name: "account", Title: "Account", Required: true},
+			{Name: "passphrase", Title: "Passphrase", Secret: true},
+		},
+		Validate: func(s source.Settings) []i18n.FieldError {
+			if strings.ToLower(s.Options["account"]) != s.Options["account"] {
+				return []i18n.FieldError{i18n.Field("spec.settings.options.account", i18n.ErrBadValue, "reason", "use lowercase")}
+			}
+			return nil
+		},
+		Open: func(_ context.Context, env source.Env) (hooks.Importer, error) {
+			if env.Archive == nil {
+				return nil, fmt.Errorf("a backup is read from its archive")
+			}
+			return &archiveImporter{env: env}, nil
+		},
+	})
+	source.Register(source.Source{
+		Name: mountedSource, Title: "An old server's disk", Description: "Sites from the web root of an old server's disk mounted here.",
+		Reaches: []source.Reach{source.ReachMounted},
+		Open: func(_ context.Context, env source.Env) (hooks.Importer, error) {
+			if env.Mounted == nil {
+				return nil, fmt.Errorf("the disk is read where it is mounted")
+			}
+			return &mountedImporter{env: env}, nil
+		},
+	})
+}
+
+// archiveManifest is what the test backups describe themselves with.
+type archiveManifest struct {
+	Account   string   `json:"account"`
+	Sites     []string `json:"sites"`
+	Databases []string `json:"databases"`
+	Elsewhere string   `json:"elsewhere,omitempty"`
+}
+
+type archiveImporter struct {
+	env source.Env
+	man *archiveManifest
+}
+
+// manifest reads the backup's manifest once; an importer is opened anew
+// for each job, so the copies read it again.
+func (a *archiveImporter) manifest(ctx context.Context) (*archiveManifest, error) {
+	if a.man != nil {
+		return a.man, nil
+	}
+	files, err := a.env.Archive.ReadFiles(ctx, 0, "manifest.json")
+	if err != nil {
+		return nil, err
+	}
+	var man archiveManifest
+	if err := json.Unmarshal(files["manifest.json"], &man); err != nil {
+		return nil, fmt.Errorf("the backup has no manifest: %w", err)
+	}
+	a.man = &man
+	return a.man, nil
+}
+
+func (a *archiveImporter) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
+	if pass, err := a.env.Secret(ctx, source.OptionSecret("passphrase")); err != nil || pass != "open sesame" {
+		return nil, fmt.Errorf("the backup's passphrase is %q: %v", pass, err)
+	}
+	if _, err := a.manifest(ctx); err != nil {
+		return nil, err
+	}
+	acct := hooks.ImportAccount{Account: capabilities.ArchivedAccount{Slug: a.env.Settings.Options["account"], Name: a.man.Account}}
+	for _, d := range a.man.Sites {
+		acct.Items = append(acct.Items, capabilities.ArchiveItem{
+			Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, d), Title: d,
+			Site: &capabilities.SiteItem{Domain: d, Runtime: "static"},
+			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+		})
+	}
+	for _, db := range a.man.Databases {
+		acct.Items = append(acct.Items, capabilities.ArchiveItem{
+			Type: capabilities.ItemDatabase, Key: source.Key(capabilities.ItemDatabase, db), Title: db,
+			Database: &capabilities.DatabaseItem{Engine: "mariadb", Name: db},
+			Data:     []capabilities.ItemData{{Name: "dump", Type: capabilities.ContentDatabase, Format: capabilities.FormatSQL, Engine: "mariadb"}},
+		})
+	}
+	return &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: archiveSource}, Accounts: []hooks.ImportAccount{acct}}, nil
+}
+
+func (a *archiveImporter) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	man, err := a.manifest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []hooks.ImportTransfer
+	for _, it := range items {
+		switch it.Type {
+		case capabilities.ItemSite:
+			t := hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferArchive, Path: "sites/" + it.Site.Domain, Exclude: []string{"*.tmp"}}
+			// One site's files are on a disk the backup doesn't have, which
+			// the plan says before anything is copied.
+			if it.Site.Domain == man.Elsewhere {
+				t.Method, t.Path, t.Exclude = hooks.TransferMounted, "disk1/www/"+it.Site.Domain, nil
+			}
+			out = append(out, t)
+		case capabilities.ItemDatabase:
+			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "dump", Method: hooks.TransferArchive, Path: "db/" + it.Database.Name + ".sql"})
+		}
+	}
+	return out, nil
+}
+
+type mountedImporter struct{ env source.Env }
+
+func (mi *mountedImporter) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
+	entries, _, err := mi.env.Mounted.List(ctx, "www", 0)
+	if err != nil {
+		return nil, err
+	}
+	acct := hooks.ImportAccount{Account: capabilities.ArchivedAccount{Slug: "olddisk", Name: "Old disk"}}
+	for _, e := range entries {
+		if e.Type != remote.EntryDir {
+			continue
+		}
+		d := path.Base(e.Name)
+		acct.Items = append(acct.Items, capabilities.ArchiveItem{
+			Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, d), Title: d,
+			Site: &capabilities.SiteItem{Domain: d, Runtime: "static"},
+			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+		})
+	}
+	return &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: mountedSource}, Accounts: []hooks.ImportAccount{acct}}, nil
+}
+
+func (mi *mountedImporter) Transfers(_ context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	var out []hooks.ImportTransfer
+	for _, it := range items {
+		out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: hooks.TransferMounted, Path: source.MountedPlace + "/www/" + it.Site.Domain, Exclude: []string{"cache"}})
+	}
+	return out, nil
+}
+
+// tarEntry is an entry of a test archive.
+type tarEntry struct {
+	name, body, link string
+	typ              byte
+}
+
+func makeArchive(t *testing.T, entries []tarEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, e := range entries {
+		h := &tar.Header{Name: e.name, Mode: 0o644, Typeflag: e.typ, Linkname: e.link, Size: int64(len(e.body))}
+		switch e.typ {
+		case tar.TypeDir:
+			h.Mode, h.Size = 0o755, 0
+		case tar.TypeSymlink, tar.TypeLink, tar.TypeChar:
+			h.Size = 0
+		case 0:
+			h.Typeflag = tar.TypeReg
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Size > 0 {
+			if _, err := tw.Write([]byte(e.body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// upload sends the pieces of an archive through the API, in the order
+// given.
+func upload(t *testing.T, base string, id store.ID, data []byte, order ...int) UploadState {
+	t.Helper()
+	var st UploadState
+	for _, i := range order {
+		end := min((i+1)*remote.UploadChunkBytes, len(data))
+		req, err := http.NewRequest(http.MethodPut, fmt.Sprintf("%s/migrations/%s/upload/chunks/%d", base, id, i), bytes.NewReader(data[i*remote.UploadChunkBytes:end]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/octet-stream")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("piece %d: %d %s", i, resp.StatusCode, buf.String())
+		}
+		if err := json.Unmarshal(buf.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return st
+}
+
+// A migration from a backup uploaded to it: the archive comes in pieces,
+// out of order and one cut off, and nothing is read until it is all
+// there and checked; the sites and databases are taken out of it in one
+// pass, keeping what stays inside and leaving out links that lead out and
+// devices, and what the backup doesn't have is warned of in the plan
+// rather than failing when it comes to be copied. Finishing removes the
+// upload with the copies.
+func TestMigrationFromUploadedArchive(t *testing.T) {
+	f := newFlow(t, "192.0.2.140")
+	srv := f.server(t, f.Admin)
+	base := srv.URL + "/api/v1/migration"
+	ctx := context.Background()
+
+	big := make([]byte, remote.UploadChunkBytes+(1<<20))
+	if _, err := rand.Read(big); err != nil {
+		t.Fatal(err)
+	}
+	man, _ := json.Marshal(archiveManifest{Account: "Acme Inc", Sites: []string{"example.org", "assets.example.org", "far.example.org"}, Databases: []string{"shop"}, Elsewhere: "far.example.org"})
+	archive := makeArchive(t, []tarEntry{
+		{name: "./manifest.json", body: string(man)},
+		{name: "sites/example.org/", typ: tar.TypeDir},
+		{name: "sites/example.org/index.html", body: "<h1>Example</h1>"},
+		{name: "sites/example.org/css/site.css", body: "h1{color:red}"},
+		{name: "sites/example.org/draft.tmp", body: "left out"},
+		{name: "sites/example.org/home", typ: tar.TypeSymlink, link: "index.html"},
+		{name: "sites/example.org/escape", typ: tar.TypeSymlink, link: "../../../etc/passwd"},
+		{name: "sites/example.org/copy.html", typ: tar.TypeLink, link: "sites/example.org/index.html"},
+		{name: "sites/example.org/console", typ: tar.TypeChar},
+		{name: "sites/assets.example.org/blob.bin", body: string(big)},
+		{name: "db/shop.sql", body: "CREATE TABLE t (id int);\n"},
+	})
+	sum := sha256.Sum256(archive)
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Acme's backup", Source: archiveSource, Settings: source.Settings{
+		Upload:  &source.UploadSettings{Name: "acme-backup.tar.gz", SizeBytes: int64(len(archive)), SHA256: hex.EncodeToString(sum[:])},
+		Options: map[string]string{"account": "acme"},
+	}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.options.passphrase": "open sesame"},
+	}}})
+	// The passphrase is kept as a secret, its reference in the settings.
+	if got := f.get(t, id).Spec.Settings.Options["passphrase"]; got == "" || strings.Contains(got, "sesame") {
+		t.Fatalf("the passphrase is kept as %q", got)
+	}
+
+	// The second piece first: the upload isn't whole, so the scan waits.
+	if st := upload(t, base, id, archive, 1); st.Complete || len(st.Parts) != 1 || st.Parts[0] != 1 {
+		t.Fatalf("after the second piece: %+v", st)
+	}
+	ch := changeset.Change{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionScan}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{ch}})
+	f.Settle(t)
+	if mig := waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" }); !strings.Contains(mig.Status.Failed, "isn't all uploaded") {
+		t.Fatalf("a scan of half an upload: %q", mig.Status.Failed)
+	}
+	// A piece of the wrong size is refused.
+	req, _ := http.NewRequest(http.MethodPut, base+"/migrations/"+string(id)+"/upload/chunks/0", strings.NewReader("short"))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("a short piece: %v %v", resp, err)
+	}
+	if st := upload(t, base, id, archive, 0); !st.Complete || st.Bytes != int64(len(archive)) {
+		t.Fatalf("after every piece: %+v", st)
+	}
+	var progress UploadState
+	if code := call(t, http.MethodGet, base+"/migrations/"+string(id)+"/upload", nil, &progress); code != http.StatusOK || !progress.Complete {
+		t.Fatalf("the upload's progress = %d %+v", code, progress)
+	}
+
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if mig.Status.Upload == nil || mig.Status.Upload.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Errorf("the upload wasn't checked: %+v", mig.Status.Upload)
+	}
+	inv := mig.Status.Inventory
+	if inv == nil || len(inv.Accounts) != 1 || len(inv.Accounts[0].Items) != 4 {
+		t.Fatalf("the inventory = %+v", inv)
+	}
+	plan := mig.Status.Plan
+	if plan == nil || plan.Blocked || len(plan.Accounts) != 1 || plan.Accounts[0].Slug != "acme" {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if !slices.ContainsFunc(plan.Warnings, func(w Warning) bool {
+		return w.Code == "transfer_unsupported" && w.Item == "site:far.example.org" && w.Params["method"] == "mounted"
+	}) {
+		t.Errorf("the plan doesn't warn of the site the backup doesn't have: %+v", plan.Warnings)
+	}
+
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionSync}}})
+	f.Settle(t)
+	mig = f.get(t, id)
+	if mig.Status.Failed != "" {
+		t.Fatalf("sync failed: %s %+v", mig.Status.Failed, mig.Status.Transfers)
+	}
+	if len(mig.Status.Transfers) != 3 {
+		t.Fatalf("transfers = %+v", mig.Status.Transfers)
+	}
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" || tr.Method != "archive" {
+			t.Errorf("%s %s: %s %s", tr.Item, tr.Data, tr.Method, tr.Error)
+		}
+	}
+	site := stagedPath(t, mig, "site:example.org", "files")
+	files := f.Machine.Backend().Files
+	for p, want := range map[string]string{"index.html": "<h1>Example</h1>", "css/site.css": "h1{color:red}", "copy.html": "<h1>Example</h1>"} {
+		if got, err := files.ReadFile(ctx, site+"/"+p, 1<<20); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v", p, got, err)
+		}
+	}
+	if info, err := files.Stat(ctx, site+"/home"); err != nil || !info.IsSymlink() || info.Target != "index.html" {
+		t.Errorf("the link inside = %+v %v", info, err)
+	}
+	for _, p := range []string{"escape", "console", "draft.tmp"} {
+		if f.exists(t, site+"/"+p) {
+			t.Errorf("%s was taken out", p)
+		}
+	}
+	if info, err := files.Stat(ctx, stagedPath(t, mig, "site:assets.example.org", "files")+"/blob.bin"); err != nil || info.Size != int64(len(big)) {
+		t.Errorf("the large file = %+v %v", info, err)
+	}
+	if dump, err := files.ReadFile(ctx, stagedPath(t, mig, "database:shop", "dump"), 1<<20); err != nil || !strings.HasPrefix(string(dump), "CREATE TABLE") {
+		t.Errorf("the dump = %q %v", dump, err)
+	}
+
+	f.importAll(t, id)
+	mig = f.get(t, id)
+	if mig.Status.Stage != StageImported || len(mig.Status.Imports) != 1 || mig.Status.Imports[0].State != "loaded" {
+		t.Fatalf("after the import: %s %+v", mig.Status.Stage, mig.Status.Imports)
+	}
+	if !f.exists(t, site+".loaded") {
+		t.Error("the load didn't put the site's files in place")
+	}
+	if !slices.ContainsFunc(mig.Status.Previews, func(p PreviewLink) bool { return p.Item == "site:example.org" }) {
+		t.Errorf("previews = %+v", mig.Status.Previews)
+	}
+
+	f.act(t, id, ActionFinish, nil)
+	if f.exists(t, remote.UploadDir(id)) || f.exists(t, remote.StagingDir(id)) {
+		t.Error("finishing left the upload or the copies")
+	}
+	var after UploadState
+	if code := call(t, http.MethodGet, base+"/migrations/"+string(id)+"/upload", nil, &after); code != http.StatusConflict {
+		t.Errorf("the upload of a finished migration = %d", code)
+	}
+}
+
+// A migration from a backup fetched over HTTPS: its token is kept as a
+// secret that only the fetch carries, a fetch cut off carries on where it
+// stopped at the next scan, and the copies read the archive fetched then
+// rather than fetching it again.
+func TestMigrationFromDownloadedArchive(t *testing.T) {
+	f := newFlow(t, "192.0.2.143")
+	ctx := context.Background()
+	man, _ := json.Marshal(archiveManifest{Account: "Acme Inc", Sites: []string{"example.org"}, Databases: []string{"shop"}})
+	pad := make([]byte, 64<<10)
+	if _, err := rand.Read(pad); err != nil {
+		t.Fatal(err)
+	}
+	archive := makeArchive(t, []tarEntry{
+		{name: "manifest.json", body: string(man)},
+		{name: "sites/example.org/index.html", body: "<h1>Example</h1>"},
+		{name: "sites/example.org/pad.bin", body: string(pad)},
+		{name: "db/shop.sql", body: "CREATE TABLE t (id int);\n"},
+	})
+	sum := sha256.Sum256(archive)
+	backup := "https://198.51.100.20/backups/acme.tar.gz"
+	dl := &remote.SimDownload{Data: archive, Header: "Authorization", Value: "Bearer s3cret-token", CutAt: len(archive) / 2}
+	t.Cleanup(remote.SimulateDownload(backup, dl))
+
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "Acme's backup", Source: archiveSource, Settings: source.Settings{
+		Reach:    source.ReachDownload,
+		Download: &source.DownloadSettings{URL: backup, SHA256: hex.EncodeToString(sum[:])},
+		Options:  map[string]string{"account": "acme"},
+	}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+		Secrets: map[string]string{"settings.download.token": "s3cret-token", "settings.options.passphrase": "open sesame"},
+	}}})
+	if d := f.get(t, id).Spec.Settings.Download; d == nil || d.Token == "" || strings.Contains(d.Token, "s3cret") || d.Header != "Authorization" || d.Prefix != "Bearer " {
+		t.Fatalf("the download's settings are kept as %+v", d)
+	}
+
+	// The first fetch is cut off half way, so the scan fails; the next
+	// carries on from there.
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: KindMigration, ID: id, Action: ActionScan}}})
+	f.Settle(t)
+	if mig := waitFor(t, f, id, func(st MigrationStatus) bool { return st.Failed != "" }); !strings.Contains(mig.Status.Failed, backup) {
+		t.Fatalf("a scan whose fetch was cut off: %q", mig.Status.Failed)
+	}
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if dl.Fetches() != 2 || mig.Status.Fetched == nil || mig.Status.Fetched.SHA256 != hex.EncodeToString(sum[:]) || mig.Status.Fetched.SizeBytes != int64(len(archive)) {
+		t.Fatalf("after %d fetches: %+v", dl.Fetches(), mig.Status.Fetched)
+	}
+	if inv := mig.Status.Inventory; inv == nil || len(inv.Accounts) != 1 || len(inv.Accounts[0].Items) != 2 {
+		t.Fatalf("the inventory = %+v", mig.Status.Inventory)
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if dl.Fetches() != 2 {
+		t.Errorf("the copy fetched the archive again: %d fetches", dl.Fetches())
+	}
+	files := f.Machine.Backend().Files
+	site := stagedPath(t, mig, "site:example.org", "files")
+	if got, err := files.ReadFile(ctx, site+"/index.html", 1<<20); err != nil || string(got) != "<h1>Example</h1>" {
+		t.Errorf("index.html = %q %v", got, err)
+	}
+	if info, err := files.Stat(ctx, site+"/pad.bin"); err != nil || info.Size != int64(len(pad)) {
+		t.Errorf("pad.bin = %+v %v", info, err)
+	}
+	f.importAll(t, id)
+	f.act(t, id, ActionFinish, nil)
+	if f.exists(t, remote.StagingDir(id)) {
+		t.Error("finishing left the archive fetched or the copies")
+	}
+}
+
+// A migration from an old server's disk mounted here: the sites are
+// copied from where the disk is, never following a link out of it, again
+// only bringing what changed, and finishing removes the copies while the
+// disk stays as it was.
+func TestMigrationFromMountedPath(t *testing.T) {
+	f := newFlow(t, "192.0.2.141")
+	ctx := context.Background()
+	files := f.Machine.Backend().Files
+	root := "/mnt/olddisk"
+	write := func(p, body string) {
+		t.Helper()
+		full := path.Join(root, p)
+		for _, dir := range ancestorsOf(path.Dir(full)) {
+			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+				t.Fatal(err)
+			}
+		}
+		if err := files.WriteFile(ctx, full, []byte(body), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("www/example.net/index.html", "<h1>Net</h1>")
+	write("www/example.net/cache/page.html", "cached")
+	write("www/blog.example.net/post.html", "<p>post</p>")
+	write("etc/shadow", "secret")
+	if err := files.Symlink(ctx, "../../etc/shadow", root+"/www/example.net/shadow"); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "index.html", root+"/www/example.net/home"); err != nil {
+		t.Fatal(err)
+	}
+
+	id := store.NewID("mig")
+	bad := MigrationSpec{Name: "Old disk", Source: mountedSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: "/etc"}}}
+	if _, err := f.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, bad)}}}); err == nil {
+		t.Fatal("a mounted source outside /mnt and /media was taken")
+	}
+	spec := MigrationSpec{Name: "Old disk", Source: mountedSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: root}}}
+	f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
+
+	f.act(t, id, ActionScan, nil)
+	mig := f.get(t, id)
+	if inv := mig.Status.Inventory; inv == nil || len(inv.Accounts) != 1 || len(inv.Accounts[0].Items) != 2 {
+		t.Fatalf("the inventory = %+v", mig.Status.Inventory)
+	}
+	if plan := mig.Status.Plan; plan == nil || plan.Blocked || slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "transfer_unsupported" }) {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	for _, tr := range mig.Status.Transfers {
+		if tr.Error != "" || tr.Method != "mounted" {
+			t.Errorf("%s: %s %s", tr.Item, tr.Method, tr.Error)
+		}
+	}
+	site := stagedPath(t, mig, "site:example.net", "files")
+	if got, err := files.ReadFile(ctx, site+"/index.html", 1<<20); err != nil || string(got) != "<h1>Net</h1>" {
+		t.Errorf("index.html = %q %v", got, err)
+	}
+	if f.exists(t, site+"/shadow") || f.exists(t, site+"/cache") {
+		t.Error("a link leading out of the disk, or what is left out, was copied")
+	}
+	if info, err := files.Stat(ctx, site+"/home"); err != nil || !info.IsSymlink() {
+		t.Errorf("the link inside = %+v %v", info, err)
+	}
+	first := transferOf(mig, "site:example.net")
+
+	// Again: nothing changed, so nothing is copied; a file gone goes.
+	if err := files.Remove(ctx, root+"/www/example.net/home"); err != nil {
+		t.Fatal(err)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig = f.get(t, id)
+	if again := transferOf(mig, "site:example.net"); again.Copied != 0 || first.Copied == 0 {
+		t.Errorf("copied %d, then %d again", first.Copied, again.Copied)
+	}
+	if f.exists(t, site+"/home") {
+		t.Error("what the disk no longer has stayed in the copy")
+	}
+
+	f.importAll(t, id)
+	mig = f.get(t, id)
+	if mig.Status.Stage != StageImported || len(mig.Status.Previews) != 2 {
+		t.Fatalf("after the import: %s, previews %+v", mig.Status.Stage, mig.Status.Previews)
+	}
+	f.act(t, id, ActionFinish, nil)
+	if f.exists(t, remote.StagingDir(id)) || !f.exists(t, root+"/www/example.net/index.html") {
+		t.Error("finishing didn't remove the copies, or touched the disk")
+	}
+}
+
+func transferOf(mig *store.Object[MigrationSpec, MigrationStatus], item string) TransferState {
+	for _, tr := range mig.Status.Transfers {
+		if tr.Item == item {
+			return tr
+		}
+	}
+	return TransferState{}
+}
+
+func ancestorsOf(dir string) []string {
+	var out []string
+	for d := dir; d != "/" && d != "."; d = path.Dir(d) {
+		out = append([]string{d}, out...)
+	}
+	return out
+}
+
+func isExist(err error) bool { return errors.Is(err, system.ErrExists) || errors.Is(err, fs.ErrExist) }
+
+// The sources the tests register come with the migration's sources list,
+// with their reaches and fields, and the settings are checked as each
+// source declares them.
+func TestSourceDeclarations(t *testing.T) {
+	f := newFlowOf(t, "192.0.2.142", fixtures.CWP(), nil)
+	srv := f.server(t, f.Admin)
+	var sources struct {
+		Sources []SourceInfo `json:"sources"`
+	}
+	if code := call(t, http.MethodGet, srv.URL+"/api/v1/migration/sources", nil, &sources); code != http.StatusOK {
+		t.Fatalf("sources = %d", code)
+	}
+	i := slices.IndexFunc(sources.Sources, func(s SourceInfo) bool { return s.Name == archiveSource })
+	if i < 0 {
+		t.Fatalf("sources = %+v", sources.Sources)
+	}
+	got := sources.Sources[i]
+	if got.Reach != "upload" || !slices.Equal(got.Reaches, []string{"upload", "download"}) || len(got.Fields) != 2 || !got.Fields[1].Secret {
+		t.Errorf("the archive source = %+v", got)
+	}
+	cwpInfo := sources.Sources[slices.IndexFunc(sources.Sources, func(s SourceInfo) bool { return s.Name == "cwp" })]
+	if !slices.Equal(cwpInfo.Reaches, []string{"ssh"}) {
+		t.Errorf("cwp = %+v", cwpInfo)
+	}
+
+	for name, c := range map[string]struct {
+		settings source.Settings
+		field    string
+	}{
+		"reach it doesn't take":  {source.Settings{Reach: source.ReachSSH, SSH: &source.SSHSettings{Host: "old.example.com"}, Options: map[string]string{"account": "a"}}, "spec.settings.reach"},
+		"no upload":              {source.Settings{Options: map[string]string{"account": "a"}}, "spec.settings.upload.name"},
+		"archive of no format":   {source.Settings{Upload: &source.UploadSettings{Name: "backup.rar", SizeBytes: 10}, Options: map[string]string{"account": "a"}}, "spec.settings.upload.name"},
+		"required option":        {source.Settings{Upload: &source.UploadSettings{Name: "b.tar", SizeBytes: 10}}, "spec.settings.options.account"},
+		"option it doesn't have": {source.Settings{Upload: &source.UploadSettings{Name: "b.tar", SizeBytes: 10}, Options: map[string]string{"account": "a", "colour": "red"}}, "spec.settings.options.colour"},
+		"source's own check":     {source.Settings{Upload: &source.UploadSettings{Name: "b.tar", SizeBytes: 10}, Options: map[string]string{"account": "Acme"}}, "spec.settings.options.account"},
+		"download over http":     {source.Settings{Reach: source.ReachDownload, Download: &source.DownloadSettings{URL: "http://old.example.com/b.tar"}, Options: map[string]string{"account": "a"}}, "spec.settings.download.url"},
+		"two reaches' settings":  {source.Settings{Upload: &source.UploadSettings{Name: "b.tar", SizeBytes: 10}, Mounted: &source.MountedSettings{Path: "/mnt/x"}, Options: map[string]string{"account": "a"}}, "spec.settings.mounted"},
+	} {
+		id := store.NewID("mig")
+		spec := MigrationSpec{Name: name, Source: archiveSource, Settings: c.settings}
+		_, err := f.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
+		var paths []string
+		for _, fe := range i18n.From(err).Fields {
+			paths = append(paths, fe.Path)
+		}
+		if err == nil || !slices.Contains(paths, c.field) {
+			t.Errorf("%s: %v at %v, want an error at %s", name, err, paths, c.field)
+		}
+	}
+	// A plain value in a secret field never reaches the store.
+	id := store.NewID("mig")
+	spec := MigrationSpec{Name: "plain", Source: archiveSource, Settings: source.Settings{Upload: &source.UploadSettings{Name: "b.tar", SizeBytes: 10}, Options: map[string]string{"account": "a", "passphrase": "plain"}}}
+	if _, err := f.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}}); err == nil {
+		t.Error("a passphrase was kept in the settings")
+	}
+}
+
+// poolsSource reads an old server's pools from its boot drive mounted
+// here, as Unraid keeps its disks' assignments on its flash drive: the
+// sites on the array stay where they are once its disks are moved in,
+// and those on a data disk of it are copied.
+const poolsSource = "test-pools"
+
+func init() {
+	source.Register(source.Source{
+		Name: poolsSource, Title: "An old server's pools", Description: "Sites on the pools of an old server whose disks are moved in.",
+		Reaches: []source.Reach{source.ReachMounted},
+		Open: func(_ context.Context, env source.Env) (hooks.Importer, error) {
+			return &poolsImporter{env: env}, nil
+		},
+	})
+}
+
+type poolsLayout struct {
+	Pool  capabilities.PoolItem `json:"pool"`
+	Sites map[string]string     `json:"sites"`
+}
+
+type poolsImporter struct{ env source.Env }
+
+func (p *poolsImporter) layout(ctx context.Context) (poolsLayout, error) {
+	var l poolsLayout
+	files, err := p.env.Mounted.ReadFiles(ctx, 0, "config/pools.json")
+	if err != nil {
+		return l, err
+	}
+	return l, json.Unmarshal(files["config/pools.json"], &l)
+}
+
+func (p *poolsImporter) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
+	l, err := p.layout(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inv := &hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: poolsSource},
+		Items: []capabilities.ArchiveItem{{Type: capabilities.ItemPool, Key: source.Key(capabilities.ItemPool, l.Pool.Name), Title: "the " + l.Pool.Name, Pool: &l.Pool}}}
+	acct := hooks.ImportAccount{Account: capabilities.ArchivedAccount{Slug: "tower", Name: "Tower"}}
+	for _, d := range slices.Sorted(maps.Keys(l.Sites)) {
+		acct.Items = append(acct.Items, capabilities.ArchiveItem{
+			Type: capabilities.ItemSite, Key: source.Key(capabilities.ItemSite, d), Title: d,
+			Site: &capabilities.SiteItem{Domain: d, Runtime: "static"},
+			Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}},
+		})
+	}
+	inv.Accounts = []hooks.ImportAccount{acct}
+	return inv, nil
+}
+
+func (p *poolsImporter) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	l, err := p.layout(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []hooks.ImportTransfer
+	for _, it := range items {
+		place := l.Sites[it.Site.Domain]
+		method := hooks.TransferMounted
+		if place == l.Pool.Name {
+			method = hooks.TransferAdopt
+		}
+		out = append(out, hooks.ImportTransfer{Item: it.Key, Data: "files", Method: method, Path: place + "/www/" + it.Site.Domain})
+	}
+	return out, nil
+}
+
+// fakeStorage takes pools in as the storage module would, mounting their
+// places where the test put their files.
+type fakeStorage struct {
+	mounts   map[string]string
+	mu       sync.Mutex
+	adopted  []capabilities.AdoptRequest
+	released []store.ID
+}
+
+func (s *fakeStorage) Pools(context.Context, store.Reader) ([]capabilities.StoragePool, error) {
+	return nil, nil
+}
+
+func (s *fakeStorage) Allocate(context.Context, store.Reader, capabilities.VolumeRequest) (capabilities.VolumePlan, error) {
+	return capabilities.VolumePlan{}, errors.New("the test makes no volumes")
+}
+
+func (s *fakeStorage) Release(_ context.Context, _ store.Reader, owner store.ID, keepData bool) ([]changeset.Change, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !keepData {
+		s.released = append(s.released, owner)
+	}
+	return nil, nil
+}
+
+func (s *fakeStorage) Volumes(context.Context, store.Reader, store.ID) ([]capabilities.StorageVolume, error) {
+	return nil, nil
+}
+
+func (s *fakeStorage) Adopt(_ context.Context, _ store.Reader, req capabilities.AdoptRequest) (capabilities.AdoptPlan, error) {
+	if err := req.Validate(); err != nil {
+		return capabilities.AdoptPlan{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.adopted = append(s.adopted, req)
+	plan := capabilities.AdoptPlan{Mounts: map[string]string{}}
+	for _, p := range req.Pool.Places() {
+		plan.Mounts[p] = s.mounts[p]
+	}
+	if req.Keep {
+		plan.Pool = capabilities.StoragePool{ID: "pool_01j9x3k4m5n6p7q8r9s0t1u2v3", Name: req.Pool.Name, Type: req.Pool.Type, ReadOnly: true}
+	}
+	return plan, nil
+}
+
+// A migration from an old server whose disks are moved in: the storage
+// module takes its pool in once, read-only, before anything is read from
+// it; the site on the array stays where it is and is imported there,
+// while the one on a data disk is copied; the pool can't be made writable
+// until the migration finishes, which lets go of the disks it mounted for
+// itself alone. Without the storage module the plan says neither site's
+// files can come over.
+func TestMigrationFromAdoptedPool(t *testing.T) {
+	ctx := context.Background()
+	layout, _ := json.Marshal(poolsLayout{
+		Pool: capabilities.PoolItem{Name: "array", Type: "parity", Disks: []capabilities.PoolDisk{
+			{Slot: "parity", Role: "parity", Serial: "WD-PARITY1", SizeBytes: 4 << 40},
+			{Slot: "disk1", Role: "data", Serial: "WD-DATA1", SizeBytes: 4 << 40, FileSystem: "xfs"},
+		}},
+		Sites: map[string]string{"media.example": "array", "app.example": "disk1"},
+	})
+	seed := func(f *flow) {
+		t.Helper()
+		files := f.Machine.Backend().Files
+		for p, body := range map[string]string{
+			"/mnt/flash/config/pools.json":                     string(layout),
+			"/mnt/racksail/array/www/media.example/index.html": "<h1>Media</h1>",
+			"/mnt/racksail/disk1/www/app.example/index.html":   "<h1>App</h1>",
+		} {
+			for _, dir := range ancestorsOf(path.Dir(p)) {
+				if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !isExist(err) {
+					t.Fatal(err)
+				}
+			}
+			if err := files.WriteFile(ctx, p, []byte(body), 0o644, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	create := func(f *flow) store.ID {
+		t.Helper()
+		id := store.NewID("mig")
+		spec := MigrationSpec{Name: "Tower", Source: poolsSource, Settings: source.Settings{Mounted: &source.MountedSettings{Path: "/mnt/flash"}}}
+		f.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: KindMigration, ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec)}}})
+		return id
+	}
+
+	// Without the storage module nothing reads the pool.
+	off := newFlow(t, "192.0.2.144")
+	seed(off)
+	id := create(off)
+	off.act(t, id, ActionScan, nil)
+	var warned []string
+	for _, w := range off.get(t, id).Status.Plan.Warnings {
+		if w.Code == "transfer_unsupported" && strings.Contains(w.Message, "storage module") {
+			warned = append(warned, w.Item)
+		}
+	}
+	if slices.Sort(warned); !slices.Equal(warned, []string{"site:app.example", "site:media.example"}) {
+		t.Errorf("without the storage module the plan warns of %v", warned)
+	}
+
+	storage := &fakeStorage{mounts: map[string]string{"array": "/mnt/racksail/array", "disk1": "/mnt/racksail/disk1"}}
+	f := newFlowWith(t, "192.0.2.145", fixtures.CWP(), nil, modulestest.StandIn("storage", capabilities.Storage.Provide(storage)))
+	f.TurnOn(t, "storage")
+	seed(f)
+	id = create(f)
+	f.act(t, id, ActionScan, nil)
+	if plan := f.get(t, id).Status.Plan; slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == "transfer_unsupported" }) {
+		t.Fatalf("plan = %+v", plan.Warnings)
+	}
+	f.act(t, id, ActionSync, nil)
+	mig := f.get(t, id)
+	if len(storage.adopted) != 1 || !storage.adopted[0].Keep || storage.adopted[0].Pool.Name != "array" || storage.adopted[0].Owner.ID != id {
+		t.Fatalf("the pool was taken in as %+v", storage.adopted)
+	}
+	if mig.Status.Mounts["disk1"] != "/mnt/racksail/disk1" || len(mig.Status.Adopted) != 1 || mig.Status.Adopted[0].Name != "array" {
+		t.Fatalf("mounts %v, adopted %+v", mig.Status.Mounts, mig.Status.Adopted)
+	}
+	media, app := transferOf(mig, "site:media.example"), transferOf(mig, "site:app.example")
+	if media.Error != "" || media.Method != "adopt" || media.InPlace != "/mnt/racksail/array/www/media.example" {
+		t.Errorf("the adopted site: %+v", media)
+	}
+	if app.Error != "" || app.Method != "mounted" || app.Copied != 1 {
+		t.Errorf("the copied site: %+v", app)
+	}
+	files := f.Machine.Backend().Files
+	if got, err := files.ReadFile(ctx, stagedPath(t, mig, "site:app.example", "files")+"/index.html", 1<<20); err != nil || string(got) != "<h1>App</h1>" {
+		t.Errorf("the copy of app.example = %q %v", got, err)
+	}
+	// Copying again takes nothing in again.
+	f.act(t, id, ActionSync, nil)
+	if len(storage.adopted) != 1 {
+		t.Errorf("the pool was taken in %d times", len(storage.adopted))
+	}
+
+	writable := &hooks.Context{Change: &changeset.ResourceChange{Op: changeset.OpAction, Action: "make_writable", Kind: poolKind, ID: mig.Status.Adopted[0].Pool}}
+	if err := f.m.checkWritable(ctx, writable); err == nil || !strings.Contains(err.Error(), "Tower") {
+		t.Errorf("making the pool writable while the migration reads it: %v", err)
+	}
+
+	f.importAll(t, id)
+	var inPlace []capabilities.ImportData
+	for _, req := range f.web.imports() {
+		for _, d := range req.Data {
+			if d.InPlace {
+				inPlace = append(inPlace, d)
+			}
+		}
+	}
+	if len(inPlace) != 1 || inPlace[0].Item != "site:media.example" || inPlace[0].Path != "/mnt/racksail/array/www/media.example" {
+		t.Errorf("the import read in place %+v", inPlace)
+	}
+	f.act(t, id, ActionFinish, nil)
+	if !slices.Equal(storage.released, []store.ID{id}) {
+		t.Errorf("finishing let go of the disks of %v", storage.released)
+	}
+	if err := f.m.checkWritable(ctx, writable); err != nil {
+		t.Errorf("making the pool writable once the migration finished: %v", err)
+	}
+	if !f.exists(t, "/mnt/racksail/array/www/media.example/index.html") {
+		t.Error("finishing touched the adopted pool")
+	}
+}
