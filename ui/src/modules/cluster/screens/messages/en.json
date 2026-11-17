@@ -35,6 +35,7 @@
   "cluster.server.remove": "Remove",
   "cluster.server.about": "Server",
   "cluster.server.address": "Address in the cluster",
+  "cluster.server.publicAddresses": "Public addresses",
   "cluster.server.hostname": "Host name",
   "cluster.server.joined": "Joined",
   "cluster.server.tokenExpires": "Join token expires",

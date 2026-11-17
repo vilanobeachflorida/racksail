@@ -72,7 +72,7 @@ A move takes an account to another server while it keeps running. Start one from
 
 The move then copies the account's files to the new server, as an archive of each of its directories, and with the DNS module keeps the TTLs of the account's records short, so resolvers soon learn the new address. Nothing changes for the account's visitors yet. **Copy again** copies the files once more, as often as you like; each copy sends everything again, so a large account takes as long each time.
 
-**Cut over** makes a last copy, runs the account and everything it owns on the new server, puts the files in place there and points the account's records that held the old server's addresses at the new server's, giving back their TTLs. Records follow a server's public addresses to the new server's public ones, and private to private; give a server its public addresses on its screen for its records to follow it. A move set to cut over by itself does this as soon as the first copy is done.
+**Cut over** makes a last copy, runs the account and everything it owns on the new server, puts the files in place there and points the account's records that held the old server's addresses at the new server's, giving back their TTLs. Records follow a server's public addresses to the new server's public ones, and private to private; give a server its public addresses with **Edit** on its screen for its records to follow it. A move set to cut over by itself does this as soon as the first copy is done.
 
 Once nobody reaches the old server any more, **Finish** removes the account's old copy from it and the copies the move kept on the new one. Until then the old copy is still there, should you need it.
 

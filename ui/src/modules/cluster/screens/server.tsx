@@ -158,6 +158,14 @@ function ServerDetail() {
             <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">{t(m("cluster.server.address"))}</dt>
               <dd className="font-mono text-xs">{server.spec.address ?? "-"}</dd>
+              {server.spec.publicAddresses?.length ? (
+                <>
+                  <dt className="text-muted-foreground">
+                    {t(m("cluster.server.publicAddresses"))}
+                  </dt>
+                  <dd className="font-mono text-xs">{server.spec.publicAddresses.join(", ")}</dd>
+                </>
+              ) : null}
               <dt className="text-muted-foreground">{t(m("cluster.server.hostname"))}</dt>
               <dd className="font-mono text-xs">{st?.hostname ?? "-"}</dd>
               <dt className="text-muted-foreground">{t(m("cluster.server.joined"))}</dt>
