@@ -50,3 +50,29 @@ type ClusterServer struct {
 	KVM  bool   `json:"kvm,omitempty" doc:"Whether it can run virtual machines"`
 	CPU  string `json:"cpu,omitempty" doc:"Its CPU's model"`
 }
+
+// ClusterPlacement is what cluster.servers also does when the cluster
+// module provides it: choose the server a new resource goes on, by the
+// cluster's placement settings and the servers' roles.
+type ClusterPlacement interface {
+	// Place chooses the server a new resource goes on when its change
+	// names none: "" for the panel's own.
+	Place(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error)
+}
+
+// Placer is the change pipeline's Place for a registry: the cluster's
+// placement while cluster.servers is provided by something that places,
+// and the panel's own server otherwise.
+func Placer(reg *Registry) func(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
+	return func(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error) {
+		servers, err := Servers.Get(reg)
+		if err != nil {
+			return "", nil
+		}
+		p, ok := servers.(ClusterPlacement)
+		if !ok {
+			return "", nil
+		}
+		return p.Place(ctx, rd, r)
+	}
+}

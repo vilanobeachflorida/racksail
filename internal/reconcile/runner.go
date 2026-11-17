@@ -473,6 +473,40 @@ func (r *Runner) AgentFor(ctx context.Context, server store.ID) (agent.Client, e
 	return r.Agents(ctx, server)
 }
 
+// Unplace undoes on a server what a resource set up there, as once its
+// module or the cluster moved it to another server: the steps its plan
+// takes to remove it, run on that server's agent. Only the machine is
+// touched; the resource, its secrets and what it keeps elsewhere stay, since
+// it lives on where it went.
+func (r *Runner) Unplace(ctx context.Context, id, from store.ID) error {
+	res, err := r.Store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	rec, ok := r.Registry.For(res.Kind)
+	if !ok {
+		return nil
+	}
+	gone := res.Clone()
+	now := r.now()
+	gone.DeletedAt, gone.Server = &now, from
+	facts, err := r.facts(ctx, from)
+	if err != nil {
+		return fmt.Errorf("reading the facts of the machine: %w", err)
+	}
+	plan, err := rec.Plan(ctx, Request{Resource: gone, Read: r.Store, Facts: facts, Secrets: r.Secrets})
+	if err != nil {
+		return fmt.Errorf("planning the removal of %s: %w", id, err)
+	}
+	client, err := r.AgentFor(ctx, from)
+	if err != nil {
+		return err
+	}
+	ex := &executor{client: client, owner: id}
+	_, err = ex.Run(ctx, plan.Steps)
+	return err
+}
+
 func (r *Runner) facts(ctx context.Context, server store.ID) (system.MachineFacts, error) {
 	if r.Facts == nil {
 		return system.MachineFacts{}, nil

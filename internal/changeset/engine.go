@@ -71,8 +71,13 @@ type Options struct {
 	// storage live in the same database.
 	DB        *store.DB
 	Retention Retention
-	Log       *slog.Logger
-	Now       func() time.Time
+	// Place chooses the cluster server a new resource goes on when its
+	// change names none, as the cluster's placement does; an empty answer,
+	// or no Place, keeps it on the panel's own server. rd is the state the
+	// change set leaves so far.
+	Place func(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error)
+	Log   *slog.Logger
+	Now   func() time.Time
 }
 
 // Engine is the default Pipeline.
@@ -353,6 +358,13 @@ func (e *Engine) planChange(ctx context.Context, p *draft, actor *auth.Actor, ch
 		}
 		if err := kind.Default(ctx, next); err != nil {
 			return err
+		}
+		if next.Server == "" && e.opts.Place != nil {
+			server, err := e.opts.Place(ctx, p.view, next)
+			if err != nil {
+				return err
+			}
+			next.Server = server
 		}
 	case OpUpdate, OpDelete, OpAction:
 		r, err := p.view.Get(ctx, ch.ID)

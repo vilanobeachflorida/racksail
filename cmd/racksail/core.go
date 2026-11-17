@@ -168,7 +168,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Config: cfg, Store: st, Kinds: kinds, Jobs: queue, Events: timeline, Audit: timeline,
 		Agent: agentClient, Edge: router, Secrets: vault, Log: log,
 	}
-	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Log: log})
+	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Unplace: runner.Unplace, Log: log})
 	svc.Modules = manager
 	// What modules provide each other is available while the module that
 	// provides it is on; they provide it once every service is built.
@@ -288,6 +288,8 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: timeline, Audit: timeline,
 		Hooks: hookRunner, Authorizer: authorizer, Secrets: vault, Storage: changeSets,
 		Retention: changeset.Retention{Finished: time.Duration(keep.ChangeSets)}, Log: log,
+		// New resources go where the cluster's placement puts them.
+		Place: capabilities.Placer(svc.Capabilities),
 	})
 	if err != nil {
 		return nil, err

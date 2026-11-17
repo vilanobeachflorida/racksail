@@ -161,9 +161,19 @@ func (e *Engine) Run(ctx context.Context, interval time.Duration) {
 // that isn't recorded yet are left alone, and so is every snapshot of a
 // label that isn't a change set's, such as those of updates.
 func (e *Engine) CollectSnapshots(ctx context.Context) (int, error) {
-	client := e.agent()
-	if client == nil {
+	return e.CollectServerSnapshots(ctx, "")
+}
+
+// CollectServerSnapshots does what CollectSnapshots does on one server of
+// a cluster, through its agent; the cluster module runs it for each of its
+// servers, which the engine doesn't list.
+func (e *Engine) CollectServerSnapshots(ctx context.Context, server store.ID) (int, error) {
+	if e.agent() == nil {
 		return 0, nil
+	}
+	client, err := e.agentFor(ctx, string(server))
+	if err != nil {
+		return 0, err
 	}
 	found, err := changeSnapshots(ctx, client)
 	if err != nil {
@@ -174,12 +184,15 @@ func (e *Engine) CollectSnapshots(ctx context.Context) (int, error) {
 		if e.snapshotting(id) {
 			continue
 		}
+		for i := range snaps {
+			snaps[i].Server = string(server)
+		}
 		cs, err := e.storage.Get(ctx, id)
 		switch {
 		case err == nil && !cs.DryRun:
 			// Only the snapshots the change set lists are its own.
 			for _, s := range snaps {
-				if !slices.ContainsFunc(cs.Snapshots, func(kept agent.Snapshot) bool { return kept.Path == s.Path && kept.Server == "" }) {
+				if !slices.ContainsFunc(cs.Snapshots, func(kept agent.Snapshot) bool { return kept.Path == s.Path && kept.Server == s.Server }) {
 					orphans = append(orphans, s)
 				}
 			}
