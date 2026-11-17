@@ -1,0 +1,111 @@
+format: 1
+kind: stack
+id: nextjs-postgres
+name: Next.js and PostgreSQL
+# renovate: datasource=npm depName=create-next-app
+version: "16.4.6"
+summary: A new Next.js app with a PostgreSQL database of its own, ready for Prisma, Drizzle or plain SQL.
+description: >-
+  Installs together, as one change: a PostgreSQL server dedicated to the app, its database and the user it
+  connects as, and a Node.js site whose first release is the app create-next-app makes, with its defaults
+  (TypeScript, the App Router, Tailwind CSS and ESLint), installed with npm install and built with next build
+  in the release's starter folder. The site runs next start, which serves the pages and their static files.
+  The app finds its database in DATABASE_URL, over the PostgreSQL server's socket, which Prisma, Drizzle and
+  node-postgres all read, and in the DB_ variables. The app is yours from there: download the starter folder,
+  put it in a Git repository and deploy it from the site's Deploys tab with the Next.js preset. Next.js caches
+  pages and data itself, so the stack has no separate cache.
+license: MIT AND PostgreSQL
+licenseClass: open-source
+homepage: https://nextjs.org/
+source: https://github.com/vercel/next.js/tree/canary/packages/create-next-app
+icon: icon.svg
+categories: [javascript, databases, frameworks]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web, databases], memoryMB: 2048, diskMB: 2560}
+inputs:
+  - name: domain
+    type: domain
+    label: Domain
+    description: "The address the app is served at, such as app.example.com."
+    required: true
+  - name: name
+    type: string
+    label: Name
+    description: Names the site and, with -db after it, its database server, which must be unique on the server.
+    default: next
+    pattern: "[a-z][a-z0-9-]{0,12}[a-z0-9]"
+  - name: node
+    type: select
+    label: Node.js
+    default: "24"
+    options:
+      - {value: "26", label: Node.js 26}
+      - {value: "24", label: Node.js 24}
+      - {value: "22", label: Node.js 22}
+  - {name: databasePassword, type: password, label: Database password, description: The password the app's database user signs in with., required: true}
+resources:
+  - name: postgres
+    kind: databases.server
+    spec: {name: "${inputs.name}-db", engine: postgresql, version: "17", description: "PostgreSQL for ${inputs.domain}"}
+  - name: database
+    kind: databases.database
+    spec: {server: "${resources.postgres.id}", name: app, description: "The database of ${inputs.domain}"}
+    dependsOn: [postgres]
+  - name: user
+    kind: databases.user
+    spec:
+      server: "${resources.postgres.id}"
+      username: app
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+      description: The user ${inputs.domain} connects as
+    dependsOn: [database]
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      stack: node
+      runtime: {version: "${inputs.node}"}
+      source:
+        type: archive
+        archive:
+          url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
+          sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
+          size: 189031
+          format: tar.gz
+          strip: 1
+      build:
+        commands:
+          - node dist/index.js starter --yes --ts --app --tailwind --eslint --no-src-dir --import-alias "@/*" --use-npm --skip-install --disable-git --no-react-compiler
+          - npm install --prefix starter
+          - npm run build --prefix starter
+      processes:
+        - {name: web, type: web, command: "node starter/node_modules/next/dist/bin/next start starter --hostname 127.0.0.1 --port {port}"}
+      env:
+        NEXT_TELEMETRY_DISABLED: "1"
+      database: "${resources.database.id}"
+    dependsOn: [user]
+downloads:
+  # renovate: datasource=npm depName=create-next-app
+  - url: https://registry.npmjs.org/create-next-app/-/create-next-app-16.4.6.tgz
+    sha256: a92618fad6f390baf4cc20a69a887ab4db0f616ef9cc53e562b839124456d4b8
+    size: 189031
+health:
+  - {type: http, target: "https://${inputs.domain}/", timeoutSeconds: 600}
+  - {type: unit, target: "racksail-db-${inputs.name}-db.service"}
+upgrade:
+  strategy: manual
+  notes: >-
+    The app is yours once installed, and so is the version of Next.js it uses: upgrade it in the starter's
+    package.json and deploy. The server moves to new patch releases with the server's packages, and a new
+    PostgreSQL major version is a switch made on the database server's own page, which dumps and restores the
+    database.
+uninstall:
+  keepData: true
+  notes: The database, its server and the site's files are kept unless you choose to remove them.
+tests:
+  inputs:
+    domain: shop.example.test
+    databasePassword: correct-horse-battery
+  timeoutSeconds: 1200
