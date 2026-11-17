@@ -91,6 +91,10 @@ func (r *workflowReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 		if _, err := runInputs(wf.Spec, in.Inputs); err != nil {
 			return reconcile.ActionPlan{}, err
 		}
+		// The preview says so when the queue is full, as starting would.
+		if queued, err := r.m.records().Queued(ctx, wf.ID); err == nil && queued >= r.m.settingsOf(ctx).QueueLimit {
+			return reconcile.ActionPlan{}, ErrQueueFull.New("name", wf.Spec.Name)
+		}
 		return reconcile.ActionPlan{}, nil
 	case "approve", "reject":
 		var in DecisionInput

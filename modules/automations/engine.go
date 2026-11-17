@@ -400,11 +400,13 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 			if out.wait.Reason == "change" || out.wait.Reason == "approval" && out.wait.Until.IsZero() {
 				run.Wake = now.Add(changePoll)
 			}
-			if out.wait.Reason == "change" {
-				run.Wake = now.Add(changePoll)
-			}
 			if out.wait.Reason == "wait" && !out.wait.Until.IsZero() && st.Wait != nil && st.Wait.Condition != "" {
 				run.Wake = now.Add(pollOf(st.Wait))
+			}
+			// The run's time limit bounds its waits: it wakes just past the
+			// limit to fail, however long the step would have waited.
+			if limit := run.Started.Add(timeout + time.Second); run.Wake.After(limit) {
+				run.Wake = limit
 			}
 			return m.records().PutRun(ctx, run)
 		case out.err != nil:

@@ -88,13 +88,16 @@ type harness struct {
 	notify *notify.Service
 }
 
-func newEnv(t *testing.T) *harness {
+func newEnv(t *testing.T, more ...func(*modulestest.Options)) *harness {
 	t.Helper()
 	m := New()
 	clock := &fakeClock{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
 	m.now = clock.Now
-	e := modulestest.New(t, modulestest.Options{Kinds: []store.Kind{notify.ChannelKind, notify.PreferencesKind}},
-		modulestest.StandIn("ai"), modulestest.StandIn("marketplace"), m)
+	opts := modulestest.Options{Kinds: []store.Kind{notify.ChannelKind, notify.PreferencesKind}}
+	for _, f := range more {
+		f(&opts)
+	}
+	e := modulestest.New(t, opts, modulestest.StandIn("ai"), modulestest.StandIn("marketplace"), m)
 	dir := &people{users: map[store.ID]auth.DirectoryUser{}}
 	dir.add(auth.DirectoryUser{ID: e.Admin.ID, Username: "admin", Email: "admin@example.com", Grants: e.Admin.Grants})
 	e.Services.Identity = dir
