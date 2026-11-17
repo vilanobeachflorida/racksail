@@ -20,7 +20,9 @@ import (
 // lost their password, and what it records in the panel's audit log, goes
 // through files in a directory of the panel's state that only root and
 // the panel's user can write: the console leaves a request there, owned by
-// the panel's user, and waits for the panel's answer beside it.
+// the panel's user, and waits for the panel's answer beside it. On Linux
+// each side sleeps until inotify says the other left a file, so the panel
+// doesn't wake up for requests that rarely come.
 
 // RequestsDir is the directory in the panel's state where the console
 // leaves its requests.
@@ -72,8 +74,21 @@ type Requests struct {
 	// Owner gives a file the console wrote to the panel's user; nil gives
 	// it to updates' panel user when running as root.
 	Owner func(path string) error
-	// Poll is how often each side looks; a fifth of a second when zero.
+	// Poll is how often each side looks where it can't watch the
+	// directory; a fifth of a second when zero.
 	Poll time.Duration
+}
+
+// wake returns what wakes a side waiting for the other's files: changes in
+// the directory where they can be watched, or a ticker where they can't.
+// stop ends both.
+func (r Requests) wake(ctx context.Context) (changes <-chan struct{}, tick <-chan time.Time, stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	if c, err := watchDir(ctx, r.Dir); err == nil && c != nil {
+		return c, nil, cancel
+	}
+	t := time.NewTicker(r.poll())
+	return nil, t.C, func() { t.Stop(); cancel() }
 }
 
 func (r Requests) poll() time.Duration {
@@ -122,6 +137,10 @@ func (r Requests) Ask(ctx context.Context, req ConsoleRequest) (ConsoleResponse,
 	if err != nil {
 		return ConsoleResponse{}, err
 	}
+	// The watch starts before the request is there, so the answer can't
+	// come before it.
+	changes, tick, stop := r.wake(ctx)
+	defer stop()
 	tmp := filepath.Join(r.Dir, "."+name+".tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return ConsoleResponse{}, fmt.Errorf("leaving the request for the panel: %w", err)
@@ -142,8 +161,6 @@ func (r Requests) Ask(ctx context.Context, req ConsoleRequest) (ConsoleResponse,
 	respPath := filepath.Join(r.Dir, name+".response")
 	ctx, cancel := context.WithTimeout(ctx, maxRequestAge-10*time.Second)
 	defer cancel()
-	tick := time.NewTicker(r.poll())
-	defer tick.Stop()
 	for {
 		if data, err := os.ReadFile(respPath); err == nil {
 			_ = os.Remove(respPath)
@@ -160,7 +177,11 @@ func (r Requests) Ask(ctx context.Context, req ConsoleRequest) (ConsoleResponse,
 		case <-ctx.Done():
 			_ = os.Remove(reqPath)
 			return ConsoleResponse{}, errors.New("the panel didn't answer; check that it runs on the status screen")
-		case <-tick.C:
+		case _, ok := <-changes:
+			if !ok {
+				changes, tick = nil, time.Tick(r.poll())
+			}
+		case <-tick:
 		}
 	}
 }
@@ -171,8 +192,8 @@ func (r Requests) Serve(ctx context.Context, handle func(context.Context, Consol
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return err
 	}
-	tick := time.NewTicker(r.poll())
-	defer tick.Stop()
+	changes, tick, stop := r.wake(ctx)
+	defer stop()
 	for {
 		entries, err := os.ReadDir(r.Dir)
 		if err != nil {
@@ -211,7 +232,13 @@ func (r Requests) Serve(ctx context.Context, handle func(context.Context, Consol
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-tick.C:
+		case _, ok := <-changes:
+			// A watch that ended, as when the directory was replaced, gives
+			// way to looking on a timer.
+			if !ok {
+				changes, tick = nil, time.Tick(r.poll())
+			}
+		case <-tick:
 		}
 	}
 }

@@ -25,6 +25,8 @@ func consoleActor(by string) *auth.Actor {
 // panel: sign-in links for panel users who lost their password, and
 // records of what was done at the console for the audit log.
 func (c *core) serveConsoleRequests(ctx context.Context) {
+	// Linux wakes the panel when a request lands; elsewhere, as in
+	// development, it looks every second.
 	reqs := installer.Requests{Dir: filepath.Join(c.services.Config.Paths.State, installer.RequestsDir), Poll: time.Second}
 	go func() {
 		if err := reqs.Serve(ctx, c.answerConsole); err != nil {
