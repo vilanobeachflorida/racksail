@@ -105,6 +105,10 @@ resources:
       # install are kept too.
       shared: [wp-content/plugins, wp-content/themes, wp-content/languages]
       php: {extensions: [imagick]}
+      # WooCommerce's background work waits in Action Scheduler's queue,
+      # which WP-Cron runs every minute, rather than the preset's five.
+      schedules:
+        - {name: wp-cron, when: "* * * * *", command: wp cron event run --due-now --quiet}
       env:
         WORDPRESS_TITLE: "${inputs.title}"
         WORDPRESS_ADMIN_USER: "${inputs.adminUser}"
