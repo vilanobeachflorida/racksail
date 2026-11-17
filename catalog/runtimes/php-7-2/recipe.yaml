@@ -1,17 +1,18 @@
-# Written from the builder's tables by go test ./modules/builder -update; edit those instead.
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
 format: 1
 kind: runtime
 id: php-7-2
 name: PHP 7.2
-version: "7.2.34"
-summary: PHP 7.2, at its end of life, with the extensions the applications that still need it use.
+version: "7.2"
+summary: PHP 7.2 from packages.sury.org, the PHP-FPM the server's sites run on.
 description: >-
-  PHP 7.2.34 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysqli, opcache, pdo_mysql,
-  pdo_pgsql, redis, soap, sodium, xmlrpc and zip, besides the extensions every build has. The builder
-  downloads it prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a Debian 9
-  build root. PHP 7.2 is at its end of life: upstream no longer fixes it, even for security. It stays
-  available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the
-  panel.
+  PHP 7.2 as packages.sury.org builds it for Debian, the repository that carries every PHP line side by side:
+  PHP-FPM and the command line, with mysql, pgsql, sqlite3, curl, gd, mbstring, xml, zip, intl, bcmath,
+  readline, opcache and json. The server's package updates bring the line's patch releases. Sites on PHP 7.2
+  run on it as on one the web module installs for them. It stays installed while the item is, whether or not a
+  site uses it, and the item uninstalls once no site runs on it. Upstream fixes PHP 7.2 until 30 November
+  2020. Past that it stays available for the sites that can't leave it yet, which run in the strictest sandbox
+  with a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/
@@ -20,39 +21,16 @@ icon: icon.svg
 categories: [php]
 maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
 requires:
-  modules: [builder]
+  modules: [web]
 resources:
   - name: php
-    kind: builder.recipe
+    kind: web.runtime
     spec:
-      runtime: php
-      version: "7.2.34"
-      extensions:
-        - {name: apcu, version: "5.1.28"}
-        - {name: bcmath}
-        - {name: curl}
-        - {name: exif}
-        - {name: gd}
-        - {name: imagick, version: "3.8.1"}
-        - {name: intl}
-        - {name: mbstring}
-        - {name: mcrypt, version: "1.0.9"}
-        - {name: mysqli}
-        - {name: opcache}
-        - {name: pdo_mysql}
-        - {name: pdo_pgsql}
-        - {name: redis, version: "6.0.2"}
-        - {name: soap}
-        - {name: sodium}
-        - {name: xmlrpc}
-        - {name: zip}
-downloads:
-  - {url: "https://www.php.net/distributions/php-7.2.34.tar.xz", sha256: 409e11bc6a2c18707dfc44bc61c820ddfd81e17481470f3405ee7822d8379903, size: 12309432}
-  - {url: "https://pecl.php.net/get/apcu-5.1.28.tgz", sha256: ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf, size: 94004}
-  - {url: "https://pecl.php.net/get/imagick-3.8.1.tgz", sha256: 3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee, size: 364008}
-  - {url: "https://pecl.php.net/get/mcrypt-1.0.9.tgz", sha256: 2a9ef0817d3bf677f6d7baf8e325629a2758974735d8abad6566384788d424a5, size: 27142}
-  - {url: "https://pecl.php.net/get/redis-6.0.2.tgz", sha256: 01aeccb0e14f897fe56f0509be6e6991ff0ad459f9d34e95e4556d02699b9a03, size: 365966}
+      name: php
+      version: "7.2"
 health:
   - {type: resource, target: php}
+upgrade:
+  strategy: in-place
 tests:
-  timeoutSeconds: 3600
+  timeoutSeconds: 900

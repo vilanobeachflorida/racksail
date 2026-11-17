@@ -1,0 +1,35 @@
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
+format: 1
+kind: runtime
+id: ruby-3-3
+name: Ruby 3.3
+version: "3.3"
+summary: Ruby 3.3 from Debian's packages, for the sites and apps that run on it.
+description: >-
+  Ruby 3.3 from Debian 13's packages, with RubyGems and Bundler, under the BSD-2-Clause license Ruby is
+  offered under besides its own. Debian's security updates bring its fixes. Sites on Ruby 3.3 run on it as on
+  one the web module installs for them. It stays installed while the item is, whether or not a site uses it,
+  and the item uninstalls once no site runs on it. Upstream fixes Ruby 3.3 until 31 March 2027. Past that it
+  stays available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in
+  the panel.
+license: BSD-2-Clause
+licenseClass: open-source
+homepage: https://www.ruby-lang.org/
+source: https://github.com/ruby/ruby
+icon: icon.svg
+categories: [ruby]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [web]
+resources:
+  - name: ruby
+    kind: web.runtime
+    spec:
+      name: ruby
+      version: "3.3"
+health:
+  - {type: resource, target: ruby}
+upgrade:
+  strategy: in-place
+tests:
+  timeoutSeconds: 900

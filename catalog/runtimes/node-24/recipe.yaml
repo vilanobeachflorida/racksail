@@ -1,0 +1,35 @@
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
+format: 1
+kind: runtime
+id: node-24
+name: Node.js 24
+version: "24.22.0"
+summary: Node.js 24, a long-term support line, from nodejs.org's signed releases.
+description: >-
+  Node.js 24.22.0 from nodejs.org's release archive, checked against the checksum list the Node.js release
+  keys sign, into an immutable versioned directory. The line's patch releases follow as nodejs.org publishes
+  them. Sites on Node.js 24 run on it as on one the web module installs for them. It stays installed while the
+  item is, whether or not a site uses it, and the item uninstalls once no site runs on it. Upstream fixes
+  Node.js 24 until 30 April 2028. Past that it stays available for the sites that can't leave it yet, which
+  run in the strictest sandbox with a warning in the panel.
+license: MIT
+licenseClass: open-source
+homepage: https://nodejs.org/
+source: https://github.com/nodejs/node
+icon: icon.svg
+categories: [nodejs, javascript]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [web]
+resources:
+  - name: node
+    kind: web.runtime
+    spec:
+      name: node
+      version: "24"
+health:
+  - {type: resource, target: node}
+upgrade:
+  strategy: in-place
+tests:
+  timeoutSeconds: 900

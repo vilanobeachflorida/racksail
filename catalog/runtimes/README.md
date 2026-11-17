@@ -1,13 +1,24 @@
 # Runtimes
 
-Language runtimes sites run on: PHP versions with their extensions, Node.js lines, Python, Ruby and others. A runtime's recipe creates the build recipe the builder module turns into an immutable, versioned directory under `/opt/racksail/runtimes/`, which sites then mount read-only. Popular builds are published prebuilt and signed, so most servers download them instead of compiling.
+Language runtimes sites run on: PHP versions with their extensions, Node.js lines, Python, Ruby, Bun and Deno. Sites get the runtime they name without anyone installing it first; a runtime item installs one ahead of them, so it is in place before the first site arrives and stays while the item is installed, whether or not a site uses it.
+
+A runtime comes the way the web module installs it for sites wherever it has a way:
+
+- PHP from packages.sury.org, every line side by side, with PHP-FPM, the command line and the extensions most sites need.
+- Node.js from nodejs.org's release archives, checked against the checksum list the release keys sign.
+- Python through uv, from the python-build-standalone builds.
+- Ruby from Debian's packages.
+- Bun and Deno from their release archives, pinned by checksum.
+
+Those items create a `web.runtime`. Lines no repository carries any more, such as PHP 5.4 and 5.5, are the builder's: their recipe creates the build recipe the builder module turns into an immutable, versioned directory under `/opt/racksail/runtimes/`, which sites then mount read-only. Popular builds are published prebuilt and signed, so most servers download them instead of compiling.
 
 Rules for runtimes, besides the catalog's:
 
-- The version is the exact upstream version, such as `8.4.13`. Patch releases replace the previous recipe; each major or minor line is its own item, such as `php-8-4`, so sites stay on the line they chose.
-- Downloads are the upstream source or binary archives, pinned by checksum and size and verified against the upstream signature where there is one.
-- A `resource` check of the build, and an install test, which builds or downloads the runtime.
+- Each major or minor line is its own item, such as `php-8-4`, so sites stay on the line they chose. The version is the exact upstream release the item installs, such as `8.4.13` or `24.22.0`; for a line whose patch releases come from a package repository or uv, which the server updates on its own, it is the line, such as `8.4`.
+- Downloads are the upstream source or binary archives, pinned by checksum and size and verified against the upstream signature where there is one. Items that create a `web.runtime` list none, since the web module verifies what it installs against the vendor's signature or a pinned checksum itself.
+- A `resource` check of the runtime or build, and an install test, which installs, builds or downloads the runtime.
 - End-of-life lines stay available for the sites that need them, with `description` saying so; sites using them get the strictest sandbox and a warning in the panel.
+- Uninstalling an item waits until no site runs on its runtime.
 
 ```
 runtimes/php-8-4/
@@ -15,4 +26,4 @@ runtimes/php-8-4/
   icon.svg
 ```
 
-The PHP items are written from the builder's tables in `modules/builder`, as each line's popular build, the one Racksail's registry has prebuilt: after a change to the tables, `go test ./modules/builder -update` rewrites them, and the builder's tests fail until it has.
+The items are written from the modules' tables, and their tests install each one on a simulated server: the `web.runtime` items from the web module's runtimes with `go test ./modules/web -update`, and the builder's PHP items, each line's popular build, from the builder's tables with `go test ./modules/builder -update`. The tests fail until the items match the tables, so change the tables or the writers, not the recipes.

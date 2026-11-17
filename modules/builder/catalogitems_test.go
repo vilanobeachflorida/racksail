@@ -4,17 +4,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
 // The official catalog has an item for each PHP line, catalog/runtimes/
-// php-<line>, whose recipe is the line's popular build: the extensions
-// most sites need, which Racksail's registry has prebuilt. The items are
-// written from the builder's tables, so a new patch release in the tables
-// is a new version of its item: go test -update rewrites them.
+// php-<line>. The lines packages.sury.org carries are the web module's
+// items, which install its packages; the builder's are the older lines
+// only it can make, whose recipe is the line's popular build: the
+// extensions most sites need, which Racksail's registry has prebuilt. The
+// items are written from the builder's tables, so a new patch release in
+// the tables is a new version of its item: go test -update rewrites them.
 
 const catalogRuntimes = "../../catalog/runtimes"
 
@@ -123,8 +127,24 @@ func renderPHPItem(t *testing.T, rel Release) string {
 	return b.String()
 }
 
+// suryLine reports whether sites get a PHP line from packages.sury.org,
+// whose item the web module writes.
+func suryLine(line string) bool {
+	for _, info := range web.Runtimes {
+		if info.Name == web.RuntimePHP {
+			return slices.ContainsFunc(info.Lines, func(l web.Line) bool { return l.Version == line })
+		}
+	}
+	return false
+}
+
 func TestTheCatalogHasThePopularBuildOfEveryPHPLine(t *testing.T) {
+	built := 0
 	for _, rel := range LatestReleases(PHP) {
+		if suryLine(rel.Line()) {
+			continue
+		}
+		built++
 		id := "php-" + strings.ReplaceAll(rel.Line(), ".", "-")
 		dir := filepath.Join(catalogRuntimes, id)
 		want := renderPHPItem(t, rel)
@@ -158,5 +178,8 @@ func TestTheCatalogHasThePopularBuildOfEveryPHPLine(t *testing.T) {
 		if icon, err := os.ReadFile(filepath.Join(dir, "icon.svg")); err != nil || string(icon) != phpIcon {
 			t.Errorf("%s/icon.svg isn't the PHP items' icon (run go test -update): %v", id, err)
 		}
+	}
+	if built == 0 {
+		t.Error("packages.sury.org carries every PHP line the builder makes, so the builder has no PHP item to write")
 	}
 }

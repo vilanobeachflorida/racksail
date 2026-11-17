@@ -1,0 +1,35 @@
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
+format: 1
+kind: runtime
+id: python-3-10
+name: Python 3.10
+version: "3.10"
+summary: Python 3.10, installed through uv for the sites and apps that run on it.
+description: >-
+  Python 3.10 as uv installs it from the python-build-standalone builds, into an immutable versioned
+  directory, with the newest patch release of the line the server's uv knows. Sites on Python 3.10 run on it
+  as on one the web module installs for them. It stays installed while the item is, whether or not a site uses
+  it, and the item uninstalls once no site runs on it. Upstream fixes Python 3.10 until 31 October 2026. Past
+  that it stays available for the sites that can't leave it yet, which run in the strictest sandbox with a
+  warning in the panel.
+license: Python-2.0
+licenseClass: open-source
+homepage: https://www.python.org/
+source: https://github.com/python/cpython
+icon: icon.svg
+categories: [python]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [web]
+resources:
+  - name: python
+    kind: web.runtime
+    spec:
+      name: python
+      version: "3.10"
+health:
+  - {type: resource, target: python}
+upgrade:
+  strategy: in-place
+tests:
+  timeoutSeconds: 900

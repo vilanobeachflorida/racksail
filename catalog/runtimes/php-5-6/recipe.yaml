@@ -1,17 +1,18 @@
-# Written from the builder's tables by go test ./modules/builder -update; edit those instead.
+# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.
 format: 1
 kind: runtime
 id: php-5-6
 name: PHP 5.6
-version: "5.6.40"
-summary: PHP 5.6, at its end of life, with the extensions the applications that still need it use.
+version: "5.6"
+summary: PHP 5.6 from packages.sury.org, the PHP-FPM the server's sites run on.
 description: >-
-  PHP 5.6.40 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysql, mysqli, opcache,
-  pdo_mysql, pdo_pgsql, redis, soap, sodium, xmlrpc and zip, besides the extensions every build has. The
-  builder downloads it prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a
-  Debian 8 build root. PHP 5.6 is at its end of life: upstream no longer fixes it, even for security. It stays
-  available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the
-  panel.
+  PHP 5.6 as packages.sury.org builds it for Debian, the repository that carries every PHP line side by side:
+  PHP-FPM and the command line, with mysql, pgsql, sqlite3, curl, gd, mbstring, xml, zip, intl, bcmath,
+  readline, opcache and json. The server's package updates bring the line's patch releases. Sites on PHP 5.6
+  run on it as on one the web module installs for them. It stays installed while the item is, whether or not a
+  site uses it, and the item uninstalls once no site runs on it. Upstream fixes PHP 5.6 until 31 December
+  2018. Past that it stays available for the sites that can't leave it yet, which run in the strictest sandbox
+  with a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/
@@ -20,40 +21,16 @@ icon: icon.svg
 categories: [php]
 maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
 requires:
-  modules: [builder]
+  modules: [web]
 resources:
   - name: php
-    kind: builder.recipe
+    kind: web.runtime
     spec:
-      runtime: php
-      version: "5.6.40"
-      extensions:
-        - {name: apcu, version: "4.0.11"}
-        - {name: bcmath}
-        - {name: curl}
-        - {name: exif}
-        - {name: gd}
-        - {name: imagick, version: "3.8.1"}
-        - {name: intl}
-        - {name: mbstring}
-        - {name: mcrypt}
-        - {name: mysql}
-        - {name: mysqli}
-        - {name: opcache}
-        - {name: pdo_mysql}
-        - {name: pdo_pgsql}
-        - {name: redis, version: "4.3.0"}
-        - {name: soap}
-        - {name: sodium, version: "1.0.7"}
-        - {name: xmlrpc}
-        - {name: zip}
-downloads:
-  - {url: "https://www.php.net/distributions/php-5.6.40.tar.xz", sha256: 1369a51eee3995d7fbd1c5342e5cc917760e276d561595b6052b21ace2656d1c, size: 12472236}
-  - {url: "https://pecl.php.net/get/apcu-4.0.11.tgz", sha256: 454f302ec13a6047ca4c39e081217ce5a61bbea815aec9c1091fb849e70b4d00, size: 119535}
-  - {url: "https://pecl.php.net/get/imagick-3.8.1.tgz", sha256: 3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee, size: 364008}
-  - {url: "https://pecl.php.net/get/redis-4.3.0.tgz", sha256: c0f04cec349960a842b60920fb8a433656e2e494eaed6e663397d67102a51ba2, size: 241883}
-  - {url: "https://pecl.php.net/get/libsodium-1.0.7.tgz", sha256: 416af03f284bd56de7d1cf93c777d7dac49a948f859e0d123416beca4d9a6fb1, size: 170352}
+      name: php
+      version: "5.6"
 health:
   - {type: resource, target: php}
+upgrade:
+  strategy: in-place
 tests:
-  timeoutSeconds: 3600
+  timeoutSeconds: 900
