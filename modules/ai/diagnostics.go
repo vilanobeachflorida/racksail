@@ -262,8 +262,10 @@ func summarize(fs []Finding) (string, string) {
 		}
 	}
 	switch {
-	case problems > 0:
+	case problems > 0 && warnings > 0:
 		return "problem", counted(problems, "problem", "problems") + " and " + counted(warnings, "warning", "warnings") + " found."
+	case problems > 0:
+		return "problem", counted(problems, "problem", "problems") + " found."
 	case warnings > 0:
 		return "warning", counted(warnings, "warning", "warnings") + " found, nothing broken."
 	case oks > 0:
@@ -448,7 +450,14 @@ func (d *diagnosis) siteLogs(id, link string, slow bool) {
 		f.Status = FindingWarning
 	}
 	if f.Status != FindingOK {
-		f.Detail = "The newest lines report " + counted(errorsFound, "error", "errors") + " and " + counted(serverErrors, "answer", "answers") + " with a server error."
+		var found []string
+		if errorsFound > 0 {
+			found = append(found, counted(errorsFound, "error", "errors"))
+		}
+		if serverErrors > 0 {
+			found = append(found, counted(serverErrors, "answer", "answers")+" with a server error")
+		}
+		f.Detail = "The newest lines report " + strings.Join(found, " and ") + "."
 		if sample != "" {
 			f.Detail += " The first: " + sample
 		}
@@ -823,7 +832,8 @@ func (d *diagnosis) disk() {
 			}
 			// A pool runs degraded without its redundancy; a disk warns
 			// before it fails.
-			switch health := firstString(st, "health"); health {
+			health := firstString(st, "health")
+			switch health {
 			case "failing":
 				f.Status = FindingProblem
 			case "degraded", "warning":
@@ -831,7 +841,7 @@ func (d *diagnosis) disk() {
 					f.Status = FindingWarning
 				}
 			}
-			if health := firstString(st, "health"); health != "" && health != "healthy" && health != "unknown" {
+			if health != "" && health != "healthy" && health != "unknown" {
 				text = append([]string{"Its health is " + health + "."}, text...)
 			}
 			if len(text) > 0 {

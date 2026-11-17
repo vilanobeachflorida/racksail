@@ -343,7 +343,7 @@ func TestDiagnoseLookup(t *testing.T) {
 
 // A slow site is also checked for slow answers and its memory.
 func TestDiagnoseSiteSlow(t *testing.T) {
-	te, _ := newDiagEnv(t)
+	te, fx := newDiagEnv(t)
 	rep := runDiagnosis(t, te, CheckSiteSlow, "alpha.example.org")
 	if rep.Title != "Site alpha" {
 		t.Fatalf("title = %s", rep.Title)
@@ -353,6 +353,12 @@ func TestDiagnoseSiteSlow(t *testing.T) {
 	}
 	if f, _ := finding(rep, "Memory"); f.Status != FindingWarning || !strings.Contains(f.Detail, "95%") {
 		t.Errorf("memory = %+v", f)
+	}
+	// Without a server error, the logs' finding names the errors alone.
+	fx.logs["access"] = fx.logs["access"][1:]
+	rep = runDiagnosis(t, te, CheckSiteSlow, "alpha.example.org")
+	if f, _ := finding(rep, "Recent logs"); f.Status != FindingWarning || !strings.HasPrefix(f.Detail, "The newest lines report 1 error. The first: PHP Fatal error") {
+		t.Errorf("logs without a server error = %+v", f)
 	}
 }
 
@@ -498,5 +504,31 @@ func TestDiagnoseDisk(t *testing.T) {
 	}
 	if f, _ := finding(rep, "backups"); f.Status != FindingProblem || f.Detail != "The backup service doesn't answer." {
 		t.Errorf("a health check that fails = %+v", f)
+	}
+}
+
+// A report's summary counts what went wrong, naming only what there is.
+func TestReportSummary(t *testing.T) {
+	f := func(states ...string) []Finding {
+		var out []Finding
+		for _, s := range states {
+			out = append(out, Finding{Name: s, Status: s})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		findings        []Finding
+		status, summary string
+	}{
+		{f(FindingProblem, FindingWarning, FindingWarning, FindingOK), "problem", "1 problem and 2 warnings found."},
+		{f(FindingProblem, FindingProblem, FindingOK), "problem", "2 problems found."},
+		{f(FindingWarning, FindingOK, FindingSkipped), "warning", "1 warning found, nothing broken."},
+		{f(FindingOK, FindingSkipped), "ok", "Everything checked works."},
+		{f(FindingSkipped), "unknown", "Nothing could be checked."},
+		{nil, "unknown", "Nothing could be checked."},
+	} {
+		if status, summary := summarize(c.findings); status != c.status || summary != c.summary {
+			t.Errorf("%+v = %s, %q", c.findings, status, summary)
+		}
 	}
 }
