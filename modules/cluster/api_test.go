@@ -140,6 +140,12 @@ func TestJoinTokensThroughTheAPI(t *testing.T) {
 	if code := post(t, readOnly.URL+"/api/v1/cluster/servers/add", AddServerBody{Name: "web3"}, nil); code != http.StatusForbidden {
 		t.Errorf("adding as a reader = %d, want 403", code)
 	}
+	// A reader can't tell a server that exists from one that doesn't.
+	for _, id := range []store.ID{first.Server, store.NewID(Server.Info().Prefix)} {
+		if code := post(t, readOnly.URL+"/api/v1/cluster/servers/"+string(id)+"/token", TokenBody{}, nil); code != http.StatusForbidden {
+			t.Errorf("a new token for %s as a reader = %d, want 403", id, code)
+		}
+	}
 }
 
 // The ranking and the hub stream as events, each sent again only when it

@@ -189,11 +189,13 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	}
 	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "token", Permission: string(PermJoin), Risk: store.RiskMedium, DryRun: true, Reversible: true})
 	huma.Register(a, op, func(ctx context.Context, in *tokenInput) (*ticketOutput, error) {
-		s, err := Server.Get(ctx, svc.Store, in.ID)
-		if err != nil {
+		// Servers are always the server's own, so who may not join servers
+		// learns nothing of which ones exist.
+		if err := api.Authorize(ctx, svc.Authorizer, PermJoin, auth.Target{Scope: store.ServerScope(), Object: in.ID}); err != nil {
 			return nil, err
 		}
-		if err := api.Authorize(ctx, svc.Authorizer, PermJoin, auth.Target{Scope: s.Scope, Object: s.ID}); err != nil {
+		s, err := Server.Get(ctx, svc.Store, in.ID)
+		if err != nil {
 			return nil, err
 		}
 		if s.Status.JoinedAt != nil {
