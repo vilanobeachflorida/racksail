@@ -103,6 +103,8 @@ Steps can't approve, reject or cancel runs: decisions are for people.
 
 Each workflow's page lists its runs, and **Automations → Run history** lists every run you may see, newest first, with a filter by state. A run's page shows what started it, each step's state, how long it took, how many tries it needed, what it logged, its result and a link to its change set, and the run's inputs and variables. Runs waiting for approval are listed at the top of the automations screen, and approved or rejected from the run's page, with a comment kept with the decision. **Cancel run** stops a run before its next step; what its finished steps changed stays, and each change can be undone from its change set.
 
+A run reads with the workflow's identity, which may read everything where the workflow belongs, so its steps' results, its variables and what its trigger handed it can hold what you may not read. Someone who may see the workflow but not all of that sees how each step went and what it logged, without those, and the run's page says so.
+
 The run history is kept for as many days as the module's settings say.
 
 ### Failure alerts

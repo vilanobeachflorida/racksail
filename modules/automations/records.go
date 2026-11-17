@@ -87,6 +87,9 @@ type Run struct {
 	Wake time.Time `json:"wake,omitzero" doc:"When it is looked at again, while it waits"`
 	// Spec is the workflow as the run started, which it follows.
 	Spec WorkflowSpec `json:"spec" doc:"The workflow as the run started, which it follows"`
+	// Redacted is set on a run shown to someone who may see the workflow
+	// but not all that its identity may read.
+	Redacted bool `json:"redacted,omitempty" doc:"Whether its steps' results, its variables and its trigger's data are left out, as they can hold what the workflow may read and the viewer may not"`
 }
 
 // RunTrigger is what started a run.

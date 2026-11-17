@@ -793,3 +793,47 @@ func TestRecipients(t *testing.T) {
 		t.Errorf("notifications = %s, want %s", got, want)
 	}
 }
+
+// A run's record shows its steps' results, variables and trigger data
+// only to those who may read all that the workflow's identity may; others
+// who may see the workflow see how the run went without them.
+func TestRunRecordRedaction(t *testing.T) {
+	e := newEnv(t)
+	server := store.ServerScope()
+	wf := e.create(t, server, WorkflowSpec{
+		Name: "Reader",
+		Steps: []Step{{ID: "look", Type: StepRead, Read: &ReadStep{Kind: Workflow.Name()},
+			Set: map[string]string{"names": "result.items.map(i, i.spec.name)"}}},
+	})
+	run := e.settle(t, e.runNow(t, wf.ID, RunInput{}).ID)
+	if run.State != RunSucceeded {
+		t.Fatalf("the run = %s %s", run.State, run.Error)
+	}
+	as := func(a *auth.Actor) (*Run, error) {
+		return e.m.runRecord(auth.WithActor(ctx, a), e.Services, run.ID)
+	}
+	full, err := as(e.Admin)
+	if err != nil || full.Redacted || full.Steps[0].Result == nil || len(full.Vars) == 0 {
+		t.Fatalf("the admin's view = %+v, %v", full, err)
+	}
+	reader := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "reader", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: server}}}
+	if got, err := as(reader); err != nil || got.Redacted {
+		t.Errorf("a read-only admin's view = %+v, %v", got, err)
+	}
+	narrow := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "narrow", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: server, Limit: []string{"automations.workflow.read"}}}}
+	got, err := as(narrow)
+	if err != nil || !got.Redacted || got.Steps[0].Result != nil || got.Vars != nil || got.Steps[0].State != StepSucceeded {
+		t.Errorf("a view limited to workflows = %+v, %v", got, err)
+	}
+	if again, _ := as(e.Admin); again.Redacted || again.Steps[0].Result == nil {
+		t.Error("redacting a view changed the record")
+	}
+	stranger := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "stranger", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: e.Account(t)}}}
+	// Nobody learns of runs they may not see.
+	if _, err := as(stranger); !store.ErrNotFound.Is(err) {
+		t.Errorf("a stranger's view = %v", err)
+	}
+}

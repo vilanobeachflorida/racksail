@@ -273,6 +273,12 @@ function RunScreen() {
           </Fact>
         </dl>
 
+        {run.redacted ? (
+          <Alert tone="info" title={intl.formatMessage(m("automations.run.redactedTitle"))}>
+            {intl.formatMessage(m("automations.run.redacted"))}
+          </Alert>
+        ) : null}
+
         <Section title={intl.formatMessage(m("automations.run.steps"))}>
           <ol className="flex flex-col gap-2">
             {(run.steps ?? []).map((s) => (

@@ -397,7 +397,7 @@ export interface paths {
         };
         /**
          * Show a workflow run
-         * @description Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it.
+         * @description Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it. Steps' results, variables and the trigger's data are left out, and redacted set, for someone who may see the workflow but not read all its identity may.
          */
         get: operations["getAutomationsRun"];
         put?: never;
@@ -17473,6 +17473,8 @@ export interface components {
              * @description When it was started
              */
             queued: string;
+            /** @description Whether its steps' results, its variables and its trigger's data are left out, as they can hold what the workflow may read and the viewer may not */
+            redacted?: boolean;
             /** @description Who the workflow belongs to */
             scope: components["schemas"]["Scope"];
             /** @description The workflow as the run started, which it follows */

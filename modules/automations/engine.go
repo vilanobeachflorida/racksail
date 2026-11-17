@@ -306,10 +306,29 @@ func (m *Module) advanceDue(ctx context.Context, svc *modules.Services) {
 			}
 			running++
 		}
-		if err := m.advance(ctx, svc, run); err != nil {
+		if err := m.guarded(ctx, svc, run); err != nil {
 			m.warn(svc, "moving a run on", err)
 		}
 	}
+}
+
+// guarded moves a run on, failing it rather than the panel should one of
+// its steps break.
+func (m *Module) guarded(ctx context.Context, svc *modules.Services, run *Run) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("run %s broke: %v", run.ID, p)
+			now := m.clock()
+			if run.Step < len(run.Steps) {
+				run.Steps[run.Step].State, run.Steps[run.Step].Error, run.Steps[run.Step].Ended = StepFailed, "an internal error stopped the step", now
+			}
+			run.State, run.Error, run.Ended, run.Waiting, run.Wake = RunFailed, "an internal error stopped the run", now, nil, time.Time{}
+			if perr := m.records().PutRun(context.WithoutCancel(ctx), run); perr != nil {
+				err = errors.Join(err, perr)
+			}
+		}
+	}()
+	return m.advance(ctx, svc, run)
 }
 
 // outcome is what a step came to.
@@ -430,6 +449,10 @@ func (m *Module) advance(ctx context.Context, svc *modules.Services, run *Run) e
 		rec.State, rec.Ended, rec.Error = StepSucceeded, now, ""
 		rec.Result = out.result
 		if len(st.Set) > 0 {
+			// A run stored without variables reads back without the map.
+			if run.Vars == nil {
+				run.Vars = map[string]any{}
+			}
 			vars = m.scopeOf(run, wf)
 			vars["result"] = out.result
 			for name, expr := range st.Set {

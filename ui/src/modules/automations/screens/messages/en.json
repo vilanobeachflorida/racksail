@@ -131,6 +131,8 @@
   "automations.run.ended": "Ended",
   "automations.run.notEnded": "Not yet",
   "automations.run.steps": "Steps",
+  "automations.run.redactedTitle": "Some of this run is left out",
+  "automations.run.redacted": "Its steps' results, its variables and what its trigger handed it can hold what the workflow may read and you may not, so they aren't shown. How each step went and what it logged are.",
   "automations.run.inputs": "Inputs",
   "automations.run.vars": "Variables",
   "automations.run.triggerData": "What started it",

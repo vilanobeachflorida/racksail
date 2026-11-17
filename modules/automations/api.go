@@ -182,7 +182,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "getAutomationsRun", Method: http.MethodGet, Path: base + "/runs/{run}", Tags: tags, Security: api.Protected,
 		Summary: "Show a workflow run",
 		Description: "Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, " +
-			"who decided an approval, and its log line by line, with the workflow as the run follows it.",
+			"who decided an approval, and its log line by line, with the workflow as the run follows it. Steps' results, variables and the " +
+			"trigger's data are left out, and redacted set, for someone who may see the workflow but not read all its identity may.",
 	}
 	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "run-record", Permission: string(read), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *runInput) (*runOutput, error) {
@@ -193,15 +194,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if _, err := api.Actor(ctx); err != nil {
 			return nil, err
 		}
-		run, err := m.records().Run(ctx, in.Run)
+		run, err := m.runRecord(ctx, svc, in.Run)
 		if err != nil {
-			// Nobody learns of runs they may not see.
-			if err := api.Authorize(ctx, svc.Authorizer, read, auth.Target{Scope: store.ServerScope()}); err != nil {
-				return nil, err
-			}
-			return nil, ErrNoRun.New("run", string(in.Run))
-		}
-		if err := api.AuthorizeRead(ctx, svc.Authorizer, store.Meta{ID: run.Workflow, Kind: Workflow.Name(), Scope: run.Scope}); err != nil {
 			return nil, err
 		}
 		return &runOutput{Body: run}, nil
@@ -387,6 +381,55 @@ func (m *Module) makeAddress(ctx context.Context, svc *modules.Services, in *add
 }
 
 // summarize leaves out a run's steps.
+// runRecord is a run as the actor may see it.
+func (m *Module) runRecord(ctx context.Context, svc *modules.Services, id store.ID) (*Run, error) {
+	read := auth.KindPermission(Workflow.Name(), "read")
+	run, err := m.records().Run(ctx, id)
+	if err != nil {
+		// Nobody learns of runs they may not see.
+		if err := api.Authorize(ctx, svc.Authorizer, read, auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		return nil, ErrNoRun.New("run", string(id))
+	}
+	if err := api.AuthorizeRead(ctx, svc.Authorizer, store.Meta{ID: run.Workflow, Kind: Workflow.Name(), Scope: run.Scope}); err != nil {
+		return nil, err
+	}
+	if !seesAll(ctx, svc, run) {
+		run = redact(run)
+	}
+	return run, nil
+}
+
+// seesAll says whether the actor may read everything the run's identity
+// may, which its steps' results, its variables and its trigger's data can
+// hold: a read step's result is the resources it read.
+func seesAll(ctx context.Context, svc *modules.Services, run *Run) bool {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return false
+	}
+	gc, ok := svc.Authorizer.(auth.GrantChecker)
+	if !ok {
+		return false
+	}
+	return gc.CanGrant(ctx, actor, auth.Grant{Role: identityRole(run.Scope.Level), Scope: run.Scope, Limit: []string{"*.read"}}) == nil
+}
+
+// redact is a run without what its identity read, for someone who may see
+// the workflow but not all of that: how each step went and what it logged
+// stay.
+func redact(run *Run) *Run {
+	out := *run
+	out.Redacted, out.Vars, out.Trigger.Data = true, nil, nil
+	out.Steps = make([]StepRecord, len(run.Steps))
+	for i, s := range run.Steps {
+		s.Result = nil
+		out.Steps[i] = s
+	}
+	return &out
+}
+
 func summarize(r *Run) RunSummary {
 	s := RunSummary{
 		ID: r.ID, Workflow: r.Workflow, WorkflowName: r.WorkflowName, Scope: r.Scope, Trigger: r.Trigger, State: r.State, DryRun: r.DryRun,

@@ -370,6 +370,17 @@ describe("the automations screens", () => {
     await waitFor(() => expect(body).toEqual({ run: "aurun_1", comment: "Go" }));
   });
 
+  it("say when a run's results are left out for whoever looks", async () => {
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/auwf_1/runs/aurun_1",
+      api: api({ "GET /api/v1/automations/runs/aurun_1": () => json({ ...run, redacted: true }) }),
+    });
+    expect(await screen.findByText("Some of this run is left out")).toBeInTheDocument();
+    expect(screen.getByText("Deployed web_1 to staging")).toBeInTheDocument();
+  });
+
   it("build a new workflow step by step and preview it before it's added", async () => {
     let body: { spec?: unknown; scope?: unknown } = {};
     const user = userEvent.setup();
