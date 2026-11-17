@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { History } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { Button } from "@/design/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -20,7 +21,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
-import { paths, type RunState, useRuns } from "../api";
+import { paths, type RunState, useRunPages } from "../api";
 import { BackLink, Gate, m, RunStateBadge, withScreenMessages } from "../parts";
 
 const states: readonly RunState[] = [
@@ -39,7 +40,8 @@ function Runs() {
   const intl = useIntl();
   const format = useFormat();
   const [state, setState] = useState<RunState | "all">("all");
-  const runs = useRuns({ limit: 200, ...(state === "all" ? {} : { state }) });
+  const runs = useRunPages({ limit: 100, ...(state === "all" ? {} : { state }) });
+  const rows = useMemo(() => (runs.data?.pages ?? []).flatMap((p) => p.runs ?? []), [runs.data]);
   return (
     <Gate pending={false} error={null} failed={intl.formatMessage(m("automations.runs.failed"))}>
       <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -80,7 +82,7 @@ function Runs() {
             error={runs.error}
             onRetry={() => void runs.refetch()}
           />
-        ) : runs.data.length === 0 ? (
+        ) : rows.length === 0 ? (
           <EmptyState
             icon={History}
             title={intl.formatMessage(m("automations.runs.empty"))}
@@ -98,7 +100,7 @@ function Runs() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {runs.data.map((r) => (
+              {rows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell>
                     <Link
@@ -126,6 +128,16 @@ function Runs() {
             </TableBody>
           </Table>
         )}
+        {runs.hasNextPage ? (
+          <Button
+            variant="outline"
+            className="self-center"
+            busy={runs.isFetchingNextPage}
+            onClick={() => void runs.fetchNextPage()}
+          >
+            {intl.formatMessage(m("automations.runs.more"))}
+          </Button>
+        ) : null}
       </div>
     </Gate>
   );

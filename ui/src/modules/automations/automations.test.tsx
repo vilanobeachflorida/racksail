@@ -254,6 +254,36 @@ describe("the automations screens", () => {
     );
   });
 
+  it("list every run a page at a time, older ones on request", async () => {
+    const user = userEvent.setup();
+    const older: RunSummary = {
+      ...waiting,
+      id: "aurun_0",
+      workflowName: "Nightly backup check",
+      state: "succeeded",
+      waiting: undefined,
+    };
+    const cursors: string[] = [];
+    renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations/runs",
+      api: api({
+        "GET /api/v1/automations/runs": (request) => {
+          const cursor = new URL(request.url).searchParams.get("cursor") ?? "";
+          cursors.push(cursor);
+          return json(cursor === "" ? { runs: [waiting], next: "page2" } : { runs: [older] });
+        },
+      }),
+    });
+    expect(await screen.findByRole("link", { name: "Deploy the shop" })).toBeInTheDocument();
+    expect(screen.queryByText("Nightly backup check")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show older runs" }));
+    expect(await screen.findByRole("link", { name: "Nightly backup check" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show older runs" })).not.toBeInTheDocument();
+    expect(cursors).toContain("page2");
+  });
+
   it("make a webhook's new address through a preview and show it once", async () => {
     const calls: string[] = [];
     const user = userEvent.setup();

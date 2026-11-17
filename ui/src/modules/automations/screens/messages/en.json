@@ -110,6 +110,7 @@
   "automations.runs.trigger": "Started by",
   "automations.runs.started": "Started",
   "automations.runs.step": "Step",
+  "automations.runs.more": "Show older runs",
   "automations.runs.open": "Open the run {run}",
   "automations.run.failed": "The run didn't load",
   "automations.run.back": "{name}",

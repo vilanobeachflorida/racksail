@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { usePermission } from "@/app/modules";
 import { type ChangeOptions, listResources } from "@/app/screens/resources/api";
@@ -151,6 +151,30 @@ export function useRuns(query: { workflow?: string; state?: RunState; limit?: nu
       );
       return body.runs ?? [];
     },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/** Runs of every workflow the person may read, newest first, a page at a time. */
+export function useRunPages(query: { state?: RunState; limit?: number } = {}) {
+  const api = useApi();
+  useRunUpdates();
+  return useInfiniteQuery({
+    queryKey: [...runsKey, "pages", query.state ?? "", query.limit ?? 0],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/v1/automations/runs", {
+          params: {
+            query: {
+              ...(query.state ? { state: query.state } : {}),
+              ...(query.limit ? { limit: query.limit } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next || undefined,
     staleTime: Number.POSITIVE_INFINITY,
   });
 }
