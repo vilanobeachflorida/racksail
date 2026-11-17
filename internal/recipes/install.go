@@ -488,7 +488,8 @@ type UpgradeInput struct {
 // installation first, which checks the new version's upstream files and
 // snapshots the data when the recipe asks, then updates of the resources
 // both versions have, new ones, the removal of those the new version
-// dropped that hold no data, and last the health checks.
+// dropped that hold no data worth keeping and that nothing kept uses, and
+// last the health checks.
 func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInput) (changeset.Request, error) {
 	inst, kind, err := e.installation(ctx, id)
 	if err != nil {
@@ -594,9 +595,18 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 			return changeset.Request{}, err
 		}
 	}
-	var dropped []changeset.Change
+	// What the new version drops is kept, detached, when it holds data
+	// worth keeping, as uninstalling with the data decides, or when what
+	// stays refers to it, with what it refers to; the rest goes, the
+	// resources made last first.
+	var gone []InstalledResource
+	specs := map[store.ID][]byte{}
+	kept := map[store.ID]bool{}
+	for _, ch := range changes {
+		specs[ch.ID], kept[ch.ID] = ch.Spec, true
+	}
 	for _, res := range inst.Spec.Resources {
-		if _, gone := existing[res.Name]; !gone {
+		if _, dropped := existing[res.Name]; !dropped {
 			continue
 		}
 		// What the item is installed as stays; whoever installed it from the
@@ -605,7 +615,24 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 			resources = append(resources, res)
 			continue
 		}
-		if e.opts.DataKinds != nil && e.opts.DataKinds(res.Kind) {
+		cur, err := e.opts.Store.Get(ctx, res.ID)
+		if store.ErrNotFound.Is(err) {
+			continue
+		}
+		if err != nil {
+			return changeset.Request{}, err
+		}
+		specs[res.ID] = cur.Spec
+		if kept[res.ID], err = e.keeps(ctx, cur, true); err != nil {
+			return changeset.Request{}, err
+		}
+		gone = append(gone, res)
+	}
+	keepReferenced(gone, specs, kept)
+	var dropped []changeset.Change
+	for i := len(gone) - 1; i >= 0; i-- {
+		res := gone[i]
+		if kept[res.ID] {
 			dropped = append(dropped, changeset.Change{Op: changeset.OpUpdate, Kind: res.Kind, ID: res.ID, Labels: map[string]string{"racksail.com/kept-from": inst.Spec.Item}})
 			continue
 		}
@@ -847,8 +874,9 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 	return req, nil
 }
 
-// keeps reports whether uninstalling keeps a resource when it keeps the
-// data: one of a kind that holds data, unless it holds none worth keeping.
+// keeps reports whether uninstalling, or an upgrade that drops a resource,
+// keeps it when it keeps the data: one of a kind that holds data, unless
+// it holds none worth keeping.
 func (e *Engine) keeps(ctx context.Context, r *store.Resource, keepData bool) (bool, error) {
 	if !keepData || e.opts.DataKinds == nil || !e.opts.DataKinds(r.Kind) {
 		return false, nil
@@ -859,9 +887,9 @@ func (e *Engine) keeps(ctx context.Context, r *store.Resource, keepData bool) (b
 	return e.opts.HoldsData(ctx, r)
 }
 
-// keepReferenced keeps, with what is kept, the installation's resources a
-// kept one refers to, such as the network a kept app joins: removing them
-// would break what stays, or be refused while it is used.
+// keepReferenced keeps, of the resources given, those a kept one refers
+// to, such as the network a kept app joins: removing them would break
+// what stays, or be refused while it is used.
 func keepReferenced(resources []InstalledResource, specs map[store.ID][]byte, kept map[store.ID]bool) {
 	for more := true; more; {
 		more = false

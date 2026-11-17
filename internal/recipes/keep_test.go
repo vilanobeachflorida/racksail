@@ -205,3 +205,83 @@ func TestUninstallKeepsWhatHoldsData(t *testing.T) {
 		})
 	}
 }
+
+// An upgrade to a version that drops resources keeps those that hold data
+// worth keeping, as uninstalling with the data does, and what they refer
+// to, detached from the installation, and removes the rest.
+func TestUpgradeKeepsWhatItDropsThatHoldsData(t *testing.T) {
+	ctx := context.Background()
+	v1 := wordpress + "health:\n  - {type: resource, target: wordpress}\n"
+	// 6.9.0 keeps the posts in a database of its own and serves no site,
+	// so the site and the database 6.8.3 made are dropped.
+	v2 := strings.Replace(v1[:strings.Index(v1, "resources:\n")], `version: "6.8.3"`, `version: "6.9.0"`, 1) +
+		"resources:\n  - name: posts\n    kind: databases.database\n    spec: {name: posts, owner: {password: \"${inputs.dbPassword}\"}}\n" +
+		"health:\n  - {type: resource, target: posts}\n"
+	for _, tc := range []struct {
+		name                   string
+		dataKinds, holds       map[string]bool
+		keepSite, keepDatabase bool
+	}{
+		// The site refers to its database, which stays with it.
+		{"the site holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"web.site": true}, true, true},
+		{"the database holds data", map[string]bool{"web.site": true, "databases.database": true}, map[string]bool{"databases.database": true}, false, true},
+		{"neither holds any now", map[string]bool{"web.site": true, "databases.database": true}, nil, false, false},
+		{"sites hold none of their own", map[string]bool{"databases.database": true}, map[string]bool{"web.site": true, "databases.database": true}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCatalogServer(t)
+			c.add(v1, nil)
+			p := newPanel(t, func(o *EngineOptions) {
+				o.DataKinds = func(kind string) bool { return tc.dataKinds[kind] }
+				o.HoldsData = func(ctx context.Context, r *store.Resource) (bool, error) { return tc.holds[r.Kind], nil }
+			})
+			cat := p.addCatalog(t, c, c.srv.URL)
+			if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+				t.Fatal(err)
+			}
+			req, err := p.recipes.InstallRequest(ctx, InstallInput{
+				Source: Source{Catalog: cat, Item: "wordpress"}, Scope: p.newAccount(t),
+				Inputs: map[string]any{"domain": "blog.example.com", "dbPassword": "correct horse"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cs := p.submit(t, req); cs.State != changeset.StateApplied {
+				t.Fatalf("install: %s %s", cs.State, cs.Error)
+			}
+			before, err := InstallationKind.Get(ctx, p.store, req.Changes[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.add(v2, nil)
+			if _, err := p.catalogs.Sync(ctx, cat); err != nil {
+				t.Fatal(err)
+			}
+			up, err := p.recipes.UpgradeRequest(ctx, before.ID, UpgradeInput{Inputs: map[string]any{"dbPassword": "correct horse"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cs := p.submit(t, up); cs.State != changeset.StateApplied {
+				t.Fatalf("upgrade: %s %s", cs.State, cs.Error)
+			}
+			after, err := InstallationKind.Get(ctx, p.store, before.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(after.Spec.Resources) != 1 || after.Spec.Resources[0].Name != "posts" {
+				t.Errorf("after the upgrade the installation has %+v", after.Spec.Resources)
+			}
+			for _, res := range before.Spec.Resources {
+				want := tc.keepSite
+				if res.Kind == "databases.database" {
+					want = tc.keepDatabase
+				}
+				r, err := p.store.Get(ctx, res.ID)
+				kept := err == nil && !r.Deleted() && r.Labels["racksail.com/kept-from"] == "wordpress"
+				if gone := store.ErrNotFound.Is(err) || err == nil && r.Deleted(); kept != want || !kept && !gone {
+					t.Errorf("the %s is kept: %v, want %v (%v)", res.Name, kept, want, err)
+				}
+			}
+		})
+	}
+}
