@@ -55,6 +55,8 @@ var keyless = map[string]string{
 	"rekeyHomeVpnPeer":        secretOnce,
 	"createHomeMeshUserKey":   secretOnce,
 	"beginBackupsKeyCeremony": secretOnce,
+	"openFilesTerminal":       secretOnce,
+	"openFilesRootTerminal":   secretOnce,
 
 	"testRule":                       noChange,
 	"parseContainersCompose":         noChange,

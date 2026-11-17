@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -93,8 +94,8 @@ func (r *poolReconciler) openSteps(ctx context.Context, req reconcile.Request, o
 		if !m.Encrypted || m.Raw == "" || s.ReadOnly && m.Role == RoleParity {
 			continue
 		}
-		if s.Type == TypeParity && formats(s, m) {
-			steps = append(steps, agent.EnsureEncrypted.Titled("Encrypt the disk "+m.Slot+" of "+s.Name, agent.EncryptDiskInput{Device: m.Raw, Key: key}))
+		if formats(s, m) {
+			steps = append(steps, agent.EnsureEncrypted.Titled("Encrypt the disk "+diskName(m)+" of "+s.Name, agent.EncryptDiskInput{Device: m.Raw, Key: key}))
 		}
 		in := agent.EncryptedDiskInput{Device: m.Raw, Name: cryptName(s.Name, m.Serial), Key: key, ReadOnly: s.ReadOnly}
 		switch {
@@ -122,12 +123,15 @@ func mountOptions(encrypted bool, opts ...string) []string {
 	return opts
 }
 
-// formats reports whether a parity pool formats a disk of its own: every
-// disk of a pool it made, the parity disks once a pool it took in is
-// writable, and the disks that joined such a pool later, which say no
-// filesystem of their own.
+// formats reports whether a pool formats a disk of its own. A parity pool
+// formats every disk of a pool it made, the parity disks once a pool it
+// took in is writable, and the disks that joined such a pool later, which
+// say no filesystem of their own; a Btrfs or ZFS pool taken in formats the
+// disks that joined it, which Btrfs or ZFS then takes in.
 func formats(s PoolSpec, m member) bool {
 	switch {
+	case s.Type != TypeParity:
+		return m.Joined && !s.ReadOnly
 	case m.Role == RoleParity:
 		return !s.ReadOnly
 	case s.Import == nil:
@@ -149,6 +153,15 @@ func made(obj *store.Object[PoolSpec, PoolStatus]) bool {
 		return obj.Status.SizeBytes > 0
 	}
 	return obj.Status.ObservedGeneration > 0
+}
+
+// diskName names a disk in a step's title: a parity pool's by its slot,
+// the others' by their serial.
+func diskName(m member) string {
+	if m.Slot != "" {
+		return m.Slot
+	}
+	return m.Serial
 }
 
 func devicesOf(ms []member, roles ...string) []string {
@@ -618,7 +631,11 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		if s.Type == TypeZFS {
 			ds.PoolPath = zfsPath(state.Zpool, link)
 			if !ds.Present {
-				ds.PoolPath = zfsMissingPath(state.Zpool, d.Serial, seen[d.Serial].PoolPath)
+				crypt := ""
+				if d.Encrypted {
+					crypt = cryptName(s.Name, d.Serial)
+				}
+				ds.PoolPath = zfsMissingPath(state.Zpool, d.Serial, crypt, seen[d.Serial].PoolPath)
 			}
 		}
 		if s.Type == TypeBtrfs && ds.Present {
@@ -805,7 +822,7 @@ func deviceState(s PoolSpec, state agent.PoolState, ds PoolDeviceStatus, link st
 		if state.Zpool != nil {
 			for _, v := range state.Zpool.Vdevs {
 				for _, d := range v.Devices {
-					if d.Path == link || d.Path == kernel || strings.HasPrefix(d.Path, link+"-part") {
+					if d.Path == kernel || zfsDeviceIs(d.Path, link) {
 						switch d.State {
 						case "ONLINE", "DEGRADED":
 							return "online"
@@ -841,20 +858,38 @@ func removalPending(s PoolSpec, state agent.PoolState) bool {
 // zfsMissingPath is how a ZFS pool names a disk that is gone: as it was
 // named when it was there, or as the pool lists a device it can't reach
 // that the disk's link under /dev/disk/by-id, which ends in its serial,
-// names.
-func zfsMissingPath(z *system.ZPool, serial, before string) string {
+// names, or for an encrypted disk a link of the volume its container
+// opened as, which ends in that volume's name.
+func zfsMissingPath(z *system.ZPool, serial, crypt, before string) string {
 	if before != "" || z == nil {
 		return before
 	}
 	for _, v := range z.Vdevs {
 		for _, d := range v.Devices {
 			base, _, _ := strings.Cut(path.Base(d.Path), "-part")
-			if d.State != "ONLINE" && strings.HasSuffix(base, "_"+serial) {
+			if d.State != "ONLINE" && (strings.HasSuffix(base, "_"+serial) || crypt != "" && strings.HasSuffix(path.Base(d.Path), "-"+crypt)) {
 				return d.Path
 			}
 		}
 	}
 	return ""
+}
+
+// zfsDeviceIs reports whether a ZFS pool's name for a device is the device
+// a link under /dev/disk names: the link or a partition of it, or, for the
+// volume an encrypted disk's container opens as, the volume under
+// /dev/mapper or any of the links udev keeps for it, all of which end in
+// its name, as zpool import -d /dev/disk/by-id may name it by its dm-uuid
+// link rather than its dm-name one.
+func zfsDeviceIs(p, link string) bool {
+	if link == "" {
+		return false
+	}
+	if p == link || strings.HasPrefix(p, link+"-part") {
+		return true
+	}
+	name, ok := system.CryptName(link)
+	return ok && (p == "/dev/mapper/"+name || strings.HasPrefix(p, system.DiskByIDDir+"/") && strings.HasSuffix(p, "-"+name))
 }
 
 // zfsPath is how a ZFS pool names a device.
@@ -864,7 +899,7 @@ func zfsPath(z *system.ZPool, device string) string {
 	}
 	for _, v := range z.Vdevs {
 		for _, d := range v.Devices {
-			if d.Path == device || strings.HasPrefix(d.Path, device+"-part") {
+			if zfsDeviceIs(d.Path, device) {
 				return d.Path
 			}
 		}
@@ -1061,11 +1096,10 @@ func (r *poolReconciler) planAddDisk(ctx context.Context, req reconcile.ActionRe
 	if in.Role == RoleParity && s.Type != TypeParity || in.Role == RoleSpare && s.Type != TypeMD {
 		return reconcile.ActionPlan{}, notFor("the disk's role isn't one this pool has")
 	}
-	if err := keepsItsDisks(s); err != nil {
-		return reconcile.ActionPlan{}, err
-	}
-	// An encrypted pool's reconcile encrypts the disk with its key.
-	s.Disks = append(s.Disks, PoolDisk{Serial: in.Serial, Role: in.Role, Encrypted: s.EncryptionKey != ""})
+	// An encrypted pool's reconcile encrypts the disk with its key, and a
+	// Btrfs or ZFS pool taken in formats the disks that join it.
+	disk := PoolDisk{Serial: in.Serial, Role: in.Role, Encrypted: s.EncryptionKey != "", Joined: takenIn(s)}
+	s.Disks = append(s.Disks, disk)
 	if s.Type == TypeParity {
 		s.Disks = defaultSlots(s.Disks)
 	}
@@ -1073,34 +1107,82 @@ func (r *poolReconciler) planAddDisk(ctx context.Context, req reconcile.ActionRe
 	data := len(devicesOf(ms, RoleData))
 	var st []agent.Step
 	switch s.Type {
-	case TypeBtrfs:
-		st = append(st, agent.ReplaceBtrfsDevice.Titled("Add the disk "+in.Serial+" to "+s.Name, agent.BtrfsReplaceInput{Mount: poolMount(s.Name), Device: dev}))
+	case TypeBtrfs, TypeZFS:
+		if disk.Encrypted {
+			dev = system.CryptByID(cryptName(s.Name, in.Serial))
+		}
+		join, err := joinSteps(obj, in.Serial, dev)
+		if err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		if joinsLater(s) {
+			return withLater(s, join)
+		}
+		st = join
 	case TypeMD:
 		st = append(st, agent.ChangeArray.Titled("Add the disk "+in.Serial+" to "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "add", Device: dev}))
 		if in.Role == RoleData {
 			st = append(st, agent.ChangeArray.Titled("Grow the array of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "grow", Devices: data + 1}))
 		}
+	}
+	return withSpec(s, st...)
+}
+
+// takenIn reports whether a pool is a Btrfs or ZFS pool taken in, whose
+// disks that join it later the pool formats.
+func takenIn(s PoolSpec) bool {
+	return s.Import != nil && (s.Type == TypeBtrfs || s.Type == TypeZFS)
+}
+
+// joinsLater reports whether a disk joins a pool only after the pool's
+// reconcile, as for a Btrfs or ZFS pool whose disks are encrypted: the
+// reconcile makes the disk's container and opens it with the pool's key,
+// which a change's own steps never carry, as they are kept with the
+// change, and Btrfs or ZFS takes in the volume it opens as once it is
+// there. The action's panel side then puts the disk in.
+func joinsLater(s PoolSpec) bool {
+	return (s.Type == TypeBtrfs || s.Type == TypeZFS) && s.EncryptionKey != ""
+}
+
+// withLater is withSpec for an action whose steps run after the pool's
+// reconcile, from the action's panel side: the preview says what they do.
+func withLater(spec PoolSpec, later []agent.Step) (reconcile.ActionPlan, error) {
+	plan, err := withSpec(spec)
+	if err != nil {
+		return plan, err
+	}
+	plan.Plan.Effects, err = agent.PlannedEffects(later)
+	return plan, err
+}
+
+// joinSteps put a disk in a Btrfs or ZFS pool, by the device that holds
+// its part of the pool: the disk, or the volume its container opens as.
+func joinSteps(obj *store.Object[PoolSpec, PoolStatus], serial, dev string) ([]agent.Step, error) {
+	s := obj.Spec
+	switch s.Type {
+	case TypeBtrfs:
+		return []agent.Step{agent.ReplaceBtrfsDevice.Titled("Add the disk "+serial+" to "+s.Name, agent.BtrfsReplaceInput{Mount: poolMount(s.Name), Device: dev})}, nil
 	case TypeZFS:
 		switch s.Layout {
 		case "single":
-			st = append(st, agent.ChangeZpool.Titled("Add the disk "+in.Serial+" to "+s.Name, agent.ChangeZpoolInput{Name: s.Name, Action: "add", Vdev: system.ZVdevSpec{Type: "disk", Devices: []string{dev}}}))
+			return []agent.Step{agent.ChangeZpool.Titled("Add the disk "+serial+" to "+s.Name, agent.ChangeZpoolInput{Name: s.Name, Action: "add", Vdev: system.ZVdevSpec{Type: "disk", Devices: []string{dev}}})}, nil
 		case "mirror":
 			first := ""
 			for _, d := range obj.Status.Devices {
-				if d.PoolPath != "" && d.State == "online" {
+				if d.PoolPath != "" && d.State == "online" && d.Serial != serial {
 					first = d.PoolPath
 					break
 				}
 			}
 			if first == "" {
-				return reconcile.ActionPlan{}, notFor("the mirror has no working disk to copy onto the new one")
+				return nil, ErrNotForType.New("type", s.Type, "reason", "the mirror has no working disk to copy onto the new one")
 			}
-			st = append(st, agent.ChangeZpool.Titled("Mirror "+s.Name+" onto the disk "+in.Serial, agent.ChangeZpoolInput{Name: s.Name, Action: "attach", Device: first, With: dev}))
+			return []agent.Step{agent.ChangeZpool.Titled("Mirror "+s.Name+" onto the disk "+serial, agent.ChangeZpoolInput{Name: s.Name, Action: "attach", Device: first, With: dev})}, nil
 		default:
-			st = append(st, agent.ChangeZpool.Titled("Widen the "+s.Layout+" group of "+s.Name, agent.ChangeZpoolInput{Name: s.Name, Action: "attach", Device: s.Layout + "-0", With: dev}))
+			return []agent.Step{agent.ChangeZpool.Titled("Widen the "+s.Layout+" group of "+s.Name, agent.ChangeZpoolInput{Name: s.Name, Action: "attach", Device: s.Layout + "-0", With: dev})}, nil
 		}
 	}
-	return withSpec(s, st...)
+	return nil, nil
 }
 
 func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.Object[PoolSpec, PoolStatus], ms []member) (reconcile.ActionPlan, error) {
@@ -1121,9 +1203,6 @@ func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.
 	}
 	gone := ms[i]
 	notFor := func(reason string) error { return ErrNotForType.New("type", s.Type, "reason", reason) }
-	if err := keepsItsDisks(s); err != nil {
-		return reconcile.ActionPlan{}, err
-	}
 	if s.Type == TypeParity {
 		// Each file of a parity pool lives on one data disk, and SnapRAID's
 		// content files list every data disk it knows, so a data disk only
@@ -1159,7 +1238,8 @@ func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.
 	switch s.Type {
 	case TypeBtrfs:
 		// The disk stays in the pool's settings until Btrfs has moved what
-		// it holds and let it go, which the removal's job follows.
+		// it holds and let it go, which the removal's job follows; it closes
+		// an encrypted disk's container once the disk is out.
 		task, err := btrfsRemoval(obj, ms, gone, nil)
 		if err != nil {
 			return reconcile.ActionPlan{}, err
@@ -1252,17 +1332,6 @@ func btrfsRemoval(obj *store.Object[PoolSpec, PoolStatus], ms []member, gone mem
 	return task, nil
 }
 
-// keepsItsDisks refuses to change the disks of a Btrfs or ZFS pool whose
-// disks are encrypted: such a pool was taken in, and Racksail adds and
-// replaces disks only in the encrypted pools it formats disks for, parity
-// pools.
-func keepsItsDisks(s PoolSpec) error {
-	if s.Type != TypeParity && slices.ContainsFunc(s.Disks, func(d PoolDisk) bool { return d.Encrypted }) {
-		return ErrNotForType.New("type", s.Type, "reason", "its disks are encrypted, so it keeps the disks it was taken in with; copy its data into a new pool to change them")
-	}
-	return nil
-}
-
 // busyReason says what a pool is busy with.
 func busyReason(action string) string {
 	switch action {
@@ -1297,25 +1366,27 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	if err := keepsItsDisks(s); err != nil {
-		return reconcile.ActionPlan{}, err
-	}
 	s.Disks = slices.Clone(s.Disks)
-	if s.Type == TypeBtrfs {
-		// Both disks are the pool's until Btrfs has let the old one go,
+	// The new disk is the pool's to format, encrypted with the pool's key
+	// when it has one.
+	joined := PoolDisk{Serial: in.With, Role: old.Role, Encrypted: s.EncryptionKey != "", Joined: takenIn(s)}
+	if s.Type == TypeBtrfs || joinsLater(s) {
+		// Both disks are the pool's until the pool has let the old one go,
 		// which the job follows before it takes the old one out of the
 		// pool's settings.
-		s.Disks = append(s.Disks, PoolDisk{Serial: in.With, Role: old.Role})
+		s.Disks = append(s.Disks, joined)
 	} else {
-		// The new disk is the pool's to format, encrypted with the pool's
-		// key when it has one.
 		for j := range s.Disks {
 			if s.Disks[j].Serial == in.Serial {
-				s.Disks[j] = PoolDisk{Serial: in.With, Role: s.Disks[j].Role, Slot: s.Disks[j].Slot, Encrypted: s.EncryptionKey != ""}
+				joined.Slot = s.Disks[j].Slot
+				s.Disks[j] = joined
 			}
 		}
 	}
 	dev := f.ByID
+	if joined.Encrypted && s.Type != TypeParity {
+		dev = system.CryptByID(cryptName(s.Name, in.With))
+	}
 	var st []agent.Step
 	switch s.Type {
 	case TypeBtrfs:
@@ -1323,9 +1394,7 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 		if err != nil {
 			return reconcile.ActionPlan{}, err
 		}
-		st = append(st,
-			agent.ReplaceBtrfsDevice.Titled("Add the disk "+in.With+" to "+s.Name, agent.BtrfsReplaceInput{Mount: poolMount(s.Name), Device: dev}),
-			agent.StartPoolTask.Titled("Move the data off "+in.Serial+" onto the pool's disks", task))
+		st = btrfsReplaceSteps(s, in.Serial, in.With, dev, task)
 	case TypeMD:
 		if old.Device != "" && slices.ContainsFunc(obj.Status.Devices, func(d PoolDeviceStatus) bool { return d.Serial == in.Serial && d.State == "online" }) {
 			st = append(st, agent.ChangeArray.Titled("Copy "+in.Serial+" onto "+in.With, agent.ChangeArrayInput{Name: s.Name, Action: "replace", Device: old.Device, With: dev}))
@@ -1336,19 +1405,9 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 			st = append(st, agent.ChangeArray.Titled("Rebuild "+s.Name+" onto "+in.With, agent.ChangeArrayInput{Name: s.Name, Action: "add", Device: dev}))
 		}
 	case TypeZFS:
-		path := ""
-		for _, d := range obj.Status.Devices {
-			if d.Serial == in.Serial {
-				path = d.PoolPath
-			}
+		if st, err = zfsReplaceSteps(obj, old, in.With, dev); err != nil {
+			return reconcile.ActionPlan{}, err
 		}
-		if path == "" {
-			path = old.Device
-		}
-		if path == "" {
-			return reconcile.ActionPlan{}, ErrNotForType.New("type", s.Type, "reason", "the pool's name for the old disk isn't known yet")
-		}
-		st = append(st, agent.ChangeZpool.Titled("Resilver "+s.Name+" onto "+in.With, agent.ChangeZpoolInput{Name: s.Name, Action: "replace", Device: path, With: dev}))
 	case TypeParity:
 		// The pool's reconcile formats and mounts the new disk in the old
 		// one's place, which the old disk lets go of first; the job then
@@ -1362,17 +1421,63 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 			st = append(st, agent.CloseEncryptedDisk.Titled("Close the encrypted disk "+in.Serial, agent.CryptNameInput{Name: cryptName(s.Name, in.Serial)}))
 		}
 	}
+	if joinsLater(s) {
+		return withLater(s, st)
+	}
 	return withSpec(s, st...)
 }
 
-// ApplyAction implements reconcile.ActionApplier.
+// btrfsReplaceSteps add a new disk to a Btrfs pool, by the device that
+// holds its part of the pool, and start moving the old one's data onto the
+// pool's disks, which the replacement's job follows.
+func btrfsReplaceSteps(s PoolSpec, serial, with, dev string, task agent.PoolTaskInput) []agent.Step {
+	return []agent.Step{
+		agent.ReplaceBtrfsDevice.Titled("Add the disk "+with+" to "+s.Name, agent.BtrfsReplaceInput{Mount: poolMount(s.Name), Device: dev}),
+		agent.StartPoolTask.Titled("Move the data off "+serial+" onto the pool's disks", task),
+	}
+}
+
+// zfsReplaceSteps resilver a ZFS pool onto a new disk in the place of an
+// old one, which the pool names as it last saw it when it is gone.
+func zfsReplaceSteps(obj *store.Object[PoolSpec, PoolStatus], old member, with, dev string) ([]agent.Step, error) {
+	path := ""
+	for _, d := range obj.Status.Devices {
+		if d.Serial == old.Serial {
+			path = d.PoolPath
+		}
+	}
+	if path == "" {
+		path = old.Device
+	}
+	if path == "" {
+		return nil, ErrNotForType.New("type", obj.Spec.Type, "reason", "the pool's name for the old disk isn't known yet")
+	}
+	return []agent.Step{agent.ChangeZpool.Titled("Resilver "+obj.Spec.Name+" onto "+with, agent.ChangeZpoolInput{Name: obj.Spec.Name, Action: "replace", Device: path, With: dev})}, nil
+}
+
+// ApplyAction implements reconcile.ActionApplier. A disk that joins a
+// Btrfs or ZFS pool whose disks are encrypted joins it here, once the
+// pool's reconcile has made its container and opened it.
 func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
-	r.m.enqueue(req.Resource.ID, req.Action)
+	defer r.m.enqueue(req.Resource.ID, req.Action)
 	obj, err := Pool.Decode(req.Resource)
 	if err != nil {
 		return nil, err
 	}
 	switch req.Action {
+	case "add_disk":
+		if !joinsLater(obj.Spec) {
+			return nil, nil
+		}
+		var in AddDiskInput
+		if err := decodeInput(req.Input, &in); err != nil {
+			return nil, err
+		}
+		steps, err := joinSteps(obj, in.Serial, system.CryptByID(cryptName(obj.Spec.Name, in.Serial)))
+		if err != nil {
+			return nil, err
+		}
+		return nil, r.m.runNow(ctx, obj, steps)
 	case "replace_disk":
 		var in ReplaceDiskInput
 		if err := decodeInput(req.Input, &in); err != nil {
@@ -1385,6 +1490,11 @@ func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 				return nil, err
 			}
 			args.Task = &task
+		}
+		if joinsLater(obj.Spec) {
+			if err := r.replaceNow(ctx, obj, req.Facts, in, args.Task); err != nil {
+				return nil, err
+			}
 		}
 		job, err := r.m.startReplaceJob(ctx, obj, args)
 		if err != nil {
@@ -1412,6 +1522,45 @@ func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 		return RemoveOutput{Job: job}, nil
 	}
 	return nil, nil
+}
+
+// replaceNow puts a new disk in the place of an old one of a Btrfs or ZFS
+// pool whose disks are encrypted, once the pool's reconcile has opened the
+// new disk's container, as the action's own steps do for other pools.
+func (r *poolReconciler) replaceNow(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus], facts system.MachineFacts, in ReplaceDiskInput, task *agent.PoolTaskInput) error {
+	ms, err := members(obj, facts)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(ms, func(m member) bool { return m.Serial == in.Serial })
+	if i < 0 {
+		return ErrDiskMissing.New("serial", in.Serial)
+	}
+	dev := system.CryptByID(cryptName(obj.Spec.Name, in.With))
+	var steps []agent.Step
+	switch obj.Spec.Type {
+	case TypeBtrfs:
+		if task == nil {
+			return nil
+		}
+		steps = btrfsReplaceSteps(obj.Spec, in.Serial, in.With, dev, *task)
+	case TypeZFS:
+		if steps, err = zfsReplaceSteps(obj, ms[i], in.With, dev); err != nil {
+			return err
+		}
+	}
+	return r.m.runNow(ctx, obj, steps)
+}
+
+// runNow runs steps for a pool from the panel, as an action's panel side
+// does once the pool's reconcile is done.
+func (m *Module) runNow(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus], steps []agent.Step) error {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return errors.New("storage: the module isn't started")
+	}
+	_, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{Owner: obj.ID}, nil)
+	return err
 }
 
 // removalTask is how a Btrfs pool's disk is taken out, as its removal's

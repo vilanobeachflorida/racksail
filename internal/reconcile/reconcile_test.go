@@ -828,3 +828,109 @@ func TestJobReconcilesAreNotRetried(t *testing.T) {
 	h.fail.Store(false)
 	waitFor(t, "put it right", func() bool { return r.Failures(id) == 0 })
 }
+
+// jobNoteReconciler writes notes like noteReconciler while something else,
+// as a job would, writes the note's path into its status during a
+// reconcile, and merges what it returns into the status stored by then:
+// the path is the job's, the rest the reconcile's.
+type jobNoteReconciler struct {
+	noteReconciler
+	store     store.Store
+	failPlan  bool
+	duringRun string
+}
+
+func (j jobNoteReconciler) write(ctx context.Context, obj *store.Object[noteSpec, noteStatus]) error {
+	cur, err := noteKind.Get(ctx, j.store, obj.ID)
+	if err != nil {
+		return err
+	}
+	st := cur.Status
+	st.Path = j.duringRun
+	return store.SetStatus(ctx, j.store, obj.ID, st)
+}
+
+func (j jobNoteReconciler) Plan(ctx context.Context, obj *store.Object[noteSpec, noteStatus], req Request) (Plan, error) {
+	if j.failPlan {
+		if err := j.write(ctx, obj); err != nil {
+			return Plan{}, err
+		}
+		return Plan{}, errors.New("the plan failed")
+	}
+	return j.noteReconciler.Plan(ctx, obj, req)
+}
+
+func (j jobNoteReconciler) Apply(ctx context.Context, obj *store.Object[noteSpec, noteStatus], plan Plan, ex Executor) (noteStatus, error) {
+	if err := j.write(ctx, obj); err != nil {
+		return noteStatus{}, err
+	}
+	return j.noteReconciler.Apply(ctx, obj, plan, ex)
+}
+
+type mergingNotes struct {
+	Reconciler
+}
+
+func (mergingNotes) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got noteStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := noteKind.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	again := cur.Status.Path != got.Path
+	cur.Status.Status = got.Status
+	out, err := json.Marshal(cur.Status)
+	return out, again, err
+}
+
+// What others write into a resource's status while it is reconciled stays
+// when the reconciler merges: the status Apply returned and what the
+// runner says of the reconcile go through the status stored by then, and
+// a merge that says Apply worked from what has changed since has the
+// resource reconciled again.
+func TestMergedStatusKeepsWhatOthersWrote(t *testing.T) {
+	ctx := context.Background()
+	reg := store.NewKindRegistry()
+	if err := reg.Register(noteKind); err != nil {
+		t.Fatal(err)
+	}
+	s := store.NewMemory(reg)
+	m := sim.New(sim.Options{})
+	rec := &jobNoteReconciler{store: s, duringRun: "/written/by/a/job"}
+	recs := NewRegistry()
+	if err := recs.Register(mergingNotes{Typed(noteKind, rec)}); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{Store: s, Agent: agent.NewLocal(m.Backend(), nil), Registry: recs, Log: slog.New(slog.DiscardHandler)}
+	r.queue.setRunning(true)
+	id := createNote(t, s, "hello")
+	if err := r.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := noteKind.Get(ctx, s, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.Status.Path != "/written/by/a/job" || obj.Status.Phase != store.PhaseReady || obj.Status.ObservedGeneration != obj.Generation {
+		t.Errorf("status = %+v", obj.Status)
+	}
+	if queued, _ := r.queue.counts(); queued != 1 {
+		t.Errorf("%d resources were queued again", queued)
+	}
+
+	// A failure is recorded in the status as it is by then too.
+	rec.failPlan, rec.duringRun = true, "/written/while/planning"
+	if err := r.Reconcile(ctx, id, nil); err == nil {
+		t.Fatal("the plan's failure was lost")
+	}
+	obj, err = noteKind.Get(ctx, s, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.Status.Path != "/written/while/planning" || obj.Status.Phase != store.PhaseFailed {
+		t.Errorf("status after a failure = %+v", obj.Status)
+	}
+}

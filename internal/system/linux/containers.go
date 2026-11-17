@@ -31,11 +31,8 @@ import (
 // and Podman's compatible API, all answer it.
 const engineAPI = "/v1.41"
 
-// Programs the rootless engines need.
-const (
-	progLoginctl = "/usr/bin/loginctl"
-	progPodman   = "/usr/bin/podman"
-)
+// progPodman runs the rootless engines; loginctl keeps them running.
+const progPodman = "/usr/bin/podman"
 
 // Bounds on what is read from an engine.
 const (

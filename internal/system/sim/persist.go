@@ -314,6 +314,8 @@ type snapshot struct {
 	Engines  map[string]*simEngine `json:"engines,omitempty"`
 	Registry map[string]int        `json:"registry,omitempty"`
 	Rootless map[string]time.Time  `json:"rootless,omitempty"`
+	// Logins is what the server keeps of logins besides their users.
+	Logins *loginState `json:"logins,omitempty"`
 }
 
 type fileJSON struct {
@@ -355,7 +357,7 @@ func (m *Machine) snapshot() snapshot {
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
 		Journal: m.journal, NextLog: m.nextLog,
-		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(),
+		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(), Logins: m.logins,
 		Engines: m.engines, Registry: m.registry, Rootless: m.rootless,
 	}
 	for p, n := range m.files {
@@ -399,7 +401,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),
 		smart: s.Smart, arrays: s.Arrays, zpools: s.ZPools, luks: s.LUKS, crypts: s.Crypts, mok: s.MOK, journal: s.Journal, nextLog: s.NextLog,
 		activity: s.Activity, stats: s.Stats,
-		programs: map[string]Program{}, failures: map[string][]error{}, virt: s.Virt,
+		programs: map[string]Program{}, failures: map[string][]error{}, virt: s.Virt, logins: s.Logins,
 	}
 	// Machines saved before they had devices to pass through get them.
 	if len(m.facts.PCI) == 0 {
@@ -419,6 +421,10 @@ func load(data []byte, opts Options) (*Machine, error) {
 		if *mp == nil {
 			*mp = map[string]string{}
 		}
+	}
+	// Machines saved before they had Yama's ptrace scope get Debian's.
+	if _, ok := m.sysctl["kernel.yama.ptrace_scope"]; !ok {
+		m.sysctl["kernel.yama.ptrace_scope"] = "0"
 	}
 	if m.users == nil || m.groups == nil || m.packages == nil || m.procs == nil || m.subvols == nil {
 		return nil, errors.New("the saved machine is incomplete")

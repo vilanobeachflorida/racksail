@@ -1,0 +1,8 @@
+acme_shop	utf8mb4
+acme_wp	utf8mb4
+bluebird_site	latin1
+information_schema	utf8
+mysql	utf8mb4
+performance_schema	utf8
+root_cwp	latin1
+postfix	latin1

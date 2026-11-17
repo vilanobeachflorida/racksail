@@ -46,6 +46,10 @@ var (
 	ErrBuildCanceled = i18n.Define("builder.build_canceled", 409, "The build of {what} was canceled before it finished. Rebuild the recipe to build it again.")
 	ErrNoRequests    = i18n.Define("builder.no_requests", 500, "This server's packages adapter can't talk to registries.")
 	ErrForeignUnit   = i18n.Define("builder.foreign_unit", 403, "{unit} doesn't run in {slice}, the slice of the account the build is for, so the build doesn't restart it.")
+	// ErrRestartFailed is a service that didn't start once the link moved,
+	// or after a build replaced in place; nothing else a switch reports
+	// comes after the link moved.
+	ErrRestartFailed = i18n.Define("builder.restart_failed", 503, "{unit} didn't start on the build: {reason}.")
 )
 
 var (
@@ -1163,7 +1167,7 @@ var SwitchBuild = agent.Register(agent.Def[SwitchBuildInput, SwitchBuildOutput]{
 		}
 		for _, u := range units {
 			if err := env.System.Units.Restart(ctx, u); err != nil {
-				return SwitchBuildOutput{Result: agent.Changed(effects...), Previous: previous}, fmt.Errorf("restarting %s on the new build: %w", u, err)
+				return SwitchBuildOutput{Result: agent.Changed(effects...), Previous: previous}, ErrRestartFailed.Wrap(err, "unit", u, "reason", err.Error())
 			}
 		}
 		return SwitchBuildOutput{Result: agent.Changed(effects...), Previous: previous}, nil

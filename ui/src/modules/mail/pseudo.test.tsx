@@ -150,6 +150,8 @@ const domain = {
   },
   status: {
     phase: "ready",
+    outbound: "203.0.113.26",
+    outboundElsewhere: true,
     rotationDue: true,
     dkim: [{ selector: "επ1", algorithm: "rsa", state: "signing", record: "τιμή" }],
     records: [

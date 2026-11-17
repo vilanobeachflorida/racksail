@@ -103,6 +103,20 @@ type ActionApplier interface {
 	ApplyAction(ctx context.Context, req ActionRequest) (any, error)
 }
 
+// StatusMerger is implemented by reconcilers whose resources' status
+// others write while a reconcile runs, such as jobs recording how far they
+// got. The runner then stores what Apply returned, and what it says of a
+// reconcile itself, such as that one is under way or failed, through the
+// status stored by then, in the transaction that reads it, so what the
+// others wrote in the meantime isn't lost.
+type StatusMerger interface {
+	// MergeStatus returns the status to store, from the one stored now and
+	// the one Apply returned, and whether the resource is reconciled again
+	// because what Apply worked from has changed since. It must not do
+	// I/O.
+	MergeStatus(ctx context.Context, stored *store.Resource, applied json.RawMessage) (status json.RawMessage, again bool, err error)
+}
+
 // Limiter is implemented by reconcilers that need a concurrency limit other
 // than the runner's default for their kind, such as one that must reconcile
 // a single resource at a time because its program can't run twice at once.

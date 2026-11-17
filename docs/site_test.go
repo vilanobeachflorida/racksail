@@ -18,6 +18,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	_ "github.com/vilanobeachflorida/racksail/modules/all"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
 
 // sitePage is a page of the documentation site.
@@ -102,8 +103,9 @@ const minWords = 100
 
 // TestEveryPageIsWritten fails on pages that are placeholders: only their
 // description repeated, a few words, or words saying the page is still to
-// come. The page of a module that has nothing but its manifest yet, and the
-// migration guides while the migration module is one, are the only ones
+// come. The page of a module that has nothing but its manifest yet, the
+// migration guides while the migration module is one, and the guide to a
+// migration source the module has no importer for yet are the only ones
 // that may wait, for the work that builds what they describe.
 func TestEveryPageIsWritten(t *testing.T) {
 	waiting := map[string]string{}
@@ -118,6 +120,13 @@ func TestEveryPageIsWritten(t *testing.T) {
 				if strings.HasPrefix(slug, "migration/") {
 					waiting[slug] = "the migration module"
 				}
+			}
+		}
+	}
+	for slug := range pages(t) {
+		if name, ok := strings.CutPrefix(slug, "migration/"); ok && name != "overview" {
+			if _, built := source.Lookup(name); !built {
+				waiting[slug] = "the " + name + " importer"
 			}
 		}
 	}

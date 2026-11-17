@@ -265,7 +265,7 @@ func (r *Runner) reconcileResource(ctx context.Context, res *store.Resource, rec
 				return err
 			}
 		}
-		if err := r.writeStatus(record, res.ID, raw); err != nil {
+		if err := r.writeApplied(record, rec, res.ID, raw); err != nil {
 			return err
 		}
 	}
@@ -329,11 +329,7 @@ func (r *Runner) markPending(ctx context.Context, res *store.Resource, st store.
 	if st.Phase == phase {
 		return
 	}
-	raw, err := WithCommonStatus(res.Status, func(s *store.Status) { s.Phase = phase })
-	if err == nil {
-		err = r.writeStatus(ctx, res.ID, raw)
-	}
-	if err != nil {
+	if err := r.writeCommon(ctx, res, func(s *store.Status) { s.Phase = phase }); err != nil {
 		r.log().Warn("marking a resource as being applied", "resource", res.ID, "error", err)
 	}
 }
@@ -376,6 +372,74 @@ func (r *Runner) writeStatus(ctx context.Context, id store.ID, raw json.RawMessa
 	return r.Store.Write(ctx, store.WriteMeta{Actor: "system:reconciler"}, func(tx store.Tx) error {
 		return tx.UpdateStatus(ctx, id, raw)
 	})
+}
+
+// writeApplied stores the status Apply returned: as it is, or, for a
+// reconciler that merges, through the status stored by then, read in the
+// same transaction. A merge that says what Apply worked from has changed
+// since has the resource reconciled again.
+func (r *Runner) writeApplied(ctx context.Context, rec Reconciler, id store.ID, raw json.RawMessage) error {
+	m, ok := rec.(StatusMerger)
+	if !ok {
+		return r.writeStatus(ctx, id, raw)
+	}
+	again := false
+	err := r.Store.Write(ctx, store.WriteMeta{Actor: "system:reconciler"}, func(tx store.Tx) error {
+		cur, err := tx.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		merged, more, err := m.MergeStatus(ctx, cur, raw)
+		if err != nil {
+			return err
+		}
+		again = more
+		return tx.UpdateStatus(ctx, id, merged)
+	})
+	if err == nil && again {
+		r.Enqueue(id, "its status changed while it was reconciled")
+	}
+	return err
+}
+
+// writeCommon changes the fields every kind's status shares. For a
+// reconciler that merges, it changes them in the status stored when it
+// writes, read in the same transaction, so what others wrote since the
+// reconcile read the resource stays; otherwise in the status the
+// reconcile read.
+func (r *Runner) writeCommon(ctx context.Context, res *store.Resource, fn func(s *store.Status)) error {
+	if !r.merges(res.Kind) {
+		raw, err := WithCommonStatus(res.Status, fn)
+		if err != nil {
+			return err
+		}
+		return r.writeStatus(ctx, res.ID, raw)
+	}
+	return r.Store.Write(ctx, store.WriteMeta{Actor: "system:reconciler"}, func(tx store.Tx) error {
+		cur, err := tx.Get(ctx, res.ID)
+		if err != nil {
+			return err
+		}
+		raw, err := WithCommonStatus(cur.Status, fn)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, res.ID, raw)
+	})
+}
+
+// merges reports whether the reconciler of a kind merges its resources'
+// status into the one stored.
+func (r *Runner) merges(kind string) bool {
+	if r.Registry == nil {
+		return false
+	}
+	rec, ok := r.Registry.For(kind)
+	if !ok {
+		return false
+	}
+	_, merges := rec.(StatusMerger)
+	return merges
 }
 
 // Verify runs health checks in order and returns the first that doesn't
@@ -448,15 +512,12 @@ func (r *Runner) fail(ctx context.Context, res *store.Resource, err error, reaso
 		err, reason = stopped(ctx), "Stopped"
 	}
 	e := i18n.From(err)
-	raw, mergeErr := WithCommonStatus(res.Status, func(st *store.Status) {
+	setErr := r.writeCommon(context.WithoutCancel(ctx), res, func(st *store.Status) {
 		st.Phase = store.PhaseFailed
 		st.Message, st.Code = e.Message, e.Code
 		st.SetCondition(store.Condition{Type: ConditionReady, Status: store.ConditionFalse, Reason: reason, Message: e.Message, Code: e.Code, ObservedGeneration: res.Generation}, r.now())
 	})
-	if mergeErr != nil {
-		return errors.Join(err, mergeErr)
-	}
-	if setErr := r.writeStatus(context.WithoutCancel(ctx), res.ID, raw); setErr != nil {
+	if setErr != nil {
 		return errors.Join(err, setErr)
 	}
 	level := slog.LevelWarn

@@ -356,6 +356,40 @@ describe("the builder's screens", () => {
     );
   });
 
+  it("say whether a build that didn't work left the one before in use", async () => {
+    const failed = (switchedBack: boolean) => ({
+      ...recipe,
+      status: {
+        ...recipe.status,
+        phase: switchedBack ? "degraded" : "failed",
+        switchFailed: {
+          hash,
+          generation: 1,
+          message: "The switch's own words.",
+          switchedBack,
+          time: "2026-10-15T12:00:00Z",
+        },
+      },
+    });
+    for (const [back, title] of [
+      [true, "The new build was switched back"],
+      [false, "The new build didn't work"],
+    ] as const) {
+      const { api } = panel({
+        [`GET /api/v1/builder/recipes/${recipe.id}`]: () => json(failed(back)),
+      });
+      const { unmount } = renderShell({
+        modules: [builder],
+        messages: catalog,
+        path: `/builder/recipes/${recipe.id}`,
+        api,
+      });
+      expect(await screen.findByText(title)).toBeInTheDocument();
+      expect(screen.getAllByText("The switch's own words.").length).toBeGreaterThan(0);
+      unmount();
+    }
+  });
+
   it("have words for every extension and option, loaded apart from the shell's", async () => {
     for (const offer of offers) {
       for (const version of offer.versions ?? []) {
@@ -667,6 +701,43 @@ describe("a site's Runtime build tab", () => {
     );
     expect(await screen.findByText("PHP 8.5.11")).toBeInTheDocument();
     expect(screen.getByText(/The site's own settings choose its extensions/)).toBeInTheDocument();
+  });
+
+  it("says when a build made for the site didn't work for it", async () => {
+    const id = "site_01jz0000000000000000000009";
+    const message =
+      "A service didn't start on the new build of PHP 8.5.11, so the build in use before is back: it exited.";
+    const { api } = panel({
+      "GET /api/v1/builder/recipes": () =>
+        json({
+          items: [
+            {
+              ...recipe,
+              labels: { "racksail.com/owner": id },
+              status: {
+                ...recipe.status,
+                switchFailed: {
+                  hash,
+                  generation: 1,
+                  message,
+                  switchedBack: true,
+                  time: "2026-10-15T12:00:00Z",
+                },
+              },
+            },
+          ],
+        }),
+    });
+    renderAlone(
+      <SiteRuntimeTab
+        kind="web.site"
+        resource={site({ runtime: { version: "8.5", builder: true } })}
+      />,
+      api,
+    );
+    expect(
+      await screen.findByText(`The latest build didn't work for the site: ${message}`),
+    ).toBeInTheDocument();
   });
 
   it("says a site on a packaged runtime has no build", async () => {

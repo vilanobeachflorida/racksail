@@ -22,6 +22,9 @@ type probe struct {
 	// dial connects from a local address, which is nil when routing picks
 	// it; tests replace it.
 	dial func(ctx context.Context, local *net.TCPAddr, address string) (net.Conn, error)
+	// h reaches the machine's files, for the users FastCGI sockets must
+	// belong to and the sockets themselves.
+	h *host
 }
 
 func newProbe(resolver *net.Resolver) *probe {

@@ -394,6 +394,11 @@ func (r *domainReconciler) Apply(ctx context.Context, obj *store.Object[DomainSp
 	st.Records = r.m.expectedRecords(ctx, svc.Store, obj, info.dns)
 	st.RotationDue = obj.Spec.DKIM.RotateEveryDays > 0 && !obj.Spec.DKIM.RotatedAt.IsZero() &&
 		time.Since(obj.Spec.DKIM.RotatedAt) > time.Duration(obj.Spec.DKIM.RotateEveryDays)*24*time.Hour
+	mail := r.m.mailAddresses(ctx, svc.Store)
+	st.Outbound, st.Elsewhere = "", namedElsewhere(mail, obj.Spec, obj.Scope)
+	if a, ok := outboundOf(mail, obj.Spec, obj.Scope); ok {
+		st.Outbound = a.IP.Unmap().String()
+	}
 	if err := r.m.setDomainRoutes(ctx, obj); err != nil {
 		return st, err
 	}

@@ -6364,6 +6364,766 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/accounts/{account}/compress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compress an account's files
+         * @description Makes a zip or tar archive of entries of a folder, as the account's user, without following symbolic links.
+         */
+        post: operations["compressFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a file of an account for editing
+         * @description Reads a text file of up to 2 MiB for the editor, with the SHA-256 that saving it says it started from, from the account's files or a snapshot of them. A binary or larger file says so instead of what it holds.
+         */
+        get: operations["readFilesContent"];
+        /**
+         * Save a file of an account
+         * @description Saves a text file whole, as the account's user, as the editor does. With expect, a file that changed since it was opened is left as it is, so nobody's changes are lost unseen.
+         */
+        put: operations["saveFilesContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy an account's files into a folder
+         * @description Copies files and folders into a folder of the account's files, as the account's user; a name taken there gets a number, such as index (2).php.
+         */
+        post: operations["copyFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare a file with a snapshot
+         * @description Compares a text file of an account, line by line, with how a snapshot has it: the latest snapshot that holds it, or the one asked for.
+         */
+        get: operations["diffFilesVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a file of an account
+         * @description Answers with what a file of an account holds, or a snapshot of it, to save or, with inline, for the browser to show as a preview: images, PDF documents, audio, video and plain text. Other kinds are always saved.
+         */
+        get: operations["downloadFilesFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a folder of an account's files
+         * @description Lists what a folder of an account's files holds, folders first, as the account's own user sees it. Symbolic links are shown, never followed.
+         */
+        get: operations["listFilesEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe a file of an account
+         * @description Describes one file or folder of an account's files: its size, permissions, owner and when it changed.
+         */
+        get: operations["getFilesEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract an archive of an account
+         * @description Unpacks a zip or tar archive into a folder, as the account's user. Nothing in it can land outside the folder.
+         */
+        post: operations["extractFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a folder in an account's files
+         * @description Makes a folder, and the folders above it that aren't there, as the account's user.
+         */
+        post: operations["createFilesFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move an account's files into a folder
+         * @description Moves files and folders into another folder of the account's files, keeping their names.
+         */
+        post: operations["moveFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the permissions of an account's files
+         * @description Sets the permission bits of files and folders the account's user owns, and with recursive of what is inside folders. Set-ID bits are never set.
+         */
+        post: operations["changeFilesPermissions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename a file of an account
+         * @description Gives a file or folder another name in the same folder.
+         */
+        post: operations["renameFilesEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search an account's files
+         * @description Finds files and folders below a folder whose names match, or text files that hold some text, ignoring case, as the account's user may read them.
+         */
+        get: operations["searchFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/ssh-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the SSH keys that sign in to an account
+         * @description Lists every SSH key that signs in to an account: those of the people its shell access lists, from their own profiles, the shell's further keys, and its SFTP users' keys, with what each signs in as and whether it does now.
+         */
+        get: operations["listFilesSSHKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an account's trash
+         * @description Lists what was deleted from an account's files and is kept in its trash, the latest first.
+         */
+        get: operations["listFilesTrash"];
+        put?: never;
+        /**
+         * Delete an account's files
+         * @description Moves files and folders into the account's trash, where they stay, for restoring, until the trash is emptied or the days the module keeps them pass.
+         */
+        post: operations["trashFiles"];
+        /**
+         * Empty an account's trash
+         * @description Deletes everything in an account's trash for good; it can't be brought back but from a backup.
+         */
+        delete: operations["emptyFilesTrash"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/trash/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an item of the trash for good
+         * @description Deletes one item of an account's trash for good; it can't be brought back but from a backup.
+         */
+        delete: operations["deleteFilesTrashItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/trash/{item}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an account's file from the trash
+         * @description Moves an item of the trash back to where it was, or elsewhere; what is there now is never replaced.
+         */
+        post: operations["restoreFilesTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start uploading a file to an account
+         * @description Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with finishFilesUpload. An upload left unfinished is removed after a day.
+         */
+        post: operations["startFilesUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads/{upload}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an upload
+         * @description Shows which pieces of an upload the server has, so an upload that was cut off carries on with the rest.
+         */
+        get: operations["getFilesUpload"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel an upload
+         * @description Removes the pieces of an upload that won't be finished.
+         */
+        delete: operations["cancelFilesUpload"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads/{upload}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish an upload
+         * @description Puts the pieces of an upload together into the account's files as the account's user, once every piece is there, and removes them.
+         */
+        post: operations["finishFilesUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/uploads/{upload}/pieces/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send a piece of an upload
+         * @description Sends one piece of an upload: 8 MiB, or what is left for the last. Sending a piece again replaces it.
+         */
+        put: operations["putFilesUploadPiece"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/accounts/{account}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the snapshots of an account's file
+         * @description Lists the snapshots that hold a file, the latest first: those taken before risky changes and by backups, to compare the file with.
+         */
+        get: operations["listFilesVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sftp users
+         * @description Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users. Lists the sftp users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listFilesSftpUsers"];
+        put?: never;
+        /**
+         * Create an SFTP user
+         * @description Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createFilesSftpUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an SFTP user
+         * @description Returns one SFTP user: its settings (spec), and what Racksail last saw of it (status). Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users.
+         */
+        get: operations["getFilesSftpUser"];
+        /**
+         * Change an SFTP user
+         * @description Replaces the SFTP user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateFilesSftpUser"];
+        post?: never;
+        /**
+         * Delete an SFTP user
+         * @description Deletes the SFTP user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteFilesSftpUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users/{id}/actions/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the user's open sessions
+         * @description Ends every SFTP session the user has open now, as after changing its password or removing a key. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["disconnectFilesSftpUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/sftp-users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an SFTP user's history
+         * @description Returns every recorded version of the SFTP user's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getFilesSftpUserHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List shells
+         * @description A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH. Lists the shells you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listFilesShells"];
+        put?: never;
+        /**
+         * Create a shell access
+         * @description A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createFilesShell"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a shell access
+         * @description Returns one shell access: its settings (spec), and what Racksail last saw of it (status). A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH.
+         */
+        get: operations["getFilesShell"];
+        /**
+         * Change a shell access
+         * @description Replaces the shell access's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateFilesShell"];
+        post?: never;
+        /**
+         * Delete a shell access
+         * @description Deletes the shell access and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteFilesShell"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells/{id}/actions/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the open SSH sessions
+         * @description Ends every SSH session open to the account's shell now, as after removing someone's key. Terminals open in the panel stay. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["disconnectFilesShell"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/shells/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a shell access's history
+         * @description Returns every recorded version of the shell access's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getFilesShellHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminal-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the terminals opened
+         * @description Lists the terminals people opened in the panel, the latest first: who, from where, when, for how long and why they closed. The server's admins see every one; others see those of the accounts they name.
+         */
+        get: operations["listFilesTerminalSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminal-sessions/{session}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what a root terminal showed
+         * @description Answers with what a terminal at the server's sign-in prompt showed, up to 4 MiB, to replay in a terminal. Only the server's admins read it.
+         */
+        get: operations["getFilesTerminalTranscript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a shell in an account's sandbox
+         * @description Asks for a terminal with a shell of an account with shell access, as its user and in its sandbox, and answers with a ticket that opens it with connectFilesTerminal, once and within a minute, for the same session. Opening it is recorded in the audit log and the terminal log; it closes after the idle time the module's settings give.
+         */
+        post: operations["openFilesTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals/root": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the server's sign-in prompt
+         * @description Asks for a terminal at the server's own sign-in prompt, where an admin signs in with a user of the server, root or one who may use sudo, and answers with a ticket that opens it with connectFilesRootTerminal, once and within a minute, for the same session. It takes confirming it's you, and the module's settings can turn it off. What the terminal shows is kept in the terminal log, without what is typed, so no password is.
+         */
+        post: operations["openFilesRootTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals/root/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connect to the server's sign-in prompt
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         */
+        get: operations["connectFilesRootTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/terminals/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connect to a shell in an account's sandbox
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it.
+         */
+        get: operations["connectFilesTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -10488,6 +11248,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/migration/host-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up a server's SSH host keys
+         * @description Asks a server for its SSH host keys and answers with their fingerprints, for the person starting a migration to compare with what the server's owner sees, before the migration pins one. Nothing on either server changes.
+         */
+        post: operations["lookUpMigrationHostKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List migrations
+         * @description A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server. Lists the migrations you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMigrationMigrations"];
+        put?: never;
+        /**
+         * Create a migration
+         * @description A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a migration
+         * @description Returns one migration: its settings (spec), and what Racksail last saw of it (status). A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server.
+         */
+        get: operations["getMigrationMigration"];
+        /**
+         * Change a migration
+         * @description Replaces the migration's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMigrationMigration"];
+        post?: never;
+        /**
+         * Delete a migration
+         * @description Deletes the migration and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMigrationMigration"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/catch_up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring the mail that arrived on the old server since
+         * @description Copies the mailboxes again and adds the messages that arrived on the old server since, for mail that went there while the domains' records moved. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["catchUpMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/cutover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Point the domains at this server
+         * @description Copies what changed once more and puts it in place, points the old server's zones at this server when the migration may change them, and lists the name servers to delegate to and the records to make, in the zones this server serves and where each domain's DNS is hosted. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["cutoverMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the migration and keep what came over
+         * @description Takes the previews down and deletes the copies in the staging directory. What was imported stays. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["finishMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/prepare_cutover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the domains' records ready to move
+         * @description Lowers the TTLs of the domains' records in the old server's zones when the migration may change them, so resolvers see the switch within minutes, and lists the domains whose TTLs to lower where their DNS is hosted otherwise. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["prepareCutoverMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo what the migration imported
+         * @description Undoes the imports, removing the accounts and everything they made here, and puts back the old server's zones it changed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["rollbackMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read what the source holds
+         * @description Reads the source again, changing nothing there, and makes the plan of what comes over from what it found. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["scanMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/actions/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy the chosen data from the source
+         * @description Copies the files, databases and mail of what comes over into the migration's staging directory. Copying again only brings what changed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["syncMigrationMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a migration's history
+         * @description Returns every recorded version of the migration's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMigrationMigrationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a migration's accounts
+         * @description Makes the migration's chosen accounts here with their plans, sites, databases, mailboxes, zones and the rest, as one change you can preview and undo, from the data the migration copied; once it is applied, a job puts the data in place. Undoing it, or rolling the migration back, removes all of it.
+         */
+        post: operations["importMigrationAccounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the kinds of servers migrations import from
+         * @description Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide.
+         */
+        get: operations["listMigrationSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules": {
         parameters: {
             query?: never;
@@ -12274,6 +13306,698 @@ export interface paths {
         get: operations["listOperations"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/app-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the app presets
+         * @description The presets the module ships for WordPress, WooCommerce, Laravel and Magento, with the settings each gives a site and why. Install one on a site with installCatalogItem, naming the module performance and the preset's id; the catalog's tuning presets are listed with the catalog's items.
+         */
+        get: operations["listPerformanceAppPresets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List capacity tests
+         * @description A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account. Lists the capacity tests you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceCapacityTests"];
+        put?: never;
+        /**
+         * Create a capacity test
+         * @description A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceCapacityTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a capacity test
+         * @description Returns one capacity test: its settings (spec), and what Racksail last saw of it (status). A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account.
+         */
+        get: operations["getPerformanceCapacityTest"];
+        /**
+         * Change a capacity test
+         * @description Replaces the capacity test's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceCapacityTest"];
+        post?: never;
+        /**
+         * Delete a capacity test
+         * @description Deletes the capacity test and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceCapacityTest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the capacity test now
+         * @description Sends a growing load to the site, step by step, until it saturates or reaches the test's maximum, and records what each step measured. Visitors share the site with the test while it runs, so run it when traffic is low. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runPerformanceCapacityTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/capacity-tests/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a capacity test's history
+         * @description Returns every recorded version of the capacity test's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceCapacityTestHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List comparisons
+         * @description A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values. Lists the comparisons you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceComparisons"];
+        put?: never;
+        /**
+         * Create a before-and-after comparison
+         * @description A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceComparison"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a before-and-after comparison
+         * @description Returns one before-and-after comparison: its settings (spec), and what Racksail last saw of it (status). A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values.
+         */
+        get: operations["getPerformanceComparison"];
+        /**
+         * Change a before-and-after comparison
+         * @description Replaces the before-and-after comparison's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceComparison"];
+        post?: never;
+        /**
+         * Delete a before-and-after comparison
+         * @description Deletes the before-and-after comparison and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceComparison"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}/actions/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a change that measured worse
+         * @description Keeps a change whose comparison found it made things worse, when its rollback is left to you, so it no longer waits for a decision. Nothing on the target changes. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["keepPerformanceComparison"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}/actions/roll_back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put back the settings the change replaced
+         * @description Puts back the target's settings as they were before the change, those that still hold the change's values, removes what the change made, and marks the comparison as rolled back. Settings changed again since are left as they are. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollBackPerformanceComparison"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/comparisons/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a before-and-after comparison's history
+         * @description Returns every recorded version of the before-and-after comparison's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceComparisonHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the measured defaults
+         * @description The defaults measured for this server from its memory, its processors, the sites and database servers it runs and the memory PHP's requests were measured to use: the PHP workers and OPcache new sites get, and the memory and connections new database servers and object caches get, with what they were worked out from.
+         */
+        get: operations["getPerformanceDefaults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List image optimizations
+         * @description Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs. Lists the image optimizations you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceImageOptimizations"];
+        put?: never;
+        /**
+         * Create an image optimization
+         * @description Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceImageOptimization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an image optimization
+         * @description Returns one image optimization: its settings (spec), and what Racksail last saw of it (status). Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs.
+         */
+        get: operations["getPerformanceImageOptimization"];
+        /**
+         * Change an image optimization
+         * @description Replaces the image optimization's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceImageOptimization"];
+        post?: never;
+        /**
+         * Delete an image optimization
+         * @description Deletes the image optimization and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceImageOptimization"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Optimize the site's images now
+         * @description Makes the images added or changed since the last run smaller, at most a few thousand in a run, and records how much it saved. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runPerformanceImageOptimization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/image-optimizations/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an image optimization's history
+         * @description Returns every recorded version of the image optimization's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceImageOptimizationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/object-caches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List object caches
+         * @description A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings. Lists the object caches you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceObjectCaches"];
+        put?: never;
+        /**
+         * Create an object cache
+         * @description A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceObjectCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/object-caches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an object cache
+         * @description Returns one object cache: its settings (spec), and what Racksail last saw of it (status). A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings.
+         */
+        get: operations["getPerformanceObjectCache"];
+        /**
+         * Change an object cache
+         * @description Replaces the object cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceObjectCache"];
+        post?: never;
+        /**
+         * Delete an object cache
+         * @description Deletes the object cache and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceObjectCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/object-caches/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an object cache's history
+         * @description Returns every recorded version of the object cache's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceObjectCacheHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List presets
+         * @description Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these. Lists the presets you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformancePresets"];
+        put?: never;
+        /**
+         * Create an app preset
+         * @description Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformancePreset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/presets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an app preset
+         * @description Returns one app preset: its settings (spec), and what Racksail last saw of it (status). Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these.
+         */
+        get: operations["getPerformancePreset"];
+        /**
+         * Change an app preset
+         * @description Replaces the app preset's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformancePreset"];
+        post?: never;
+        /**
+         * Delete an app preset
+         * @description Deletes the app preset and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformancePreset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/presets/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an app preset's history
+         * @description Returns every recorded version of the app preset's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformancePresetHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List profiles
+         * @description How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one. Lists the profiles you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listPerformanceProfiles"];
+        put?: never;
+        /**
+         * Create a performance profile
+         * @description How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createPerformanceProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a performance profile
+         * @description Returns one performance profile: its settings (spec), and what Racksail last saw of it (status). How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one.
+         */
+        get: operations["getPerformanceProfile"];
+        /**
+         * Change a performance profile
+         * @description Replaces the performance profile's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updatePerformanceProfile"];
+        post?: never;
+        /**
+         * Delete a performance profile
+         * @description Deletes the performance profile and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deletePerformanceProfile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/profiles/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a performance profile's history
+         * @description Returns every recorded version of the performance profile's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getPerformanceProfileHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/sites/{id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Optimize a site's images
+         * @description Sets image optimization up for a site, or changes how it runs, and runs it now: jpegoptim and optipng make its JPEG and PNG images smaller as the account's own user, keeping every pixel unless lossy recompression is on, and cwebp can write WebP copies. The tools are installed the first time.
+         */
+        post: operations["optimizePerformanceImages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/sites/{id}/object-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a site an object cache
+         * @description Gives a site a Valkey or Memcached server of its own, which the databases module runs, reached on a socket only the account reaches, and tells the site's app where it is. The account's plan must include the object cache. It is measured before and after, and removing the object cache puts the site back as it was.
+         */
+        post: operations["addPerformanceObjectCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/sites/{id}/page-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn a site's page cache on
+         * @description Turns on the edge's page cache for a site with the settings its app wants: the cookies that mark visitors who are signed in or have a cart, who always reach the site, and the pages never cached. It is measured before and after like any change.
+         */
+        post: operations["turnOnPerformancePageCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what the rules suggest
+         * @description The suggestions the rules make for the sites and database servers you may see, the most pressing first, each with the measurements it rests on, what applying it is expected to do and the settings it changes. Apply one with applyPerformanceSuggestion.
+         */
+        get: operations["listPerformanceSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/suggestions/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a suggestion
+         * @description Applies a suggestion as one change set: the settings it changes on its site or database server, or what it makes, such as an object cache, and a before-and-after comparison that measures the change for its window and rolls it back on its own when it makes things worse, unless the target's profile leaves that to you.
+         */
+        post: operations["applyPerformanceSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/targets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show how a site or a database server performs
+         * @description What the latest round found of a site or a database server, its suggestions and slowest requests, and its measurements over the hours asked for: response times, PHP's workers, the OPcache, the page cache, buffers, connections and cache hit rates.
+         */
+        get: operations["getPerformanceTarget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/performance/targets/{id}/measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Measure a site or a database server now
+         * @description Measures a site or a database server now rather than at the next round, and runs the rules again on what it found. Measuring changes no settings; a site that sleeps isn't woken. A dry run answers with what the latest round found, measuring nothing.
+         */
+        post: operations["measurePerformanceTarget"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15188,11 +16912,262 @@ export interface components {
             /** @description What the channel type is called */
             title: string;
         };
+        AlertRuleItem: {
+            /**
+             * @description How a metric condition sums up its window
+             * @enum {string}
+             */
+            aggregate?: "avg" | "max" | "min" | "last";
+            /** @description The key of the check item a metric or check condition watches */
+            check?: string;
+            /**
+             * @description What it fires on: a metric of a check or a resource against a threshold, a check or a service going down, an early warning, or events
+             * @enum {string}
+             */
+            condition: "metric" | "check" | "service" | "warning" | "event";
+            /**
+             * Format: int64
+             * @description How many events in the window fire the alert
+             */
+            count?: number;
+            /** @description Whether the rule is turned off */
+            disabled?: boolean;
+            /** @description The event types an event condition counts, as patterns such as backups.run.failed or *.failed */
+            events?: string[] | null;
+            /**
+             * Format: int64
+             * @description How many minutes a metric's condition holds before the alert fires
+             */
+            forMinutes?: number;
+            /**
+             * @description The metric a metric condition compares, one of a check's or a resource's
+             * @example check.latency
+             */
+            metric?: string;
+            /**
+             * @description The least urgent events an event condition counts
+             * @enum {string}
+             */
+            minSeverity?: "info" | "notice" | "warning" | "error" | "critical";
+            /**
+             * @description What the alert is called
+             * @example Checkout is slow
+             */
+            name: string;
+            /** @description What to do when the alert fires */
+            note?: string;
+            /**
+             * @description Whether the metric has to be above or below the threshold
+             * @enum {string}
+             */
+            operator?: "above" | "below";
+            /** @description The key of the item whose resource a metric condition reads or a service condition watches, such as a site's */
+            resource?: string;
+            /**
+             * @description How urgent the alert is
+             * @enum {string}
+             */
+            severity?: "notice" | "warning" | "error" | "critical";
+            /**
+             * Format: double
+             * @description The value the metric is compared with, in its own unit
+             */
+            threshold?: number;
+            /**
+             * @description The early warning a warning condition fires on; any when left out
+             * @enum {string}
+             */
+            warning?: "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume";
+            /**
+             * Format: int64
+             * @description How many minutes a metric or event condition looks at
+             */
+            windowMinutes?: number;
+        };
         AlertsOutputBody: {
             /** @description Where security alerts go; empty when they're off */
             channel?: string;
             /** @description Where they can go */
             types: components["schemas"]["AlertChannelTypeView"][] | null;
+        };
+        AppItem: {
+            /** @description Its environment, secrets left out */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The container image
+             * @example docker.io/jellyfin/jellyfin:10.10
+             */
+            image: string;
+            /**
+             * @description The app's name
+             * @example jellyfin
+             */
+            name: string;
+            /** @description The network it attaches to */
+            network?: string;
+            /** @description The ports it publishes */
+            ports?: components["schemas"]["AppPort"][] | null;
+            /** @description What it mounts */
+            volumes?: components["schemas"]["AppVolume"][] | null;
+            /**
+             * Format: int32
+             * @description The container port its web interface listens on
+             */
+            webPort?: number;
+        };
+        AppPort: {
+            /**
+             * Format: int32
+             * @description The port in the container
+             * @example 8096
+             */
+            container: number;
+            /**
+             * Format: int32
+             * @description The port on the server
+             * @example 8096
+             */
+            host: number;
+            /**
+             * @description tcp or udp; tcp when left out
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp";
+        };
+        AppVolume: {
+            /** @description The name of the item's data mounted */
+            data?: string;
+            /**
+             * @description Where it is mounted in the container
+             * @example /config
+             */
+            path: string;
+            /** @description Whether it is mounted read-only */
+            readOnly?: boolean;
+            /** @description The key of the share item mounted */
+            share?: string;
+        };
+        ArchiveItem: {
+            /** @description A rule that fires an alert */
+            alertRule?: components["schemas"]["AlertRuleItem"];
+            /** @description A container app */
+            app?: components["schemas"]["AppItem"];
+            /** @description An automatic reply */
+            autoresponder?: components["schemas"]["AutoresponderItem"];
+            /** @description A certificate */
+            certificate?: components["schemas"]["CertificateItem"];
+            /** @description A check run on a schedule */
+            check?: components["schemas"]["CheckItem"];
+            /** @description A scheduled job */
+            cronJob?: components["schemas"]["CronJobItem"];
+            /** @description What the item's data is */
+            data?: components["schemas"]["ItemData"][] | null;
+            /** @description A database */
+            database?: components["schemas"]["DatabaseItem"];
+            /** @description A database user with its grants */
+            databaseUser?: components["schemas"]["DatabaseUserItem"];
+            /** @description A DNS zone with its records */
+            dnsZone?: components["schemas"]["DNSZoneItem"];
+            /**
+             * @description What identifies the item, and how other items refer to it
+             * @example site:example.com
+             */
+            key: string;
+            /** @description An alias or forwarder */
+            mailAlias?: components["schemas"]["MailAliasItem"];
+            /** @description A domain that receives mail */
+            mailDomain?: components["schemas"]["MailDomainItem"];
+            /** @description A mailbox */
+            mailbox?: components["schemas"]["MailboxItem"];
+            /** @description A hosting plan */
+            plan?: components["schemas"]["PlanItem"];
+            /** @description A pool of disks a source keeps its data on */
+            pool?: components["schemas"]["PoolItem"];
+            /** @description The resource the item was exported from, when Racksail made the archive */
+            resource?: string;
+            /** @description A user who reaches files over SFTP */
+            sftpUser?: components["schemas"]["SFTPUserItem"];
+            /** @description A file share */
+            share?: components["schemas"]["ShareItem"];
+            /** @description A group of share users given access together */
+            shareGroup?: components["schemas"]["ShareGroupItem"];
+            /** @description A user of file shares */
+            shareUser?: components["schemas"]["ShareUserItem"];
+            /** @description A website */
+            site?: components["schemas"]["SiteItem"];
+            /** @description A site's visitor analytics */
+            siteAnalytics?: components["schemas"]["SiteAnalyticsItem"];
+            /**
+             * @description What the item is called, for people
+             * @example example.com
+             */
+            title: string;
+            /**
+             * @description What the item is
+             * @enum {string}
+             */
+            type: "pool" | "plan" | "dns_zone" | "certificate" | "database" | "database_user" | "mail_domain" | "mailbox" | "mail_alias" | "autoresponder" | "site" | "cron_job" | "sftp_user" | "share_user" | "share_group" | "share" | "app" | "vm" | "check" | "alert_rule" | "site_analytics";
+            /** @description A virtual machine */
+            vm?: components["schemas"]["VMItem"];
+        };
+        ArchiveSource: {
+            /**
+             * @description The server it ran on
+             * @example old.example.com
+             */
+            hostname?: string;
+            /**
+             * @description racksail, or the migration source it comes from
+             * @example racksail
+             */
+            product: string;
+            /**
+             * @description The product's version
+             * @example 1.0.0
+             */
+            version?: string;
+        };
+        ArchiveStats: {
+            /**
+             * Format: int64
+             * @description Bytes of file contents
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Directories
+             */
+            dirs: number;
+            /**
+             * Format: int64
+             * @description Regular files
+             */
+            files: number;
+            /**
+             * Format: int64
+             * @description Symbolic links
+             */
+            links: number;
+            /**
+             * Format: int64
+             * @description Entries left out: devices, sockets and pipes
+             */
+            skipped?: number;
+        };
+        ArchivedAccount: {
+            /** @description Its owner's email address */
+            email?: string;
+            /** @description The account's display name */
+            name?: string;
+            /** @description The key of the plan item the account is on */
+            plan?: string;
+            /**
+             * @description The account's name on the server it comes from
+             * @example acme
+             */
+            slug: string;
         };
         AuditListBody: {
             /** @description The cursor of the next page; empty on the last one */
@@ -15243,6 +17218,27 @@ export interface components {
              * @description When it happened
              */
             time: string;
+        };
+        AutoresponderItem: {
+            /**
+             * @description The address that replies
+             * @example jo@example.com
+             */
+            address: string;
+            /** @description The reply's text */
+            body: string;
+            /**
+             * Format: date-time
+             * @description When it stops
+             */
+            end?: string;
+            /**
+             * Format: date-time
+             * @description When it starts replying
+             */
+            start?: string;
+            /** @description The reply's subject */
+            subject: string;
         };
         Available: {
             /** @description The binary for this server's architecture, as the release's signed manifest lists it */
@@ -17541,7 +19537,7 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description The build in use before, kept to switch back to */
             previous?: components["schemas"]["BuilderBuildRef"];
-            /** @description A switch that didn't pass its checks and was rolled back */
+            /** @description A switch to a new build that didn't work, because a service didn't start on it or a check failed, and whether the build before is back */
             switchFailed?: components["schemas"]["BuilderSwitchFailure"];
             /** @description The exact version the recipe builds now; for a line, its newest release */
             version?: string;
@@ -17578,13 +19574,15 @@ export interface components {
              * @description The generation of the settings it was tried for
              */
             generation: number;
-            /** @description The build that was switched back from */
+            /** @description The build that didn't work */
             hash: string;
-            /** @description Why its checks failed, in English */
+            /** @description What went wrong and where the switch ended, in English */
             message: string;
+            /** @description Whether the build in use before is back; otherwise there was none, or going back to it failed too */
+            switchedBack?: boolean;
             /**
              * Format: date-time
-             * @description When it was switched back
+             * @description When the switch failed
              */
             time: string;
         };
@@ -17706,6 +19704,15 @@ export interface components {
              * @description When the index was last fetched
              */
             syncedAt?: string;
+        };
+        CertificateItem: {
+            /** @description The names it is for */
+            hosts: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it expires
+             */
+            notAfter?: string;
         };
         ChallengeInputBody: {
             /** @description The challenge the first step answered with */
@@ -17911,6 +19918,53 @@ export interface components {
         CheckInput: {
             /** @description Wait for the checks to pass, up to each one's timeout, and fail when one doesn't, as installs and upgrades do */
             wait?: boolean;
+        };
+        CheckItem: {
+            /**
+             * Format: int64
+             * @description For https and tls checks, fail when the certificate expires within this many days
+             */
+            certificateDays?: number;
+            /** @description Text the page of an http check must contain */
+            contains?: string;
+            /** @description What passes: the status code of an http check, the address a dns name resolves to, or the name a tls certificate is valid for */
+            expect?: string;
+            /**
+             * Format: int64
+             * @description How many failures in a row count as down
+             */
+            failures?: number;
+            /**
+             * Format: int64
+             * @description How often it runs, in seconds
+             */
+            intervalSeconds?: number;
+            /**
+             * @description What the check is called
+             * @example Shop checkout
+             */
+            name: string;
+            /** @description Notes for whoever looks at it */
+            note?: string;
+            /** @description Whether it is paused */
+            paused?: boolean;
+            /** @description The key of the item whose resource it watches, such as a site's */
+            resource?: string;
+            /**
+             * @description A URL for http, host:port for tcp and tls, or a name for dns
+             * @example https://example.com/checkout
+             */
+            target: string;
+            /**
+             * Format: int64
+             * @description How long it waits for an answer, in seconds
+             */
+            timeoutSeconds?: number;
+            /**
+             * @description What it checks: a page over HTTP or HTTPS, that a port answers, a TLS certificate or a DNS name
+             * @enum {string}
+             */
+            type: "http" | "tcp" | "tls" | "dns";
         };
         CheckOutput: {
             /** @description The release to update to; empty when the server is up to date */
@@ -21714,6 +23768,17 @@ export interface components {
             /** @description The user the token acts as */
             user: string;
         };
+        CronJobItem: {
+            /** @description The command it runs */
+            command: string;
+            /**
+             * @description When it runs, as the five fields of a crontab line
+             * @example *\/15 * * * *
+             */
+            schedule: string;
+            /** @description The key of the site it belongs to */
+            site?: string;
+        };
         DNSRecord: {
             /**
              * @description The record's fully qualified name, without the final dot
@@ -21738,6 +23803,20 @@ export interface components {
              */
             value: string;
         };
+        DNSZoneItem: {
+            /**
+             * @description The zone's name
+             * @example example.com
+             */
+            name: string;
+            /** @description The zone's records, those Racksail makes for what it serves left out */
+            records?: components["schemas"]["DNSRecord"][] | null;
+            /**
+             * Format: int32
+             * @description The zone's default TTL, in seconds
+             */
+            ttl?: number;
+        };
         DataScope: {
             /** @description For changing: the actions of the kind the add-on may run, such as purge */
             actions?: string[] | null;
@@ -21749,6 +23828,52 @@ export interface components {
             kind: string;
             /** @description The resources' labels, which the add-on may see, or change when the scope is for changing */
             labels?: boolean;
+        };
+        DatabaseGrant: {
+            /**
+             * @description The key of the database item
+             * @example database:acme_wp
+             */
+            database: string;
+            /**
+             * @description The privileges, as the engine names them, or ALL
+             * @example [
+             *       "ALL"
+             *     ]
+             */
+            privileges: string[] | null;
+        };
+        DatabaseItem: {
+            /** @description Its default character set */
+            charset?: string;
+            /**
+             * @description The engine it ran on
+             * @example mariadb
+             */
+            engine: string;
+            /**
+             * @description The database's name
+             * @example acme_wp
+             */
+            name: string;
+            /** @description The engine's version it ran on */
+            version?: string;
+        };
+        DatabaseUserItem: {
+            /**
+             * @description The engine it is a user of
+             * @example mariadb
+             */
+            engine: string;
+            /** @description What it may do in which databases */
+            grants?: components["schemas"]["DatabaseGrant"][] | null;
+            /** @description Where it may connect from */
+            hosts?: string[] | null;
+            /**
+             * @description The user's name
+             * @example acme_wp
+             */
+            username: string;
         };
         /** @description Adminer: Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. */
         DatabasesAdminer: {
@@ -24467,6 +26592,344 @@ export interface components {
             /** @description The value its expression gave */
             value?: unknown;
         };
+        FilesAccountKeys: {
+            /** @description The keys, by who they belong to */
+            keys: components["schemas"]["FilesKeyInfo"][] | null;
+        };
+        FilesArchiveResult: {
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+            /** @description The archive made, or the folder unpacked into */
+            entry: components["schemas"]["FilesEntry"];
+            /** @description What was packed or unpacked */
+            stats: components["schemas"]["ArchiveStats"];
+        };
+        FilesChmodInputBody: {
+            /**
+             * Format: int32
+             * @description The permission bits of folders inside, when recursive
+             */
+            dirMode?: number;
+            /**
+             * Format: int32
+             * @description The permission bits of files inside, when recursive
+             */
+            fileMode?: number;
+            /**
+             * Format: int32
+             * @description The permission bits, such as 420 for 0644
+             */
+            mode: number;
+            /** @description What to change */
+            paths: string[] | null;
+            /** @description Change what is inside folders too */
+            recursive?: boolean;
+        };
+        FilesChmodResult: {
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /**
+             * Format: int64
+             * @description How many files and folders changed
+             */
+            count: number;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+            /**
+             * Format: int64
+             * @description How many files and folders inside were left as they were, since the account's user doesn't own them
+             */
+            skipped?: number;
+        };
+        FilesCompressInputBody: {
+            /** @description The archive to make, within the account's files */
+            dest: string;
+            /** @description The folder the entries are in */
+            dir?: string;
+            /**
+             * @description The archive's format; zip when left out
+             * @enum {string}
+             */
+            format?: "zip" | "tar.gz" | "tar.zst" | "tar";
+            /** @description The entries of the folder to compress; all of them when left out */
+            names?: string[] | null;
+        };
+        FilesCopyInputBody: {
+            /** @description What to copy, within the account's files */
+            paths: string[] | null;
+            /** @description The folder the copies go into; a name that is taken there gets a number */
+            to: string;
+        };
+        FilesDiff: {
+            /**
+             * Format: int64
+             * @description How many lines the file has that the snapshot doesn't
+             */
+            added: number;
+            /** @description Whether either holds something other than text, which isn't compared line by line */
+            binary?: boolean;
+            /** @description Whether the file isn't there any more, so all of it is the snapshot's */
+            gone?: boolean;
+            /** @description The stretches that changed */
+            hunks: components["schemas"]["FilesDiffHunk"][] | null;
+            /** @description Whether they are too large, or differ too much, to compare line by line */
+            large?: boolean;
+            /** @description The file */
+            path: string;
+            /**
+             * Format: int64
+             * @description How many lines the snapshot has that the file doesn't
+             */
+            removed: number;
+            /** @description Whether the file is as the snapshot has it */
+            same?: boolean;
+            /**
+             * Format: date-time
+             * @description When the snapshot was taken
+             */
+            taken: string;
+            /** @description The snapshot it is compared with */
+            version: string;
+        };
+        FilesDiffHunk: {
+            /** @description The lines of the stretch */
+            lines: components["schemas"]["FilesDiffLine"][] | null;
+            /**
+             * Format: int64
+             * @description How many lines of the file now the stretch shows
+             */
+            newLines: number;
+            /**
+             * Format: int64
+             * @description The first line of the stretch in the file now, from 1
+             */
+            newStart: number;
+            /**
+             * Format: int64
+             * @description How many lines of the snapshot the stretch shows
+             */
+            oldLines: number;
+            /**
+             * Format: int64
+             * @description The first line of the stretch in the snapshot, from 1
+             */
+            oldStart: number;
+        };
+        FilesDiffLine: {
+            /**
+             * @description same for a line both have, removed for one only the snapshot has, added for one only the file has now
+             * @enum {string}
+             */
+            kind: "same" | "removed" | "added";
+            /** @description The line, without its line break */
+            text: string;
+        };
+        FilesEntry: {
+            /** @description The group that owns it */
+            group?: string;
+            /** @description Where a symbolic link points; it isn't followed */
+            link?: string;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            modTime: string;
+            /**
+             * Format: int32
+             * @description Its permission bits, such as 420 for 0644
+             */
+            mode: number;
+            /**
+             * @description The entry's name
+             * @example index.php
+             */
+            name: string;
+            /** @description The user who owns it */
+            owner?: string;
+            /**
+             * @description Its path within the account's files
+             * @example sites/example.com/index.php
+             */
+            path: string;
+            /** @description Whether the account's user may read it */
+            readable: boolean;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+            /**
+             * @description file, folder, link for a symbolic link, or other for devices, sockets and pipes
+             * @enum {string}
+             */
+            type: "file" | "folder" | "link" | "other";
+            /** @description Whether the account's user may change it */
+            writable: boolean;
+        };
+        FilesExtractInputBody: {
+            /** @description The archive to extract: zip, tar, tar.gz or tar.zst */
+            archive: string;
+            /** @description The folder it goes into, made when it isn't there */
+            dest: string;
+            /** @description Extract into a folder that isn't empty, replacing files with the same names */
+            merge?: boolean;
+        };
+        FilesFileText: {
+            /** @description Whether it holds something other than text */
+            binary?: boolean;
+            /** @description What it holds, as text; empty for a binary file or one too large to edit */
+            content: string;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            modTime: string;
+            /** @description The file, within the account's files */
+            path: string;
+            /** @description The SHA-256 of what it holds, which saving it says it started from */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+            /** @description Whether it is larger than the 2 MiB the editor opens */
+            tooLarge?: boolean;
+            /** @description The snapshot it was read from */
+            version?: string;
+            /** @description Whether the account's user may change it */
+            writable: boolean;
+        };
+        FilesFolderInputBody: {
+            /** @description The new folder, within the account's files */
+            path: string;
+        };
+        FilesKeyInfo: {
+            /** @description Whether the key signs in now */
+            active: boolean;
+            /** @description The SHA256 fingerprint ssh-keygen -l shows */
+            fingerprint: string;
+            /** @description The name the key signs in as */
+            login: string;
+            /** @description What the key is for */
+            name: string;
+            /** @description The person, SFTP user or shell access the key belongs to */
+            owner: string;
+            /** @description Who the key belongs to, as people know them */
+            ownerName: string;
+            /**
+             * @description Where the key comes from: a person's own profile, the shell's further keys, or an SFTP user
+             * @enum {string}
+             */
+            source: "person" | "shell" | "sftp";
+            /** @description The key's algorithm, such as ssh-ed25519 */
+            type: string;
+        };
+        FilesListing: {
+            /** @description What is in it, folders first, then by name */
+            entries: components["schemas"]["FilesEntry"][] | null;
+            /** @description The folder itself */
+            folder: components["schemas"]["FilesEntry"];
+            /** @description The folder, within the account's files */
+            path: string;
+            /** @description Whether the folder has more entries than a listing shows */
+            truncated?: boolean;
+        };
+        FilesMatch: {
+            /** @description The group that owns it */
+            group?: string;
+            /** @description The first lines that hold the text */
+            lines?: components["schemas"]["FilesMatchLine"][] | null;
+            /** @description Where a symbolic link points; it isn't followed */
+            link?: string;
+            /**
+             * Format: date-time
+             * @description When it last changed
+             */
+            modTime: string;
+            /**
+             * Format: int32
+             * @description Its permission bits, such as 420 for 0644
+             */
+            mode: number;
+            /**
+             * @description The entry's name
+             * @example index.php
+             */
+            name: string;
+            /** @description The user who owns it */
+            owner?: string;
+            /**
+             * @description Its path within the account's files
+             * @example sites/example.com/index.php
+             */
+            path: string;
+            /** @description Whether the account's user may read it */
+            readable: boolean;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+            /**
+             * @description file, folder, link for a symbolic link, or other for devices, sockets and pipes
+             * @enum {string}
+             */
+            type: "file" | "folder" | "link" | "other";
+            /** @description Whether the account's user may change it */
+            writable: boolean;
+        };
+        FilesMatchLine: {
+            /**
+             * Format: int64
+             * @description The line's number, from 1
+             */
+            line: number;
+            /** @description The line, cut to 240 characters */
+            text: string;
+        };
+        FilesMoveInputBody: {
+            /** @description What to move, within the account's files */
+            paths: string[] | null;
+            /** @description Replace files with the same names there */
+            replace?: boolean;
+            /** @description The folder they go into */
+            to: string;
+        };
+        FilesMoved: {
+            /** @description Where everything is now */
+            entries: components["schemas"]["FilesEntry"][] | null;
+        };
+        FilesOpenRootInputBody: {
+            /**
+             * Format: int64
+             * @description The terminal's width in columns; 80 when left out
+             */
+            cols?: number;
+            /**
+             * Format: int64
+             * @description The terminal's height in rows; 24 when left out
+             */
+            rows?: number;
+        };
+        FilesOpenShellInputBody: {
+            /** @description The account whose shell opens */
+            account: string;
+            /**
+             * Format: int64
+             * @description The terminal's width in columns; 80 when left out
+             */
+            cols?: number;
+            /** @description Where the shell starts, within the account's files; its folder when left out */
+            dir?: string;
+            /**
+             * Format: int64
+             * @description The terminal's height in rows; 24 when left out
+             */
+            rows?: number;
+        };
         FilesOutputBody: {
             /** @description The directory listed; empty for the restore point's own directories */
             dir?: string;
@@ -24474,6 +26937,530 @@ export interface components {
             entries: components["schemas"]["BackupsFileEntry"][] | null;
             /** @description Whether there were more than the limit */
             truncated?: boolean;
+        };
+        FilesRenameInputBody: {
+            /** @description Its new name, in the same folder */
+            name: string;
+            /** @description What to rename */
+            path: string;
+        };
+        FilesRestoreInputBody: {
+            /** @description Where it goes back to; where it was when left out */
+            to?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        FilesSFTPUserSpec: {
+            /**
+             * @description Who or what the user is for
+             * @example The designer's uploads
+             */
+            description?: string;
+            /**
+             * @description The folder the user is kept to, within the account's files, such as sites/example.com; the account's whole folder when empty. It is made when it isn't there.
+             * @example sites/example.com
+             */
+            directory?: string;
+            /** @description Keep the user from signing in without removing it */
+            disabled?: boolean;
+            /**
+             * @description The user's own name: people sign in as the account's short name, a dash and this, such as acme-designer. Lowercase letters, digits, dashes and underscores; it can't be changed.
+             * @example designer
+             */
+            name: string;
+            /** @description A reference to the user's password, set through the change's secrets; a user without one signs in with SSH keys alone */
+            password?: string;
+            /** @description Let the user read and download files but not change them */
+            readOnly?: boolean;
+            /** @description SSH public keys the user signs in with; the account's plan must include SSH keys */
+            sshKeys?: components["schemas"]["FilesSSHKey"][] | null;
+        };
+        FilesSFTPUserStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The folder on the server the user is kept to */
+            folder?: string;
+            /**
+             * @description The name the user signs in with
+             * @example acme-designer
+             */
+            login?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description What the user sees its folder as when it signs in */
+            shown?: string;
+            /**
+             * @description How the user signs in: with its password, its keys, either, or not at all while it is turned off, its account is suspended or it has neither
+             * @enum {string}
+             */
+            signIn?: "password" | "keys" | "both" | "none";
+        };
+        FilesSSHKey: {
+            /**
+             * @description What the key is for, such as the laptop it's on
+             * @example laptop
+             */
+            name: string;
+            /**
+             * @description The public key, as one line of authorized_keys without options
+             * @example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 ada@laptop
+             */
+            publicKey: string;
+        };
+        FilesSaveInputBody: {
+            /** @description What it holds now */
+            content: string;
+            /** @description Make a new file, refusing one that is there */
+            create?: boolean;
+            /** @description The SHA-256 of what the file held when it was opened; when it holds something else now, nothing is saved */
+            expect?: string;
+            /** @description The file, within the account's files */
+            path: string;
+        };
+        FilesSearchResult: {
+            /** @description What was found, in the order the folders were walked */
+            matches: components["schemas"]["FilesMatch"][] | null;
+            /**
+             * Format: int64
+             * @description How many files and folders it looked at
+             */
+            scanned: number;
+            /** @description Whether the search stopped before it looked at everything: it found as many as it returns, or looked at as much as one search does */
+            truncated?: boolean;
+        };
+        FilesSessionList: {
+            /** @description Pass as before to list older sessions; empty when there are none */
+            before?: string;
+            /** @description Terminals opened, the latest first */
+            sessions: components["schemas"]["FilesTerminalSession"][] | null;
+        };
+        /** @description SFTP user: Someone who reaches some of an account's files over SFTP, kept to one folder: they sign in as the account's short name, a dash and the user's name, with a password or SSH keys, and see nothing above the folder. What they write is the account's. There is no FTP; FTP users brought from other servers become SFTP users. */
+        FilesSftpUser: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the SFTP user should be: its settings */
+            spec: components["schemas"]["FilesSFTPUserSpec"];
+            /** @description What Racksail last saw of the SFTP user, as its reconciler reports */
+            status?: components["schemas"]["FilesSFTPUserStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new sftp user. */
+        FilesSftpUserCreateRequest: {
+            /** @description An ID chosen up front, starting with sftpu_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new SFTP user's settings */
+            spec: components["schemas"]["FilesSFTPUserSpec"];
+        };
+        /** @description One page of sftp users. */
+        FilesSftpUserList: {
+            /** @description The sftp users on this page */
+            items: components["schemas"]["FilesSftpUser"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a sftp user. */
+        FilesSftpUserUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The SFTP user's new settings, which replace the old ones whole */
+            spec: components["schemas"]["FilesSFTPUserSpec"];
+        };
+        /** @description Shell access: A shell in an account's sandbox, as its own user and with what its sites see: in the panel's terminal and, when SSH is on, over SSH for the people and keys listed, whose sign-ins also copy files with scp, rsync and SFTP. The account's plan must include shell access, and SSH keys for SSH. */
+        FilesShell: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the shell access should be: its settings */
+            spec: components["schemas"]["FilesShellSpec"];
+            /** @description What Racksail last saw of the shell access, as its reconciler reports */
+            status?: components["schemas"]["FilesShellStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new shell access. */
+        FilesShellCreateRequest: {
+            /** @description An ID chosen up front, starting with shell_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new shell access's settings */
+            spec: components["schemas"]["FilesShellSpec"];
+        };
+        /** @description One page of shells. */
+        FilesShellList: {
+            /** @description The shells on this page */
+            items: components["schemas"]["FilesShell"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        FilesShellSpec: {
+            /** @description Further SSH keys that sign in over SSH, such as a deploy key */
+            keys?: components["schemas"]["FilesSSHKey"][] | null;
+            /** @description People of the panel who sign in over SSH with the SSH keys of their own profile; each must be allowed to, by files.shell.sign_in on the account */
+            people?: string[] | null;
+            /** @description Let the people and keys below sign in over SSH to the same shell, as the account's short name followed by -shell; the account's plan must include SSH keys */
+            ssh?: boolean;
+        };
+        FilesShellStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many SSH keys sign in
+             */
+            keys?: number;
+            /** @description People listed whose keys don't sign in: they aren't allowed to any more, are turned off or are gone */
+            leftOut?: string[] | null;
+            /**
+             * @description The name people sign in with over SSH
+             * @example acme-shell
+             */
+            login?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a shell access. */
+        FilesShellUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The shell access's new settings, which replace the old ones whole */
+            spec: components["schemas"]["FilesShellSpec"];
+        };
+        FilesStartUploadInputBody: {
+            /** @description Where the file goes, within the account's files */
+            path: string;
+            /** @description Replace a file that is there */
+            replace?: boolean;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            size: number;
+        };
+        FilesTerminalSession: {
+            /** @description The account whose shell it was */
+            account?: string;
+            /** @description Who opened it, as the audit log names them */
+            actor: string;
+            /** @description The username of whoever opened it */
+            actorName?: string;
+            /**
+             * Format: date-time
+             * @description When it closed; empty while it is open
+             */
+            ended?: string;
+            /** @description The address they opened it from */
+            from?: string;
+            /** @description The session */
+            id: string;
+            /**
+             * Format: int64
+             * @description How many bytes were typed
+             */
+            in: number;
+            /**
+             * @description root for the server's sign-in prompt, account for a shell in an account's sandbox
+             * @enum {string}
+             */
+            kind: "root" | "account";
+            /** @description Whether what it showed was kept, as it is for root terminals */
+            logged?: boolean;
+            /**
+             * Format: int64
+             * @description How many bytes it showed
+             */
+            out: number;
+            /**
+             * @description Why it closed: closed by the person, idle for too long, the shell exited, the account was suspended, the module or panel stopped, the panel restarted or stopped unexpectedly while it was open, or an error
+             * @enum {string}
+             */
+            reason?: "closed" | "idle" | "exited" | "suspended" | "stopped" | "interrupted" | "error" | "";
+            /** @description The account's short name */
+            slug?: string;
+            /**
+             * Format: date-time
+             * @description When it opened
+             */
+            started: string;
+            /** @description Whether it showed more than the 4 MiB kept of it */
+            truncated?: boolean;
+        };
+        FilesTerminalTicket: {
+            /**
+             * Format: date-time
+             * @description When the ticket stops working if it isn't used
+             */
+            expires: string;
+            /**
+             * @description root for the server's sign-in prompt, account for a shell in an account's sandbox
+             * @enum {string}
+             */
+            kind: "root" | "account";
+            /** @description The terminal's ticket: it works once, for the session that asked for it, within a minute */
+            ticket: string;
+            /** @description The WebSocket to open with the ticket */
+            url: string;
+        };
+        FilesTranscript: {
+            /** @description What it showed, base64-encoded, with the terminal's own codes, to replay in a terminal */
+            data: string;
+            /** @description The terminal */
+            session: components["schemas"]["FilesTerminalSession"];
+        };
+        FilesTrashEmptied: {
+            /**
+             * Format: int64
+             * @description How many bytes they took, counting files directly in them
+             */
+            bytes: number;
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+            /**
+             * Format: int64
+             * @description How many items were deleted for good
+             */
+            items: number;
+            /**
+             * Format: int64
+             * @description How many items were left in the trash, since they hold what the account's user may not delete
+             */
+            kept?: number;
+        };
+        FilesTrashInputBody: {
+            /** @description What to delete, within the account's files */
+            paths: string[] | null;
+        };
+        FilesTrashItem: {
+            /**
+             * Format: date-time
+             * @description When it was deleted
+             */
+            deletedAt: string;
+            /** @description Who deleted it */
+            deletedBy?: string;
+            /** @description The item, as restoring and deleting it for good name it */
+            id: string;
+            /** @description Where it was within the account's files */
+            path: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes; a folder's own entry only
+             */
+            size: number;
+            /**
+             * @description What it is
+             * @enum {string}
+             */
+            type: "file" | "folder" | "link" | "other";
+        };
+        FilesTrashListing: {
+            /**
+             * Format: int64
+             * @description How many bytes the files directly in the trash's items take
+             */
+            bytes: number;
+            /** @description What the trash holds, the latest first */
+            items: components["schemas"]["FilesTrashItem"][] | null;
+        };
+        FilesTrashed: {
+            /** @description What the trash holds now of what was deleted */
+            items: components["schemas"]["FilesTrashItem"][] | null;
+        };
+        FilesUpload: {
+            /**
+             * Format: int64
+             * @description How many of the file's bytes the server has
+             */
+            bytes: number;
+            /** @description Whether every piece is there */
+            complete: boolean;
+            /**
+             * Format: date-time
+             * @description When the upload started
+             */
+            createdAt: string;
+            /** @description The upload */
+            id: string;
+            /** @description Where the file goes, within the account's files */
+            path: string;
+            /**
+             * Format: int64
+             * @description The size of every piece but the last, in bytes
+             */
+            pieceBytes: number;
+            /**
+             * Format: int64
+             * @description How many pieces the file is sent in
+             */
+            pieces: number;
+            /** @description The pieces the server has, by number from 0 */
+            received: number[] | null;
+            /** @description Whether it replaces a file that is there */
+            replace?: boolean;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            size: number;
+        };
+        FilesVersion: {
+            /** @description The snapshot, as reading the file from it names it */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When the file had last changed when the snapshot was taken
+             */
+            modTime: string;
+            /**
+             * Format: int64
+             * @description The file's size in the snapshot
+             */
+            size: number;
+            /**
+             * Format: date-time
+             * @description When the snapshot was taken
+             */
+            taken: string;
+        };
+        FilesVersionList: {
+            /** @description The snapshots that hold the file, the latest first */
+            versions: components["schemas"]["FilesVersion"][] | null;
         };
         FirewallOpening: {
             /**
@@ -26538,6 +29525,27 @@ export interface components {
             /** @description The host's name, as the add-on's manifest declares it */
             name?: string;
         };
+        HostKeysInputBody: {
+            /**
+             * @description The server's name or address
+             * @example old.example.com
+             */
+            host: string;
+            /**
+             * Format: int64
+             * @description Its SSH port; 22 when left out
+             */
+            port?: number;
+        };
+        HostKeysOutputBody: {
+            /**
+             * Format: ip
+             * @description The address the server was reached at
+             */
+            address: string;
+            /** @description The host keys it answered with; confirm the fingerprint its owner sees with ssh-keygen -l before using one */
+            keys: components["schemas"]["MigrationHostKey"][] | null;
+        };
         HostOutputBody: {
             /** @description amd64 or arm64 */
             arch: string;
@@ -28120,6 +31128,24 @@ export interface components {
              */
             total?: number;
         };
+        ImagesInputBody: {
+            /** @description Recompress JPEG images, which makes them much smaller and changes them slightly */
+            lossy?: boolean;
+            /** @description Folders of the site's files whose images are optimized; the app's uploads folder, or all of the site's files, when left out */
+            paths?: string[] | null;
+            /**
+             * Format: int64
+             * @description The JPEG quality lossy recompression and WebP copies keep; 82 when left out
+             */
+            quality?: number;
+            /**
+             * @description Optimize images added since on a schedule; off when left out
+             * @enum {string}
+             */
+            schedule?: "off" | "daily" | "weekly";
+            /** @description Also write a WebP copy beside each image */
+            webp?: boolean;
+        };
         ImagesOutputBody: {
             /** @description The engine */
             engine: string;
@@ -28144,6 +31170,26 @@ export interface components {
              */
             startedAt: string;
         };
+        ImportAccount: {
+            /** @description The account, by its name on the source */
+            account: components["schemas"]["ArchivedAccount"];
+            /** @description What the account has */
+            items: components["schemas"]["ArchiveItem"][] | null;
+        };
+        ImportInputBody: {
+            /** @description The source's accounts to import now, by their names there; every chosen account that isn't imported yet when left out */
+            accounts?: string[] | null;
+        };
+        ImportInventory: {
+            /** @description The source's accounts with what each has */
+            accounts: components["schemas"]["ImportAccount"][] | null;
+            /** @description What the source holds besides its accounts, such as plans, pools, shares, apps and VMs */
+            items?: components["schemas"]["ArchiveItem"][] | null;
+            /** @description What the source is */
+            source: components["schemas"]["ArchiveSource"];
+            /** @description What won't come over as it is */
+            warnings?: components["schemas"]["ImportWarning"][] | null;
+        };
         ImportRecordsInputBody: {
             /** @description The records to add, at most 5000 at a time; those the zone has already are left as they are */
             records: components["schemas"]["DnsImportedRecord"][] | null;
@@ -28154,6 +31200,12 @@ export interface components {
              * @enum {string}
              */
             source?: "file" | "transfer" | "scan" | "connection";
+        };
+        ImportWarning: {
+            /** @description The key of the item it is about */
+            item?: string;
+            /** @description What won't come over, and what happens instead, on one line */
+            message: string;
         };
         ImportZoneInputBody: {
             /**
@@ -28449,6 +31501,33 @@ export interface components {
             purpose: "activate" | "reset";
             /** @description The whole link, when the panel knows its own name */
             url?: string;
+        };
+        ItemData: {
+            /**
+             * @description The database engine and version a dump comes from
+             * @example mariadb 11.4
+             */
+            engine?: string;
+            /**
+             * @description How the data is written
+             * @enum {string}
+             */
+            format: "tar" | "sql" | "maildir" | "zone" | "pem" | "raw";
+            /**
+             * @description What the data is, among the item's
+             * @example files
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description About how much the data takes, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * @description What the data is
+             * @enum {string}
+             */
+            type: "files" | "database" | "mailbox" | "dns-zone" | "certificate" | "app-data" | "vm-disk";
         };
         ItemDetail: {
             /** @description Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to */
@@ -28833,6 +31912,15 @@ export interface components {
             server?: string;
             /** @description The new alias's settings */
             spec: components["schemas"]["MailAliasSpec"];
+        };
+        MailAliasItem: {
+            /**
+             * @description The address mail comes to
+             * @example sales@example.com
+             */
+            address: string;
+            /** @description Where it goes on to */
+            destinations: string[] | null;
         };
         /** @description One page of aliases. */
         MailAliasList: {
@@ -29440,6 +32528,15 @@ export interface components {
             /** @description The new mail domain's settings */
             spec: components["schemas"]["MailDomainSpec"];
         };
+        MailDomainItem: {
+            /** @description Where mail to addresses nobody has goes */
+            catchAll?: string;
+            /**
+             * @description The domain
+             * @example example.com
+             */
+            domain: string;
+        };
         /** @description One page of domains. */
         MailDomainList: {
             /** @description The domains on this page */
@@ -29528,6 +32625,10 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /** @description The server's address the domain's mail leaves from now: the one its settings name, its account's own or the server's for outgoing mail; empty when it leaves from the address of the default route */
+            outbound?: string;
+            /** @description Whether the address the domain's settings name carries another account's mail now, so the domain's mail leaves from another */
+            outboundElsewhere?: boolean;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -30706,6 +33807,20 @@ export interface components {
             /** @description The webmail's new settings, which replace the old ones whole */
             spec: components["schemas"]["MailWebmailSpec"];
         };
+        MailboxItem: {
+            /**
+             * @description The mailbox's address
+             * @example jo@example.com
+             */
+            address: string;
+            /** @description Its owner's name */
+            name?: string;
+            /**
+             * Format: int64
+             * @description Its quota in bytes; none when left out
+             */
+            quotaBytes?: number;
+        };
         MailboxSpam: {
             /** @description Senders, as addresses or @domains, whose mail is never spam for this mailbox */
             allowList?: string[] | null;
@@ -30826,6 +33941,8 @@ export interface components {
             license: string;
             /** @description What the panel calls the module */
             name: string;
+            /** @description Whether the module turns itself on when something needs it, such as a catalog item that needs a custom build, in the same change */
+            onDemand?: boolean;
             /** @description The permissions it adds beyond those of its kinds' operations */
             permissions?: components["schemas"]["Permission"][] | null;
             /** @description The ports it opens in the firewall while it is active */
@@ -31300,6 +34417,677 @@ export interface components {
             challenge: string;
             /** @description The second step to start, from the methods the first step listed, without its mfa: prefix */
             method: string;
+        };
+        MigrationAccountChoice: {
+            /** @description Whether the account stays behind */
+            skip?: boolean;
+            /**
+             * @description The account's name here: lowercase letters and digits, 3 to 16, starting with a letter
+             * @example acme
+             */
+            slug?: string;
+            /**
+             * @description The account's name on the source
+             * @example acme
+             */
+            source: string;
+        };
+        MigrationAccountPlan: {
+            /** @description The account here, once imported */
+            account?: string;
+            /**
+             * Format: int64
+             * @description How many of its items come over
+             */
+            items: number;
+            /** @description The email of the user who comes with the account as its owner, signing in with the account's name */
+            owner?: string;
+            /** @description The key of the source's plan it is on */
+            plan?: string;
+            /**
+             * Format: int64
+             * @description About how much of its data comes over, in bytes
+             */
+            sizeBytes?: number;
+            /** @description Whether it stays behind */
+            skip?: boolean;
+            /** @description Its name here */
+            slug?: string;
+            /** @description The account's name on the source */
+            source: string;
+        };
+        MigrationCutoverInput: {
+            /** @description Whether everything is copied and put in place again first, so what changed on the old server since comes over */
+            finalSync?: boolean;
+        };
+        MigrationCutoverSettings: {
+            /**
+             * Format: int64
+             * @description The TTL, in seconds, records come down to before the switch, so resolvers see it soon; 300 when left out
+             */
+            ttl?: number;
+            /** @description Whether the cutover changes the zones on the old server too: lowering their TTLs, then pointing them here, while the domains' name servers are still the old ones */
+            updateSource?: boolean;
+        };
+        MigrationCutoverState: {
+            /**
+             * Format: int64
+             * @description How many times mail was caught up
+             */
+            catchUps?: number;
+            /**
+             * Format: date-time
+             * @description When mail was last caught up
+             */
+            lastCatchUp?: string;
+            /** @description The domains whose records' TTLs to lower where their DNS is hosted before the switch */
+            lowerByHand?: string[] | null;
+            /**
+             * Format: int64
+             * @description How many messages the last catch-up brought
+             */
+            mailCopied?: number;
+            /** @description Records to make where a domain's DNS is hosted, pointing here what pointed at the old server */
+            manual?: components["schemas"]["DNSRecord"][] | null;
+            /** @description Records to add to the zones this server serves, which pointed at the old server there */
+            missing?: components["schemas"]["DNSRecord"][] | null;
+            /** @description The name servers domains should be delegated to */
+            nameservers?: string[] | null;
+            /**
+             * Format: date-time
+             * @description When the switch was prepared
+             */
+            preparedAt?: string;
+            /** @description Records to remove where a domain's DNS is hosted: they point at the old server, and this server has no address of their kind */
+            remove?: components["schemas"]["DNSRecord"][] | null;
+            /** @description The zones changed on the old server */
+            sourceZones?: string[] | null;
+            /**
+             * Format: int64
+             * @description The TTL, in seconds, records were to come down to
+             */
+            ttl?: number;
+            /**
+             * Format: date-time
+             * @description When the records' TTLs came down on the old server
+             */
+            ttlLoweredAt?: string;
+            /**
+             * Format: date-time
+             * @description When resolvers have forgotten the records' old TTLs
+             */
+            waitUntil?: string;
+        };
+        MigrationDatabaseMapping: {
+            /**
+             * @description The engine the database runs on
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "postgresql";
+            /**
+             * @description The database's name on the source
+             * @example shop
+             */
+            name: string;
+        };
+        MigrationDiscovery: {
+            /** @description Databases the server has */
+            databases?: components["schemas"]["MigrationFoundDatabase"][] | null;
+            /** @description Directories that look like sites */
+            directories?: components["schemas"]["MigrationFoundDirectory"][] | null;
+        };
+        MigrationFoundDatabase: {
+            /** @description Its engine */
+            engine: string;
+            /** @description Its name */
+            name: string;
+            /**
+             * Format: int64
+             * @description What it takes, in bytes
+             */
+            sizeBytes?: number;
+        };
+        MigrationFoundDirectory: {
+            /** @description The domain its name suggests */
+            domain?: string;
+            /** @description The directory on the source */
+            path: string;
+            /** @description The user its files are read as on the source unless the mapping names another: who owns what is on the way to it, or below it */
+            readAs?: string;
+            /** @description The document root it seems to have, within it */
+            root?: string;
+            /** @description What seems to run it */
+            runtime?: string;
+            /** @description A directory on the way to it, or below it, that users other than root may change, so the mapping has to name who its files are read as */
+            shared?: string;
+            /**
+             * Format: int64
+             * @description What its files take, in bytes
+             */
+            sizeBytes?: number;
+        };
+        MigrationHostKey: {
+            /**
+             * @description Its SHA256 fingerprint, as ssh-keygen -l prints it
+             * @example SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8
+             */
+            fingerprint: string;
+            /** @description The key, as known_hosts writes it after the host */
+            key: string;
+            /** @description The key's algorithm, such as ssh-ed25519 */
+            type: string;
+        };
+        MigrationImportRecord: {
+            /** @description The accounts it made, by their names on the source */
+            accounts: {
+                [key: string]: string;
+            };
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            at: string;
+            /** @description The change set that made the accounts and what they have */
+            changeSet: string;
+            /** @description Why it failed */
+            error?: string;
+            /** @description The job that put their data in place */
+            job?: string;
+            /** @description The steps that put the imported data in place, by module */
+            loads?: components["schemas"]["MigrationModuleLoad"][] | null;
+            /** @description What it made of each item, by the item's key */
+            resources?: {
+                [key: string]: string;
+            };
+            /** @description The keys of the source's own items it imported, beside the accounts */
+            serverItems?: string[] | null;
+            /** @description What the importers left out, with why */
+            skipped?: components["schemas"]["SkippedItem"][] | null;
+            /**
+             * @description Where the import is
+             * @enum {string}
+             */
+            state: "pending" | "applying" | "loading" | "loaded" | "failed" | "rolled_back";
+        };
+        MigrationJobOutput: {
+            /** @description The job doing the work, which reports its progress */
+            job: string;
+        };
+        MigrationLine: {
+            /**
+             * @description The .htaccess file, within the site's document root
+             * @example .htaccess
+             */
+            file: string;
+            /**
+             * Format: int64
+             * @description Where the directive starts in it
+             */
+            line: number;
+            /**
+             * @description What becomes of it here
+             * @enum {string}
+             */
+            outcome: "native" | "ignored" | "setting" | "apache";
+            /** @description Why, as a code the screens translate */
+            reason: string;
+            /** @description The directive, as written */
+            text: string;
+            /** @description What a PHP setting sets */
+            value?: string;
+        };
+        MigrationMailSettings: {
+            /**
+             * @description The IMAP server
+             * @example mail.example.com
+             */
+            host: string;
+            /** @description The mailboxes' passwords, kept as one secret */
+            passwords?: string;
+            /**
+             * Format: int64
+             * @description Its port; 993 when left out
+             */
+            port?: number;
+            /** @description Whether it speaks plain IMAP on its port and upgrades, as on 143 */
+            starttls?: boolean;
+        };
+        MigrationMailboxMapping: {
+            /**
+             * @description The mailbox's address
+             * @example jo@example.com
+             */
+            address: string;
+            /** @description Its owner's name */
+            name?: string;
+            /** @description The user it signs in to IMAP as; the address when left out */
+            username?: string;
+        };
+        MigrationMapping: {
+            /**
+             * @description The name the account goes by, which the plan maps to an account here
+             * @example acme
+             */
+            account?: string;
+            /** @description Databases that come over */
+            databases?: components["schemas"]["MigrationDatabaseMapping"][] | null;
+            /** @description The account owner's email address */
+            email?: string;
+            /** @description Mailboxes copied from the IMAP server in the settings */
+            mailboxes?: components["schemas"]["MigrationMailboxMapping"][] | null;
+            /** @description Directories that become sites */
+            sites?: components["schemas"]["MigrationSiteMapping"][] | null;
+        };
+        /** @description Migration: A move of accounts, sites, databases, mail and DNS from another server: what the source holds, what comes over and where, the copies of its data, the previews of its sites and the switch of its domains to this server. */
+        MigrationMigration: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the migration should be: its settings */
+            spec: components["schemas"]["MigrationSpec"];
+            /** @description What Racksail last saw of the migration, as its reconciler reports */
+            status?: components["schemas"]["MigrationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new migration. */
+        MigrationMigrationCreateRequest: {
+            /** @description An ID chosen up front, starting with mig_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new migration's settings */
+            spec: components["schemas"]["MigrationSpec"];
+        };
+        /** @description One page of migrations. */
+        MigrationMigrationList: {
+            /** @description The migrations on this page */
+            items: components["schemas"]["MigrationMigration"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a migration. */
+        MigrationMigrationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The migration's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MigrationSpec"];
+        };
+        MigrationModuleLoad: {
+            /** @description The module whose import planned the steps */
+            module: string;
+            /** @description The agent's steps, in order */
+            steps: components["schemas"]["Step"][] | null;
+        };
+        MigrationModuleNeed: {
+            /** @description The module's id */
+            id: string;
+            /** @description Whether it is on */
+            on: boolean;
+            /** @description The types of items it takes */
+            types: string[] | null;
+        };
+        MigrationPlan: {
+            /** @description What becomes of each account */
+            accounts?: components["schemas"]["MigrationAccountPlan"][] | null;
+            /** @description Whether something has to change before anything is copied */
+            blocked?: boolean;
+            /** @description How many of each type of item come over */
+            items?: {
+                [key: string]: number;
+            };
+            /** @description The modules that keep what comes over */
+            modules?: components["schemas"]["MigrationModuleNeed"][] | null;
+            /** @description The keys of the source's plans that come over */
+            plans?: string[] | null;
+            /** @description The keys of the source's own items that come over beside its accounts */
+            server?: string[] | null;
+            /**
+             * Format: int64
+             * @description About how much data comes over, in bytes
+             */
+            sizeBytes?: number;
+            /** @description What won't come over as it is, and what is in the way */
+            warnings?: components["schemas"]["MigrationWarning"][] | null;
+        };
+        MigrationPreviewLink: {
+            /** @description The site's domain */
+            domain: string;
+            /** @description Every name the preview answers on, one for each of the site's names */
+            hosts?: string[] | null;
+            /** @description The key of the site's item */
+            item: string;
+            /** @description Where the site can be seen now */
+            url: string;
+        };
+        MigrationResult: {
+            /** @description Whether the site needs the Apache-compatible stack */
+            apache: boolean;
+            /** @description The directory on the source a password file must be in to come over, such as the home of the site's account */
+            home?: string;
+            /** @description Every directive and what becomes of it */
+            lines?: components["schemas"]["MigrationLine"][] | null;
+            /** @description The files password-protected directories read their users and groups from, as the .htaccess files name them */
+            passwordFiles?: string[] | null;
+            /** @description The user on the source the password files are read as, such as the site's account's own */
+            user?: string;
+        };
+        MigrationSSHSettings: {
+            /**
+             * @description The source's name or address
+             * @example old.example.com
+             */
+            host: string;
+            /**
+             * @description The SHA256 fingerprint of the source's host key, as the person confirmed it
+             * @example SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8
+             */
+            hostKey: string;
+            /** @description The private key it signs in with, without a passphrase */
+            key?: string;
+            /** @description The password it signs in with */
+            password?: string;
+            /**
+             * Format: int64
+             * @description Its SSH port; 22 when left out
+             */
+            port?: number;
+            /**
+             * @description The user to sign in as; root reads everything a panel keeps
+             * @example root
+             */
+            user: string;
+        };
+        MigrationSelection: {
+            /** @description What becomes of each of the source's accounts; each comes over under its own name when left out */
+            accounts?: components["schemas"]["MigrationAccountChoice"][] | null;
+            /** @description Domains that come over under other names, by their names on the source */
+            domains?: {
+                [key: string]: string;
+            };
+            /** @description Plans here that the source's accounts go on instead of copies of the source's plans, by the source plan's key */
+            plans?: {
+                [key: string]: string;
+            };
+            /** @description The reseller the accounts and plans go to; the server's own when left out */
+            reseller?: string;
+            /** @description The keys of items that stay behind */
+            skip?: string[] | null;
+        };
+        MigrationSettings: {
+            /** @description The IMAP server mail is copied from, for sources whose mail only it serves */
+            mail?: components["schemas"]["MigrationMailSettings"];
+            /** @description How the source is reached over SSH */
+            ssh?: components["schemas"]["MigrationSSHSettings"];
+        };
+        MigrationSiteMapping: {
+            /** @description Other names it answers on */
+            aliases?: string[] | null;
+            /** @description The databases of the mapping the site uses, by name */
+            databases?: string[] | null;
+            /**
+             * @description The site's domain
+             * @example example.com
+             */
+            domain: string;
+            /** @description Patterns of what isn't copied, such as caches */
+            exclude?: string[] | null;
+            /**
+             * @description The directory with the site's files on the source
+             * @example /var/www/example.com
+             */
+            path: string;
+            /**
+             * @description The document root, within the directory; the directory itself when left out
+             * @example public
+             */
+            root?: string;
+            /**
+             * @description What runs it; php when left out
+             * @enum {string}
+             */
+            runtime?: "static" | "php" | "node" | "python" | "ruby";
+            /**
+             * @description The runtime's version
+             * @example 8.3
+             */
+            runtimeVersion?: string;
+            /**
+             * @description The user on the source its files are read as, so the copy brings nothing that user couldn't read there; the owner of its directory when left out
+             * @example www-data
+             */
+            user?: string;
+        };
+        MigrationSourceInfo: {
+            /** @description What it brings over */
+            description: string;
+            /** @description Whether people map what comes over by hand */
+            mapping?: boolean;
+            /**
+             * @description What a migration's settings name it by
+             * @example cwp
+             */
+            name: string;
+            /** @description The add-on that provides it, for an add-on's importer */
+            owner?: string;
+            /**
+             * @description How the source is reached: over SSH, or as its add-on says
+             * @enum {string}
+             */
+            reach: "ssh" | "addon";
+            /** @description What it is called */
+            title: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MigrationSpec: {
+            /**
+             * Format: int64
+             * @description The most each copy of files or database dump from the source takes, in KiB a second, so the old server keeps serving; mail copied over IMAP isn't capped. No cap when left out
+             */
+            bandwidthKiB?: number;
+            /** @description How the switch to this server goes */
+            cutover?: components["schemas"]["MigrationCutoverSettings"];
+            /** @description What comes over from a server that is no panel, chosen on the mapping screen */
+            mapping?: components["schemas"]["MigrationMapping"];
+            /**
+             * @description What the migration is called
+             * @example Old CWP server
+             */
+            name: string;
+            /** @description What comes over and where it goes */
+            selection?: components["schemas"]["MigrationSelection"];
+            /** @description How the source is reached */
+            settings: components["schemas"]["MigrationSettings"];
+            /**
+             * @description The kind of server it imports from: cwp, ssh, or an add-on's importer
+             * @example cwp
+             */
+            source: string;
+        };
+        MigrationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description How the switch to this server went */
+            cutover?: components["schemas"]["MigrationCutoverState"];
+            /**
+             * Format: date-time
+             * @description When the switch to this server was made
+             */
+            cutoverAt?: string;
+            /** @description What a server that is no panel holds, for its mapping screen */
+            discovery?: components["schemas"]["MigrationDiscovery"];
+            /** @description Why the last job failed */
+            failed?: string;
+            /**
+             * Format: date-time
+             * @description When the migration finished or was rolled back
+             */
+            finishedAt?: string;
+            /** @description What each site's .htaccess files came to, by the site's key */
+            htaccess?: {
+                [key: string]: components["schemas"]["MigrationResult"];
+            };
+            /**
+             * Format: date-time
+             * @description When accounts were last imported
+             */
+            importedAt?: string;
+            /** @description The changes that imported accounts */
+            imports?: components["schemas"]["MigrationImportRecord"][] | null;
+            /** @description What the source holds, as the last scan read it */
+            inventory?: components["schemas"]["ImportInventory"];
+            /** @description The job working on the migration now */
+            job?: string;
+            /** @description The mailboxes whose passwords the migration keeps, for mail copied over IMAP */
+            mailPasswords?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Imports previewed and not applied yet, which become imports once they are */
+            pending?: components["schemas"]["MigrationImportRecord"][] | null;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description What comes over, where it goes and what to know first */
+            plan?: components["schemas"]["MigrationPlan"];
+            /** @description Where each imported site can be seen before its domain moves */
+            previews?: components["schemas"]["MigrationPreviewLink"][] | null;
+            /**
+             * Format: date-time
+             * @description When the source was last read
+             */
+            scannedAt?: string;
+            /**
+             * @description Where the migration is
+             * @enum {string}
+             */
+            stage?: "new" | "scanned" | "synced" | "imported" | "cutover" | "finished" | "rolled_back";
+            /**
+             * Format: date-time
+             * @description When its data was last copied
+             */
+            syncedAt?: string;
+            /** @description The copies of what comes over */
+            transfers?: components["schemas"]["MigrationTransferState"][] | null;
+            /** @description What the job working on the migration does */
+            work?: string;
+        };
+        MigrationTransferState: {
+            /** @description The source's account the item belongs to */
+            account?: string;
+            /**
+             * Format: int64
+             * @description How many were copied the last time
+             */
+            copied?: number;
+            /** @description The name of the item's data */
+            data: string;
+            /** @description Why the last copy failed */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How many files it has
+             */
+            files?: number;
+            /** @description The key of the item whose data it is */
+            item: string;
+            /** @description How it is copied */
+            method: string;
+            /** @description The user on the source the copy read as, so it brought nothing that user couldn't read */
+            readAs?: string;
+            /**
+             * Format: int64
+             * @description What it takes here, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: date-time
+             * @description When it was last copied
+             */
+            syncedAt?: string;
+            /**
+             * Format: int64
+             * @description How many files that user couldn't read, which stayed behind
+             */
+            unreadable?: number;
+        };
+        MigrationWarning: {
+            /** @description The source's account it is about */
+            account?: string;
+            /** @description What it is, as a code the screens translate */
+            code: string;
+            /** @description The key of the item it is about */
+            item?: string;
+            /** @description What it is, in English */
+            message: string;
+            /** @description What the message names */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description How much it matters
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "blocking";
         };
         ModuleInfo: {
             /** @description The server's processor architecture; software of the module's that names other architectures isn't installed here */
@@ -35059,6 +38847,18 @@ export interface components {
             /** @description The Debian release's number, such as 13 */
             version: string;
         };
+        ObjectCacheInputBody: {
+            /**
+             * @description The cache server's engine; valkey when left out
+             * @enum {string}
+             */
+            engine?: "valkey" | "memcached";
+            /**
+             * Format: int64
+             * @description The memory the cache keeps objects in, in MB; the measured default when left out
+             */
+            memoryMB?: number;
+        };
         OffersOutputBody: {
             /** @description Every runtime, its versions and what each can be built with */
             runtimes: components["schemas"]["RuntimeOffer"][] | null;
@@ -35303,6 +39103,1543 @@ export interface components {
             /** @description A name for the configuration's file */
             fileName: string;
         };
+        PerformanceAutoTune: {
+            /**
+             * Format: int64
+             * @description How long auto-tune leaves the target alone after a change it made, in hours; 24 when left out
+             */
+            cooldownHours?: number;
+            /** @description Apply suggestions that are safe to apply on their own, one at a time, each with a before-and-after comparison that rolls it back when worse */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description The most connections auto-tune lets a database server take; 1000 when left out
+             */
+            maxConnections?: number;
+            /**
+             * Format: int64
+             * @description The most memory auto-tune gives a database or cache server, in MB; the measured default when left out
+             */
+            maxMemoryMB?: number;
+            /**
+             * Format: int64
+             * @description The most OPcache memory auto-tune gives a site, in MiB; 512 when left out
+             */
+            maxOpcacheMB?: number;
+            /**
+             * Format: int64
+             * @description The most PHP workers auto-tune gives a site; twice the measured default when left out
+             */
+            maxWorkers?: number;
+            /** @description The rules auto-tune may apply; every rule that can be applied on its own when left out */
+            rules?: string[] | null;
+        };
+        PerformanceCapacityRun: {
+            /**
+             * Format: int64
+             * @description How many requests in flight it took to get there
+             */
+            capacityConcurrency: number;
+            /**
+             * Format: double
+             * @description The most requests per second the site answered within the thresholds
+             */
+            capacityRps: number;
+            /**
+             * Format: date-time
+             * @description When it finished
+             */
+            finished: string;
+            /**
+             * @description What stopped the ramp: response times, errors, or the test's maximum when the site never saturated
+             * @enum {string}
+             */
+            limitedBy: "latency" | "errors" | "maximum";
+            /**
+             * Format: date-time
+             * @description When the run started
+             */
+            started: string;
+            /** @description Each step of the ramp */
+            steps: components["schemas"]["PerformanceLoadStep"][] | null;
+            /** @description The load generator and its version */
+            tool?: string;
+            /** @description What was requested */
+            url: string;
+        };
+        PerformanceCapacitySummary: {
+            /**
+             * Format: int64
+             * @description How many requests in flight it took
+             */
+            capacityConcurrency: number;
+            /**
+             * Format: double
+             * @description The most requests per second within the thresholds
+             */
+            capacityRps: number;
+            /**
+             * Format: date-time
+             * @description When the run finished
+             */
+            finished: string;
+            /**
+             * @description What stopped the ramp
+             * @enum {string}
+             */
+            limitedBy: "latency" | "errors" | "maximum";
+            /**
+             * Format: double
+             * @description The 95th percentile response time at the best step, in milliseconds
+             */
+            p95Ms: number;
+        };
+        /** @description Capacity test: A load test of one of the account's own sites, run from the server against the edge, so it never leaves the machine: the load grows in steps until response times or errors pass their thresholds, and the result is the most requests per second the site answers well. Running it installs oha the first time. A test only ever loads a site of its own account. */
+        PerformanceCapacityTest: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the capacity test should be: its settings */
+            spec: components["schemas"]["PerformanceCapacityTestSpec"];
+            /** @description What Racksail last saw of the capacity test, as its reconciler reports */
+            status?: components["schemas"]["PerformanceCapacityTestStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new capacity test. */
+        PerformanceCapacityTestCreateRequest: {
+            /** @description An ID chosen up front, starting with perfload_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new capacity test's settings */
+            spec: components["schemas"]["PerformanceCapacityTestSpec"];
+        };
+        /** @description One page of capacity tests. */
+        PerformanceCapacityTestList: {
+            /** @description The capacity tests on this page */
+            items: components["schemas"]["PerformanceCapacityTest"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceCapacityTestSpec: {
+            /**
+             * Format: int64
+             * @description The share of failed requests past which the site counts as saturated, in percent; 2 when left out
+             */
+            errorPercent?: number;
+            /**
+             * @description The name the requests go to, one the edge serves the site at; its main domain, or its temporary address, when left out
+             * @example www.example.com
+             */
+            host?: string;
+            /**
+             * Format: int64
+             * @description The 95th percentile response time past which the site counts as saturated, in milliseconds; 1000 when left out
+             */
+            latencyMs?: number;
+            /**
+             * Format: int64
+             * @description The most requests in flight at once at the last step; 50 when left out
+             */
+            maxConcurrency?: number;
+            /**
+             * @description The page requested; the home page when left out
+             * @example /shop
+             */
+            path?: string;
+            /** @description The site the test loads; only sites of the test's own account */
+            site: string;
+            /**
+             * Format: int64
+             * @description How long each step lasts, in seconds, at least 5; 15 when left out
+             */
+            stepSeconds?: number;
+            /**
+             * Format: int64
+             * @description How many steps the load grows in; 5 when left out
+             */
+            steps?: number;
+        };
+        PerformanceCapacityTestStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The latest runs, newest first */
+            history?: components["schemas"]["PerformanceCapacitySummary"][] | null;
+            /** @description The latest run */
+            last?: components["schemas"]["PerformanceCapacityRun"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a capacity test. */
+        PerformanceCapacityTestUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The capacity test's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceCapacityTestSpec"];
+        };
+        /** @description Before-and-after comparison: A change to a site or database server, measured for a while after it was made and compared with how the same measurements were before it: response times, saturation, cache hit rates. A change that makes things worse is rolled back on its own unless its rollback is left to you; rolling it back puts back only the settings that still hold its values. */
+        PerformanceComparison: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the before-and-after comparison should be: its settings */
+            spec: components["schemas"]["PerformanceComparisonSpec"];
+            /** @description What Racksail last saw of the before-and-after comparison, as its reconciler reports */
+            status?: components["schemas"]["PerformanceComparisonStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new before-and-after comparison. */
+        PerformanceComparisonCreateRequest: {
+            /** @description An ID chosen up front, starting with perfcmp_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new before-and-after comparison's settings */
+            spec: components["schemas"]["PerformanceComparisonSpec"];
+        };
+        /** @description One page of comparisons. */
+        PerformanceComparisonList: {
+            /** @description The comparisons on this page */
+            items: components["schemas"]["PerformanceComparison"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceComparisonSpec: {
+            /** @description The settings the change set on the target, with what they were */
+            changes?: components["schemas"]["PerformanceFieldChange"][] | null;
+            /** @description Whether you chose to keep a change that measured worse; the keep action sets it */
+            kept?: boolean;
+            /** @description Who made the change; Racksail fills it in from the change set, and a rollback it makes on its own has no more access than they have now */
+            madeBy?: components["schemas"]["PerformanceMaker"];
+            /** @description The measurements compared; those of the target's kind when left out */
+            metrics?: string[] | null;
+            /** @description The values the title names, which the panel says it in other languages with */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description What the change made, which rolling it back removes: the target's own object cache or app preset */
+            resources?: string[] | null;
+            /**
+             * @description automatic rolls the change back on its own when it makes things worse; ask leaves it to you. automatic when left out
+             * @enum {string}
+             */
+            rollback?: "automatic" | "ask";
+            /** @description Set once the change is rolled back, with why; the roll_back action sets it */
+            rolledBack?: components["schemas"]["PerformanceRolledBack"];
+            /** @description The rule whose suggestion the change applies */
+            rule?: string;
+            /**
+             * @description What made the change: a suggestion someone applied, an app preset, auto-tune, a one-click change or a person
+             * @enum {string}
+             */
+            source: "suggestion" | "preset" | "autotune" | "one-click" | "manual";
+            /** @description The site or database server that was changed */
+            target: string;
+            /**
+             * @description What changed, in a few words
+             * @example Raise PHP workers from 5 to 8
+             */
+            title: string;
+            /**
+             * Format: int64
+             * @description How much worse, in percent, a measurement may get before the change counts as worse; 10 when left out
+             */
+            tolerancePercent?: number;
+            /**
+             * Format: int64
+             * @description How long the change is measured before it is compared, in minutes; 60 when left out
+             */
+            windowMinutes?: number;
+        };
+        PerformanceComparisonStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When the comparison was decided
+             */
+            decided?: string;
+            /**
+             * Format: date-time
+             * @description When the change is compared
+             */
+            ends?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Each measurement before and after */
+            results?: components["schemas"]["PerformanceMetricResult"][] | null;
+            /**
+             * Format: date-time
+             * @description When the change was rolled back
+             */
+            rolledBackAt?: string;
+            /** @description Who rolled it back: Racksail on its own, or a person */
+            rolledBackBy?: string;
+            /**
+             * Format: date-time
+             * @description When the change was in place and measuring started
+             */
+            started?: string;
+            /**
+             * @description How the change compares: measuring until its window ends, then better, unchanged, worse, or inconclusive when there was too little to measure
+             * @enum {string}
+             */
+            verdict?: "" | "measuring" | "better" | "unchanged" | "worse" | "inconclusive";
+            /** @description Whether a change that made things worse waits for you to keep it or roll it back */
+            waiting?: boolean;
+        };
+        /** @description New settings for a before-and-after comparison. */
+        PerformanceComparisonUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The before-and-after comparison's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceComparisonSpec"];
+        };
+        PerformanceCreation: {
+            /** @description The kind of the resource made */
+            kind: string;
+            /** @description Its settings */
+            spec: unknown;
+        };
+        PerformanceDefaults: {
+            /**
+             * Format: int64
+             * @description Memory for an object cache, in MB
+             */
+            cacheMemoryMB: number;
+            /**
+             * Format: int64
+             * @description The server's processor threads
+             */
+            cpus: number;
+            /**
+             * Format: int64
+             * @description Connections a shared SQL server takes
+             */
+            databaseConnections: number;
+            /**
+             * Format: int64
+             * @description Memory for a shared SQL server's buffers, in MB
+             */
+            databaseMemoryMB: number;
+            /** @description Whether RequestMB was measured rather than estimated */
+            measured: boolean;
+            /**
+             * Format: int64
+             * @description The server's memory, in MB
+             */
+            memoryMB: number;
+            /**
+             * Format: int64
+             * @description OPcache memory a PHP site gets, in MiB
+             */
+            opcacheMB: number;
+            /**
+             * Format: int64
+             * @description The memory left for PHP once the system and the database servers have theirs, in MB
+             */
+            phpBudgetMB: number;
+            /**
+             * Format: int64
+             * @description The PHP sites it runs
+             */
+            phpSites: number;
+            /**
+             * Format: double
+             * @description The memory a PHP request was measured to use, 95th percentile across sites, in MB; an estimate until measured
+             */
+            requestMB: number;
+            /**
+             * Format: int64
+             * @description The SQL database servers it runs
+             */
+            sqlServers: number;
+            /**
+             * Format: int64
+             * @description PHP workers a site gets
+             */
+            workers: number;
+        };
+        PerformanceEvidence: {
+            /**
+             * @description What was measured
+             * @example php.saturated
+             */
+            metric: string;
+            /**
+             * Format: double
+             * @description Where the rule draws the line
+             */
+            threshold?: number;
+            /** @description The value's unit, as the metric's */
+            unit: string;
+            /**
+             * Format: double
+             * @description What it measured
+             */
+            value: number;
+            /**
+             * @description What the value covers: now, the last day or the last week
+             * @enum {string}
+             */
+            window: "now" | "day" | "week";
+        };
+        PerformanceFieldChange: {
+            /** @description Its value after the change; left out when the change unsets it */
+            after?: unknown;
+            /** @description Its value before the change; left out when it wasn't set */
+            before?: unknown;
+            /**
+             * @description The setting, as its path in the target's settings
+             * @example php.workers
+             */
+            path: string;
+        };
+        PerformanceFindings: {
+            /**
+             * Format: date-time
+             * @description When the target was last looked at
+             */
+            at: string;
+            /** @description Why the latest measurement failed */
+            error?: string;
+            /** @description The site's slowest requests of the last day, by page */
+            slowRequests?: components["schemas"]["PerformanceRequestDigest"][] | null;
+            /**
+             * @description How the latest measurement went: measured; asleep when the site's PHP wasn't running; partial when PHP-FPM's status page couldn't be read, as PHP before 8.0 doesn't serve it to Racksail; stopped when the server wasn't running; or failed
+             * @enum {string}
+             */
+            state: "measured" | "asleep" | "partial" | "stopped" | "failed";
+            /** @description What the rules suggest now */
+            suggestions?: components["schemas"]["PerformanceSuggestion"][] | null;
+        };
+        /** @description Image optimization: Makes a site's JPEG and PNG images smaller with jpegoptim and optipng, run as the account's own user in its sandbox, keeping every pixel unless lossy recompression is on, and optionally writes WebP copies with cwebp. Runs look at images added or changed since the last one; a schedule runs it daily or weekly. The tools are installed the first time it runs. */
+        PerformanceImageOptimization: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the image optimization should be: its settings */
+            spec: components["schemas"]["PerformanceImageOptimizationSpec"];
+            /** @description What Racksail last saw of the image optimization, as its reconciler reports */
+            status?: components["schemas"]["PerformanceImageOptimizationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new image optimization. */
+        PerformanceImageOptimizationCreateRequest: {
+            /** @description An ID chosen up front, starting with perfimg_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new image optimization's settings */
+            spec: components["schemas"]["PerformanceImageOptimizationSpec"];
+        };
+        /** @description One page of image optimizations. */
+        PerformanceImageOptimizationList: {
+            /** @description The image optimizations on this page */
+            items: components["schemas"]["PerformanceImageOptimization"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceImageOptimizationSpec: {
+            /** @description Recompress JPEG images at the quality below, which makes them much smaller and changes them slightly; otherwise images keep every pixel */
+            lossy?: boolean;
+            /**
+             * @description Folders of the site's files whose images are optimized, such as wp-content/uploads; the app's uploads folder, or all of the site's files, when left out
+             * @example [
+             *       "wp-content/uploads"
+             *     ]
+             */
+            paths?: string[] | null;
+            /**
+             * Format: int64
+             * @description The JPEG quality lossy recompression and WebP copies keep, from 1 to 100; 82 when left out
+             */
+            quality?: number;
+            /**
+             * @description Optimize images added since on a schedule: off, daily or weekly; off when left out
+             * @enum {string}
+             */
+            schedule?: "off" | "daily" | "weekly";
+            /** @description The site whose images are optimized */
+            site: string;
+            /** @description Also write a WebP copy beside each image */
+            webp?: boolean;
+        };
+        PerformanceImageOptimizationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The latest run */
+            last?: components["schemas"]["PerformanceImageRun"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the schedule runs it next
+             */
+            nextRun?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many runs there were
+             */
+            runs?: number;
+            /**
+             * Format: int64
+             * @description What every run saved together, in bytes
+             */
+            savedBytes?: number;
+            /**
+             * Format: date-time
+             * @description Images changed after this are looked at in the next run
+             */
+            since?: string;
+        };
+        /** @description New settings for a image optimization. */
+        PerformanceImageOptimizationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The image optimization's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceImageOptimizationSpec"];
+        };
+        PerformanceImageRun: {
+            /**
+             * Format: int64
+             * @description What they take now, in bytes
+             */
+            bytesAfter: number;
+            /**
+             * Format: int64
+             * @description What the images took before, in bytes
+             */
+            bytesBefore: number;
+            /**
+             * Format: int64
+             * @description How many couldn't be optimized
+             */
+            failed?: number;
+            /**
+             * Format: int64
+             * @description How many images were looked at
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it finished
+             */
+            finished: string;
+            /** @description Whether images are left for the next run, which stops at a limit of its own */
+            more?: boolean;
+            /**
+             * Format: int64
+             * @description How many were made smaller
+             */
+            optimized: number;
+            /**
+             * Format: date-time
+             * @description When the run started
+             */
+            started: string;
+            /**
+             * Format: int64
+             * @description How many WebP copies were written
+             */
+            webp?: number;
+        };
+        PerformanceImpact: {
+            /**
+             * Format: double
+             * @description Where it is now
+             */
+            from: number;
+            /** @description The measurement expected to move */
+            metric: string;
+            /** @description The expected impact, in words */
+            text: string;
+            /**
+             * Format: double
+             * @description Where it is expected to go
+             */
+            to: number;
+        };
+        PerformanceLoadStep: {
+            /**
+             * Format: int64
+             * @description How many requests were in flight at once
+             */
+            concurrency: number;
+            /**
+             * Format: double
+             * @description The share of requests that failed or answered with a server error, in percent
+             */
+            errorPercent: number;
+            /** @description How many requests failed, by what went wrong */
+            errors?: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @description The median response time, in milliseconds
+             */
+            p50Ms: number;
+            /**
+             * Format: double
+             * @description The 95th percentile response time, in milliseconds
+             */
+            p95Ms: number;
+            /**
+             * Format: double
+             * @description The 99th percentile response time, in milliseconds
+             */
+            p99Ms: number;
+            /**
+             * Format: int64
+             * @description How many requests were answered
+             */
+            requests: number;
+            /**
+             * Format: double
+             * @description Requests answered per second
+             */
+            rps: number;
+            /** @description How many answers had each status code */
+            statuses?: {
+                [key: string]: number;
+            };
+        };
+        PerformanceMaker: {
+            /** @description The accounts the API token that made the change was narrowed to */
+            accounts?: string[] | null;
+            /** @description The user, token, automation or add-on; empty for Racksail itself */
+            id?: string;
+            /** @description The permissions the API token that made the change was narrowed to */
+            limit?: string[] | null;
+            /** @description Its name, as it was then */
+            name?: string;
+            /**
+             * @description What made the change: a person, an API token, an automation, an add-on, the assistant or Racksail itself
+             * @enum {string}
+             */
+            type: "user" | "token" | "automation" | "addon" | "assistant" | "system";
+            /** @description The person responsible for the change, whose access a rollback Racksail makes on its own has */
+            user?: string;
+        };
+        PerformanceMetricInfo: {
+            /**
+             * @description Which way is better
+             * @enum {string}
+             */
+            better: "higher" | "lower" | "neither";
+            /**
+             * @description The metric's name
+             * @example app.time.p95
+             */
+            name: string;
+            /** @description What it measures */
+            title: string;
+            /**
+             * @description Its unit
+             * @enum {string}
+             */
+            unit: "count" | "percent" | "ms" | "mb" | "rpm" | "qps" | "per_round";
+        };
+        PerformanceMetricResult: {
+            /** @description How it was after the change */
+            after: components["schemas"]["PerformanceMetricWindow"];
+            /** @description How it was before the change */
+            before: components["schemas"]["PerformanceMetricWindow"];
+            /**
+             * Format: double
+             * @description How much it moved, in percent; positive when it went up
+             */
+            changePercent: number;
+            /**
+             * @description The measurement
+             * @example app.time.p95
+             */
+            metric: string;
+            /**
+             * @description Whether the move is for the better, given which way is better for it; unknown when there was too little to measure
+             * @enum {string}
+             */
+            outcome: "better" | "unchanged" | "worse" | "unknown";
+            /**
+             * @description The measurement's unit
+             * @enum {string}
+             */
+            unit?: "count" | "percent" | "ms" | "mb" | "rpm" | "qps" | "per_round";
+        };
+        PerformanceMetricWindow: {
+            /**
+             * Format: date-time
+             * @description When the window starts
+             */
+            from: string;
+            /**
+             * Format: int64
+             * @description How many measurements the average is of
+             */
+            samples: number;
+            /**
+             * Format: date-time
+             * @description When the window ends
+             */
+            to: string;
+            /**
+             * Format: double
+             * @description The measurement's average over the window
+             */
+            value: number;
+        };
+        /** @description Object cache: A Valkey or Memcached server of the site's own, reached on a socket only its account reaches, with its connection given to the site's processes as environment variables that Laravel and WordPress's object cache plugins read, and the PHP extension that speaks to it. The account's plan must include the object cache. Removing it removes the cache server and puts back the site's settings. */
+        PerformanceObjectCache: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the object cache should be: its settings */
+            spec: components["schemas"]["PerformanceObjectCacheSpec"];
+            /** @description What Racksail last saw of the object cache, as its reconciler reports */
+            status?: components["schemas"]["PerformanceObjectCacheStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new object cache. */
+        PerformanceObjectCacheCreateRequest: {
+            /** @description An ID chosen up front, starting with perfobj_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new object cache's settings */
+            spec: components["schemas"]["PerformanceObjectCacheSpec"];
+        };
+        /** @description One page of object caches. */
+        PerformanceObjectCacheList: {
+            /** @description The object caches on this page */
+            items: components["schemas"]["PerformanceObjectCache"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceObjectCacheSpec: {
+            /**
+             * @description The cache server's engine; valkey when left out
+             * @enum {string}
+             */
+            engine?: "valkey" | "memcached";
+            /**
+             * Format: int64
+             * @description The memory the cache keeps objects in, in MB; the measured default when left out
+             */
+            memoryMB?: number;
+            /** @description The site's settings the cache replaced, which removing it puts back; Racksail fills it in */
+            previous?: {
+                [key: string]: unknown;
+            };
+            /** @description The cache server made for the site; Racksail fills it in */
+            server?: string;
+            /** @description The site the cache is for */
+            site: string;
+        };
+        PerformanceObjectCacheStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description Keys dropped for want of memory over the last day
+             */
+            evictions?: number;
+            /**
+             * Format: double
+             * @description The share of lookups the cache answered, in percent, over the last day
+             */
+            hitRate?: number;
+            /**
+             * Format: int64
+             * @description How many keys the cache holds now
+             */
+            keys?: number;
+            /**
+             * Format: double
+             * @description The memory the cache uses now, in MB
+             */
+            memoryMB?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where the site's processes reach the cache */
+            socket?: string;
+        };
+        /** @description New settings for a object cache. */
+        PerformanceObjectCacheUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The object cache's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceObjectCacheSpec"];
+        };
+        PerformancePoint: {
+            /**
+             * Format: date-time
+             * @description When the target was measured
+             */
+            at: string;
+            /** @description What was measured, by metric */
+            values: {
+                [key: string]: number;
+            };
+        };
+        /** @description App preset: Measured settings for a popular app applied to one site: PHP workers, memory, OPcache and the page cache for WordPress, WooCommerce, Laravel or Magento. Applying one changes the site within the account's plan and starts a before-and-after comparison; removing it puts back the settings it replaced. The module's recipes and the catalog's tuning presets create these. */
+        PerformancePreset: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the app preset should be: its settings */
+            spec: components["schemas"]["PerformancePresetSpec"];
+            /** @description What Racksail last saw of the app preset, as its reconciler reports */
+            status?: components["schemas"]["PerformancePresetStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new app preset. */
+        PerformancePresetCreateRequest: {
+            /** @description An ID chosen up front, starting with perfset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new app preset's settings */
+            spec: components["schemas"]["PerformancePresetSpec"];
+        };
+        /** @description One page of presets. */
+        PerformancePresetList: {
+            /** @description The presets on this page */
+            items: components["schemas"]["PerformancePreset"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        PerformancePresetPHP: {
+            /** @description Turn on PHP's JIT compiler */
+            jit?: boolean;
+            /**
+             * Format: int64
+             * @description How long a script may run, in seconds
+             */
+            maxExecutionSeconds?: number;
+            /**
+             * Format: int64
+             * @description How many form fields a request may send
+             */
+            maxInputVars?: number;
+            /**
+             * Format: int64
+             * @description The memory one PHP request may use, in MiB
+             */
+            memoryLimitMB?: number;
+            /** @description Check scripts for changes as requests arrive, for sites whose files change in place, such as through plugin updates; the site's own choice when left out */
+            opcacheCheckFiles?: boolean;
+            /**
+             * Format: int64
+             * @description The memory the OPcache takes, in MiB
+             */
+            opcacheMB?: number;
+            /**
+             * Format: int64
+             * @description How many scripts the OPcache holds
+             */
+            opcacheMaxFiles?: number;
+            /**
+             * Format: int64
+             * @description The largest file a form may upload, in MiB
+             */
+            uploadMaxMB?: number;
+            /**
+             * Format: int64
+             * @description How many requests PHP handles at once; the site's own when left out
+             */
+            workers?: number;
+        };
+        PerformancePresetPageCache: {
+            /** @description Prefixes of cookie names that mark signed-in visitors, who always reach the site */
+            bypassCookies?: string[] | null;
+            /** @description Answer anonymous visitors from the page cache */
+            enabled?: boolean;
+            /** @description Paths never cached */
+            exclude?: string[] | null;
+            /**
+             * Format: int64
+             * @description How long a page is kept, in seconds
+             */
+            ttlSeconds?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformancePresetSpec: {
+            /**
+             * @description The app the settings were measured for
+             * @enum {string}
+             */
+            app: "wordpress" | "woocommerce" | "laravel" | "magento";
+            /** @description The page cache settings the preset gives the site */
+            pageCache?: components["schemas"]["PerformancePresetPageCache"];
+            /** @description The PHP settings the preset gives the site */
+            php?: components["schemas"]["PerformancePresetPHP"];
+            /** @description The site's settings the preset replaced, which removing it puts back; Racksail fills it in */
+            previous?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description Whether the preset's settings are rolled back on their own when they make the site slower; the site's profile decides when left out
+             * @enum {string}
+             */
+            rollback?: "automatic" | "ask";
+            /** @description The site the preset tunes */
+            site: string;
+        };
+        PerformancePresetStatus: {
+            /** @description The settings the site has of those the preset sets, within the account's plan and what the server has */
+            applied?: {
+                [key: string]: unknown;
+            };
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The settings the preset asks for that the account's plan or the server held back */
+            heldBack?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a app preset. */
+        PerformancePresetUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The app preset's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformancePresetSpec"];
+        };
+        /** @description Performance profile: How the performance module treats one site or database server: the suggestions it leaves out, when a request counts as slow, whether it applies safe suggestions on its own within bounds and the account's plan, and whether a change that makes things worse is rolled back on its own. Every site and server is measured and gets suggestions without one. */
+        PerformanceProfile: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the performance profile should be: its settings */
+            spec: components["schemas"]["PerformanceProfileSpec"];
+            /** @description What Racksail last saw of the performance profile, as its reconciler reports */
+            status?: components["schemas"]["PerformanceProfileStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new performance profile. */
+        PerformanceProfileCreateRequest: {
+            /** @description An ID chosen up front, starting with perfprof_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new performance profile's settings */
+            spec: components["schemas"]["PerformanceProfileSpec"];
+        };
+        /** @description One page of profiles. */
+        PerformanceProfileList: {
+            /** @description The profiles on this page */
+            items: components["schemas"]["PerformanceProfile"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PerformanceProfileSpec: {
+            /** @description Whether Racksail applies some suggestions on its own, and within which bounds */
+            autoTune?: components["schemas"]["PerformanceAutoTune"];
+            /** @description Rules whose suggestions aren't made for the target, such as php-workers-saturated */
+            ignore?: string[] | null;
+            /** @description What happens to a change that makes things worse */
+            rollback?: components["schemas"]["PerformanceRollbackPolicy"];
+            /**
+             * Format: int64
+             * @description Requests slower than this many milliseconds are listed as slow; the module's setting, 1000 unless changed, when left out
+             */
+            slowRequestMs?: number;
+            /** @description The site or database server the settings are for */
+            target: string;
+        };
+        PerformanceProfileStatus: {
+            /**
+             * Format: date-time
+             * @description When auto-tune last changed the target
+             */
+            autoTuned?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /**
+             * Format: date-time
+             * @description When the target was last measured
+             */
+            collected?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many suggestions there are for the target
+             */
+            suggestions?: number;
+        };
+        /** @description New settings for a performance profile. */
+        PerformanceProfileUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The performance profile's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PerformanceProfileSpec"];
+        };
+        PerformanceRequestDigest: {
+            /**
+             * Format: int64
+             * @description How many requests to it were slow
+             */
+            count: number;
+            /**
+             * Format: date-time
+             * @description When the latest of them finished
+             */
+            lastSeen: string;
+            /**
+             * Format: double
+             * @description The slowest of them, in milliseconds
+             */
+            maxMs: number;
+            /**
+             * Format: double
+             * @description The most memory one of them used, in MB
+             */
+            memoryMB?: number;
+            /**
+             * @description The requests' method
+             * @example GET
+             */
+            method: string;
+            /**
+             * @description The page asked for, without its query
+             * @example /shop
+             */
+            path: string;
+            /**
+             * Format: double
+             * @description How long they took in all, in milliseconds
+             */
+            totalMs: number;
+        };
+        PerformanceRollBackInput: {
+            /** @description Why the change is rolled back, for the timeline */
+            reason?: string;
+        };
+        PerformanceRollBackOutput: {
+            /** @description The settings changed again since, which were left as they are */
+            kept?: string[] | null;
+            /** @description What the change made that was removed */
+            removed?: string[] | null;
+            /** @description The settings put back as they were */
+            restored?: string[] | null;
+        };
+        PerformanceRollbackPolicy: {
+            /**
+             * @description automatic rolls a change back on its own when it makes things worse; ask leaves it to you. automatic when left out
+             * @enum {string}
+             */
+            mode?: "automatic" | "ask";
+            /**
+             * Format: int64
+             * @description How much worse, in percent, a measurement may get before a change counts as making things worse; 10 when left out
+             */
+            tolerancePercent?: number;
+            /**
+             * Format: int64
+             * @description How long a change is measured before it is compared with how things were before, in minutes; 60 when left out
+             */
+            windowMinutes?: number;
+        };
+        PerformanceRolledBack: {
+            /** @description Who rolled it back: Racksail on its own, or the person who did */
+            by?: string;
+            /** @description Why the change was rolled back */
+            reason?: string;
+        };
+        PerformanceShippedPreset: {
+            /**
+             * @description The app it was measured for
+             * @enum {string}
+             */
+            app: "wordpress" | "woocommerce" | "laravel" | "magento";
+            /** @description Why its settings are what they are */
+            description?: string;
+            /**
+             * @description The recipe's id, which installing it from the module names
+             * @example wordpress
+             */
+            id: string;
+            /** @description What the preset is called */
+            name: string;
+            /** @description The page cache settings it gives a site */
+            pageCache: components["schemas"]["PerformancePresetPageCache"];
+            /** @description The PHP settings it gives a site */
+            php: components["schemas"]["PerformancePresetPHP"];
+            /** @description What it does, in a sentence */
+            summary: string;
+            /** @description The recipe's version */
+            version: string;
+        };
+        PerformanceSuggestion: {
+            /** @description Whether auto-tune may apply it on its own */
+            autoTune?: boolean;
+            /** @description The settings applying it sets on the target */
+            changes?: components["schemas"]["PerformanceFieldChange"][] | null;
+            /** @description A resource applying it makes */
+            create?: components["schemas"]["PerformanceCreation"];
+            /** @description The measurements it rests on */
+            evidence: components["schemas"]["PerformanceEvidence"][] | null;
+            /**
+             * Format: date-time
+             * @description Since when the rule suggests it
+             */
+            firstSeen: string;
+            /** @description What tells the suggestion apart; the same for as long as the rule suggests it for the target */
+            id: string;
+            /** @description What applying it is expected to do */
+            impact: components["schemas"]["PerformanceImpact"];
+            /** @description The measurements its comparison compares */
+            metrics?: string[] | null;
+            /** @description The values the suggestion's message names */
+            params?: {
+                [key: string]: string;
+            };
+            /**
+             * @description How risky applying it is
+             * @enum {string}
+             */
+            risk: "low" | "medium" | "high";
+            /**
+             * @description The rule that suggests it
+             * @example php-workers-saturated
+             */
+            rule: string;
+            /** @description Who the target belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How much it matters: high and medium are worth doing soon, low is a tidy-up, info says what was found without a setting to change
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "low" | "info";
+            /** @description The site or database server it is for */
+            target: string;
+            /** @description The target's kind */
+            targetKind: string;
+            /** @description How the target is called */
+            targetName: string;
+            /** @description What the suggestion is, in English */
+            title: string;
+        };
+        PerformanceTargetPerformance: {
+            /** @description What the latest round found of it, with the rules' suggestions */
+            findings: components["schemas"]["PerformanceFindings"];
+            /** @description Its kind */
+            kind: string;
+            /** @description What each measurement the points hold is, its unit and which way is better */
+            metrics: components["schemas"]["PerformanceMetricInfo"][] | null;
+            /** @description How it is called */
+            name: string;
+            /** @description Its measurements over the hours asked for, oldest first */
+            points: components["schemas"]["PerformancePoint"][] | null;
+            /** @description Its performance profile, when it has one */
+            profile?: string;
+            /** @description Who it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description The site's or database server's ID */
+            target: string;
+        };
         Permission: {
             /** @description What the permission allows */
             description: string;
@@ -35355,6 +40692,19 @@ export interface components {
              * @description How many weekly backups are kept
              */
             keepWeekly?: number;
+        };
+        PlanItem: {
+            /** @description What the plan turns on, such as shell access */
+            features?: string[] | null;
+            /** @description Its limits, by the name of the meter each caps */
+            limits?: {
+                [key: string]: number;
+            };
+            /**
+             * @description The plan's name
+             * @example Starter
+             */
+            name: string;
         };
         PointInfo: {
             /** @description Whether patches pass the service's own configuration test before they are kept */
@@ -35417,6 +40767,51 @@ export interface components {
              * @enum {string}
              */
             type: "validate" | "default";
+        };
+        PoolDisk: {
+            /** @description Whether this disk's file system is encrypted, when only some of the pool's disks are */
+            encrypted?: boolean;
+            /**
+             * @description The file system of a parity pool's data disk
+             * @enum {string}
+             */
+            fileSystem?: "xfs" | "btrfs" | "zfs";
+            /**
+             * @description Whether the disk holds files or parity
+             * @enum {string}
+             */
+            role: "data" | "parity";
+            /**
+             * @description The disk's serial number, which finds it once it is moved in
+             * @example WD-WX12D3456789
+             */
+            serial: string;
+            /**
+             * Format: int64
+             * @description The disk's size, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * @description The disk's place in the pool on the source
+             * @example disk1
+             */
+            slot: string;
+        };
+        PoolItem: {
+            /** @description Its disks */
+            disks: components["schemas"]["PoolDisk"][] | null;
+            /** @description Whether its file systems are encrypted, opened with the key the source keeps */
+            encrypted?: boolean;
+            /**
+             * @description The pool's name on the source
+             * @example array
+             */
+            name: string;
+            /**
+             * @description How the source keeps the pool: disks with file systems of their own and parity, or one file system
+             * @enum {string}
+             */
+            type: "parity" | "btrfs" | "zfs" | "xfs";
         };
         Port: {
             /** @description What the port is for */
@@ -35537,6 +40932,10 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        PresetsOutputBody: {
+            /** @description The app presets the module ships, which installCatalogItem installs with module performance and the preset's id */
+            presets: components["schemas"]["PerformanceShippedPreset"][] | null;
         };
         PreviewInputBody: {
             /** @description For a connection, the connection to read the zone from */
@@ -36177,6 +41576,17 @@ export interface components {
             /** @description The exact version */
             version: string;
         };
+        SFTPUserItem: {
+            /** @description The directory it is kept to, within the account's */
+            home?: string;
+            /** @description Its SSH public keys */
+            sshKeys?: string[] | null;
+            /**
+             * @description The user's name
+             * @example acme-designer
+             */
+            username: string;
+        };
         SMARTAttribute: {
             /** @description Whether the attribute is past its threshold */
             failing: boolean;
@@ -36682,11 +42092,50 @@ export interface components {
             /** @description Whether the panel still waits for its first admin */
             required: boolean;
         };
+        ShareGroupItem: {
+            /** @description Its members, by the key of their share user item */
+            members?: string[] | null;
+            /**
+             * @description The group's name
+             * @example family
+             */
+            name: string;
+        };
+        ShareItem: {
+            /** @description The groups whose members may reach it, read or write, by the key of their share group item */
+            groups?: {
+                [key: string]: string;
+            };
+            /** @description Whether people reach it without signing in */
+            guest?: boolean;
+            /**
+             * @description The share's name
+             * @example media
+             */
+            name: string;
+            /** @description How it is shared: smb, nfs or webdav */
+            protocols?: string[] | null;
+            /** @description Whether nobody may write to it */
+            readOnly?: boolean;
+            /** @description Whether Macs back up to it */
+            timeMachine?: boolean;
+            /** @description Who may reach it, read or write, by the key of their share user item */
+            users?: {
+                [key: string]: string;
+            };
+        };
         SharePoolsOutputBody: {
             /** @description Whether the storage module offers pools at all */
             available: boolean;
             /** @description The pools, the default first */
             pools: components["schemas"]["SharesPool"][] | null;
+        };
+        ShareUserItem: {
+            /**
+             * @description The user's name
+             * @example jo
+             */
+            username: string;
         };
         SharesDeleteSnapshotsInput: {
             /** @description The snapshots to remove, by name; all of the share's when left out */
@@ -37414,6 +42863,50 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        SiteAnalyticsItem: {
+            /**
+             * @description Addresses or networks whose visits to the site aren't counted
+             * @example [
+             *       "198.51.100.0/24"
+             *     ]
+             */
+            ignore?: string[] | null;
+            /**
+             * @description The key of the item of the site whose visitors are counted
+             * @example site:example.com
+             */
+            site: string;
+        };
+        SiteItem: {
+            /** @description Other names it answers on */
+            aliases?: string[] | null;
+            /** @description The key of its certificate item */
+            certificate?: string;
+            /** @description The keys of the database items it uses */
+            databases?: string[] | null;
+            /**
+             * @description The site's main domain
+             * @example example.com
+             */
+            domain: string;
+            /** @description Whether the site relies on .htaccess files */
+            htaccess?: boolean;
+            /**
+             * @description The document root, within the site's files
+             * @example public_html
+             */
+            root?: string;
+            /**
+             * @description What runs the site
+             * @enum {string}
+             */
+            runtime: "static" | "php" | "node" | "python" | "ruby";
+            /**
+             * @description The runtime's version
+             * @example 8.2
+             */
+            runtimeVersion?: string;
+        };
         Skipped: {
             /** @description The module's id */
             module: string;
@@ -37508,6 +43001,10 @@ export interface components {
              * @enum {string}
              */
             type: "request" | "hook" | "rule" | "addon" | "module" | "core";
+        };
+        SourcesOutputBody: {
+            /** @description The kinds of servers migrations import from */
+            sources: components["schemas"]["MigrationSourceInfo"][] | null;
         };
         SshKeysOutputBody: {
             /** @description The SSH public keys */
@@ -38081,6 +43578,8 @@ export interface components {
              * @enum {string}
              */
             fileSystem?: "xfs" | "btrfs" | "ext4" | "zfs";
+            /** @description Whether the disk joined a Btrfs or ZFS pool taken in after it was taken in, so the pool formats it: encrypted with the pool's key when its disks are */
+            joined?: boolean;
             /**
              * Format: int64
              * @description The partition that holds an imported disk's data; 0 for the whole disk
@@ -38707,6 +44206,10 @@ export interface components {
             /** @description What the change set does; made up from the changes when left out */
             title?: string;
         };
+        SuggestionsOutputBody: {
+            /** @description What the rules suggest now, the most pressing first */
+            suggestions: components["schemas"]["PerformanceSuggestion"][] | null;
+        };
         SyncOutput: {
             /**
              * Format: date-time
@@ -39263,6 +44766,57 @@ export interface components {
             updatedAt: string;
             /** @description What the person signs in with */
             username: string;
+        };
+        VMDisk: {
+            /**
+             * @description How it is attached
+             * @enum {string}
+             */
+            bus?: "virtio" | "sata" | "scsi";
+            /**
+             * @description The name of the item's disk image
+             * @example disk0
+             */
+            data: string;
+            /**
+             * Format: int64
+             * @description The disk's size, in bytes
+             */
+            sizeBytes: number;
+        };
+        VMItem: {
+            /** @description Whether it is a system container, whose data is its backup as Incus writes it rather than disk images */
+            container?: boolean;
+            /**
+             * Format: int64
+             * @description Its virtual CPUs
+             */
+            cpus: number;
+            /** @description The source's own description of the VM, such as libvirt's XML */
+            definition?: string;
+            /** @description Its disks, in boot order */
+            disks?: components["schemas"]["VMDisk"][] | null;
+            /**
+             * @description How it boots; a system container has none
+             * @enum {string}
+             */
+            firmware?: "bios" | "uefi";
+            /**
+             * Format: int64
+             * @description Its memory, in MB
+             */
+            memoryMB: number;
+            /**
+             * @description The VM's name
+             * @example windows11
+             */
+            name: string;
+            /** @description How each of its network cards reaches the network: lan, nat or isolated */
+            networks?: string[] | null;
+            /** @description Whether Secure Boot is on */
+            secureBoot?: boolean;
+            /** @description Whether it has a virtual TPM */
+            tpm?: boolean;
         };
         VerifiedDownload: {
             /** @description The SHA-256 the file matched, as the recipe pins it */
@@ -41442,8 +46996,10 @@ export interface components {
         WebRuntimeRef: {
             /** @description The recipe hash of a custom build from the builder, used instead of the stock runtime */
             build?: string;
+            /** @description Have the builder make the site's runtime, at its version and with its PHP extensions: changing either builds it again and switches the site to the new build once it is ready, back to the build before when the site doesn't start on it. Needs the builder module */
+            builder?: boolean;
             /**
-             * @description The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically
+             * @description The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically. With the builder, also an exact release such as 8.4.26, and the lines no package offers any more, such as 5.6
              * @example 8.4
              */
             version?: string;
@@ -41479,6 +47035,10 @@ export interface components {
             version: string;
         };
         WebRuntimeStatus: {
+            /** @description The recipe hash of the build the site runs on now; empty until its first build is in place */
+            active?: string;
+            /** @description The recipe hash of the build the site asks for */
+            build?: string;
             /** @description When its release line stops getting security fixes, as a date */
             eol?: string;
             /** @description The runtime, such as php or node */
@@ -41487,6 +47047,8 @@ export interface components {
             patch?: string;
             /** @description Where it is installed */
             path?: string;
+            /** @description The builder recipe made for the site, which it runs on */
+            recipe?: string;
             /** @description The release line */
             version: string;
         };
@@ -60958,6 +66520,1849 @@ export interface operations {
             };
         };
     };
+    compressFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesCompressInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesArchiveResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readFilesContent: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description A snapshot to read the file from, as listFilesVersions lists them */
+                version?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesFileText"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveFilesContent: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesSaveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    copyFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesCopyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesMoved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    diffFilesVersion: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description A snapshot to read the file from, as listFilesVersions lists them */
+                version?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesDiff"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadFilesFile: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description A snapshot to download the file from */
+                version?: string;
+                /** @description Show the file in the browser, for previews, rather than save it; only for kinds of file the browser shows safely */
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the file holds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesEntries: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesListing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesEntry: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    extractFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesExtractInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesArchiveResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFilesFolder: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesFolderInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    moveFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesMoveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesMoved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeFilesPermissions: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesChmodInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesChmodResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renameFilesEntry: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesRenameInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchFiles: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+                /** @description Part of the names to find, or a pattern with * and ? */
+                name?: string;
+                /** @description Text the files must hold */
+                text?: string;
+                /** @description How many results to return; 200 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSearchResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesSSHKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesAccountKeys"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashListing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    trashFiles: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesTrashInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashed"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    emptyFilesTrash: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashEmptied"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteFilesTrashItem: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The item of the trash */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTrashEmptied"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreFilesTrash: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The item of the trash */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesRestoreInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startFilesUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesStartUploadInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelFilesUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishFilesUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putFilesUploadPiece: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+                /** @description The upload */
+                upload: string;
+                /** @description The piece's number, from 0 */
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesVersions: {
+        parameters: {
+            query?: {
+                /** @description A path within the account's files; the account's folder when left out */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account whose files these are */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesVersionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesSftpUsers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sftp users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSftpUserList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesSftpUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The SFTP user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSftpUser"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesSftpUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the SFTP user since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the SFTP user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    disconnectFilesSftpUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesSftpUserHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The SFTP user's ID, which starts with sftpu_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesShells: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of shells */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesShellList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesShellCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shell access */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesShell"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesShellUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteFilesShell: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the shell access since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the shell access from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    disconnectFilesShell: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesShellHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The shell access's ID, which starts with shell_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listFilesTerminalSessions: {
+        parameters: {
+            query?: {
+                /** @description Only the shells of this account */
+                account?: string;
+                /** @description Only the server's sign-in prompts, or only accounts' shells */
+                kind?: "root" | "account" | "";
+                /** @description Only sessions that started before this time, as before in the last page said */
+                before?: string;
+                /** @description How many sessions to list; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesSessionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFilesTerminalTranscript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The terminal's session */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTranscript"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openFilesTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesOpenShellInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTerminalTicket"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openFilesRootTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesOpenRootInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesTerminalTicket"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connectFilesRootTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The terminal's ticket */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The terminal, on the WebSocket */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectFilesTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The terminal's ticket */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The terminal, on the WebSocket */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;
@@ -72705,6 +80110,725 @@ export interface operations {
             };
         };
     };
+    lookUpMigrationHostKeys: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostKeysInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostKeysOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMigrationMigrations: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, source, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose source is this value */
+                source?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of migrations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationMigrationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationMigrationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The migration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationMigration"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationMigrationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the migration since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the migration from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catchUpMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cutoverMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationCutoverInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    prepareCutoverMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollbackMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    scanMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    syncMigrationMigration: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMigrationMigrationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The migration's ID, which starts with mig_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importMigrationAccounts: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set that imports the accounts; a job puts their data in place once it is applied */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMigrationSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listModules: {
         parameters: {
             query?: never;
@@ -77792,6 +85916,2181 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceAppPresets: {
+        parameters: {
+            query?: {
+                /** @description The account whose sites the presets are for; the server's when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceCapacityTests: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of capacity tests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceCapacityTestList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceCapacityTestCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The capacity test */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceCapacityTest"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceCapacityTestUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the capacity test since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the capacity test from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runPerformanceCapacityTest: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceCapacityTestHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The capacity test's ID, which starts with perfload_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceComparisons: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, target, rule, source, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose target is this value */
+                target?: string;
+                /** @description Only those whose rule is this value */
+                rule?: string;
+                /** @description Only those whose source is this value */
+                source?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of comparisons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceComparisonList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceComparisonCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The before-and-after comparison */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceComparison"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceComparisonUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the before-and-after comparison since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the before-and-after comparison from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keepPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollBackPerformanceComparison: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceRollBackInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceComparisonHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The before-and-after comparison's ID, which starts with perfcmp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceDefaults"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceImageOptimizations: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of image optimizations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceImageOptimizationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceImageOptimizationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image optimization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceImageOptimization"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceImageOptimizationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the image optimization since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the image optimization from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runPerformanceImageOptimization: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceImageOptimizationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The image optimization's ID, which starts with perfimg_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceObjectCaches: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of object caches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceObjectCacheList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceObjectCacheCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The object cache */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceObjectCache"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceObjectCacheUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the object cache since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the object cache from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceObjectCacheHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The object cache's ID, which starts with perfobj_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformancePresets: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of presets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformancePresetList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformancePresetCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app preset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformancePreset"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformancePresetUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformancePreset: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the app preset since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the app preset from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformancePresetHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app preset's ID, which starts with perfset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceProfiles: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, target, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose target is this value */
+                target?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of profiles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceProfileList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceProfileCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The performance profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceProfile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updatePerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerformanceProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deletePerformanceProfile: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the performance profile since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the performance profile from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceProfileHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The performance profile's ID, which starts with perfprof_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    optimizePerformanceImages: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ImagesInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job optimizes the images */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addPerformanceObjectCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ObjectCacheInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job makes the cache server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    turnOnPerformancePageCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job applies them */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPerformanceSuggestions: {
+        parameters: {
+            query?: {
+                /** @description Only the suggestions for this site or database server */
+                target?: string;
+                /** @description Only the suggestions for the sites and servers of this account */
+                account?: string;
+                /** @description Only the suggestions for sites, or for database servers */
+                kind?: "web.site" | "databases.server";
+                /** @description Only the suggestions of this severity */
+                severity?: "high" | "medium" | "low" | "info";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applyPerformanceSuggestion: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The suggestion's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job applies them on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPerformanceTarget: {
+        parameters: {
+            query?: {
+                /** @description How many hours of measurements to return; 24 when left out */
+                hours?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The site's or database server's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceTargetPerformance"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    measurePerformanceTarget: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's or database server's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the latest round found, without measuring, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceFindings"];
+                };
+            };
+            /** @description What measuring it now found, with the rules' suggestions */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceFindings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -1,0 +1,5 @@
+MAILTO=jo@example.com
+# WordPress's scheduled tasks
+*/15 * * * * /usr/local/bin/php /home/acme/public_html/wp-cron.php >/dev/null 2>&1
+@daily /home/acme/bin/backup.sh
+@reboot /home/acme/bin/start-worker.sh

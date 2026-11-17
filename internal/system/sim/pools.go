@@ -1084,6 +1084,15 @@ func (z simZFS) Import(ctx context.Context, name, mountpoint string, readOnly bo
 		return notFound("an importable pool called " + name)
 	}
 	p.Imported, p.ReadOnly = true, readOnly
+	// zpool import -d /dev/disk/by-id names a device on an open encrypted
+	// volume by a link of the volume's.
+	for i := range p.Vdevs {
+		for j, d := range p.Vdevs[i].Devices {
+			if name, ok := strings.CutPrefix(d.Kernel, "/dev/mapper/"); ok && system.ValidCryptName(name) {
+				p.Vdevs[i].Devices[j].Path = system.CryptByID(name)
+			}
+		}
+	}
 	if readOnly {
 		return m.mountZPoolBelow(p, mountpoint)
 	}

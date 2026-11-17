@@ -129,15 +129,24 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 	if !ok {
 		return nil
 	}
+	// Each card's bridge is planned with those of the cards and machines
+	// before it in the change set, so two new bridges never take one name
+	// or network, and machines that join or leave one bridge together
+	// change it once.
+	seen := plannedWith(rd, svc)
+	added := contributions{cs: c.ChangeSet, at: map[store.ID]int{}}
 	for _, i := range c.Changes {
 		ch := c.ChangeSet.Changes[i]
 		o := capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}
 		if op == "delete" {
-			changes, err := releaseAll(ctx, caps, rd, ch.ID)
+			changes, err := releaseAll(ctx, caps, seen, ch.ID)
 			if err != nil {
 				return err
 			}
-			if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+			if err := seen.add(ctx, changes); err != nil {
+				return err
+			}
+			if err := added.add(changes); err != nil {
 				return err
 			}
 			continue
@@ -158,11 +167,14 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 				if _, ok := planned[key]; ok {
 					continue
 				}
-				plan, err := bridges.Ensure(ctx, rd, bridgeRequest(o, n))
+				plan, err := bridges.Ensure(ctx, seen, bridgeRequest(o, n))
 				if err != nil {
 					return err
 				}
 				if err := keptApart(ctx, rd, o, plan.Bridge); err != nil {
+					return err
+				}
+				if err := seen.add(ctx, plan.Changes); err != nil {
 					return err
 				}
 				changes = append(changes, plan.Changes...)
@@ -172,7 +184,7 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 				return err
 			}
 			if o.Scope.Level != store.ScopeServer {
-				after, err := assignAddresses(ctx, rd, ch, s, planned)
+				after, err := assignAddresses(ctx, seen, ch, s, planned)
 				if err != nil {
 					return err
 				}
@@ -182,12 +194,17 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 					if err := json.Unmarshal(after, &s); err != nil {
 						return err
 					}
+					// The machines after it take other addresses.
+					seen.put(ch, after)
 				}
 			}
 		}
 		if op == "update" {
-			more, err := leaveBridges(ctx, caps, rd, o, ch.Before, s, planned)
+			more, err := leaveBridges(ctx, caps, seen, o, ch.Before, s, planned)
 			if err != nil {
+				return err
+			}
+			if err := seen.add(ctx, more); err != nil {
 				return err
 			}
 			changes = append(changes, more...)
@@ -218,9 +235,104 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 			}
 			changes = append(changes, plan.Changes...)
 		}
-		if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+		if err := added.add(changes); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// contributions are the changes a hook added to its change set, by the
+// resource each changes.
+type contributions struct {
+	cs *changeset.ChangeSet
+	at map[store.ID]int
+}
+
+// add adds changes to the change set. A resource the hook changed already,
+// as a bridge another machine of the change set joined or left, takes the
+// newer spec in that change, or its delete when the last of its users
+// left, since two changes of one resource at one revision can't both
+// apply.
+func (a contributions) add(changes []changeset.Change) error {
+	var rest []changeset.Change
+	for _, ch := range changes {
+		if j, ok := a.at[ch.ID]; ok && ch.ID != "" {
+			prev := &a.cs.Changes[j]
+			switch {
+			case ch.Op == changeset.OpUpdate && prev.Op != changeset.OpDelete:
+				prev.After = ch.Spec
+				continue
+			case ch.Op == changeset.OpDelete && prev.Op == changeset.OpUpdate:
+				prev.Op, prev.After = changeset.OpDelete, nil
+				continue
+			}
+		}
+		rest = append(rest, ch)
+	}
+	start := len(a.cs.Changes)
+	if err := capabilities.Contribute(a.cs, rest); err != nil {
+		return err
+	}
+	for j, ch := range rest {
+		if ch.ID != "" {
+			a.at[ch.ID] = start + j
+		}
+	}
+	return nil
+}
+
+// planning is the state a change set leaves with what a hook planned so
+// far on top, which the change set itself only has once the hook returns.
+type planning struct {
+	store.Reader
+	overlay *store.Overlay
+}
+
+// plannedWith starts a planning on top of rd. Without the kinds, which
+// the overlay's lists need, it is rd itself.
+func plannedWith(rd store.Reader, svc *modules.Services) planning {
+	if svc == nil || svc.Kinds == nil {
+		return planning{Reader: rd}
+	}
+	ov := store.NewOverlay(rd, svc.Kinds)
+	return planning{Reader: ov, overlay: ov}
+}
+
+// put puts a resource of the change set in the planning as a hook leaves
+// it.
+func (p planning) put(ch changeset.ResourceChange, after json.RawMessage) {
+	if p.overlay == nil {
+		return
+	}
+	p.overlay.Put(&store.Resource{Meta: store.Meta{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope, Server: ch.Server, Labels: ch.Labels}, Spec: after})
+}
+
+// add puts changes in the planning as the pipeline plans them.
+func (p planning) add(ctx context.Context, changes []changeset.Change) error {
+	if p.overlay == nil {
+		return nil
+	}
+	for _, c := range changes {
+		if c.ID == "" {
+			continue
+		}
+		r := &store.Resource{Meta: store.Meta{ID: c.ID, Kind: c.Kind, Scope: c.Scope, Labels: c.Labels}, Spec: c.Spec}
+		if c.Op != changeset.OpCreate {
+			cur, err := p.overlay.Get(ctx, c.ID)
+			if err != nil {
+				return err
+			}
+			r = cur
+			switch c.Op {
+			case changeset.OpUpdate:
+				r.Spec = c.Spec
+			case changeset.OpDelete:
+				now := time.Now().UTC()
+				r.DeletedAt = &now
+			}
+		}
+		p.overlay.Put(r)
 	}
 	return nil
 }
