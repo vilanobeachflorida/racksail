@@ -585,6 +585,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getAiModelProgress":    {path: map[string]string{"id": string(store.NewID("aimodel"))}},
 		"streamAiModelProgress": {path: map[string]string{"id": string(store.NewID("aimodel"))}},
 		"getAiUsage":            {},
+		"listAiProviderTypes":   {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {
