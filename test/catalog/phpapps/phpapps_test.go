@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -258,6 +259,12 @@ func testApp(t *testing.T, a app, server store.ID) {
 	site := te.site(t, inst)
 	if site.Status.Phase != store.PhaseReady || site.Status.Release != "r1" {
 		t.Fatalf("the site is %s at %q: %s", site.Status.Phase, site.Status.Release, site.Status.Message)
+	}
+	// The site's environment names the engine, which the apps' own
+	// configuration and installers pick their driver by.
+	engine := map[store.ID]string{serverID: capabilities.EngineMariaDB, postgresID: capabilities.EnginePostgreSQL}[server]
+	if site.Status.Database == nil || site.Status.Database.Engine != engine {
+		t.Errorf("the site reaches its database as %+v, want one on %s", site.Status.Database, engine)
 	}
 	if got, want := te.liveFile(t, site, "release.txt"), archiveOf(t, r); got != want {
 		t.Fatalf("the live release is %q, want %s", got, want)
