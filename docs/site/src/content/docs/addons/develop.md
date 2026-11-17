@@ -17,7 +17,7 @@ An add-on takes part in the panel in a few ways, and most do one or two of them:
 | Add to a change before it's previewed | A modify hook | `Modify` |
 | React once something happened | An observe hook | `Observe` |
 | Patch a service's generated configuration | A system hook | `System` |
-| Sign people in, keep DNS zones elsewhere, send notifications | A capability | `ProvideSignIn`, `ProvideDNS`, `ProvideNotifier`, `Provide` |
+| Sign people in, ask for a second step, keep DNS zones elsewhere, send notifications | A capability | `ProvideSignIn`, `ProvideSecondStep`, `ProvideDNS`, `ProvideNotifier`, `Provide` |
 | Keep resources of its own | A [kind](../hooks/#kinds-an-add-on-adds) | `Kind` |
 | Show screens and serve API routes | [UI extensions](../ui-extensions/) | `Screens`, `Route` |
 
@@ -65,6 +65,8 @@ a.Main()
 
 Any other error is a failure rather than a refusal: the hook's failure mode decides what happens to the change, `allow` unless the hook is marked as a security policy, and five failures in a row switch it off. Validate and modify hooks answer within their deadline, two seconds unless `Hook.Deadline` asks for more, ten at most. Observe hooks answer the panel at once and do their work in the background, so a chat service that is slow to answer never trips the [circuit breaker](../hooks/#the-circuit-breaker).
 
+A point may have a `*` for any part of a segment, such as `web.site.*.validate` for everything done to sites. Two hooks of the same level mustn't cover the same points, as `web.site.*.validate` and `web.*.deploy.validate` both cover `web.site.deploy.validate`: the panel calls the add-on once for each hook it declares, with the point but not which hook it was for, so the add-on couldn't tell the calls apart. The manifest's `Validate` refuses such hooks, as the panel does when the add-on is installed; register one hook and look at `c.Point` instead.
+
 ## Test it against a fake panel
 
 The SDK's `addontest` package fakes the panel. It checks the manifest as the panel does when the add-on is installed, serves the add-on on a Unix socket and calls it there with only what its permissions let it read, so a test also proves the permissions are enough:
@@ -81,7 +83,9 @@ func TestFrozenSitesWait(t *testing.T) {
 }
 ```
 
-The harness has a method for each call the panel makes: `Validate`, `Modify`, `Observe` and `System` for hooks, `Notify` and `Check` for points outside the change pipeline such as `backups.run.after`, `Provide` and `DNS` for capabilities, `Plan` and `Apply` for kinds, and `Request` and `Screen` for routes and screens. It also serves the panel's API to the add-on's own client: `Put` gives it resources to read, `Submitted` says what it changed, and every call is held to the add-on's permissions. A modify hook that changes a field it may not write, a plan whose steps leave the add-on's directory and a DNS provider answering with records outside the zone all fail, as the panel would refuse them.
+The harness has a method for each call the panel makes: `Validate`, `Modify`, `Observe` and `System` for hooks, `Notify` and `Check` for points outside the change pipeline such as `backups.run.after`, `Provide` and `DNS` for capabilities, `Plan` and `Apply` for kinds, and `Request` and `Screen` for routes and screens, whose bodies it passes on in chunks as the panel's proxy does. The changes it sends are filled in as the panel fills them in, with a scope, a source and a diff of their settings, in a change set with a title and a risk; `ChangeSet` makes one of several changes for `ValidateSet`, `ModifySet` and `ObserveSet`, so a hook can be tried on a change set as a person's request makes it.
+
+It also serves the panel's API to the add-on's own client: `Put` gives it resources to read, `Submitted` says what it changed, and `Defaults`, `KindTitle` and `OnChange` shape the change sets its requests make, as the panel's modules would. Every call is held to the add-on's permissions in the panel's order: what its token may not do is refused before the resource is looked for, then a missing resource, a revision someone changed since and the fields it may not write. A modify hook that changes a field it may not write or adds a change it may not make, a plan whose steps leave the add-on's directory and a DNS provider answering with records outside the zone all fail, as the panel would refuse them.
 
 ## Run it by hand
 
@@ -102,7 +106,7 @@ An add-on that needs more than a hook is sent, such as the chat notifier listing
 rooms, err := a.Panel.All(ctx, "chat.room", addon.ListOptions{})
 ```
 
-`Get` and `List` read, `Create`, `Update`, `Delete` and `Action` change resources through the change pipeline as anyone's changes go, with a preview when `addon.Change{DryRun: true}` asks for one, and `Secret` reads a secret of a resource the add-on may read, when it was allowed to read secrets.
+`Get` and `List` read, `Create`, `Update`, `Delete` and `Action` change resources through the change pipeline as anyone's changes go, with a preview when `addon.Change{DryRun: true}` asks for one, and `Secret` reads a secret of a resource the add-on may read, when it was allowed to read secrets. An update's settings replace the resource's whole, so read the resource, change what the add-on means to, and send it back with the revision it was read at, which turns a change someone made in between into a conflict rather than losing it.
 
 ## Provide a capability
 
@@ -135,4 +139,4 @@ tar -czf deploy-guard-1.0.0-linux-amd64.tar.gz addon
 
 ## In other languages
 
-The Python and TypeScript SDKs have the same parts under the names their languages expect: an `Addon` whose decorators or methods register hooks, capabilities, kinds and routes, a client of the panel's API, and a fake panel for tests, `racksail_addon.testing.FakePanel` and `FakePanel` from `@racksail/addon-sdk/testing`. The protocol is HTTP and JSON on a Unix socket, so an add-on can also be written in any language that serves HTTP; [SDKs](../sdks/) shows a whole add-on in Go, Python and TypeScript with nothing but each language's standard library.
+The Python and TypeScript SDKs have the same parts under the names their languages expect: an `Addon` whose decorators or methods register hooks, capabilities, with a typed helper for each the panel knows, kinds and routes, a client of the panel's API, and a fake panel for tests, `racksail_addon.testing.FakePanel` and `FakePanel` from `@racksail/addon-sdk/testing`, which fills in change sets and holds the add-on to its permissions as `addontest` does. Each has whole add-ons to read in its `examples` directory: the deploy guard and the chat notifier in both, and in TypeScript a Pushover notifier, which provides `notifier`. The protocol is HTTP and JSON on a Unix socket, so an add-on can also be written in any language that serves HTTP; [SDKs](../sdks/) shows a whole add-on in Go, Python and TypeScript with nothing but each language's standard library.

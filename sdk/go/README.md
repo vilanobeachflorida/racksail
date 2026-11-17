@@ -45,7 +45,7 @@ go run . --socket /tmp/guard.sock
 | Manifests | `addon.Manifest`, its `Validate`, and `ManifestYAML` |
 | Errors the panel shows | `addon.Failed`, `addon.Invalid`, `addon.Error` |
 
-Observe hooks answer the panel at once and run in the background, so a slow reaction never trips the circuit breaker; validate, modify and system hooks answer within their deadline.
+Observe hooks answer the panel at once and run in the background, so a slow reaction never trips the circuit breaker; validate, modify and system hooks answer within their deadline. Two hooks of the same level whose points cover the same points, such as `web.site.*.validate` and `web.*.deploy.validate`, are refused: the panel calls an add-on once for each hook it declares without saying which, so the add-on couldn't tell them apart. The manifest's `Validate` finds that, and everything else the panel refuses, before the add-on is installed.
 
 ## Testing an add-on
 
@@ -65,15 +65,15 @@ func TestFrozenSitesWait(t *testing.T) {
 | The panel's call | The harness |
 |---|---|
 | Health | `Health` |
-| Hooks | `Validate`, `Check`, `Modify`, `Observe`, `Notify`, `System` |
+| Hooks | `Validate`, `Check`, `Modify`, `Observe`, `Notify`, `System`, and `ValidateSet`, `ModifySet` and `ObserveSet` for a change set of several changes, which `ChangeSet` fills in as the panel does |
 | Capabilities | `Provide`, and `DNS` with the panel's checks of what DNS providers answer |
 | Kinds | `Plan`, and `Apply`, which carries out the plan's steps in `KindDir` first |
-| Routes and screens | `Request`, `Screen` |
-| The API the add-on calls | `Put`, `PutSecret`, `Resource`, `Submitted` |
+| Routes and screens | `Request`, which passes a body on in chunks as the panel's proxy does, and `Screen` |
+| The API the add-on calls | `Put`, `PutSecret`, `Resource`, `Submitted`, with `Defaults`, `KindTitle` and `OnChange` for what the panel plans of a change |
 
-A modify hook that changes a field it may not write, a plan whose steps leave the add-on's directory and a DNS provider that answers with records outside the zone all fail, as the panel would refuse them.
+A change set is filled in as the panel fills it in: each change's scope, source and diff, a title such as "Create backup policy", and the risk of its riskiest change. The harness answers the add-on's API calls in the panel's order, refusing what its token may not do before looking for the resource, and an update replaces a resource's settings whole. A modify hook that changes a field it may not write or adds a change it may not make, a plan whose steps leave the add-on's directory and a DNS provider that answers with records outside the zone all fail, as the panel would refuse them.
 
-The official add-ons in [addons/](../../addons/) are built with this SDK: [deploy-guard](../../addons/deploy-guard/) and [chat-notifier](../../addons/chat-notifier/) are small examples of a validate and an observe hook, and [cloudflare-dns](../../addons/cloudflare-dns/) provides `dns`.
+The official add-ons in [addons/](../../addons/) are built with this SDK: [deploy-guard](../../addons/deploy-guard/) and [chat-notifier](../../addons/chat-notifier/) are small examples of a validate and an observe hook, [cloudflare-dns](../../addons/cloudflare-dns/) provides `dns`, and [ldap-sign-in](../../addons/ldap-sign-in/) and [oidc-sign-in](../../addons/oidc-sign-in/) provide `auth-provider`, one checking passwords and one signing people in on the provider's page.
 
 ```sh
 cd sdk/go
