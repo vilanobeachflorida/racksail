@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,9 +67,13 @@ func newInstallCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Answers the image found by itself are looked for again each
+			// time it starts the installer, which it does as soon as the
+			// installer exits.
+			found := answersPath == "" && image != nil && !dryRun
 			a, err := installer.ParseAnswers(data)
 			if err != nil {
-				return err
+				return holdOnImage(cmd, found, err)
 			}
 			if convert && a.Mode != installer.ModeConvert {
 				return fmt.Errorf("--convert sets up this server as it is, but the answers file is for the %s mode", a.Mode)
@@ -86,7 +91,7 @@ func newInstallCommand() *cobra.Command {
 				if source == "" {
 					source = installer.ImageSource
 				}
-				return imageInstall(cmd, image, a, source, simulated, dryRun)
+				return holdOnImage(cmd, found, imageInstall(cmd, image, a, source, simulated, dryRun))
 			}
 			if binary == "" && simulated {
 				// The simulated server has Racksail where its package puts it.
@@ -130,7 +135,10 @@ func newInstallCommand() *cobra.Command {
 					return err
 				}
 			}
-			client := agent.NewLocal(backend, nil)
+			// Each operation's log line would land between the steps the
+			// person follows, so only what went wrong is shown.
+			quiet := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelWarn}))
+			client := agent.NewLocal(backend, quiet)
 			return installer.Convert(cmd.Context(), client, steps, func(i int, s installer.Step) {
 				fmt.Fprintf(out, "[%d/%d] %s\n", i+1, len(steps), s.Title)
 			})
@@ -168,4 +176,17 @@ func installerImage(cmd *cobra.Command, simulated bool) (*system.Backend, error)
 		return nil, err
 	}
 	return b, nil
+}
+
+// holdOnImage keeps why an install the image started from its own answers
+// failed on the screen until someone presses Enter. The image starts the
+// installer again the moment it exits, which would scroll the reason away
+// and fail the same way every second.
+func holdOnImage(cmd *cobra.Command, found bool, err error) error {
+	if err == nil || !found || !interactive(cmd) {
+		return err
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "racksail: %v\n", err)
+	waitForEnter(cmd, "Fix the answers or what they need, then press Enter to look for them again.")
+	return nil
 }
