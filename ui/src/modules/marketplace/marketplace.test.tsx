@@ -311,6 +311,32 @@ describe("the marketplace's screens", () => {
     ).toBeInTheDocument();
   });
 
+  it("name the hardware an item needs as people know it", async () => {
+    show(`/marketplace/items/${catalog}/notes`, {
+      [`GET /api/v1/marketplace/items/${catalog}/notes`]: () =>
+        json({
+          ...notes,
+          fit: {
+            ok: false,
+            checks: [
+              { check: "feature", name: "x86-64-v2", ok: false, message: "" },
+              { check: "feature", name: "tpm", ok: true, message: "" },
+              { check: "feature", name: "avx2", ok: true, message: "" },
+            ],
+          },
+        }),
+    });
+    expect(
+      await screen.findByText(
+        "It needs a processor with x86-64-v2, which the server doesn't have.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("It needs a TPM, which the server has.")).toBeInTheDocument();
+    expect(
+      screen.getByText("It needs the CPU feature avx2, which the server has."),
+    ).toBeInTheDocument();
+  });
+
   it("install an app with the values its recipe asks for, previewed first", async () => {
     const { sent } = show(`/marketplace/items/${catalog}/notes/install`);
     expect(await screen.findByRole("heading", { name: "Install Notes 1.0.0" })).toBeInTheDocument();

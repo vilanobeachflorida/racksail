@@ -32,9 +32,9 @@
     },
     {
       "check": "feature",
-      "name": "gpu",
+      "name": "amx_tile",
       "ok": false,
-      "message": "It needs a GPU, which the server doesn't have."
+      "message": "It needs the CPU feature amx_tile, which the server doesn't have."
     }
   ]
 }

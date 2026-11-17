@@ -3,6 +3,7 @@ package recipes
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestKeepReferenced(t *testing.T) {
 }
 
 func TestHasFeature(t *testing.T) {
-	v2 := []string{"fpu", "sse2", "cx16", "lahf_lm", "popcnt", "sse4_1", "sse4_2", "ssse3"}
+	v2 := []string{"fpu", "sse2", "cx16", "lahf_lm", "pni", "popcnt", "sse4_1", "sse4_2", "ssse3"}
 	for _, c := range []struct {
 		name    string
 		facts   system.MachineFacts
@@ -90,6 +91,7 @@ func TestHasFeature(t *testing.T) {
 	}{
 		{"an x86-64-v2 processor", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: v2}}, "x86-64-v2", true},
 		{"a first x86-64 processor", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: []string{"fpu", "sse2", "cx16", "lahf_lm"}}}, "x86-64-v2", false},
+		{"a processor without SSE3", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: slices.DeleteFunc(slices.Clone(v2), func(f string) bool { return f == "pni" })}}, "x86-64-v2", false},
 		{"an ARM processor", system.MachineFacts{Arch: "arm64", CPU: system.CPUInfo{Flags: []string{"fp", "asimd"}}}, "x86-64-v2", true},
 		{"a processor flag", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: v2}}, "sse4_2", true},
 		{"a missing processor flag", system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Flags: v2}}, "avx2", false},

@@ -337,8 +337,9 @@ func HasFeature(facts system.MachineFacts, f string) bool {
 }
 
 // x8664v2 are the processor flags the x86-64-v2 level adds to the first
-// x86-64 processors, as /proc/cpuinfo names them.
-var x8664v2 = []string{"cx16", "lahf_lm", "popcnt", "sse4_1", "sse4_2", "ssse3"}
+// x86-64 processors, as /proc/cpuinfo names them: CMPXCHG16B, LAHF and
+// SAHF, POPCNT, SSE3 (pni), SSE4.1, SSE4.2 and SSSE3.
+var x8664v2 = []string{"cx16", "lahf_lm", "pni", "popcnt", "sse4_1", "sse4_2", "ssse3"}
 
 // onDemand reports whether a module turns itself on for a recipe.
 func (e *Engine) onDemand(id string) bool {
