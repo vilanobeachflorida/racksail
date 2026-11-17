@@ -134,9 +134,15 @@ func parseScreen(header, cells []byte, cell int) (string, error) {
 // checkConsole waits for the server's first console to show Racksail's
 // status screen, which an installed server shows in place of a login
 // prompt, and saves what it shows in the logs.
+// Reading a console takes root, so an admin who signs in with a password,
+// whose sudo asks for it, isn't checked.
 func checkConsole(ctx context.Context, s SSH, logs string, within, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
+	if out, err := s.Run(ctx, "sudo -n true"); err != nil && sudoAsksPassword(out) {
+		log.Print("not checking the first console: the admin's sudo asks for a password")
+		return nil
+	}
 	var screen string
 	var last error
 	for {
@@ -166,4 +172,11 @@ func checkConsole(ctx context.Context, s SSH, logs string, within, every time.Du
 	}
 	log.Print("the first console shows the status screen")
 	return nil
+}
+
+// sudoAsksPassword reports whether sudo -n refused to run a command because
+// it would have asked for a password, in the words of sudo or of sudo-rs.
+func sudoAsksPassword(out []byte) bool {
+	return strings.Contains(string(out), "a password is required") ||
+		strings.Contains(string(out), "interactive authentication is required")
 }

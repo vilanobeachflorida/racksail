@@ -96,3 +96,17 @@ func TestWatchSerial(t *testing.T) {
 		t.Errorf("answers that don't pass: %q, %v", line, ok)
 	}
 }
+
+func TestSudoAsksPassword(t *testing.T) {
+	for out, want := range map[string]bool{
+		"sudo: a password is required\n":                    true,
+		"sudo-rs: interactive authentication is required\n": true,
+		"": false,
+		"ssh: connect to host 127.0.0.1 port 2222: Connection refused\n": false,
+		"sudo: head: command not found\n":                                false,
+	} {
+		if got := sudoAsksPassword([]byte(out)); got != want {
+			t.Errorf("sudoAsksPassword(%q) = %v", out, got)
+		}
+	}
+}
