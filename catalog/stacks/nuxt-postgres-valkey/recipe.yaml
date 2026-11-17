@@ -8,10 +8,11 @@ description: >-
   Installs together, as one change: a PostgreSQL server and a Valkey server dedicated to the app, its database
   and the user it connects as, and a Node.js site with Racksail's Nuxt preset whose first release is Nuxt's
   official starter, pinned at a commit of nuxt/starter's v4 branch, installed with npm install and built with
-  nuxt build. The app runs Nitro's server from .output. It finds its database in DATABASE_URL, over the
-  PostgreSQL server's socket, as Drizzle, Prisma and postgres.js read it, and its cache in REDIS_URL, a unix
-  socket only the account can reach, for Nitro's redis storage driver or ioredis. The app is yours from there:
-  download its files, or connect a Git repository in the site's Deploys tab and deploy from it.
+  nuxt build. The app runs Nitro's server from .output. It finds its database in DATABASE_URL, a
+  postgresql:// address of the server's port on 127.0.0.1, which Drizzle, Prisma and postgres.js all read, and
+  its cache in REDIS_URL, a unix socket only the account can reach, for Nitro's redis storage driver or
+  ioredis. The app is yours from there: download its files, or connect a Git repository in the site's Deploys
+  tab and deploy from it.
 license: MIT AND PostgreSQL AND BSD-3-Clause
 licenseClass: open-source
 homepage: https://nuxt.com/

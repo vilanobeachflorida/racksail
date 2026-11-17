@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -936,6 +937,26 @@ func (e *webAppsEnv) builtSite(t *testing.T, inst *store.Object[recipes.Installa
 	return site
 }
 
+// siteEnv reads the environment a site's processes get, from the file the
+// web module writes for systemd.
+func (e *webAppsEnv) siteEnv(t *testing.T, site *store.Object[web.SiteSpec, web.SiteStatus]) map[string]string {
+	t.Helper()
+	data, err := e.Machine.Backend().Files.ReadFile(context.Background(), path.Join(system.GeneratedDir, "web", string(site.ID), "env"), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unquote := strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\$`, `$`, "\\`", "`")
+	env := map[string]string{}
+	for line := range strings.Lines(string(data)) {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.HasPrefix(k, "#") {
+			continue
+		}
+		env[k] = unquote.Replace(strings.TrimSuffix(strings.TrimPrefix(v, `"`), `"`))
+	}
+	return env
+}
+
 // The starters build their first release from the framework's own starter,
 // on the Node.js line chosen, and serve it at the domain.
 func TestWebStartersBuildTheirFirstRelease(t *testing.T) {
@@ -1021,14 +1042,29 @@ func TestWebStacksInstall(t *testing.T) {
 			if srv.Scope != scope || srv.Status.Phase != store.PhaseReady {
 				t.Errorf("the PostgreSQL server belongs to %v and is %s", srv.Scope, srv.Status.Phase)
 			}
+			// DATABASE_URL is what Prisma, Drizzle, node-postgres and
+			// postgres.js read: an address of the server's port on the
+			// loopback address, as the descriptions say.
+			env := e.siteEnv(t, site)
+			u, err := url.Parse(env["DATABASE_URL"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			password, _ := u.User.Password()
+			if u.Scheme != "postgresql" || u.User.Username() != "app" || password != "correct-horse-battery" ||
+				u.Hostname() != "127.0.0.1" || u.Port() != strconv.Itoa(srv.Status.Port) || u.Path != "/app" {
+				t.Errorf("the app's DATABASE_URL is %s; the server listens on port %d", env["DATABASE_URL"], srv.Status.Port)
+			}
 			if tc.cache {
 				cache, err := databases.Server.Get(ctx, e.Store, webResource(t, inst, "valkey"))
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := "unix:///run/racksail-db/" + cache.Spec.Name + "/valkey.sock"
-				if cache.Spec.Engine != "valkey" || cache.Scope != scope || site.Spec.Env["REDIS_URL"] != want {
-					t.Errorf("the cache is %s at %q; the site looks at %q", cache.Spec.Engine, want, site.Spec.Env["REDIS_URL"])
+				// The socket is the one the databases module reports, so
+				// a change to where it keeps sockets fails here.
+				want := "unix://" + cache.Status.Socket
+				if cache.Spec.Engine != "valkey" || cache.Scope != scope || cache.Status.Socket == "" || site.Spec.Env["REDIS_URL"] != want || env["REDIS_URL"] != want {
+					t.Errorf("the cache is %s at %q; the site looks at %q, its processes at %q", cache.Spec.Engine, want, site.Spec.Env["REDIS_URL"], env["REDIS_URL"])
 				}
 			}
 			// The database password went to the secrets, never a spec.

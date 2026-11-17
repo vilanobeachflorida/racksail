@@ -9,10 +9,14 @@ description: >-
   Makes a Node.js site whose first release is the app create-next-app makes, the same project npx
   create-next-app starts: the install downloads create-next-app from npm, pinned by its checksum, runs it with
   its defaults (TypeScript, the App Router, Tailwind CSS and ESLint) into the release's starter folder,
-  installs the packages it chose with npm install and builds the app with next build. The site runs next
-  start, which serves the pages and their static files, and sleeps when nobody visits. The app is yours from
-  there: download the starter folder and put it in a Git repository, then connect the repository in the site's
-  Deploys tab and choose the Next.js preset, with a webhook for every push and previews of other branches.
+  installs the packages it chose with npm install and builds the app with next build. The site's own build
+  commands and web process do this and run next start, which serves the pages and their static files and
+  sleeps when nobody visits. The app is yours from there. To deploy it from Git, with a webhook for every push
+  and previews of other branches, download the starter folder, add output: "standalone" to the config in its
+  next.config.ts, since the Next.js preset runs .next/standalone/server.js, which next build only makes with
+  that setting, and put the folder in a Git repository. Then connect the repository in the site's Deploys tab,
+  choose Next.js as the site's framework and remove the site's build commands and web process: a site's own
+  settings win over its preset's, and these would go on making and running the starter folder.
 license: MIT
 licenseClass: open-source
 homepage: https://nextjs.org/

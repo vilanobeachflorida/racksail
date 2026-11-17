@@ -9,11 +9,16 @@ description: >-
   Installs together, as one change: a PostgreSQL server dedicated to the app, its database and the user it
   connects as, and a Node.js site whose first release is the app create-next-app makes, with its defaults
   (TypeScript, the App Router, Tailwind CSS and ESLint), installed with npm install and built with next build
-  in the release's starter folder. The site runs next start, which serves the pages and their static files.
-  The app finds its database in DATABASE_URL, over the PostgreSQL server's socket, which Prisma, Drizzle and
-  node-postgres all read, and in the DB_ variables. The app is yours from there: download the starter folder,
-  put it in a Git repository and deploy it from the site's Deploys tab with the Next.js preset. Next.js caches
-  pages and data itself, so the stack has no separate cache.
+  in the release's starter folder. The site's own build commands and web process do this and run next start,
+  which serves the pages and their static files. The app finds its database in DATABASE_URL, a postgresql://
+  address of the server's port on 127.0.0.1, which Prisma, Drizzle, node-postgres and postgres.js all read, and
+  in the DB_ variables. The app is yours from there. To deploy it from Git, download the starter folder, add
+  output: "standalone" to the config in its next.config.ts, since the Next.js preset runs
+  .next/standalone/server.js, which next build only makes with that setting, and put the folder in a Git
+  repository. Then connect the repository in the site's Deploys tab, choose Next.js as the site's framework and
+  remove the site's build commands and web process: a site's own settings win over its preset's, and these
+  would go on making and running the starter folder. Next.js caches pages and data itself, so the stack has no
+  separate cache.
 license: MIT AND PostgreSQL
 licenseClass: open-source
 homepage: https://nextjs.org/
