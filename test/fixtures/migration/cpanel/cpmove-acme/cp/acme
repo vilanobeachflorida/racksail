@@ -1,0 +1,18 @@
+# cPanel user file
+USER=acme
+DNS=example.com
+DNS1=example.net
+DNS2=example.org
+PLAN=Business
+CONTACTEMAIL=owner@example.com
+OWNER=root
+IP=192.0.2.10
+MAXPOP=50
+MAXSQL=10
+MAXSUB=20
+MAXADDON=5
+MAXPARK=5
+MAXFTP=10
+BWLIMIT=10240
+RS=jupiter
+SUSPENDED=0

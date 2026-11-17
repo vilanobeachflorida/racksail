@@ -1,0 +1,5 @@
+$TTL 14400
+example.net.	86400	IN	SOA	ns1.cpanel.example.net.	hostmaster.example.net.	( 2026100101 3600 1800 1209600 86400 )
+example.net.	86400	IN	NS	ns1.cpanel.example.net.
+example.net.	14400	IN	A	192.0.2.10
+www	14400	IN	CNAME	example.net.

@@ -1,0 +1,5 @@
+MAILTO="owner@example.com"
+SHELL="/bin/bash"
+*/15 * * * * /usr/local/bin/php /home/acme/public_html/wp-cron.php >/dev/null 2>&1
+@reboot /home/acme/bin/start.sh
+30 2 * * 1 /home/acme/bin/backup.sh
