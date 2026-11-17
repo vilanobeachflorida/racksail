@@ -133,6 +133,10 @@ const sourceWords = {
     title: m("migration.source.cwp.title"),
     description: m("migration.source.cwp.description"),
   },
+  plesk: {
+    title: m("migration.source.plesk.title"),
+    description: m("migration.source.plesk.description"),
+  },
   ssh: {
     title: m("migration.source.ssh.title"),
     description: m("migration.source.ssh.description"),

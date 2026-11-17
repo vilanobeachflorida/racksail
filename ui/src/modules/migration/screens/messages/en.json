@@ -138,6 +138,8 @@
   "migration.warning.nothing_selected": "Nothing is chosen to come over.",
   "migration.source.cwp.title": "CentOS Web Panel",
   "migration.source.cwp.description": "Accounts, sites, databases, mail, DNS zones, certificates, cron jobs and FTP users from a CWP server, read over SSH as root.",
+  "migration.source.plesk.title": "Plesk",
+  "migration.source.plesk.description": "Subscriptions, sites, databases, mail, DNS zones, scheduled tasks, certificates and FTP users from a Plesk server, read over SSH as root.",
   "migration.source.ssh.title": "Any server over SSH",
   "migration.source.ssh.description": "Sites' files, databases and mail from any Linux server, which you map to sites and mailboxes yourself.",
   "migration.htaccess.native": "Done by the native stack",

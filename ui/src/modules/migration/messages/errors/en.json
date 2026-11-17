@@ -14,6 +14,7 @@
   "error.migration.zones_read_only": "This source's zones can't be changed by the migration. Turn off changing the old server's zones in the cutover settings, and lower the TTLs where the domains' DNS is hosted.",
   "error.migration.unreachable": "{host} can't be reached over SSH: {reason}. Check its name or address, its port and that its firewall lets this server in.",
   "error.migration.not_cwp": "{host} doesn't look like a CentOS Web Panel server: {reason}. Choose another kind of source, such as any server over SSH.",
+  "error.migration.not_plesk": "{host} doesn't look like a Plesk server: {reason}. Choose another kind of source, such as any server over SSH.",
   "error.migration.copies_failed": "{failed} of {total} copies failed. Each one's error is on the migration's Copies tab; copy again once it's fixed.",
   "error.migration.no_room_to_copy": "The copies need about {size}, and the disk they go on has room for {room} while it keeps {kept} free for the server. Free some space, or choose less to come over.",
   "error.migration.no_room_to_import": "The import puts about {size} in place, and the disk has room for {room} while it keeps {kept} free for the server. Free some space, or import fewer accounts at once.",
