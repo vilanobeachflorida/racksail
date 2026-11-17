@@ -17,9 +17,10 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
 
-// The container apps are upgraded and uninstalled here the way the panel
-// does it, after an install from the catalog, and what each recipe's
-// upgrade and uninstall notes promise is checked on the simulated server.
+// The web apps, starters and stacks are upgraded and uninstalled here the
+// way the panel does it, after an install from the catalog, and what each
+// recipe's upgrade and uninstall notes promise is checked on the simulated
+// server.
 
 // webWorkload is what a container app or stack runs, as the server has it.
 type webWorkload struct {
