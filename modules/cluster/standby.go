@@ -340,6 +340,11 @@ func (r *standbyReconciler) PlanAction(ctx context.Context, req reconcile.Action
 		return reconcile.ActionPlan{}, err
 	}
 	copies := path.Join(DataDir, "standby", string(obj.ID))
+	if req.Read != nil {
+		if gone := goneServer(ctx, req.Read, obj.Spec); gone != "" {
+			return reconcile.ActionPlan{}, ErrNoServer.New("server", serverLabel(ctx, req.Read, gone))
+		}
+	}
 	var effects []system.Effect
 	switch req.Action {
 	case "copy":

@@ -612,4 +612,14 @@ func TestPairWithServerRemoved(t *testing.T) {
 	if p, _ := Standby.Get(ctx, e.Store, whole); p.Status.Error != "" {
 		t.Errorf("a pair with both servers says %q", p.Status.Error)
 	}
+	// Nor does it copy, fail over or fail back when asked.
+	for _, action := range []string{"copy", "failover", "failback"} {
+		p, _ := Standby.Get(ctx, e.Store, lostPrimary)
+		_, err := e.Submit(t, changeset.Request{Title: "Act on the pair", DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpAction, Kind: Standby.Name(), ID: lostPrimary, Action: action, Revision: p.Revision,
+		}}})
+		if !ErrNoServer.Is(err) {
+			t.Errorf("%s on a pair whose primary is gone: %v", action, err)
+		}
+	}
 }
