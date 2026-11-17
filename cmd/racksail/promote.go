@@ -74,7 +74,7 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 		return fmt.Errorf("there is no replica of the panel's database in %s; promote the server that keeps the standby panel", p.Replica)
 	}
 	if _, err := os.Stat(p.Litestream); err != nil {
-		return fmt.Errorf("Litestream isn't installed at %s: %w", p.Litestream, err)
+		return fmt.Errorf("there is no Litestream at %s to restore with: %w", p.Litestream, err)
 	}
 	fmt.Fprintln(out, "Stopping this server's panel.")
 	if err := p.Run(ctx, "systemctl", "stop", system.PanelUnit); err != nil {
