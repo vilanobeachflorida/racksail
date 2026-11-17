@@ -1,6 +1,7 @@
 package recipes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -206,6 +207,10 @@ type EngineOptions struct {
 	// uninstalling may keep; DataPaths says where, for snapshots.
 	DataKinds func(kind string) bool
 	DataPaths func(ctx context.Context, r *store.Resource) ([]string, error)
+	// HoldsData says whether a resource of a kind that holds data holds
+	// any worth keeping now, which an app whose volumes are all caches
+	// doesn't; without it, every one does.
+	HoldsData func(ctx context.Context, r *store.Resource) (bool, error)
 	Facts     func(ctx context.Context) (system.MachineFacts, error)
 	Logger    *slog.Logger
 	Now       func() time.Time
@@ -304,25 +309,36 @@ func (e *Engine) Fit(ctx context.Context, r *Recipe) error {
 		return ErrDoesntFit.New("name", r.Name, "reason", "it runs on "+strings.Join(r.Requires.Arch, " or ")+", not "+facts.Arch)
 	}
 	for _, f := range r.Requires.Features {
-		ok := true
-		switch f {
-		case "kvm":
-			ok = facts.KVM
-		case "iommu":
-			ok = facts.IOMMU
-		case "tpm":
-			ok = facts.TPM
-		case "virtualization":
-			ok = facts.CPU.Virtualization
-		default:
-			ok = facts.CPU.HasFlag(f)
-		}
-		if !ok {
+		if !HasFeature(facts, f) {
 			return ErrDoesntFit.New("name", r.Name, "reason", "it needs "+f)
 		}
 	}
 	return nil
 }
+
+// HasFeature reports whether a server has a hardware feature a recipe
+// needs: kvm, iommu, tpm, virtualization, x86-64-v2 or a processor flag.
+func HasFeature(facts system.MachineFacts, f string) bool {
+	switch f {
+	case "kvm":
+		return facts.KVM
+	case "iommu":
+		return facts.IOMMU
+	case "tpm":
+		return facts.TPM
+	case "virtualization":
+		return facts.CPU.Virtualization
+	case "x86-64-v2":
+		// Software built for that level of the instruction set needs it
+		// on Intel and AMD processors alone.
+		return facts.Arch != "amd64" || !slices.ContainsFunc(x8664v2, func(flag string) bool { return !facts.CPU.HasFlag(flag) })
+	}
+	return facts.CPU.HasFlag(f)
+}
+
+// x8664v2 are the processor flags the x86-64-v2 level adds to the first
+// x86-64 processors, as /proc/cpuinfo names them.
+var x8664v2 = []string{"cx16", "lahf_lm", "popcnt", "sse4_1", "sse4_2", "ssse3"}
 
 // onDemand reports whether a module turns itself on for a recipe.
 func (e *Engine) onDemand(id string) bool {
@@ -514,7 +530,16 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 			}
 		}
 	}
-	values, err := r.Values(given)
+	// What is kept was checked against its pattern when it was given; the
+	// placeholder that stands in for it isn't.
+	checked := *r
+	checked.Inputs = slices.Clone(r.Inputs)
+	for i := range checked.Inputs {
+		if keep[checked.Inputs[i].Name] {
+			checked.Inputs[i].Pattern = ""
+		}
+	}
+	values, err := checked.Values(given)
 	if err != nil {
 		return changeset.Request{}, err
 	}
@@ -556,6 +581,13 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 	// References to resources that existed before point at them.
 	for i := range changes {
 		changes[i].Spec = replaceIDs(changes[i].Spec, ids)
+	}
+	before, err := Parse([]byte(inst.Spec.Recipe))
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	if err := e.keepFilled(ctx, changes, ordered, before); err != nil {
+		return changeset.Request{}, err
 	}
 	if len(keep) > 0 {
 		if err := e.keepSecrets(ctx, changes, ordered, keep); err != nil {
@@ -620,6 +652,69 @@ func secretInput(res Resource, path string, keep map[string]bool) string {
 		}
 	}
 	return ""
+}
+
+// keepFilled carries into each updated spec what the resource has now and
+// neither version of the recipe sets, as the kind filled it in when the
+// resource was made (such as an app's data directory and the port the
+// edge reaches it at, which can't change) or as it was changed since, and
+// then fills in the kind's defaults, as creating the resource did, since
+// an update replaces the spec whole.
+func (e *Engine) keepFilled(ctx context.Context, changes []changeset.Change, ordered []Resource, before *Recipe) error {
+	set := map[string]map[string]any{}
+	for _, res := range before.Resources {
+		set[res.Name] = res.Spec
+	}
+	ctx = store.WithReader(ctx, e.opts.Store)
+	for i, ch := range changes {
+		if ch.Op != changeset.OpUpdate {
+			continue
+		}
+		k, ok := e.opts.Kinds.Get(ch.Kind)
+		if !ok {
+			continue
+		}
+		current, err := e.opts.Store.Get(ctx, ch.ID)
+		if err != nil {
+			return err
+		}
+		var doc, cur map[string]any
+		if err := json.Unmarshal(ch.Spec, &doc); err != nil || doc == nil {
+			continue
+		}
+		json.Unmarshal(current.Spec, &cur)
+		carry(doc, cur, set[ordered[i].Name])
+		next := current.Clone()
+		if next.Spec, err = json.Marshal(doc); err != nil {
+			return err
+		}
+		if err := k.Default(ctx, next); err != nil {
+			return err
+		}
+		changes[i].Spec = next.Spec
+	}
+	return nil
+}
+
+// carry copies into doc the fields cur has that neither doc nor set, the
+// recipe's spec before, has, going into the objects doc and cur both have.
+// Lists are taken whole from doc.
+func carry(doc, cur, set map[string]any) {
+	for k, v := range cur {
+		now, inDoc := doc[k]
+		was, inSet := set[k]
+		switch {
+		case !inDoc && !inSet:
+			doc[k] = v
+		case inDoc:
+			to, ok := now.(map[string]any)
+			from, isMap := v.(map[string]any)
+			if ok && isMap {
+				prev, _ := was.(map[string]any)
+				carry(to, from, prev)
+			}
+		}
+	}
 }
 
 // keepSecrets puts the existing secret references back into updated specs
@@ -712,19 +807,38 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 		return changeset.Request{}, err
 	}
 	keepData := true
-	if r, err := Parse([]byte(inst.Spec.Recipe)); err == nil {
-		keepData = r.Uninstall.Keeps()
+	recipe, err := Parse([]byte(inst.Spec.Recipe))
+	if err == nil {
+		keepData = recipe.Uninstall.Keeps()
 	}
 	if in.KeepData != nil {
 		keepData = *in.KeepData
 	}
+	gone := map[store.ID]bool{}
+	specs := map[store.ID][]byte{}
+	kept := map[store.ID]bool{}
+	for _, res := range inst.Spec.Resources {
+		r, err := e.opts.Store.Get(ctx, res.ID)
+		if store.ErrNotFound.Is(err) {
+			gone[res.ID] = true
+			continue
+		}
+		if err != nil {
+			return changeset.Request{}, err
+		}
+		specs[res.ID] = r.Spec
+		if kept[res.ID], err = e.keeps(ctx, r, keepData); err != nil {
+			return changeset.Request{}, err
+		}
+	}
+	keepReferenced(inst.Spec.Resources, specs, e.needs(recipe, inst.Spec.Resources), kept)
 	req := changeset.Request{Title: "Uninstall " + inst.Spec.Name}
 	for i := len(inst.Spec.Resources) - 1; i >= 0; i-- {
 		res := inst.Spec.Resources[i]
-		if _, err := e.opts.Store.Get(ctx, res.ID); store.ErrNotFound.Is(err) {
+		if gone[res.ID] {
 			continue
 		}
-		if keepData && e.opts.DataKinds != nil && e.opts.DataKinds(res.Kind) {
+		if kept[res.ID] {
 			req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpUpdate, Kind: res.Kind, ID: res.ID, Labels: map[string]string{"racksail.com/kept-from": inst.Spec.Item}})
 			continue
 		}
@@ -732,6 +846,66 @@ func (e *Engine) UninstallRequest(ctx context.Context, id store.ID, in Uninstall
 	}
 	req.Changes = append(req.Changes, changeset.Change{Op: changeset.OpDelete, Kind: kind.Info().Name, ID: inst.ID})
 	return req, nil
+}
+
+// keeps reports whether uninstalling keeps a resource when it keeps the
+// data: one of a kind that holds data, unless it holds none worth keeping.
+func (e *Engine) keeps(ctx context.Context, r *store.Resource, keepData bool) (bool, error) {
+	if !keepData || e.opts.DataKinds == nil || !e.opts.DataKinds(r.Kind) {
+		return false, nil
+	}
+	if e.opts.HoldsData == nil {
+		return true, nil
+	}
+	return e.opts.HoldsData(ctx, r)
+}
+
+// needs maps each of an installation's resources to those its recipe says
+// it depends on that hold no data, such as the database user a site
+// connects as, which its spec doesn't name. Whether a resource holding data
+// is worth keeping was asked of it alone.
+func (e *Engine) needs(r *Recipe, resources []InstalledResource) map[store.ID][]store.ID {
+	if r == nil {
+		return nil
+	}
+	installed := map[string]InstalledResource{}
+	for _, res := range resources {
+		installed[res.Name] = res
+	}
+	out := map[store.ID][]store.ID{}
+	for _, res := range r.Resources {
+		from, ok := installed[res.Name]
+		if !ok {
+			continue
+		}
+		for _, name := range res.DependsOn {
+			if dep, ok := installed[name]; ok && (e.opts.DataKinds == nil || !e.opts.DataKinds(dep.Kind)) {
+				out[from.ID] = append(out[from.ID], dep.ID)
+			}
+		}
+	}
+	return out
+}
+
+// keepReferenced keeps, with what is kept, the installation's resources a
+// kept one refers to or needs, such as the network a kept app joins or the
+// database user a kept site connects as: removing them would break what
+// stays, or be refused while it is used.
+func keepReferenced(resources []InstalledResource, specs map[store.ID][]byte, needs map[store.ID][]store.ID, kept map[store.ID]bool) {
+	for more := true; more; {
+		more = false
+		for _, res := range resources {
+			if kept[res.ID] {
+				continue
+			}
+			for id, k := range kept {
+				if k && (bytes.Contains(specs[id], []byte(res.ID)) || slices.Contains(needs[id], res.ID)) {
+					kept[res.ID], more = true, true
+					break
+				}
+			}
+		}
+	}
 }
 
 // checks are an installation's health checks with its inputs filled in.

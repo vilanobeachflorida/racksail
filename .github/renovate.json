@@ -83,11 +83,20 @@
     },
     {
       "customType": "regex",
-      "description": "Catalog recipes mark the version they install, and each download that carries it, with a renovate comment on the line before.",
+      "description": "Catalog recipes mark the version they install, each download that carries it, and each container image with the digest it is pinned to, with a renovate comment on the line before.",
       "managerFilePatterns": ["/^catalog/.+/recipe\\.yaml$/"],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?",
-        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*url:\\s*\"?[^\"\\s]*?(?<currentValue>[0-9]+\\.[0-9]+(\\.[0-9]+)?)[^\"\\s]*\"?"
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*url:\\s*\"?[^\"\\s]*?(?<currentValue>[0-9]+\\.[0-9]+(\\.[0-9]+)?)[^\"\\s]*\"?",
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*image:\\s*\"?[^\"\\s@]+:(?<currentValue>[^\"\\s:@]+)\"?\\s*\\n\\s*digest:\\s*\"?(?<currentDigest>sha256:[a-f0-9]{64})\"?"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Compose files in catalog recipes pin each image by tag and digest on one line, marked with a renovate comment on the line before. Each update changes the tag and the digest together.",
+      "managerFilePatterns": ["/^catalog/.+/recipe\\.yaml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*-?\\s*image:\\s*\"?[^\"\\s@]+:(?<currentValue>[^\"\\s:@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\"?"
       ]
     }
   ]

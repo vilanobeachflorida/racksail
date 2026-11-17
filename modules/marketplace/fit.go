@@ -137,7 +137,7 @@ func fitOf(in fitInput) Fit {
 		add(c)
 	}
 	for _, f := range req.Features {
-		ok := hasFeature(in.Facts, f)
+		ok := recipes.HasFeature(in.Facts, f)
 		c := FitCheck{Check: CheckFeature, Name: f, OK: ok, Message: "It needs " + featureName(f) + ", which the server has."}
 		if !ok {
 			c.Message = "It needs " + featureName(f) + ", which the server doesn't have."
@@ -145,22 +145,6 @@ func fitOf(in fitInput) Fit {
 		add(c)
 	}
 	return out
-}
-
-// hasFeature reports whether the server has a hardware feature, as the
-// recipe engine checks it.
-func hasFeature(facts system.MachineFacts, f string) bool {
-	switch f {
-	case "kvm":
-		return facts.KVM
-	case "iommu":
-		return facts.IOMMU
-	case "tpm":
-		return facts.TPM
-	case "virtualization":
-		return facts.CPU.Virtualization
-	}
-	return facts.CPU.HasFlag(f)
 }
 
 // featureName says what a feature is for people.
@@ -176,6 +160,8 @@ func featureName(f string) string {
 		return "hardware virtualization"
 	case "gpu":
 		return "a GPU"
+	case "x86-64-v2":
+		return "x86-64-v2 on an Intel or AMD processor"
 	}
 	return "the CPU feature " + f
 }
