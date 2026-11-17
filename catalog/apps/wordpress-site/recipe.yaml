@@ -81,6 +81,9 @@ resources:
     spec:
       name: "${inputs.name}"
       domains: [{name: "${inputs.domain}"}]
+      # The app knows its address, so the site answers on that name only,
+      # never redirected to the www or bare one.
+      www: "off"
       stack: php
       framework: wordpress
       runtime: {version: "${inputs.phpVersion}"}
@@ -127,7 +130,7 @@ resources:
             require_once ABSPATH . "wp-admin/includes/upgrade.php";
             wp_install(getenv("WORDPRESS_TITLE"), getenv("WORDPRESS_ADMIN_USER"), getenv("WORDPRESS_ADMIN_EMAIL"), true, "", getenv("WORDPRESS_ADMIN_PASSWORD"));
             update_option("siteurl", "https://${inputs.domain}"); update_option("home", "https://${inputs.domain}");
-            WP_CLI::success("WordPress is installed."); }'
+            global $wp_rewrite; $wp_rewrite->set_permalink_structure("/%postname%/"); $wp_rewrite->flush_rules(false); WP_CLI::success("WordPress is installed."); }'
           - wp core update-db
     dependsOn: [database, databaseUser]
 health:
