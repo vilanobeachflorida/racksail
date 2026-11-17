@@ -1,0 +1,68 @@
+---
+title: "PHP apps"
+description: "What the official catalog's WordPress, WooCommerce, Laravel, Symfony, Drupal, Joomla and Nextcloud recipes install, how they upgrade, and the rules a PHP app's recipe follows."
+---
+
+The official catalog installs seven PHP apps as sites of the [web module](../../modules/web/), each with a database of its own on one of the server's MariaDB, MySQL or Percona servers. They are recipes like any other, so this page is also a guide to writing one of your own.
+
+## The apps
+
+| App | Recipe | Kept from one release to the next | Health check |
+|---|---|---|---|
+| WordPress | `wordpress-site` | Uploads, plugins, themes and translations | `/wp-login.php` |
+| WooCommerce | `woocommerce-shop` | As WordPress, with WooCommerce among the plugins | `/wp-login.php` and the Store API |
+| Laravel | `laravel-app` | `storage`, and the `.env` holding `APP_KEY` | `/up` |
+| Symfony | `symfony` | Logs, sessions, and the `.env.local` holding `APP_SECRET` | `/`, which answers 404 until the app has a page |
+| Drupal | `drupal` | Public files; the hash salt, private files and configuration sync directory, outside the document root | `/user/login` |
+| Joomla | `joomla` | `configuration.php`, images, temporary files and logs | `/administrator/index.php` |
+| Nextcloud | `nextcloud` | The configuration, apps from the app store and the data directory | `/status.php` |
+
+WordPress, WooCommerce, Drupal, Joomla and Nextcloud are installed with an admin account from the install's inputs, so they are ready to sign in to once the install finishes. Laravel and Symfony install the framework's skeleton: a starting point, which you replace with your own app by switching the site's source to Git.
+
+Some ids aren't the app's bare name because the [tuning presets](../../modules/performance/#app-presets) for WordPress, WooCommerce, Laravel and Magento already are, and an id names one item in a catalog. Install the tuning preset for a WordPress, WooCommerce or Laravel site once it is up.
+
+## Installing one
+
+Every PHP app asks for:
+
+- the domain it answers on, which the site serves exactly as given: `www.example.com` isn't redirected to `example.com`, nor the other way round, because the app writes its own address into its links;
+- the database server, and a name and password for the database, which also name its user. On a server accounts share, the name starts with the account's name and an underscore, such as `acme_blog`;
+- the PHP version, from those the app supports.
+
+The database gets the utf8mb4 character set, and its user every right on it and none elsewhere. The connection reaches the app through the site's environment, as `DB_HOST`, `DB_PORT` or `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. WordPress and Drupal read it from there on every request, so a new database password needs no new release. Laravel reads it when each deploy caches its configuration, and Joomla and Nextcloud copy it into their own configuration when they are installed.
+
+An app's installer only ever runs against an empty database. A database that holds tables, but has no configuration of the app's to use them with, stops the deploy rather than being installed over.
+
+## Upgrades
+
+Every PHP app upgrades with `snapshot-then-replace`: the site's files and its database are snapshotted, then the new release is deployed beside the live one. The build runs, the app's own update step brings the database up to date, and only then does the site switch to the new release, so a release that doesn't build or update never goes live.
+
+| App | What an upgrade runs |
+|---|---|
+| WordPress | `wp core update-db` |
+| WooCommerce | The same, then WooCommerce updated to the recipe's version when it is older, and `wp wc update` |
+| Laravel | `php artisan migrate --force`, and `php artisan optimize` once the release is live |
+| Symfony | `php bin/console cache:clear` once the release is live |
+| Drupal | `drush updatedb`, and `drush cache:rebuild` once the release is live |
+| Joomla | Joomla's own removal of the files a new version dropped, and `maintenance:database --fix` |
+| Nextcloud | `occ upgrade` |
+
+Plugins and extensions installed from WordPress's, Joomla's and Nextcloud's dashboards are kept outside the release or brought into each new one, so a new version of the recipe replaces the app's own code only; update them from the app. Drupal modules belong in your own repository, added with Composer. Nextcloud moves one major version at a time, so take each major version of its recipe in turn, and read the release notes of a new Joomla major version first.
+
+Uninstalling keeps the database, its user and the site's files unless you choose to remove them.
+
+## Downloads
+
+Each recipe pins the app's release by SHA-256 checksum and size, and the site deploys that same file, which the server checks again before unpacking anything. A build or hook command that fetches another upstream file, as WooCommerce's does for the plugin, checks it against a checksum the recipe pins too. Laravel, Symfony and Drupal fetch their libraries with Composer while they build; Drupal's lock file pins every one of them.
+
+## Writing one
+
+A PHP app's recipe of your own follows the same rules as the official ones:
+
+- Spell out what a new database, user or site would be given by default: the database's `server` and `charset`, the user's `server` and the site's `stack`. An upgrade replaces each resource's settings with the new recipe's, and defaults are only filled in when a resource is created, so a setting left out reads as a change to one that can't change. For the same reason, the database server is a required input.
+- Keep length rules out of password inputs' `pattern`: an upgrade checks the passwords it keeps against their patterns without knowing what they are.
+- Set the site's `www` to `"off"` for an app that knows its own address.
+- Pass passwords to the app through the site's `secrets`, never its `env`.
+- Write the app's configuration in the build, keep what the app makes once, such as its salts and keys, in the site's shared folder, and run the installer in a hook before the release goes live.
+
+Each official PHP app is installed, checked, upgraded to a newer release and uninstalled on the simulated server in CI, in `test/catalog/phpapps`, with the commands each deploy runs checked in order. The commands themselves only run on a real server, so [try a recipe on one](../testing/#try-it-on-a-real-server) before you publish it.
