@@ -1,11 +1,11 @@
 ---
 title: "Multi-server"
-description: "Joins other servers to the panel, gives them roles and labels, places new accounts by the room each has, and checks their release against the panel's."
+description: "Joins other servers to the panel, places accounts by the room each has, moves accounts between servers while they run, keeps warm standbys that take over, and keeps a standby panel."
 ---
 
-The Multi-server module joins other servers to one panel. Each server runs Racksail's agent and keeps a few connections open to the panel, so it needs no open management port; the panel reaches it over those connections and runs everything that is placed there through its agent. Find it under **Multi-server** in the panel.
+The Multi-server module joins other servers to one panel. Each server runs Racksail's agent and keeps a few connections open to the panel, so it needs no open management port; the panel reaches it over those connections and runs everything that is placed there through its agent. Find it under **Multi-server** in the panel: **Servers**, **Placement**, **Moves** and **Standby**. The home screen has a card that says how many servers answer and what waits for you, and every account's screen has a **Server** tab.
 
-Nothing is installed when you turn the module on. The panel listens for servers on port 8444, the hub, only while the cluster has servers or one is waiting to join.
+Nothing is installed when you turn the module on. The panel listens for servers on port 8444, the hub, only while the cluster has servers or one is waiting to join. A standby panel installs [Litestream](https://litestream.io/) when you set one up.
 
 ## Adding a server
 
@@ -19,13 +19,21 @@ Nothing is installed when you turn the module on. The panel listens for servers 
 
 4. Restart the agent there, `systemctl restart racksail-agent`, and the server shows as **Online** within a minute.
 
-The command checks the panel's certificate authority against the fingerprint before it hands over the token, so nothing pretending to be the panel can take it. The token works once and for 24 hours unless you choose up to 168; only its hash is kept, and it is gone once the server joins. A server that didn't join in time gets **New join token** on its screen, previewed like any change. Each address may try to join ten times a minute, and a join that the panel's certificate authority couldn't sign is refused before the token is spent. The new server trades the token for a certificate from the panel's own certificate authority, and from then on its agent and the panel check each other's certificates on every connection: mutual TLS, with the server's identity in its certificate rather than its host name.
+The command checks the panel's certificate authority against the fingerprint before it hands over the token, so nothing pretending to be the panel can take it. The token works once and for 24 hours unless you choose up to 168; only its hash is kept, and it is gone once the server joins. A server that didn't join in time gets **New join token** on its screen, previewed like any change, and the old token stops working once the new one is applied. Each address may try to join ten times a minute, and a join that the panel's certificate authority couldn't sign is refused before the token is spent. The new server trades the token for a certificate from the panel's own certificate authority, and from then on its agent and the panel check each other's certificates on every connection: mutual TLS, with the server's identity in its certificate rather than its host name. The panel renews the hub's own certificate before it runs out.
 
-With the Network module, the panel's firewall lets each server reach the hub on port 8444, and Incus's port 8446 for virtual machines moving off the panel's server, from that server's address only. While a server's address is left out, the hub's port is open to every address, where joining still needs the token and connecting a certificate; give every server its address to close it to the rest. The joined servers' own firewalls aren't opened to each other yet, so open port 8446 between them yourself to move virtual machines from one joined server to another.
-
-Removing a server cuts its agent off at once. A server that still has anything placed on it, accounts, virtual machines or any other resource, can't be removed; remove them or move those that can move first.
+When the new server's address is on a private network and so is the panel's, the command joins at the panel's private address, so the server connects from where the panel's firewall lets it in. Otherwise it joins at the panel's public name.
 
 Join tokens are made only by **Add a server** and **New join token**, which need the permission to add servers to the cluster; editing a server can't set one.
+
+### Firewalls
+
+With the Network module, the panel's firewall lets each server reach the hub on port 8444, and Incus's port 8446 for virtual machines moving off the panel's server, from that server's address only. While a server's address is left out, the hub's port is open to every address, where joining still needs the token and connecting a certificate; give every server its address to close it to the rest.
+
+The joined servers let each other in: each joined server's firewall gets the addresses of the panel's server and of every other joined server in its allow list, so moves, standby copies, database connections and virtual machines go between them. The cluster takes out only the addresses it added, never what you put in a server's allow list yourself, and takes a server's addresses out of the others' lists once it is removed.
+
+### Removing a server
+
+Removing a server cuts its agent off at once. A server that still has anything placed on it, accounts, virtual machines or any other resource, can't be removed; move those that can move first, or remove them.
 
 ## Roles and labels
 
@@ -33,31 +41,89 @@ Roles say what a server is for: **web**, **databases**, **mail**, **DNS**, **sto
 
 **Drain** keeps anything new off a server while what runs there keeps running, as before maintenance or before removing it. **Most accounts** caps how many accounts go on one server.
 
+### DNS secondaries
+
+With the DNS module on, every server with the DNS role keeps a secondary of every zone the panel serves. The secondary copies the zones from the panel's server by zone transfer, which only that server's addresses may make, and follows each change. Taking the role away, or removing the server, removes its secondaries. List the servers with the DNS role as your domains' name servers to keep them answering while one server is down.
+
 ## Health and capacity
 
-**Multi-server → Servers** lists every server with whether its agent is connected, the Racksail release it runs, how many accounts it has, and the share of its memory and disk still free. A server's own screen adds its host name, processor, load and when the panel last read it. The panel reads every server each minute; **Check now** reads one at once.
+**Multi-server → Servers** lists every server with whether its agent is connected, the Racksail release it runs, how many accounts it has, and the share of its memory and disk still free. A server's own screen adds its host name, processor, load and when the panel last read it. The panel reads every server each minute; **Check now** reads one at once. The servers list, the hub's state and the placement ranking update by themselves while you look at them.
 
-Monitoring records whether each server answers and how much room it has (`racksail_cluster_server_up`, `racksail_cluster_server_accounts`, `racksail_cluster_server_memory_available_ratio` and `racksail_cluster_server_disk_free_ratio`), and the panel's health report says when the hub isn't running or a joined server doesn't answer. The timeline records servers joining, going offline, answering again and being upgraded.
+Monitoring records whether each server answers and how much room it has (`racksail_cluster_server_up`, `racksail_cluster_server_accounts`, `racksail_cluster_server_memory_available_ratio` and `racksail_cluster_server_disk_free_ratio`), and the panel's health report says when the hub isn't running or a joined server doesn't answer. The timeline records servers joining, going offline, answering again and being upgraded, and each move and standby copy, failover and failback.
 
 ## Placement
 
-**Multi-server → Placement** shows where the next account goes and every server ranked for it, with why the others can't take one. A server is passed over while it is drained, doesn't answer, lacks the role or a label the settings ask for, has as many accounts as it may, or has less free memory or disk than the settings keep in reserve, 10% and 15% unless you change them. Its release must also be the panel's or one minor release behind.
+**Multi-server → Placement** shows where the next account goes and every server ranked for it, with why the others can't take one. When none can, it says which server comes closest and what keeps it from taking one. A server is passed over while it is drained, doesn't answer, lacks the role or a label the settings ask for, has as many accounts as it may, or has less free memory or disk than the settings keep in reserve, 10% and 15% unless you change them. Its release must also be the panel's or one minor release behind.
 
-**Placement settings** choose how accounts are spread:
+The placement settings, under **Settings → Placement** or **Placement settings** on the placement screen, choose how accounts are spread:
 
 - **Balanced** puts each new account on the server with the most room left.
 - **Packed** fills one server before the next, keeping others free for large accounts.
 
-The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules, and anything placed on a server reconciles through that server's agent from then on.
+The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps, goes on the account's server, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on.
+
+## Moving an account
+
+A move takes an account to another server while it keeps running. Start one from the account's **Server** tab, which says where the account runs, or from **Multi-server → Moves → Move an account**:
+
+1. Choose the account and the server it goes to, which must have joined and have the web role. The panel's own server is offered too.
+2. Choose how short its DNS records are kept while it moves, 300 seconds unless you change it, from 30 to 3600, and whether the cutover waits for you.
+3. Check the preview and apply it.
+
+The move then copies the account's files to the new server, as an archive of each of its directories, and with the DNS module keeps the TTLs of the account's records short, so resolvers soon learn the new address. Nothing changes for the account's visitors yet. **Copy again** copies the files once more, as often as you like; each copy sends everything again, so a large account takes as long each time.
+
+**Cut over** makes a last copy, runs the account and everything it owns on the new server, puts the files in place there and points the account's records that held the old server's addresses at the new server's, giving back their TTLs. Records follow a server's public addresses to the new server's public ones, and private to private; give a server its public addresses on its screen for its records to follow it. A move set to cut over by itself does this as soon as the first copy is done.
+
+Once nobody reaches the old server any more, **Finish** removes the account's old copy from it and the copies the move kept on the new one. Until then the old copy is still there, should you need it.
+
+A move that fails says why on its row and can be copied again or cut over again. An account moves one move at a time, and a move can't take an account to the server it is on.
+
+## Standby and failover
+
+A standby pair keeps a warm copy of a server on another, to run its accounts there if it fails. Both servers need their data, under `/srv/racksail`, on Btrfs.
+
+Under **Multi-server → Standby**, choose **Add a standby pair**: its name, the server copied, which may be the panel's own, the standby that keeps the copies, how often a copy is made, every 15 minutes unless you choose from 5 minutes to a day, and how many copies the standby keeps, 3 unless you choose up to 30. Each copy dumps the server's databases, takes read-only snapshots of its data subvolumes and sends them to the standby with Btrfs send and receive, only what changed since the last copy. **Copy now** makes one at once. A server is in one pair at most, either side.
+
+The pair also says how visitors reach the standby once it takes over:
+
+- **Point the accounts' DNS records at the standby**, through the DNS module, as a move does.
+- **Move a failover address to the standby**, through the Network module's failover addresses and the provider that routes the address.
+
+**Fail over** runs the server's accounts and database servers on the standby from the last copy: it puts the copy's files in place, loads the databases' dumps and sends the traffic there. What changed on the server after the last copy isn't on the standby. Tick **Fail over on its own when the server stops answering** to have the cluster do it once the server hasn't answered for 5 minutes, or the time you choose.
+
+**Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back, runs them on the server again with their databases and sends the traffic back. Copies start again from then on.
+
+When the backups module is on, a pair can also name a backups destination, such as a repository the standby keeps, which every new backup policy then sends to as well.
+
+## Standby panel
+
+A standby panel keeps another server ready to become the panel if the panel's own server is lost. Under **Multi-server → Standby → Standby panel**, choose the server, check the preview and apply it. Racksail installs Litestream on the panel's server and on the standby, checked against the checksums Racksail pins. Litestream streams the panel's database into a replica every second, and the replica goes to the standby every minute with the key the panel's secrets are sealed with. The card says when the replica last arrived.
+
+If the panel's server is lost, run this as root on the standby:
+
+```sh
+sudo racksail agent promote --yes
+```
+
+It stops the standby's own panel, keeps its database aside under a name ending in `.before-promote-` and the time, restores the panel's database from the replica and starts the panel with it. If the restore fails, the standby's own database is put back. Then point the panel's name at the standby's address, so people and the other servers' agents reach it there. The restored panel still lists the old standby panel: remove it, and the standby itself from the cluster's servers, then set up a new standby panel on another server.
 
 ## Versions and upgrades
 
-Each server's release is checked against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, since the agent protocol only ever adds operations. A server further behind, of another major release or newer than the panel shows **Too far apart** or **Newer than the panel**, and placement passes it over until it is upgraded.
+Each server's release is checked against the panel's. Upgrade the panel first, then the servers one at a time: a server one minor release behind the panel keeps working meanwhile, since the agent protocol only ever adds operations. A server further behind, of another major release or newer than the panel shows **Too far apart** or **Newer than the panel**; placement passes it over, and the panel makes no calls to it but the upgrade until it is upgraded.
 
-**Upgrade** on a server's screen installs the panel's own release there: the server's agent downloads the binary for its architecture, checks it against the release's signed manifest, takes snapshots of the system first and puts the old binary back by itself if the new one doesn't come back healthy. The panel waits up to five minutes for the agent to reconnect on the new release. A panel running a development build can't upgrade servers, since only a published release can be installed.
+**Upgrade** on a server's screen installs the panel's own release there; its preview lists the download, the snapshots and the restart on that server. The server's agent downloads the binary for its architecture, checks it against the release's signed manifest, takes snapshots of the system first and puts the old binary back by itself if the new one doesn't come back healthy. The panel waits up to five minutes for the agent to reconnect on the new release. A panel running a development build can't upgrade servers, since only a published release can be installed.
 
 For a rolling upgrade, **Upgrade servers in turn** on the servers list upgrades every joined server that doesn't run the panel's release, in one change set: one server at a time, each back on the new release before the next starts, stopping at the first that doesn't come back.
 
-## What it doesn't do yet
+## Backups
 
-Moving accounts between servers, warm standby pairs with failover and failback, a standby panel and DNS secondaries on every DNS server are planned for this module and not available yet. Virtual machines already move between servers with the [Virtual machines](../vms/) module.
+The module's own records, its servers, placement settings, moves, standby pairs and standby panel, are in the panel's database and so in its backups. The copies a move or a standby pair keeps on a server are made again from the server they copy, so there is no need to restore them.
+
+## Limits
+
+- Moves copy an account's directories in full each time, rather than only what changed.
+- A database server on one server is reached from another over the network, which its own settings must allow.
+- Joined servers let each other in on every port, not only those Racksail uses.
+- Turning the module off leaves the joined servers' firewalls as they are; remove the servers first to take the cluster's addresses out of them.
+
+Virtual machines move between servers with the [Virtual machines](../vms/) module.

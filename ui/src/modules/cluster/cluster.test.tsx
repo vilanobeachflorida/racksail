@@ -188,7 +188,7 @@ const pair = {
     name: "web2-standby",
     primary: web2.id,
     standby: "",
-    every: 15,
+    everyMinutes: 15,
     keep: 3,
     failover: { method: "dns", automatic: true, afterMinutes: 10 },
   },
