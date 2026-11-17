@@ -1,9 +1,18 @@
 package security
 
 import (
+	"context"
 	_ "embed"
+	"encoding/json"
+	"log/slog"
+	"sync"
+	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 //go:embed manifest.yaml
@@ -12,8 +21,231 @@ var manifest []byte
 // Module is the security scanning module.
 type Module struct {
 	modules.Base
+
+	mu sync.Mutex
+	// svc are the panel's services, which the module gets when its hooks,
+	// capabilities or API are set up and when it starts.
+	svc *modules.Services
+	// rec keeps findings, quarantined files, runs and baselines, in the
+	// database of the store svc has.
+	rec    records
+	recFor store.Store
+	queue  jobs.Queue
+	// running are the scans and checks running now, so one never runs
+	// twice at once.
+	running map[string]bool
+	// lastScan is when ClamAV's scanner last scanned, or may have been
+	// started, so it stops once it has been idle a while. Scans hold
+	// clamLock shared while they use the scanner, which a long scan can do
+	// for longer than that, and stopping it takes the lock alone.
+	lastScan time.Time
+	clamLock sync.RWMutex
+	// clamInfo is what was last learned of ClamAV, at clamAt.
+	clamInfo *ClamInfo
+	clamAt   time.Time
+	// prunedAt is when old records were last deleted.
+	prunedAt time.Time
+	// checking are the checks of new live files started lately, by
+	// checkKey, so a release reached by several hooks, or seen going live
+	// by the module itself as well, is checked once.
+	checking map[string]time.Time
+	stop     context.CancelFunc
+	done     chan struct{}
+	// now is the module's clock, which tests set.
+	now func() time.Time
+	// counts are the module's own metrics.
+	counts counters
+}
+
+// New returns the module.
+func New() *Module {
+	return &Module{Base: modules.NewBase(manifest), running: map[string]bool{}, now: time.Now}
 }
 
 func init() {
-	modules.Register(&Module{Base: modules.NewBase(manifest)})
+	modules.Register(New())
+}
+
+// use keeps the panel's services. The API document is exported with
+// services that hold nothing, which the module leaves alone.
+func (m *Module) use(svc *modules.Services) {
+	if svc == nil || svc.Store == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.svc = svc
+	if m.running == nil {
+		m.running = map[string]bool{}
+	}
+}
+
+func (m *Module) services() *modules.Services {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.svc
+}
+
+func (m *Module) clock() time.Time {
+	m.mu.Lock()
+	now := m.now
+	m.mu.Unlock()
+	if now == nil {
+		return time.Now().UTC()
+	}
+	return now().UTC()
+}
+
+func (m *Module) log() *slog.Logger {
+	if svc := m.services(); svc != nil && svc.Log != nil {
+		return svc.Log.With("module", "security")
+	}
+	return slog.Default().With("module", "security")
+}
+
+// records returns where the module keeps its rows: the panel database
+// when the store is kept there, memory otherwise.
+func (m *Module) records() records {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var st store.Store
+	if m.svc != nil {
+		st = m.svc.Store
+	}
+	if m.rec != nil && m.recFor == st {
+		return m.rec
+	}
+	if sq, ok := st.(*store.SQLite); ok {
+		m.rec = &sqlRecords{db: sq.DB()}
+	} else {
+		m.rec = newMemoryRecords()
+	}
+	m.recFor = st
+	return m.rec
+}
+
+// Kinds implements modules.KindProvider.
+func (m *Module) Kinds() []store.Kind { return kinds }
+
+// Reconcilers implements modules.ReconcilerProvider.
+func (m *Module) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{
+		reconcile.Typed(Scan, &scanReconciler{m: m}),
+		reconcile.Typed(Integrity, &integrityReconciler{m: m}),
+	}
+}
+
+// Capabilities implements modules.CapabilityProvider: what monitoring
+// watches of the module.
+func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
+	m.use(svc)
+	return []capabilities.Provision{capabilities.Monitoring.Provide(&monitor{m: m})}
+}
+
+// caps returns the registry of what other modules provide.
+func (m *Module) caps() *capabilities.Registry {
+	if svc := m.services(); svc != nil {
+		return svc.Capabilities
+	}
+	return nil
+}
+
+// Start implements modules.Starter: it handles the module's jobs, follows
+// uploads, and starts the scheduler, which runs scans and checks when
+// they are due, deletes expired quarantined files and stops ClamAV's
+// scanner once it is idle.
+func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
+	m.use(svc)
+	if err := m.handleJobs(svc); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stop != nil || svc.Agent == nil {
+		return nil
+	}
+	loop, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	m.stop, m.done = cancel, make(chan struct{})
+	// A scanner left running when the panel last stopped is stopped once
+	// it has been idle a while, as if it had just scanned.
+	if m.lastScan.IsZero() {
+		m.lastScan = m.now()
+	}
+	go func(done chan struct{}) {
+		defer close(done)
+		m.schedule(loop)
+	}(m.done)
+	return nil
+}
+
+// Stop implements modules.Stopper: the scheduler and the module's
+// running jobs stop; what they found so far stays.
+func (m *Module) Stop(ctx context.Context) error {
+	m.mu.Lock()
+	cancel, done, svc := m.stop, m.done, m.svc
+	m.stop, m.done = nil, nil
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
+	if svc != nil && svc.Jobs != nil {
+		for _, typ := range []string{jobScan, jobIntegrity} {
+			for _, state := range []jobs.State{jobs.StateRunning, jobs.StateQueued} {
+				list, _, err := svc.Jobs.List(ctx, jobs.Filter{Type: typ, State: state, Limit: 100})
+				if err != nil {
+					continue
+				}
+				for _, j := range list {
+					_, _ = svc.Jobs.Cancel(ctx, j.ID)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// settings are the module's settings, as its manifest's schema describes
+// them.
+type settings struct {
+	MaxFileMB       int  `json:"maxFileMB"`
+	SignatureChecks int  `json:"signatureChecks"`
+	QuarantineDays  int  `json:"quarantineDays"`
+	BlockDeploys    bool `json:"blockDeploys"`
+}
+
+func defaultSettings() settings {
+	return settings{MaxFileMB: 100, SignatureChecks: 12, QuarantineDays: 90, BlockDeploys: true}
+}
+
+// settingsFrom reads the module's settings from its core.module
+// resource, as rd has it, with their defaults.
+func settingsFrom(ctx context.Context, rd store.Reader) settings {
+	s := defaultSettings()
+	if rd == nil {
+		return s
+	}
+	objs, _, err := modules.Kind.List(ctx, rd, store.Query{Index: map[string]string{"module": "security"}, Limit: 1})
+	if err != nil || len(objs) == 0 {
+		return s
+	}
+	if raw, err := json.Marshal(objs[0].Spec.Settings); err == nil {
+		_ = json.Unmarshal(raw, &s)
+	}
+	s.MaxFileMB = min(max(s.MaxFileMB, 1), 2048)
+	s.SignatureChecks = min(max(s.SignatureChecks, 1), 50)
+	s.QuarantineDays = min(max(s.QuarantineDays, 1), 3650)
+	return s
+}
+
+// settingsOf reads the module's settings from the store.
+func (m *Module) settingsOf(ctx context.Context) settings {
+	svc := m.services()
+	if svc == nil {
+		return defaultSettings()
+	}
+	return settingsFrom(ctx, svc.Store)
 }

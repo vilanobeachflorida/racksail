@@ -5,7 +5,13 @@ description: "Malware and web-shell scanning, and system file integrity."
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
-dependencies: {}
+dependencies:
+  uses: [files, web]
+  note: >-
+    Scans read accounts' files through Files and terminal, so without it scans have nothing to read and
+    wait for it. Deploys, pushes and refreshes of web hosting's sites are checked for known web shells
+    before they go live; releases built from Git or downloaded from a URL are checked once live and
+    rolled back when they hold one.
 profiles: []
 hardware:
   arch: [amd64, arm64]
@@ -14,11 +20,12 @@ cost:
   activeMemoryMB: 1200
   diskMB: 400
   notes: >-
-    ClamAV loads its signatures into about 1 GB of memory while it scans and is opt-in. Web-shell
-    rules and file integrity checks run without it.
+    Web-shell rules and file integrity checks run inside Racksail and take a few MB while they work.
+    ClamAV is opt-in: its signature updater takes about 30 MB, and its scanner loads the signatures
+    into about 1 GB of memory, so it only runs while a scan needs it and stops ten minutes after.
 services:
-  - {unit: clamav-daemon.service, description: Scans files for malware.}
-  - {unit: clamav-freshclam.service, description: Keeps the malware signatures current.}
+  - {unit: clamav-daemon.service, description: "ClamAV's scanner, started for malware scans and stopped once nothing has scanned for ten minutes."}
+  - {unit: clamav-freshclam.service, description: "Keeps ClamAV's malware signatures current while any scan looks for malware."}
 upstream:
   - id: clamav
     name: ClamAV
@@ -26,8 +33,62 @@ upstream:
     homepage: https://www.clamav.net/
     source:
       type: debian
-      packages: [clamav, clamav-daemon, clamav-freshclam]
-    install: Only when an admin turns on malware scanning.
+      packages: [clamav, clamav-base, libclamav12, clamav-daemon, clamav-freshclam]
+      verification: Debian's signed archive.
+    install: >-
+      The first time a scan looks for malware, once an admin has allowed ClamAV in the module's settings.
+      Its signatures, about 250 MB, come from ClamAV's own mirrors through freshclam.
     optIn: true
+    downloadMB: 30
+    diskMB: 400
 capabilities:
   provides: [security.scanning, security.integrity, monitoring.targets]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    maxFileMB:
+      type: integer
+      minimum: 1
+      maximum: 2048
+      default: 100
+      description: The largest file a scan looks into, in MB. Larger files are listed as skipped.
+    signatureChecks:
+      type: integer
+      minimum: 1
+      maximum: 50
+      default: 12
+      description: How many times a day ClamAV checks for new malware signatures.
+    quarantineDays:
+      type: integer
+      minimum: 1
+      maximum: 3650
+      default: 90
+      description: How long quarantined files are kept before they are deleted for good, in days.
+    blockDeploys:
+      type: boolean
+      default: true
+      description: >-
+        Whether a site's new files that hold a known web shell are kept from going live. Deploys,
+        pushes, refreshes and rollbacks are checked before they go live, and refused when their
+        files can't be checked in time; releases that only exist once live, such as a catalog app's
+        install or upgrade, are checked then and rolled back to the release before.
+permissions:
+  - name: security.finding.read
+    description: See what scans found in the files one may read, and the scans' runs.
+  - name: security.finding.manage
+    description: Quarantine, ignore or mark as resolved what scans found.
+  - name: security.quarantine.read
+    description: See the files held in quarantine.
+  - name: security.quarantine.manage
+    description: Put quarantined files back where they were, or delete them for good.
+  - name: security.integrity.read
+    description: See the system files that changed since the integrity baseline.
+  - name: security.signatures.update
+    description: Have ClamAV check for new malware signatures now.
+hooks:
+  - point: security.run.after
+    description: >-
+      Runs once a scan's run ended, with the scan, how it ended and what it found: each file, its
+      account, the rule or signature that matched and whether it went into quarantine. Observe hooks
+      can tell someone or open a ticket.

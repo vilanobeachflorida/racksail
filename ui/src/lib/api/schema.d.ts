@@ -14824,6 +14824,430 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/security/clamav/signatures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check for new malware signatures now
+         * @description Has ClamAV's signature updater check for new signatures now, as it does on its own several times a day.
+         */
+        post: operations["updateSecuritySignatures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what scans look with
+         * @description Lists Racksail's rules for PHP web shells and, once a scan looks for malware, ClamAV's version, the age of its signatures and whether its scanner and signature updater run.
+         */
+        get: operations["getSecurityEngines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what scans found
+         * @description Lists the findings in the files the caller may see, newest first, a page at a time: each file a rule or ClamAV matched, how sure the match is, and whether someone dealt with it.
+         */
+        get: operations["listSecurityFindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/findings/{id}/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quarantine a finding's file
+         * @description Moves the file a finding is about out of the account's files into the quarantine, where nothing the account runs can reach it. A file that changed since it was found is left alone.
+         */
+        post: operations["quarantineSecurityFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/findings/{id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ignore or resolve a finding
+         * @description Marks a finding as ignored, for a file that is safe, which later scans and deploy checks leave alone until the file changes; as resolved, once it was dealt with; or as open again.
+         */
+        post: operations["setSecurityFindingState"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List integrity
+         * @description System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. Lists the integrity you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSecurityIntegrity"];
+        put?: never;
+        /**
+         * Create a file integrity
+         * @description System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSecurityIntegrity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the system files that changed
+         * @description Shows integrity monitoring's baseline and its last check, with each system file that changed, appeared or went since the baseline.
+         */
+        get: operations["getSecurityIntegrityReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a file integrity
+         * @description Returns one file integrity: its settings (spec), and what Racksail last saw of it (status). System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline.
+         */
+        get: operations["getSecurityIntegrity"];
+        /**
+         * Change a file integrity
+         * @description Replaces the file integrity's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSecurityIntegrity"];
+        post?: never;
+        /**
+         * Delete a file integrity
+         * @description Deletes the file integrity and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSecurityIntegrity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}/actions/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a new baseline from the files as they are now
+         * @description Records the watched files as they are now as the new baseline, so the changes found so far stop showing. Only accept changes you expect, such as those of a package upgrade. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["acceptSecurityIntegrity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}/actions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the files against the baseline now
+         * @description Compares the watched files with the baseline now, as a job, and reports what changed. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["checkSecurityIntegrity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/integrity/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a file integrity's history
+         * @description Returns every recorded version of the file integrity's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSecurityIntegrityHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List quarantined files
+         * @description Lists the files the quarantine holds that the caller may see, newest first, a page at a time, with where each was and when it is deleted for good.
+         */
+        get: operations["listSecurityQuarantine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/quarantine/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a quarantined file for good
+         * @description Deletes a quarantined file for good, before its time is up. It can't be undone.
+         */
+        delete: operations["deleteSecurityQuarantined"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/quarantine/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a quarantined file back
+         * @description Puts a quarantined file back into the account's files, where it was or at another path, owned by the account's user. It never replaces a file that is there now. Its finding is marked as ignored, so scans leave the file alone until it changes.
+         */
+        post: operations["restoreSecurityQuarantined"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scans' runs
+         * @description Lists the runs of the scans the caller may see, newest first, a page at a time: when each ran, what started it, what it read and what it found.
+         */
+        get: operations["listSecurityRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scans
+         * @description A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own. Lists the scans you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSecurityScans"];
+        put?: never;
+        /**
+         * Create a scan
+         * @description A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a scan
+         * @description Returns one scan: its settings (spec), and what Racksail last saw of it (status). A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own.
+         */
+        get: operations["getSecurityScan"];
+        /**
+         * Change a scan
+         * @description Replaces the scan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSecurityScan"];
+        post?: never;
+        /**
+         * Delete a scan
+         * @description Deletes the scan and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSecurityScan"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan the files now
+         * @description Starts the scan now, beside its schedule, as a job whose log shows each file it finds something in. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["runSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/scans/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a scan's history
+         * @description Returns every recorded version of the scan's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSecurityScanHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count what needs a look
+         * @description Counts the open findings in the files the caller may see, by severity, and the files the quarantine holds when the caller may see those, for the home screen and the module's overview.
+         */
+        get: operations["getSecuritySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -43795,6 +44219,783 @@ export interface components {
             required: boolean;
             /** @description Whether an authenticator app is set up */
             totp: boolean;
+        };
+        SecurityAcceptInput: {
+            /** @description Why the changes are expected, such as the package upgrade that made them */
+            note?: string;
+        };
+        SecurityBaselineSummary: {
+            /** @description Who recorded it; empty for the first one */
+            by?: string;
+            /**
+             * Format: int64
+             * @description How many files it holds
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it was recorded
+             */
+            taken: string;
+        };
+        SecurityCheck: {
+            /** @description Whether the changes were accepted into a new baseline since */
+            accepted?: boolean;
+            /**
+             * Format: int64
+             * @description Files that weren't there
+             */
+            added: number;
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description Files whose contents, permissions or owner changed
+             */
+            changed: number;
+            /** @description The files that differ from the baseline, by path */
+            changes: components["schemas"]["SecurityFileChange"][] | null;
+            /** @description A digest of the changes found, which differs whenever they do */
+            digest?: string;
+            /** @description Whether the check couldn't finish */
+            failed?: boolean;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /** @description The check */
+            id: string;
+            /** @description The integrity monitoring it belongs to */
+            integrity: string;
+            /** @description What went wrong, when it failed */
+            message?: string;
+            /** @description Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted */
+            rekeyed?: boolean;
+            /**
+             * Format: int64
+             * @description Files that went
+             */
+            removed: number;
+        };
+        SecurityCheckSummary: {
+            /** @description Whether the changes were accepted into a new baseline since */
+            accepted?: boolean;
+            /**
+             * Format: int64
+             * @description Files that weren't there
+             */
+            added: number;
+            /**
+             * Format: date-time
+             * @description When it ran
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description Files whose contents, permissions or owner changed
+             */
+            changed: number;
+            /** @description A digest of the changes found, which differs whenever they do */
+            digest?: string;
+            /** @description Whether the check couldn't finish */
+            failed?: boolean;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /** @description What went wrong, when it failed */
+            message?: string;
+            /** @description Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted */
+            rekeyed?: boolean;
+            /**
+             * Format: int64
+             * @description Files that went
+             */
+            removed: number;
+        };
+        SecurityClamInfo: {
+            /** @description Whether ClamAV is installed */
+            installed: boolean;
+            /** @description Whether the scanner runs: active, inactive or failed */
+            scanner?: string;
+            /**
+             * @description The version of the daily signatures
+             * @example 27460
+             */
+            signatures?: string;
+            /**
+             * Format: date-time
+             * @description When the daily signatures were published
+             */
+            updated?: string;
+            /** @description Whether the signature updater runs: active, inactive or failed */
+            updater?: string;
+            /**
+             * @description ClamAV's version
+             * @example 1.4.3
+             */
+            version?: string;
+        };
+        SecurityEngines: {
+            /** @description ClamAV's version, signatures and services, once a scan looks for malware */
+            clamav?: components["schemas"]["SecurityClamInfo"];
+            /** @description Racksail's rules for PHP web shells */
+            rules: components["schemas"]["SecurityRule"][] | null;
+        };
+        SecurityFileChange: {
+            /** @description The file as it is now */
+            after?: components["schemas"]["SecurityFileHash"];
+            /** @description The file as the baseline has it */
+            before?: components["schemas"]["SecurityFileHash"];
+            /**
+             * @description How it differs: changed, added or removed
+             * @enum {string}
+             */
+            change: "changed" | "added" | "removed";
+            /** @description The file's absolute path */
+            path: string;
+            /** @description What changed of a changed file: contents, mode, owner, type or target */
+            what?: string[] | null;
+        };
+        SecurityFileHash: {
+            /** @description An HMAC-SHA-256 of a file's contents, keyed with a key only the agent reads */
+            digest?: string;
+            /**
+             * Format: int64
+             * @description The group that owns it
+             */
+            gid: number;
+            /**
+             * Format: int32
+             * @description Its permission bits, set-ID bits included
+             */
+            mode: number;
+            /** @description The file's absolute path */
+            path: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes; left out of files not everyone may read
+             */
+            size?: number;
+            /** @description Where a symbolic link leads */
+            target?: string;
+            /**
+             * @description What it is
+             * @enum {string}
+             */
+            type: "file" | "dir" | "link" | "other";
+            /**
+             * Format: int64
+             * @description The user that owns it
+             */
+            uid: number;
+        };
+        SecurityFinding: {
+            /** @description The account whose file it is */
+            account: string;
+            /** @description Who last changed its state */
+            by?: string;
+            /**
+             * Format: date-time
+             * @description When its state last changed
+             */
+            changed?: string;
+            /**
+             * @description What found it: rules for Racksail's web-shell rules, clamav for ClamAV
+             * @enum {string}
+             */
+            engine: "rules" | "clamav";
+            /** @description The file within the archive the path names, for what an upload for a deploy holds */
+            entry?: string;
+            /**
+             * Format: date-time
+             * @description When it was first found
+             */
+            firstSeen: string;
+            /** @description The finding */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When a scan last found it
+             */
+            lastSeen: string;
+            /**
+             * Format: int64
+             * @description The line a rule matched first
+             */
+            line?: number;
+            /**
+             * @description The file, within the account's files
+             * @example sites/example.com/wp-content/uploads/x.php
+             */
+            path: string;
+            /** @description The quarantined file, while the quarantine holds it */
+            quarantine?: string;
+            /**
+             * @description The rule's id or ClamAV's signature
+             * @example php.shell.wso
+             */
+            rule: string;
+            /** @description The scan that found it; empty for what a deploy check found */
+            scan?: string;
+            /** @description Who the file belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How sure it is: critical for a known shell or malware, high for code that runs what a request sends, medium for code hidden the way shells hide
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium";
+            /** @description The SHA-256 of the file when it was found */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size?: number;
+            /**
+             * @description open until someone deals with it; quarantined once the file is out of the account's reach; ignored for a file that is safe; resolved once it is gone or fixed
+             * @enum {string}
+             */
+            state: "open" | "quarantined" | "ignored" | "resolved";
+            /** @description What was found, in plain words */
+            title: string;
+        };
+        SecurityFindingList: {
+            /** @description The findings, newest first */
+            items: components["schemas"]["SecurityFinding"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
+        };
+        SecurityFindingStateRequest: {
+            /**
+             * @description ignored for a file that is safe, resolved once it is dealt with, open to look at it again
+             * @enum {string}
+             */
+            state: "open" | "ignored" | "resolved";
+        };
+        /** @description File integrity: System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. */
+        SecurityIntegrity: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the file integrity should be: its settings */
+            spec: components["schemas"]["SecurityIntegritySpec"];
+            /** @description What Racksail last saw of the file integrity, as its reconciler reports */
+            status?: components["schemas"]["SecurityIntegrityStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new file integrity. */
+        SecurityIntegrityCreateRequest: {
+            /** @description An ID chosen up front, starting with secint_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new file integrity's settings */
+            spec: components["schemas"]["SecurityIntegritySpec"];
+        };
+        /** @description One page of integrity. */
+        SecurityIntegrityList: {
+            /** @description The integrity on this page */
+            items: components["schemas"]["SecurityIntegrity"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        SecurityIntegrityReport: {
+            /** @description The baseline the files are checked against */
+            baseline?: components["schemas"]["SecurityBaselineSummary"];
+            /** @description The last check, with the files that differ */
+            check?: components["schemas"]["SecurityCheck"];
+            /** @description Why the last check couldn't finish, when it couldn't */
+            failed?: string;
+            /** @description Integrity monitoring's resource, once it is set up */
+            integrity?: string;
+            /** @description Why the baseline was recorded */
+            note?: string;
+            /** @description The folders the baseline covers */
+            paths?: string[] | null;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SecurityIntegritySpec: {
+            /** @description Patterns of paths to leave out, matched against each path below a watched folder, such as *.log */
+            exclude?: string[] | null;
+            /**
+             * Format: int64
+             * @description The hour, in UTC, daily and weekly checks start at
+             */
+            hour?: number;
+            /**
+             * @description The system folders whose files are watched
+             * @example [
+             *       "/etc"
+             *     ]
+             */
+            paths: string[] | null;
+            /**
+             * @description How often the files are checked against the baseline
+             * @default daily
+             * @enum {string}
+             */
+            schedule: "off" | "hourly" | "daily" | "weekly";
+        };
+        SecurityIntegrityStatus: {
+            /** @description The baseline the files are checked against */
+            baseline?: components["schemas"]["SecurityBaselineSummary"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description How the last check went */
+            last?: components["schemas"]["SecurityCheckSummary"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the files are checked next on their own
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a file integrity. */
+        SecurityIntegrityUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The file integrity's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SecurityIntegritySpec"];
+        };
+        SecurityQuarantineList: {
+            /** @description The quarantined files, newest first */
+            items: components["schemas"]["SecurityQuarantinedFile"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
+        };
+        SecurityQuarantinedFile: {
+            /** @description The account it was taken from */
+            account: string;
+            /**
+             * Format: date-time
+             * @description When it went into quarantine
+             */
+            at: string;
+            /** @description Who quarantined it; the scan when it did so itself */
+            by?: string;
+            /**
+             * Format: date-time
+             * @description When it is deleted for good
+             */
+            expires: string;
+            /** @description The finding it was quarantined for */
+            finding?: string;
+            /**
+             * @description The quarantined file
+             * @example q0123456789abcdef01234567
+             */
+            id: string;
+            /**
+             * Format: int32
+             * @description The permission bits it had
+             */
+            mode: number;
+            /** @description Where it was, within the account's files */
+            path: string;
+            /** @description What was found in it */
+            reason: string;
+            /** @description Who it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description The SHA-256 of its contents */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+        };
+        SecurityRestoreRequest: {
+            /** @description Where the file goes within the account's files; where it was when left out */
+            path?: string;
+        };
+        SecurityRule: {
+            /**
+             * @description The rule's id
+             * @example php.shell.wso
+             */
+            id: string;
+            /**
+             * @description How sure the rule is: critical for a known shell, high for code that runs what a request sends, medium for code hidden the way shells hide
+             * @enum {string}
+             */
+            severity: "critical" | "high" | "medium";
+            /** @description What the rule finds */
+            title: string;
+        };
+        SecurityRun: {
+            /**
+             * Format: int64
+             * @description How many bytes it read
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * Format: int64
+             * @description How many files it found something in
+             */
+            found: number;
+            /** @description The job it ran as */
+            job?: string;
+            /** @description What went wrong, for a run that failed */
+            message?: string;
+            /**
+             * @description ok when it found nothing, found when it found something, failed when it couldn't finish
+             * @enum {string}
+             */
+            outcome: "ok" | "found" | "failed";
+            /**
+             * Format: int64
+             * @description How many of those went into quarantine
+             */
+            quarantined?: number;
+            /** @description The run */
+            run: string;
+            /** @description The scan */
+            scan: string;
+            /** @description Who the scan belongs to */
+            scope: components["schemas"]["Scope"];
+            /**
+             * Format: int64
+             * @description Files too large to scan
+             */
+            skipped?: number;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+            /**
+             * @description What started it
+             * @enum {string}
+             */
+            trigger: "schedule" | "manual" | "upload" | "deploy";
+        };
+        SecurityRunList: {
+            /** @description The runs, newest first */
+            items: components["schemas"]["SecurityRun"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
+        };
+        SecurityRunOutput: {
+            /** @description The job the work runs as, whose log shows its progress */
+            job: string;
+        };
+        SecurityRunSummary: {
+            /**
+             * Format: int64
+             * @description How many bytes it read
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description How many files it read
+             */
+            files: number;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * Format: int64
+             * @description How many files it found something in
+             */
+            found: number;
+            /** @description What went wrong, for a run that failed */
+            message?: string;
+            /**
+             * @description ok when it found nothing, found when it found something, failed when it couldn't finish
+             * @enum {string}
+             */
+            outcome: "ok" | "found" | "failed";
+            /**
+             * Format: int64
+             * @description How many of those went into quarantine
+             */
+            quarantined?: number;
+            /** @description The run */
+            run: string;
+            /**
+             * Format: int64
+             * @description Files too large to scan
+             */
+            skipped?: number;
+            /**
+             * Format: date-time
+             * @description When it started
+             */
+            started: string;
+        };
+        /** @description Scan: A scan of accounts' files for web shells, with Racksail's rules for PHP, and for malware, with ClamAV. It runs on a schedule, on files as they are uploaded and on sites' new releases, and reports what it finds in the attention inbox, or moves it into quarantine at once. A scan of the server reads every account's files, or those of the accounts it names; an account's scan reads its own. */
+        SecurityScan: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the scan should be: its settings */
+            spec: components["schemas"]["SecurityScanSpec"];
+            /** @description What Racksail last saw of the scan, as its reconciler reports */
+            status?: components["schemas"]["SecurityScanStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new scan. */
+        SecurityScanCreateRequest: {
+            /** @description An ID chosen up front, starting with secscan_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new scan's settings */
+            spec: components["schemas"]["SecurityScanSpec"];
+        };
+        /** @description One page of scans. */
+        SecurityScanList: {
+            /** @description The scans on this page */
+            items: components["schemas"]["SecurityScan"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SecurityScanSpec: {
+            /** @description For a scan of the server, the accounts whose files it reads; every account when left out */
+            accounts?: string[] | null;
+            /**
+             * Format: int64
+             * @description The hour, in UTC, daily and weekly scans start at
+             */
+            hour?: number;
+            /** @description Look for malware with ClamAV, which is installed the first time a scan asks for it once an admin has allowed it */
+            malware?: boolean;
+            /**
+             * @description The scan's name
+             * @example nightly
+             */
+            name: string;
+            /**
+             * @description Also scan files as they are uploaded through the file manager, and sites' new releases as they are deployed
+             * @default true
+             */
+            onUpload: boolean;
+            /**
+             * @description Folders within each account's files to read; all of its files when left out
+             * @example [
+             *       "sites"
+             *     ]
+             */
+            paths?: string[] | null;
+            /** @description Move what the scan finds into quarantine at once, out of the account's reach; otherwise it is only reported */
+            quarantine?: boolean;
+            /**
+             * @description How often the scan runs on its own
+             * @default daily
+             * @enum {string}
+             */
+            schedule: "off" | "hourly" | "daily" | "weekly";
+            /**
+             * @description Look for web shells with Racksail's rules for PHP
+             * @default true
+             */
+            webShells: boolean;
+        };
+        SecurityScanStatus: {
+            /** @description The ClamAV version that scans for malware, once it is installed */
+            clamav?: string;
+            /** @description Whether ClamAV was set up for the scan's malware scanning */
+            clamavReady?: boolean;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description How the scan last ran */
+            last?: components["schemas"]["SecurityRunSummary"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When it runs next on its own
+             */
+            next?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description Findings of the scan nobody has dealt with yet
+             */
+            open: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * @description Why the scan can't run now: files while Files and terminal, which it reads files through, is off
+             * @enum {string}
+             */
+            waiting?: "files";
+        };
+        /** @description New settings for a scan. */
+        SecurityScanUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The scan's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SecurityScanSpec"];
+        };
+        SecuritySignatureUpdate: {
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
+        };
+        SecuritySummary: {
+            /**
+             * Format: int64
+             * @description Findings nobody has dealt with yet
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Files the quarantine holds, for those who may see it
+             */
+            quarantined?: number;
+            /** @description The open findings by severity: critical, high and medium */
+            severity: {
+                [key: string]: number;
+            };
         };
         SensorReading: {
             /**
@@ -92437,6 +93638,1124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSecuritySignatures: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySignatureUpdate"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySignatureUpdate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityEngines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityEngines"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityFindings: {
+        parameters: {
+            query?: {
+                /** @description Only findings in this state */
+                state?: "open" | "quarantined" | "ignored" | "resolved" | "";
+                /** @description Only findings in this account's files */
+                account?: string;
+                /** @description Only what this scan found */
+                scan?: string;
+                /** @description Only findings of files below this folder of the account's files, such as sites/blog; needs account */
+                folder?: string;
+                /** @description How many to list; 100 when left out */
+                limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityFindingList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    quarantineSecurityFinding: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The finding */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setSecurityFindingState: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The finding */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityFindingStateRequest"];
+            };
+        };
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityFinding"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityFinding"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of integrity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIntegrityList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIntegrityCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityIntegrityReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIntegrityReport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file integrity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIntegrity"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIntegrityUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the file integrity since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the file integrity from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    acceptSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityAcceptInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkSecurityIntegrity: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityIntegrityHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file integrity's ID, which starts with secint_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityQuarantine: {
+        parameters: {
+            query?: {
+                /** @description Only files taken from this account */
+                account?: string;
+                /** @description How many to list; 100 when left out */
+                limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantineList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSecurityQuarantined: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The quarantined file */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreSecurityQuarantined: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The quarantined file */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description What the change would do, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description What it did */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityQuarantinedFile"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityRuns: {
+        parameters: {
+            query?: {
+                /** @description Only this scan's runs */
+                scan?: string;
+                /** @description How many to list; 50 when left out */
+                limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityRunList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSecurityScans: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of scans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityScanList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityScanCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityScan"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityScanUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the scan since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the scan from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runSecurityScan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecurityScanHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The scan's ID, which starts with secscan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSecuritySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecuritySummary"];
                 };
             };
             /** @description Error */
