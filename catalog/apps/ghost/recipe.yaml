@@ -137,7 +137,10 @@ upgrade:
     read Ghost's upgrade guide, since themes may need changes.
 uninstall:
   keepData: true
-  notes: The stack's volumes, with the content and the database, are kept unless you choose to remove them, so reinstalling with the same stack name picks them up.
+  notes: >-
+    Unless you choose to remove the data, the stack itself is kept, still running and serving the blog, with its
+    volumes holding the content and the database. It stays on the Containers page, where removing it deletes them
+    after a snapshot, and while it is there a new install needs another stack name.
 tests:
   inputs:
     domain: ghost.example.test

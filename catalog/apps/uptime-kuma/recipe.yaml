@@ -57,7 +57,10 @@ upgrade:
     migrates its database when it starts, which can take several minutes for a long history.
 uninstall:
   keepData: true
-  notes: The data volume, with every monitor and its history, is kept unless you choose to remove it.
+  notes: >-
+    Unless you choose to remove the data, the app itself is kept, still running its monitors, with its data volume
+    holding every monitor and its history. It stays on the Containers page, where removing it deletes the volume
+    after a snapshot, and while it is there a new install needs another app name.
 tests:
   inputs: {domain: status.example.test}
   timeoutSeconds: 600

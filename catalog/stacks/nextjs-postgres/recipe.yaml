@@ -7,18 +7,19 @@ version: "16.4.6"
 summary: A new Next.js app with a PostgreSQL database of its own, ready for Prisma, Drizzle or plain SQL.
 description: >-
   Installs together, as one change: a PostgreSQL server dedicated to the app, its database and the user it
-  connects as, and a Node.js site whose first release is the app create-next-app makes, with its defaults
-  (TypeScript, the App Router, Tailwind CSS and ESLint), installed with npm install and built with next build
-  in the release's starter folder. The site's own build commands and web process do this and run next start,
-  which serves the pages and their static files. The app finds its database in DATABASE_URL, a postgresql://
-  address of the server's port on 127.0.0.1, which Prisma, Drizzle, node-postgres and postgres.js all read, and
-  in the DB_ variables. The app is yours from there. To deploy it from Git, download the starter folder, add
-  output: "standalone" to the config in its next.config.ts, since the Next.js preset runs
-  .next/standalone/server.js, which next build only makes with that setting, and put the folder in a Git
-  repository. Then connect the repository in the site's Deploys tab, choose Next.js as the site's framework and
-  remove the site's build commands and web process: a site's own settings win over its preset's, and these
-  would go on making and running the starter folder. Next.js caches pages and data itself, so the stack has no
-  separate cache.
+  connects as, and a Node.js site whose first release is the app create-next-app makes, with its defaults for
+  the app (TypeScript, the App Router, Cache Components, Tailwind CSS and ESLint) and without the guidance file
+  and feedback setting it adds for development tools, installed with npm install and built with next build in
+  the release's starter folder. The site's own build commands and web process do this and run next start, which
+  serves the pages and their static files. The app finds its database in DATABASE_URL, a postgresql:// address
+  of the server's port on 127.0.0.1 with nothing after the database's name, which Prisma, Drizzle,
+  node-postgres, postgres.js and libpq all read, and in the DB_ variables. The app is yours from there. To
+  deploy it from Git, download the starter folder, add output: "standalone" to the config in its
+  next.config.ts, since the Next.js preset runs .next/standalone/server.js, which next build only makes with
+  that setting, and put the folder in a Git repository. Then connect the repository in the site's Deploys tab,
+  choose Next.js as the site's framework and remove the site's build commands and web process: a site's own
+  settings win over its preset's, and these would go on making and running the starter folder. Next.js caches
+  pages and data itself, so the stack has no separate cache.
 license: MIT AND PostgreSQL
 licenseClass: open-source
 homepage: https://nextjs.org/
@@ -47,7 +48,12 @@ inputs:
       - {value: "26", label: Node.js 26}
       - {value: "24", label: Node.js 24}
       - {value: "22", label: Node.js 22}
-  - {name: databasePassword, type: password, label: Database password, description: The password the app's database user signs in with., required: true}
+  - name: databasePassword
+    type: password
+    label: Database password
+    description: "The password the app's database user signs in with: at least 16 letters, digits, dots, hyphens, underscores or tildes, since every account on the server can reach the database's port."
+    required: true
+    pattern: "[A-Za-z0-9._~-]{16,128}"
 # The site unpacks this download, so a new release and the checksums the pins
 # workflow writes for it reach the site's archive too.
 downloads:
@@ -88,7 +94,7 @@ resources:
           strip: 1
       build:
         commands:
-          - node dist/index.js starter --yes --ts --app --tailwind --eslint --no-src-dir --import-alias "@/*" --use-npm --skip-install --disable-git --no-react-compiler
+          - node dist/index.js starter --yes --ts --app --cache-components --tailwind --eslint --no-src-dir --import-alias "@/*" --use-npm --skip-install --disable-git --no-react-compiler --no-agents-md --no-agent-feedback
           - npm install --prefix starter
           - npm run build --prefix starter
       processes:
@@ -109,7 +115,11 @@ upgrade:
     database.
 uninstall:
   keepData: true
-  notes: The database, its server and the site's files are kept unless you choose to remove them.
+  notes: >-
+    Unless you choose to remove the data, everything the stack made is kept: the site, still serving the app, and
+    the database with its server and the user the site connects as, so the site goes on reaching it. They stay on
+    the Sites and Databases pages, where removing them deletes their data after a snapshot, and while they are
+    there a new install needs another name.
 tests:
   inputs:
     domain: shop.example.test

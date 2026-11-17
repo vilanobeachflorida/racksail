@@ -19,10 +19,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -70,10 +70,14 @@ var webItems = []string{
 // webSignedCatalog serves catalog items the way the official catalog's web
 // server does: index.json, its signature and the files the index lists.
 type webSignedCatalog struct {
-	key   ed25519.PrivateKey
-	pub   string
-	files map[string][]byte
-	srv   *httptest.Server
+	key ed25519.PrivateKey
+	pub string
+	srv *httptest.Server
+
+	mu     sync.Mutex
+	served map[string][]byte
+	// built is when the last index was built; each release is later.
+	built time.Time
 }
 
 // newWebSignedCatalog reads the items from the official catalog. Rewrite
@@ -84,11 +88,31 @@ func newWebSignedCatalog(t *testing.T, items []string, rewrite func(p string, da
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &webSignedCatalog{key: key, pub: base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)), files: map[string][]byte{}}
+	c := &webSignedCatalog{key: key, pub: base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))}
+	c.publish(t, items, rewrite)
+	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		data, ok := c.served[strings.TrimPrefix(r.URL.Path, "/")]
+		c.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(data)
+	}))
+	t.Cleanup(c.srv.Close)
+	return c
+}
+
+// publish signs and serves a new index of the items, as a release of the
+// catalog does.
+func (c *webSignedCatalog) publish(t *testing.T, items []string, rewrite func(p string, data []byte) []byte) {
+	t.Helper()
+	files := map[string][]byte{}
 	var entries []recipes.IndexItem
 	for _, dir := range items {
 		root := filepath.Join(webCatalogRoot, filepath.FromSlash(dir))
-		var files []recipes.IndexFile
+		var listed []recipes.IndexFile
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -102,46 +126,41 @@ func newWebSignedCatalog(t *testing.T, items []string, rewrite func(p string, da
 			if rewrite != nil {
 				data = rewrite(rel, data)
 			}
-			c.files[rel] = data
-			files = append(files, recipes.IndexFile{Path: rel, SHA256: webHexSum(data), Size: int64(len(data))})
+			files[rel] = data
+			listed = append(listed, recipes.IndexFile{Path: rel, SHA256: webHexSum(data), Size: int64(len(data))})
 			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		data := c.files[dir+"/recipe.yaml"]
+		data := files[dir+"/recipe.yaml"]
 		r, err := recipes.Parse(data)
 		if err != nil {
 			t.Fatalf("%s: %v", dir, err)
 		}
-		sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+		sort.Slice(listed, func(i, j int) bool { return listed[i].Path < listed[j].Path })
 		it := recipes.IndexItem{
 			ID: r.ID, Kind: r.Kind, Name: r.Name, Version: r.Version, Summary: r.Summary, LicenseClass: r.LicenseClass,
-			Categories: r.Categories, Path: dir + "/recipe.yaml", SHA256: webHexSum(data), Requires: r.Requires, Files: files,
+			Categories: r.Categories, Path: dir + "/recipe.yaml", SHA256: webHexSum(data), Requires: r.Requires, Files: listed,
 		}
 		if r.Icon != "" {
 			it.Icon = dir + "/" + r.Icon
 		}
 		entries = append(entries, it)
 	}
-	idx, err := json.Marshal(recipes.Index{Format: 1, Catalog: "official", Built: time.Now().UTC().Truncate(time.Second), Items: entries})
+	if now := time.Now().UTC().Truncate(time.Second); now.After(c.built) {
+		c.built = now
+	} else {
+		c.built = c.built.Add(time.Second)
+	}
+	idx, err := json.Marshal(recipes.Index{Format: 1, Catalog: "official", Built: c.built, Items: entries})
 	if err != nil {
 		t.Fatal(err)
 	}
-	served := map[string][]byte{recipes.IndexName: idx, recipes.SignatureName: ed25519.Sign(key, idx)}
-	for p, data := range c.files {
-		served[p] = data
-	}
-	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, ok := served[strings.TrimPrefix(r.URL.Path, "/")]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write(data)
-	}))
-	t.Cleanup(c.srv.Close)
-	return c
+	files[recipes.IndexName], files[recipes.SignatureName] = idx, ed25519.Sign(c.key, idx)
+	c.mu.Lock()
+	c.served = files
+	c.mu.Unlock()
 }
 
 func webHexSum(data []byte) string {
@@ -358,6 +377,8 @@ type webAppsEnv struct {
 	internet *webInternet
 	dns      *capabilitiestest.DNS
 	accounts int
+	// catalog is the official catalog as the panel has it.
+	catalog store.ID
 }
 
 func newWebAppsEnv(t *testing.T, downloads map[string][]byte, rewrite func(p string, data []byte) []byte) *webAppsEnv {
@@ -373,18 +394,36 @@ func newWebAppsEnv(t *testing.T, downloads map[string][]byte, rewrite func(p str
 		Kinds: []store.Kind{recipes.CatalogKind, recipes.InstallationKind, recipes.ServerInstallationKind},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			svc.Catalogs = recipes.NewCatalogs(recipes.CatalogOptions{Store: svc.Store, Cache: t.TempDir(), Logger: log, Active: func() bool { return true }})
+			// What holds data, and where, comes from the kinds' backups,
+			// as the panel has it.
+			backup := func(kind string) (capabilities.Backup, bool) {
+				data, err := capabilities.Data.Get(svc.Capabilities)
+				if err != nil {
+					return capabilities.Backup{}, false
+				}
+				return data.Backup(kind)
+			}
 			svc.Recipes = recipes.NewEngine(recipes.EngineOptions{
 				Store: svc.Store, Kinds: svc.Kinds, Catalogs: svc.Catalogs,
 				Checker:  webQuickChecker{reconcile.AgentChecker{Agent: svc.Agent, HTTP: client, Interval: 10 * time.Millisecond}},
 				Verifier: &recipes.Verifier{HTTP: client, Dir: t.TempDir()},
 				ModuleOn: func(id string) bool { return svc.Modules.State(id).IsOn() },
 				DataKinds: func(kind string) bool {
-					data, err := capabilities.Data.Get(svc.Capabilities)
-					if err != nil {
-						return false
-					}
-					_, ok := data.Backup(kind)
+					_, ok := backup(kind)
 					return ok
+				},
+				DataPaths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+					if b, ok := backup(r.Kind); ok && b.Paths != nil {
+						return b.Paths(ctx, r)
+					}
+					return nil, nil
+				},
+				HoldsData: func(ctx context.Context, r *store.Resource) (bool, error) {
+					b, ok := backup(r.Kind)
+					if !ok {
+						return false, nil
+					}
+					return b.Holds(ctx, r)
 				},
 				Facts: func(ctx context.Context) (system.MachineFacts, error) {
 					return agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
@@ -428,7 +467,14 @@ func (e *webAppsEnv) addCatalog(t *testing.T, c *webSignedCatalog) {
 		Op: changeset.OpCreate, Kind: recipes.CatalogKind.Name(), Scope: store.ServerScope(),
 		Spec: modulestest.JSON(t, recipes.CatalogSpec{Name: "official", Title: "Racksail", URL: c.srv.URL, Keys: []string{c.pub}}),
 	}}})
-	if _, err := e.Services.Catalogs.Sync(context.Background(), cs.Changes[0].ID); err != nil {
+	e.catalog = cs.Changes[0].ID
+	e.sync(t)
+}
+
+// sync fetches the catalog's index again, as the panel does on a schedule.
+func (e *webAppsEnv) sync(t *testing.T) {
+	t.Helper()
+	if _, err := e.Services.Catalogs.Sync(context.Background(), e.catalog); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -583,12 +629,14 @@ func TestWebContainerAppsInstall(t *testing.T) {
 			if len(app.Spec.Ports) != 1 || app.Spec.Ports[0].Host != 2222 || app.Spec.Ports[0].Container != 22 || !app.Spec.Ports[0].Open {
 				t.Errorf("Forgejo's SSH port: %+v", app.Spec.Ports)
 			}
-			// The image's entrypoint runs the command it is given: the
-			// image's own, through env, which gives Forgejo's setup the SSH
-			// port.
-			want := []string{"/usr/bin/env", "FORGEJO__server__SSH_PORT=2222", "/usr/bin/s6-svscan", "/etc/s6"}
-			if !slices.Equal(c.Command, want) || len(c.Entrypoint) != 0 || env["FORGEJO__server__SSH_DOMAIN"] != "git.example.test" {
-				t.Errorf("clone addresses don't name the published SSH port: the container runs %q through %q with %v", c.Command, c.Entrypoint, env)
+			// The image's own entrypoint and command run, whatever a new
+			// release makes them, and Forgejo's setup gets the SSH port
+			// from the app's secret variables, which hold it as text.
+			if len(c.Command) != 0 || len(c.Entrypoint) != 0 || len(app.Spec.Command) != 0 || len(app.Spec.Entrypoint) != 0 {
+				t.Errorf("the app replaces the image's command with %q and entrypoint with %q", c.Command, c.Entrypoint)
+			}
+			if env["FORGEJO__server__SSH_PORT"] != "2222" || env["FORGEJO__server__SSH_DOMAIN"] != "git.example.test" || !slices.Contains(app.Spec.SecretEnvNames, "FORGEJO__server__SSH_PORT") {
+				t.Errorf("clone addresses don't name the published SSH port: %v", env)
 			}
 		}},
 		{item: "uptime-kuma", repository: "louislam/uptime-kuma", volumes: []string{"/app/data"}, check: func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec) {
@@ -638,6 +686,9 @@ func TestWebContainerAppsInstall(t *testing.T) {
 	}
 }
 
+// webUmamiTwoFactorKey is the two-factor key Umami's test inputs give.
+const webUmamiTwoFactorKey = "3c6f9e2b5a8d1f4c7e0b3a6d9f2c5e8b1a4d7f0c3e6b9a2d5f8c1e4b7a0d3f6c"
+
 // Ghost and Umami run as their projects' own compose files run them: the
 // app and its database in containers of one stack, on the stack's network,
 // every image pinned by digest and the passwords in its secret variables.
@@ -669,6 +720,10 @@ func TestWebStackAppsInstall(t *testing.T) {
 			}
 			if len(app["APP_SECRET"]) < 32 {
 				t.Errorf("Umami's app secret is %q", app["APP_SECRET"])
+			}
+			// Without the key Umami can't turn on two-factor sign-in.
+			if app["TWO_FACTOR_ENCRYPTION_KEY"] != webUmamiTwoFactorKey {
+				t.Errorf("Umami's two-factor key is %q", app["TWO_FACTOR_ENCRYPTION_KEY"])
 			}
 			if db["POSTGRES_PASSWORD"] != "staple-battery-horse-42" || db["POSTGRES_USER"] != "umami" || db["POSTGRES_DB"] != "umami" {
 				t.Errorf("PostgreSQL's variables: %v", db)
@@ -712,8 +767,10 @@ func TestWebStackAppsInstall(t *testing.T) {
 				t.Fatalf("the stack has no database service: %v", env)
 			}
 			tc.check(t, env[tc.app], env["db"])
-			if strings.Contains(string(webMustJSON(t, st.Spec)), "staple-battery") || strings.Contains(string(webMustJSON(t, st.Spec)), "correct-horse") {
-				t.Error("a password is in the stack's settings")
+			for _, secret := range []string{"staple-battery", "correct-horse", webUmamiTwoFactorKey} {
+				if strings.Contains(string(webMustJSON(t, st.Spec)), secret) {
+					t.Errorf("%s is in the stack's settings", secret)
+				}
 			}
 			if len(st.Status.Web) != 1 || st.Status.Web[0].URL != "https://"+tc.domain {
 				t.Errorf("the web interface: %+v", st.Status.Web)
@@ -957,6 +1014,36 @@ func (e *webAppsEnv) siteEnv(t *testing.T, site *store.Object[web.SiteSpec, web.
 	return env
 }
 
+// listens fails the test unless a site's web process is told to listen on
+// the port its wake proxy sends requests to. systemd reads the env file
+// over the unit's own variables, so a PORT there would win.
+func (e *webAppsEnv) listens(t *testing.T, site *store.Object[web.SiteSpec, web.SiteStatus]) {
+	t.Helper()
+	ctx := context.Background()
+	env := e.siteEnv(t, site)
+	if v, ok := env["PORT"]; ok {
+		t.Errorf("the env file sets PORT=%s over the unit's", v)
+	}
+	portRe := regexp.MustCompile(`(?m)^Environment=.*"PORT=([0-9]+)"`)
+	upstreamRe := regexp.MustCompile(`--upstream 127\.0\.0\.1:([0-9]+)`)
+	var port, upstream string
+	for _, u := range site.Status.Units {
+		data, err := e.Machine.Backend().Files.ReadFile(ctx, path.Join(system.UnitDir, u), 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := portRe.FindSubmatch(data); m != nil {
+			port = string(m[1])
+		}
+		if m := upstreamRe.FindSubmatch(data); m != nil {
+			upstream = string(m[1])
+		}
+	}
+	if port == "" || port != upstream {
+		t.Errorf("the web process is told PORT=%q, and its wake proxy sends requests to port %q", port, upstream)
+	}
+}
+
 // The starters build their first release from the framework's own starter,
 // on the Node.js line chosen, and serve it at the domain.
 func TestWebStartersBuildTheirFirstRelease(t *testing.T) {
@@ -970,6 +1057,13 @@ func TestWebStartersBuildTheirFirstRelease(t *testing.T) {
 			if len(cmds) != 3 || !strings.HasPrefix(cmds[0], "node dist/index.js starter --yes") || !strings.Contains(cmds[0], "--skip-install") || cmds[1] != "npm install --prefix starter" || cmds[2] != "npm run build --prefix starter" {
 				t.Errorf("the build: %q", cmds)
 			}
+			// The app is what the description says create-next-app makes of
+			// it, and nothing else.
+			for _, flag := range []string{" --ts ", " --app ", " --cache-components ", " --tailwind ", " --eslint ", " --no-agents-md", " --no-agent-feedback"} {
+				if len(cmds) > 0 && !strings.Contains(cmds[0]+" ", flag) {
+					t.Errorf("create-next-app runs without %s: %s", strings.TrimSpace(flag), cmds[0])
+				}
+			}
 			if len(site.Spec.Processes) != 1 || !strings.Contains(site.Spec.Processes[0].Command, "next start starter") {
 				t.Errorf("the app's processes: %+v", site.Spec.Processes)
 			}
@@ -981,10 +1075,20 @@ func TestWebStartersBuildTheirFirstRelease(t *testing.T) {
 			if site.Spec.Framework != "nuxt" || len(site.Status.Units) == 0 {
 				t.Errorf("the site runs as %q with units %v", site.Spec.Framework, site.Status.Units)
 			}
+			if env := e.siteEnv(t, site); env["HOST"] != "127.0.0.1" || env["NODE_ENV"] != "production" {
+				t.Errorf("Nitro's variables: %v", env)
+			}
 		}},
 		{item: "astro-starter", files: webAstroTutorial, check: func(t *testing.T, e *webAppsEnv, site *store.Object[web.SiteSpec, web.SiteStatus]) {
 			if site.Spec.Framework != "astro" || len(site.Status.Units) != 0 {
 				t.Errorf("a static Astro site runs as %q with units %v", site.Spec.Framework, site.Status.Units)
+			}
+			// The tutorial names example.com as the site, which the RSS
+			// feed's links are made from; the build makes it the blog's own
+			// address before astro build runs.
+			want := []string{"sed -i 's|site: \"https://example.com\"|site: \"https://astro.example.test\"|' astro.config.mjs", "npm ci", "npm run build"}
+			if !slices.Equal(site.Spec.Build.Commands, want) {
+				t.Errorf("the build: %q", site.Spec.Build.Commands)
 			}
 			status, body, _ := e.internet.answer(context.Background(), "astro.example.test", "/")
 			if status != http.StatusOK || !strings.Contains(string(body), "My awesome blog subtitle") {
@@ -998,6 +1102,9 @@ func TestWebStartersBuildTheirFirstRelease(t *testing.T) {
 			site := e.builtSite(t, inst, release)
 			if site.Spec.Runtime.Version != "24" {
 				t.Errorf("the site runs Node.js %q", site.Spec.Runtime.Version)
+			}
+			if len(site.Status.Units) > 0 {
+				e.listens(t, site)
 			}
 			tc.check(t, e, site)
 		})
@@ -1042,19 +1149,17 @@ func TestWebStacksInstall(t *testing.T) {
 			if srv.Scope != scope || srv.Status.Phase != store.PhaseReady {
 				t.Errorf("the PostgreSQL server belongs to %v and is %s", srv.Scope, srv.Status.Phase)
 			}
-			// DATABASE_URL is what Prisma, Drizzle, node-postgres and
-			// postgres.js read: an address of the server's port on the
-			// loopback address, as the descriptions say.
+			// DATABASE_URL is what Prisma, Drizzle, node-postgres,
+			// postgres.js and libpq read: an address of the server's port
+			// on the loopback address with nothing after the database, as
+			// the descriptions say. postgres.js and pgx would pass a query
+			// parameter on to the server, which refuses what it doesn't
+			// know, and libpq refuses a socket parameter itself.
 			env := e.siteEnv(t, site)
-			u, err := url.Parse(env["DATABASE_URL"])
-			if err != nil {
-				t.Fatal(err)
+			if want := "postgresql://app:correct-horse-battery@127.0.0.1:" + strconv.Itoa(srv.Status.Port) + "/app"; env["DATABASE_URL"] != want || srv.Status.Port == 0 {
+				t.Errorf("the app's DATABASE_URL is %s, not %s", env["DATABASE_URL"], want)
 			}
-			password, _ := u.User.Password()
-			if u.Scheme != "postgresql" || u.User.Username() != "app" || password != "correct-horse-battery" ||
-				u.Hostname() != "127.0.0.1" || u.Port() != strconv.Itoa(srv.Status.Port) || u.Path != "/app" {
-				t.Errorf("the app's DATABASE_URL is %s; the server listens on port %d", env["DATABASE_URL"], srv.Status.Port)
-			}
+			e.listens(t, site)
 			if tc.cache {
 				cache, err := databases.Server.Get(ctx, e.Store, webResource(t, inst, "valkey"))
 				if err != nil {

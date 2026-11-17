@@ -54,10 +54,11 @@ resources:
         FORGEJO__server__SSH_DOMAIN: "${inputs.domain}"
         FORGEJO__server__ROOT_URL: "https://${inputs.domain}/"
         FORGEJO__database__DB_TYPE: sqlite3
-      # The image's own command, run through env so that clone addresses name
-      # the SSH port: "${inputs.sshPort}" alone is a number, which the
-      # variables above can't hold.
-      command: [/usr/bin/env, "FORGEJO__server__SSH_PORT=${inputs.sshPort}", /usr/bin/s6-svscan, /etc/s6]
+      # Clone addresses name the SSH port. "${inputs.sshPort}" alone is a
+      # number, which the variables above can't hold, while the secret ones
+      # are written as KEY=value text.
+      secretEnv: "FORGEJO__server__SSH_PORT=${inputs.sshPort}"
+      secretEnvNames: [FORGEJO__server__SSH_PORT]
       ports:
         # OpenSSH listens on 22 in the container.
         - {name: ssh, container: 22, host: "${inputs.sshPort}", open: true}
@@ -76,7 +77,11 @@ upgrade:
     change settings or need actions taken by hand.
 uninstall:
   keepData: true
-  notes: The data volume, with the repositories, the database and the configuration, is kept unless you choose to remove it.
+  notes: >-
+    Unless you choose to remove the data, the app itself is kept, still running and serving the forge, with its
+    data volume holding the repositories, the database and the configuration. It stays on the Containers page,
+    where removing it deletes the volume after a snapshot, and while it is there a new install needs another app
+    name.
 tests:
   inputs: {domain: git.example.test}
   timeoutSeconds: 600

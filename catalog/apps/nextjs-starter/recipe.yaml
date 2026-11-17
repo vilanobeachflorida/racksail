@@ -8,11 +8,12 @@ summary: A new Next.js app, made by create-next-app on the server, built and ser
 description: >-
   Makes a Node.js site whose first release is the app create-next-app makes, the same project npx
   create-next-app starts: the install downloads create-next-app from npm, pinned by its checksum, runs it with
-  its defaults (TypeScript, the App Router, Tailwind CSS and ESLint) into the release's starter folder,
+  its defaults for the app (TypeScript, the App Router, Cache Components, Tailwind CSS and ESLint) into the
+  release's starter folder, without the guidance file and feedback setting it adds for development tools,
   installs the packages it chose with npm install and builds the app with next build. The site's own build
-  commands and web process do this and run next start, which serves the pages and their static files and
-  sleeps when nobody visits. The app is yours from there. To deploy it from Git, with a webhook for every push
-  and previews of other branches, download the starter folder, add output: "standalone" to the config in its
+  commands and web process do this and run next start, which serves the pages and their static files and sleeps
+  when nobody visits. The app is yours from there. To deploy it from Git, with a webhook for every push and
+  previews of other branches, download the starter folder, add output: "standalone" to the config in its
   next.config.ts, since the Next.js preset runs .next/standalone/server.js, which next build only makes with
   that setting, and put the folder in a Git repository. Then connect the repository in the site's Deploys tab,
   choose Next.js as the site's framework and remove the site's build commands and web process: a site's own
@@ -69,7 +70,7 @@ resources:
           strip: 1
       build:
         commands:
-          - node dist/index.js starter --yes --ts --app --tailwind --eslint --no-src-dir --import-alias "@/*" --use-npm --skip-install --disable-git --no-react-compiler
+          - node dist/index.js starter --yes --ts --app --cache-components --tailwind --eslint --no-src-dir --import-alias "@/*" --use-npm --skip-install --disable-git --no-react-compiler --no-agents-md --no-agent-feedback
           - npm install --prefix starter
           - npm run build --prefix starter
       processes:
@@ -86,7 +87,10 @@ upgrade:
     what new Next.js sites start from, and the Node.js line can be changed in the site's settings.
 uninstall:
   keepData: true
-  notes: The site's releases and shared files are kept unless you choose to remove them.
+  notes: >-
+    Unless you choose to remove the data, the site itself is kept, still serving the app, with its releases and
+    shared files. It stays on the Sites page, where removing it deletes them after a snapshot, and while it is
+    there a new install needs another site name.
 tests:
   inputs: {domain: next.example.test}
   timeoutSeconds: 900

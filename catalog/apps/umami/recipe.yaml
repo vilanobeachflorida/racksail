@@ -10,7 +10,8 @@ description: >-
   file does: the database has a volume in the stack's data directory and is reached by Umami alone, on the
   stack's own network. The dashboard is served with HTTPS at the domain you choose. Add the tracking script the
   dashboard gives you to each site you want counted. Umami starts with one account, admin, whose password is
-  umami: sign in and change it right after installing.
+  umami: sign in and change it right after installing, and turn on two-factor authentication in your profile,
+  whose secrets Umami encrypts with the key you give.
 license: MIT AND PostgreSQL
 licenseClass: open-source
 homepage: https://umami.is/
@@ -43,6 +44,12 @@ inputs:
     description: "A random string of at least 32 letters, digits, dots, hyphens, underscores or tildes, which Umami signs sign-ins and share links with."
     required: true
     pattern: "[A-Za-z0-9._~-]{32,256}"
+  - name: twoFactorKey
+    type: secret
+    label: Two-factor key
+    description: "64 hexadecimal digits, such as openssl rand -hex 32 prints, which Umami encrypts the secrets of two-factor sign-ins with."
+    required: true
+    pattern: "[0-9a-fA-F]{64}"
 resources:
   - name: stack
     kind: containers.stack
@@ -64,6 +71,7 @@ resources:
             environment:
               DATABASE_URL: postgresql://umami:${DB_PASSWORD:?the database needs a password}@db:5432/umami
               APP_SECRET: ${APP_SECRET:?Umami needs its app secret}
+              TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:?Umami needs its two-factor key}
               DISABLE_TELEMETRY: "1"
           db:
             # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
@@ -82,8 +90,8 @@ resources:
               retries: 30
         volumes:
           db:
-      secretEnv: "DB_PASSWORD=${inputs.databasePassword}\nAPP_SECRET=${inputs.appSecret}"
-      secretEnvNames: [DB_PASSWORD, APP_SECRET]
+      secretEnv: "DB_PASSWORD=${inputs.databasePassword}\nAPP_SECRET=${inputs.appSecret}\nTWO_FACTOR_ENCRYPTION_KEY=${inputs.twoFactorKey}"
+      secretEnvNames: [DB_PASSWORD, APP_SECRET, TWO_FACTOR_ENCRYPTION_KEY]
       web:
         - {service: umami, port: 3000, publish: true, host: "${inputs.domain}", access: public, healthPath: /api/heartbeat}
       updates: {policy: notify}
@@ -98,10 +106,14 @@ upgrade:
     only run on PostgreSQL, which this recipe has used from the start.
 uninstall:
   keepData: true
-  notes: The stack's volumes, with the database and every site's statistics, are kept unless you choose to remove them.
+  notes: >-
+    Unless you choose to remove the data, the stack itself is kept, still running and counting visits, with its
+    volume holding the database and every site's statistics. It stays on the Containers page, where removing it
+    deletes them after a snapshot, and while it is there a new install needs another stack name.
 tests:
   inputs:
     domain: stats.example.test
     databasePassword: staple-battery-horse-42
     appSecret: 8f3a1c9e7b5d4f2a0c8e6b4d2f0a8c6e4b2d0f8a6c4e2b0d
+    twoFactorKey: 3c6f9e2b5a8d1f4c7e0b3a6d9f2c5e8b1a4d7f0c3e6b9a2d5f8c1e4b7a0d3f6c
   timeoutSeconds: 600
