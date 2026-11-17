@@ -48,6 +48,24 @@ type AddressAllocation interface {
 	Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error)
 }
 
+// AddressFailover is what network.addresses also does when the network
+// module provides it: move a floating or failover address between the
+// servers of a cluster through the provider account that routes it, as a
+// standby pair failing over or back does.
+type AddressFailover interface {
+	// FailoverProvider returns the provider account that routes a
+	// failover address now; ok is false for an address no provider
+	// routes.
+	FailoverProvider(ctx context.Context, rd store.Reader, address store.ID) (provider store.ID, ok bool, err error)
+	// Route returns the change that routes a failover address through
+	// another of the provider's accounts, one that reaches the server it
+	// moves to; none when that account routes it already.
+	Route(ctx context.Context, rd store.Reader, address, provider store.ID) ([]changeset.Change, error)
+	// TakeOver returns the change that has the server the address is
+	// placed on take it over from wherever it is routed now.
+	TakeOver(ctx context.Context, rd store.Reader, address store.ID) ([]changeset.Change, error)
+}
+
 // AddressRole is what an address is for.
 type AddressRole string
 

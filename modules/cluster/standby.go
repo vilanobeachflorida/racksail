@@ -1035,41 +1035,58 @@ func (m *Module) sendTraffic(ctx context.Context, pair *store.Object[StandbySpec
 		_, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Point the accounts' DNS records at " + serverLabel(ctx, svc.Store, to), Changes: changes})
 		return "", err
 	}
-	addr, err := svc.Store.Get(ctx, pair.Spec.Failover.Address)
+	fo, err := m.addressFailover()
 	if err != nil {
 		return "", err
 	}
-	var spec map[string]any
-	if err := json.Unmarshal(addr.Spec, &spec); err != nil {
+	address := pair.Spec.Failover.Address
+	before, ok, err := fo.FailoverProvider(ctx, svc.Store, address)
+	if err != nil {
 		return "", err
 	}
-	failover, _ := spec["failover"].(map[string]any)
-	if failover == nil {
-		return "", ErrStandbyAddress.New("address", string(addr.ID))
+	if !ok {
+		return "", ErrStandbyAddress.New("address", string(address))
 	}
-	before, _ := failover["provider"].(string)
-	if provider != "" && provider != store.ID(before) {
-		failover["provider"] = string(provider)
-		raw, err := json.Marshal(spec)
+	if provider != "" && provider != before {
+		changes, err := fo.Route(ctx, svc.Store, address, provider)
 		if err != nil {
 			return "", err
 		}
-		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Route the failover address through " + serverLabel(ctx, svc.Store, to), Changes: []changeset.Change{{
-			Op: changeset.OpUpdate, Kind: addr.Kind, ID: addr.ID, Revision: addr.Revision, Spec: raw, Labels: addr.Labels,
-		}}}); err != nil {
+		if len(changes) > 0 {
+			if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Route the failover address through " + serverLabel(ctx, svc.Store, to), Changes: changes}); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err := (&servers{m: m}).Moved(ctx, address, to); err != nil {
+		return "", err
+	}
+	svc.Modules.Enqueue(address, "its server failed over")
+	takeOver, err := fo.TakeOver(ctx, svc.Store, address)
+	if err != nil {
+		return "", err
+	}
+	if len(takeOver) > 0 {
+		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Move the failover address to " + serverLabel(ctx, svc.Store, to), Changes: takeOver}); err != nil {
 			return "", err
 		}
 	}
-	if err := (&servers{m: m}).Moved(ctx, addr.ID, to); err != nil {
-		return "", err
+	return before, nil
+}
+
+// addressFailover is how failover addresses move: through network.addresses,
+// which the network module, always on, provides.
+func (m *Module) addressFailover() (capabilities.AddressFailover, error) {
+	svc := m.services()
+	addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+	if err != nil {
+		return nil, fmt.Errorf("moving a failover address: %w", err)
 	}
-	svc.Modules.Enqueue(addr.ID, "its server failed over")
-	if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("cluster"), Title: "Move the failover address to " + serverLabel(ctx, svc.Store, to), Changes: []changeset.Change{{
-		Op: changeset.OpAction, Kind: addr.Kind, ID: addr.ID, Action: "take_over",
-	}}}); err != nil {
-		return "", err
+	fo, ok := addrs.(capabilities.AddressFailover)
+	if !ok {
+		return nil, fmt.Errorf("moving a failover address: %s doesn't move failover addresses", capabilities.Addresses.Info().Name)
 	}
-	return store.ID(before), nil
+	return fo, nil
 }
 
 // serverLabel names a server for titles: its name, or the panel's.

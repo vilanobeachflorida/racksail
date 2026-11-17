@@ -21,9 +21,79 @@ type Addresses struct {
 	mu        sync.Mutex
 	addresses []capabilities.NetworkAddress
 	requests  []capabilities.AddressRequest
+	// failover is the provider account routing each failover address, and
+	// moves what Route and TakeOver were asked.
+	failover map[store.ID]store.ID
+	moves    []string
 }
 
-var _ capabilities.AddressAllocation = (*Addresses)(nil)
+var (
+	_ capabilities.AddressAllocation = (*Addresses)(nil)
+	_ capabilities.AddressFailover   = (*Addresses)(nil)
+)
+
+// Failover makes an address one that a provider account routes.
+func (a *Addresses) Failover(address, provider store.ID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.failover == nil {
+		a.failover = map[store.ID]store.ID{}
+	}
+	a.failover[address] = provider
+}
+
+// FailoverMoves returns what Route and TakeOver were asked, in order: "route
+// <address> <provider>" and "take-over <address>".
+func (a *Addresses) FailoverMoves() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.moves)
+}
+
+// FailoverProvider implements capabilities.AddressFailover.
+func (a *Addresses) FailoverProvider(ctx context.Context, rd store.Reader, address store.ID) (store.ID, bool, error) {
+	if a.Err != nil {
+		return "", false, a.Err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, ok := a.failover[address]
+	return p, ok, nil
+}
+
+// Route implements capabilities.AddressFailover. The fake routes the
+// address at once, as applying the change would, and returns no change.
+func (a *Addresses) Route(ctx context.Context, rd store.Reader, address, provider store.ID) ([]changeset.Change, error) {
+	if a.Err != nil {
+		return nil, a.Err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	cur, ok := a.failover[address]
+	if !ok {
+		return nil, fmt.Errorf("%s isn't a failover address", address)
+	}
+	if cur != provider {
+		a.failover[address] = provider
+		a.moves = append(a.moves, "route "+string(address)+" "+string(provider))
+	}
+	return nil, nil
+}
+
+// TakeOver implements capabilities.AddressFailover, recording the take
+// over and returning no change.
+func (a *Addresses) TakeOver(ctx context.Context, rd store.Reader, address store.ID) ([]changeset.Change, error) {
+	if a.Err != nil {
+		return nil, a.Err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, ok := a.failover[address]; !ok {
+		return nil, fmt.Errorf("%s isn't a failover address", address)
+	}
+	a.moves = append(a.moves, "take-over "+string(address))
+	return nil, nil
+}
 
 // NewAddresses returns a fake with the addresses given, or without any a
 // shared IPv4 and IPv6 address, 203.0.113.10 and 2001:db8::10, and a free

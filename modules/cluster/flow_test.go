@@ -33,6 +33,13 @@ type pageSpec struct {
 	Name string `json:"name"`
 }
 
+// floatingKind stands in for the network module's addresses, which the
+// cluster moves through network.addresses and places where they are routed.
+var floatingKind = store.Define[pageSpec, store.Status](store.KindInfo{
+	Name: "notes.floating", Prefix: "nfloat", Scope: store.ScopeServer,
+	Title: "Floating address", Plural: "floating-addresses", Description: "A failover address, for the cluster's tests.",
+})
+
 func pageDir(id store.ID) string { return "/srv/racksail/notes/" + string(id) }
 
 type readyPage struct{}
@@ -61,10 +68,10 @@ func (readyAccount) Apply(ctx context.Context, obj *store.Object[account.Account
 
 type pagesModule struct{ modules.Base }
 
-func (pagesModule) Kinds() []store.Kind { return []store.Kind{pageKind} }
+func (pagesModule) Kinds() []store.Kind { return []store.Kind{pageKind, floatingKind} }
 
 func (pagesModule) Reconcilers() []reconcile.Reconciler {
-	return []reconcile.Reconciler{reconcile.Typed(pageKind, readyPage{})}
+	return []reconcile.Reconciler{reconcile.Typed(pageKind, readyPage{}), reconcile.Typed(floatingKind, readyPage{})}
 }
 
 // Backups says where a page's files are, which is what moves and standby
@@ -95,15 +102,26 @@ upstream: []
 // agent.
 func clusterOfTwo(t *testing.T) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
 	t.Helper()
+	return clusterOfTwoWith(t, nil, nil)
+}
+
+// clusterOfTwoWith is clusterOfTwo with more of what the network and DNS
+// modules provide.
+func clusterOfTwoWith(t *testing.T, network, dns []capabilities.Provision) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	m := testModule()
+	network = append([]capabilities.Provision{capabilities.Firewall.Provide(capabilitiestest.NewFirewall())}, network...)
 	e := modulestest.New(t, modulestest.Options{
 		Reconcilers: func(*modules.Services) []reconcile.Reconciler {
 			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
 		},
-	}, modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), modulestest.StandIn("dns"), newPagesModule(), m)
+	}, modulestest.StandIn("network", network...), modulestest.StandIn("dns", dns...), newPagesModule(), m)
 	e.TurnOn(t, "network")
+	if len(dns) > 0 {
+		e.TurnOn(t, "dns")
+	}
 	e.TurnOn(t, "cluster")
 	e.TurnOn(t, "notes")
 
