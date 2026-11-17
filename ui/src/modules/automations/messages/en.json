@@ -1,3 +1,11 @@
 {
-  "automations.name": "Automations"
+  "automations.name": "Automations",
+  "automations.nav.automations": "Automations",
+  "automations.title.workflows": "Automations",
+  "automations.title.new": "New automation",
+  "automations.title.import": "Import an automation",
+  "automations.title.runs": "Run history",
+  "automations.title.workflow": "Automation",
+  "automations.title.edit": "Edit automation",
+  "automations.title.run": "Run"
 }
