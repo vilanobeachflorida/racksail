@@ -313,6 +313,9 @@ func (k *Kind) checkSecrets(ctx context.Context, res *store.Resource, rd secrets
 	for _, path := range k.secretFields {
 		ref, _ := docValue(doc, path).(string)
 		if ref == "" {
+			// A field that holds no secret, such as one cleared, is checked
+			// as one left out: its schema describes values, not emptiness.
+			removeDocValue(doc, path)
 			continue
 		}
 		value, err := rd.Get(ctx, secrets.Ref(ref))
@@ -378,6 +381,21 @@ func setDocValue(doc map[string]any, path string, v any) {
 		at = m
 	}
 	at[names[len(names)-1]] = v
+}
+
+// removeDocValue removes the value at a dotted path of a decoded JSON
+// object, when it is there.
+func removeDocValue(doc map[string]any, path string) {
+	names := strings.Split(path, ".")
+	at := doc
+	for _, name := range names[:len(names)-1] {
+		m, ok := at[name].(map[string]any)
+		if !ok {
+			return
+		}
+		at = m
+	}
+	delete(at, names[len(names)-1])
 }
 
 // validateInput checks an action's input against its schema.

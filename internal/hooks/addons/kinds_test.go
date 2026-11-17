@@ -876,4 +876,15 @@ func TestAddonKindSecretFields(t *testing.T) {
 			t.Errorf("an add-on that may see %s reads the token: %v", fields, got)
 		}
 	}
+
+	// The token isn't required, so clearing it leaves the rule without one,
+	// although its schema allows no empty token.
+	if cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpUpdate, Kind: "guard.rule", ID: rule.ID, Scope: store.ServerScope(),
+		Spec: rule.Spec, Secrets: map[string]string{"token": ""}}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("clearing the token: %v %+v", err, cs)
+	}
+	cleared, _ := e.store.Get(ctx, rule.ID)
+	if string(cleared.Spec) != `{"pattern":"wp-admin","token":""}` {
+		t.Errorf("the settings once the token is cleared: %s", cleared.Spec)
+	}
 }
