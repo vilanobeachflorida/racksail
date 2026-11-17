@@ -6,9 +6,8 @@ name: End to end
 # firmware, disk layouts, disk buses and network setups the installer
 # supports, both architectures, the firmware image, converting Debian's
 # cloud image on both architectures, and installing the Debian package on
-# one. Upgrades
-# from the previous release are tested before every release, in the release
-# workflow.
+# one. Upgrades from the previous release are tested before every release,
+# in the release workflow.
 on:
   schedule:
     - cron: "10 3 * * *"
