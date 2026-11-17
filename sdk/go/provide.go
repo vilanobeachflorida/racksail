@@ -281,6 +281,9 @@ func (a *Addon) ProvideSecondStep(open func(ctx context.Context, settings json.R
 		if err != nil {
 			return nil, err
 		}
+		if result != MFAPassed && result != MFAPending && result != MFAFailed {
+			return nil, Failed("the second step answered %q, which is neither passed, pending nor failed", result)
+		}
 		return map[string]string{"result": result}, nil
 	})
 }

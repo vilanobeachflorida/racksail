@@ -2,6 +2,7 @@ package addon
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -236,6 +237,22 @@ func (m Manifest) Validate() error {
 			bad("the system hook on %s names a pattern; system hooks name one service's configuration", h.Point)
 		}
 	}
+	// The panel calls an add-on once for each of its hooks that covers a
+	// point, and the call doesn't say which hook it is for, so two hooks of
+	// one kind covering the same point would each be answered twice.
+	for i, a := range m.Hooks {
+		for _, b := range m.Hooks[i+1:] {
+			if a.Kind != b.Kind || !Overlap(a.Point, b.Point) {
+				continue
+			}
+			where := "on " + a.Point
+			if a.Point != b.Point {
+				where += " and " + b.Point
+			}
+			bad("the %s hooks %s cover the same points; the panel calls the add-on once for each hook and the call "+
+				"doesn't say which, so declare one hook there and tell the points apart by the call's point", a.Kind, where)
+		}
+	}
 	for _, c := range m.Provides {
 		if !slices.Contains(Capabilities, c) {
 			bad("provides has %q, which isn't one of %v", c, Capabilities)
@@ -357,19 +374,72 @@ func (m Manifest) kindProblems() []string {
 }
 
 // MatchPoint reports whether a hook point, as a call names it, is one a
-// declared point covers, where * in the declared point stands for one part
-// of the name.
+// declared point covers, as the panel matches them: segment by segment,
+// where * stands for any part of one segment.
 func MatchPoint(declared, point string) bool {
+	if !strings.Contains(declared, "*") {
+		return declared == point
+	}
 	ds, ps := strings.Split(declared, "."), strings.Split(point, ".")
 	if len(ds) != len(ps) {
 		return false
 	}
 	for i := range ds {
-		if ds[i] != "*" && ds[i] != ps[i] {
+		if ok, err := path.Match(ds[i], ps[i]); err != nil || !ok {
 			return false
 		}
 	}
 	return true
+}
+
+// Overlap reports whether two declared points cover a point in common.
+func Overlap(a, b string) bool {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	if len(as) != len(bs) {
+		return false
+	}
+	for i := range as {
+		if !segmentsMeet(as[i], bs[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// segmentsMeet reports whether some segment matches both a and b, where *
+// stands for any run of characters, by walking both patterns at once.
+func segmentsMeet(a, b string) bool {
+	type at struct{ i, j int }
+	seen := map[at]bool{}
+	todo := []at{{0, 0}}
+	for len(todo) > 0 {
+		p := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		i, j := p.i, p.j
+		if i == len(a) && j == len(b) {
+			return true
+		}
+		if i < len(a) && a[i] == '*' {
+			todo = append(todo, at{i + 1, j})
+			if j < len(b) {
+				todo = append(todo, at{i, j + 1})
+			}
+		}
+		if j < len(b) && b[j] == '*' {
+			todo = append(todo, at{i, j + 1})
+			if i < len(a) {
+				todo = append(todo, at{i + 1, j})
+			}
+		}
+		if i < len(a) && j < len(b) && a[i] != '*' && b[j] != '*' && a[i] == b[j] {
+			todo = append(todo, at{i + 1, j + 1})
+		}
+	}
+	return false
 }
 
 // formatDeadline writes a deadline as the manifest expects it.

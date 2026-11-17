@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -144,25 +145,26 @@ type DirListing struct {
 }
 
 // CheckSteps reports the first step of a plan the panel would refuse: an
-// operation kinds may not use, or a path outside dir.
+// operation kinds may not use, a path outside dir or not written in its
+// cleaned form, or an owner for what it writes, which belongs to root.
 func CheckSteps(dir string, steps []Step) error {
+	root := strings.TrimSuffix(dir, "/")
 	for i, s := range steps {
-		ok := false
-		for _, op := range KindOps {
-			ok = ok || s.Op == op
-		}
-		if !ok {
-			return fmt.Errorf("step %d is %s; a kind's plan may only use %s", i, s.Op, strings.Join(KindOps, ", "))
+		if !slices.Contains(KindOps, s.Op) {
+			return fmt.Errorf("step %d uses %s, which a kind's plan may not; it may use %s", i+1, s.Op, strings.Join(KindOps, ", "))
 		}
 		var in struct {
-			Path string `json:"path"`
+			Path  string          `json:"path"`
+			Owner json.RawMessage `json:"owner"`
 		}
 		if err := json.Unmarshal(s.Input, &in); err != nil {
-			return fmt.Errorf("step %d (%s): %v", i, s.Op, err)
+			return fmt.Errorf("step %d (%s): %v", i+1, s.Op, err)
 		}
-		clean := path.Clean(in.Path)
-		if !path.IsAbs(in.Path) || clean != in.Path && clean+"/" != in.Path || (clean != dir && !strings.HasPrefix(clean, strings.TrimSuffix(dir, "/")+"/")) {
-			return fmt.Errorf("step %d (%s) touches %q, outside %s", i, s.Op, in.Path, dir)
+		if in.Path != path.Clean(in.Path) || (in.Path != dir && in.Path != root && !strings.HasPrefix(in.Path, root+"/")) {
+			return fmt.Errorf("step %d (%s) reaches %q, outside %s", i+1, s.Op, in.Path, dir)
+		}
+		if owner := strings.TrimSpace(string(in.Owner)); owner != "" && owner != "null" && owner != "{}" {
+			return fmt.Errorf("step %d (%s) gives %q an owner; what a kind's plan writes belongs to root", i+1, s.Op, in.Path)
 		}
 	}
 	return nil

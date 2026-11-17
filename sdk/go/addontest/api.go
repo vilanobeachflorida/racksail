@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +91,18 @@ func (p *Panel) Submitted() []Submitted {
 
 const resourcesPath = "/api/v1/kinds/"
 
+// refusal is a problem the fake panel's API answers with.
+type refusal struct {
+	status       int
+	code, detail string
+}
+
+func (r *refusal) Error() string { return r.detail }
+
+func refuse(status int, code, format string, args ...any) *refusal {
+	return &refusal{status: status, code: code, detail: fmt.Sprintf(format, args...)}
+}
+
 func apiProblem(w http.ResponseWriter, status int, code, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
@@ -100,6 +114,8 @@ func apiJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }
+
+func apiRefuse(w http.ResponseWriter, err *refusal) { apiProblem(w, err.status, err.code, err.detail) }
 
 // api serves the part of the panel's API the add-on's Panel client calls.
 func (p *Panel) api() http.Handler {
@@ -118,12 +134,11 @@ func (p *Panel) api() http.Handler {
 		p.mu.Lock()
 		obj, ok := p.objects[r.PathValue("id")]
 		p.mu.Unlock()
-		if !ok || obj.DeletedAt != nil {
-			apiProblem(w, http.StatusNotFound, "core.not_found", "There is no resource "+r.PathValue("id")+".")
-			return
+		if ok {
+			_, ok = p.grants.canRead(obj.Kind)
 		}
-		if _, readable := p.grants.canRead(obj.Kind); !readable {
-			apiProblem(w, http.StatusNotFound, "core.not_found", "There is no resource "+r.PathValue("id")+".")
+		if !ok || obj.DeletedAt != nil {
+			apiProblem(w, http.StatusNotFound, "core.not_found", r.PathValue("id")+" doesn't exist or was deleted.")
 			return
 		}
 		apiJSON(w, http.StatusOK, p.readable(*obj))
@@ -142,8 +157,8 @@ func (p *Panel) api() http.Handler {
 		if ok {
 			_, ok = p.grants.canRead(obj.Kind)
 		}
-		if !ok || !has {
-			apiProblem(w, http.StatusNotFound, "core.not_found", "There is no secret "+ref+".")
+		if !ok || !has || obj.DeletedAt != nil {
+			apiProblem(w, http.StatusNotFound, "core.not_found", ref+" doesn't exist or was deleted.")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -162,32 +177,60 @@ func (p *Panel) api() http.Handler {
 func (p *Panel) readable(r addon.Resource) addon.Resource {
 	fields, _ := p.grants.canRead(r.Kind)
 	r.Spec = project(r.Spec, fields)
+	if fields != nil {
+		r.Status = nil
+	}
 	if !p.grants.canReadLabels(r.Kind) {
 		r.Labels = nil
 	}
 	return r
 }
 
-func (p *Panel) forbidden(w http.ResponseWriter, what string) {
-	apiProblem(w, http.StatusForbidden, "core.forbidden", p.man.Name+" may not "+what+".")
+func (p *Panel) forbidden(what, kind string) *refusal {
+	return refuse(http.StatusForbidden, "core.forbidden", "%s may not %s a %s.", p.man.Name, what, kind)
 }
 
 func (p *Panel) list(w http.ResponseWriter, r *http.Request) {
-	kind := r.PathValue("kind")
-	if _, ok := p.grants.canRead(kind); !ok {
-		p.forbidden(w, "read "+kind)
+	kind, q := r.PathValue("kind"), r.URL.Query()
+	fields, ok := p.grants.canRead(kind)
+	if !ok {
+		apiRefuse(w, p.forbidden("read", kind))
 		return
 	}
+	// The panel lets an add-on search, filter and sort only by what it may
+	// read.
+	for param, allowed := range map[string]bool{"q": fields == nil, "label": p.grants.canReadLabels(kind)} {
+		if q.Has(param) && !allowed {
+			apiProblem(w, http.StatusForbidden, "addons.query_denied",
+				fmt.Sprintf("%s may only search, filter and sort a %s list by what it may read, not by %s.", p.man.Name, kind, param))
+			return
+		}
+	}
+	limit := 50
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 500 {
+			apiProblem(w, http.StatusUnprocessableEntity, "core.invalid", "limit must be a number from 1 to 500.")
+			return
+		}
+		limit = n
+	}
 	p.mu.Lock()
-	items := []addon.Resource{}
+	var items []addon.Resource
 	for _, obj := range p.objects {
-		if obj.Kind == kind && obj.DeletedAt == nil && matchLabels(obj.Labels, r.URL.Query()["label"]) {
+		if obj.Kind == kind && obj.DeletedAt == nil && matchLabels(obj.Labels, q["label"]) && obj.ID > q.Get("cursor") {
 			items = append(items, p.readable(*obj))
 		}
 	}
 	p.mu.Unlock()
 	slices.SortFunc(items, func(a, b addon.Resource) int { return strings.Compare(a.ID, b.ID) })
-	apiJSON(w, http.StatusOK, addon.ResourceList{Items: items})
+	page := addon.ResourceList{Items: []addon.Resource{}}
+	if len(items) > limit {
+		page.Next = items[limit-1].ID
+		items = items[:limit]
+	}
+	page.Items = append(page.Items, items...)
+	apiJSON(w, http.StatusOK, page)
 }
 
 func matchLabels(have map[string]string, selectors []string) bool {
@@ -200,63 +243,161 @@ func matchLabels(have map[string]string, selectors []string) bool {
 	return true
 }
 
-func (p *Panel) find(w http.ResponseWriter, r *http.Request) (*addon.Resource, bool) {
+// find returns the resource a request names.
+func (p *Panel) find(r *http.Request) (addon.Resource, *refusal) {
 	kind, id := r.PathValue("kind"), r.PathValue("id")
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	obj, ok := p.objects[id]
-	p.mu.Unlock()
 	if !ok || obj.Kind != kind || obj.DeletedAt != nil {
-		apiProblem(w, http.StatusNotFound, "core.not_found", "There is no "+kind+" "+id+".")
-		return nil, false
+		return addon.Resource{}, refuse(http.StatusNotFound, "core.not_found", "The %s %s doesn't exist or was deleted.", kind, id)
 	}
-	return obj, true
+	return *obj, nil
 }
 
 func (p *Panel) get(w http.ResponseWriter, r *http.Request) {
 	if _, ok := p.grants.canRead(r.PathValue("kind")); !ok {
-		p.forbidden(w, "read "+r.PathValue("kind"))
+		apiRefuse(w, p.forbidden("read", r.PathValue("kind")))
 		return
 	}
-	if obj, ok := p.find(w, r); ok {
-		apiJSON(w, http.StatusOK, p.readable(*obj))
+	obj, err := p.find(r)
+	if err != nil {
+		apiRefuse(w, err)
+		return
 	}
+	apiJSON(w, http.StatusOK, p.readable(obj))
 }
 
-// answer records a change the add-on asked for and answers with its change
-// set, or with the first answer to a request with the same idempotency
+// checkWrite refuses a change the add-on asked for that its permissions
+// don't allow, as the panel does: a scope covering the whole kind allows
+// anything, and one with limits allows its fields, beyond what the kind
+// fills in by itself for a new resource, and labels only when it names
+// them.
+func (p *Panel) checkWrite(c addon.ResourceChange) *refusal {
+	a := p.grants.writes(c.Kind)
+	if a.whole || c.Op == addon.OpDelete || c.Op == addon.OpAction {
+		return nil
+	}
+	if relabels(c) && !a.labels {
+		return refuse(http.StatusForbidden, "addons.labels_denied", "%s may not change the labels of a %s.", p.man.Name, c.Kind)
+	}
+	var diffs []addon.FieldDiff
+	var err error
+	if c.Op == addon.OpCreate {
+		p.mu.Lock()
+		base := withDefaults(project(c.After, a.fields), p.defaults[c.Kind])
+		p.mu.Unlock()
+		diffs, err = Diff(base, c.After)
+	} else {
+		diffs, err = Diff(c.Before, c.After)
+	}
+	if err != nil {
+		return refuse(http.StatusUnprocessableEntity, "core.invalid", "The settings aren't JSON: %v.", err)
+	}
+	for _, d := range diffs {
+		if !PathAllowed(d.Path, a.fields) {
+			return refuse(http.StatusForbidden, "addons.field_denied", "%s may not change %s of a %s.", p.man.Name, d.Path, c.Kind)
+		}
+	}
+	return nil
+}
+
+// answer is the fake panel's answer to a change, kept for its idempotency
 // key.
-func (p *Panel) answer(w http.ResponseWriter, r *http.Request, s Submitted, apply func()) {
+type answer struct {
+	status int
+	body   []byte
+}
+
+func writeAnswer(w http.ResponseWriter, a answer) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(a.status)
+	w.Write(a.body)
+}
+
+// repeated answers a request with the idempotency key of one answered
+// before, which the pipeline looks up before it reads anything, so a retry
+// gets the first answer even once the resource is gone.
+func (p *Panel) repeated(w http.ResponseWriter, r *http.Request) bool {
 	key := r.Header.Get("Idempotency-Key")
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if prev, ok := p.keys[key]; ok && key != "" {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		w.Write(prev)
+	prev, ok := p.keys[key]
+	p.mu.Unlock()
+	if ok && key != "" {
+		writeAnswer(w, prev)
+	}
+	return ok && key != ""
+}
+
+// submit plans a change the add-on asked for as the panel would, applies it
+// unless it is a dry run, and answers with what the add-on may read of the
+// change set.
+func (p *Panel) submit(w http.ResponseWriter, r *http.Request, c addon.ResourceChange, secrets map[string]string) {
+	if err := p.checkWrite(c); err != nil {
+		apiRefuse(w, err)
 		return
 	}
-	s.DryRun = r.URL.Query().Get("dryRun") == "true"
-	p.changes = append(p.changes, s)
-	p.serial++
-	cs := addon.ChangeSet{
-		ID: fmt.Sprintf("chg_api%04d", p.serial), Title: s.Op + " " + s.Kind, Risk: "low", State: "applied", DryRun: s.DryRun,
-		Actor:   &addon.Actor{Type: "addon", ID: "addon_test", Name: p.man.Name, Source: "api"},
-		Changes: []addon.ResourceChange{{Op: s.Op, Kind: s.Kind, ID: s.ID, Action: s.Action, Scope: addon.ServerScope(), After: s.Spec, Input: s.Input, Source: addon.Source{Type: "request"}}},
-		Effects: []addon.Effect{}, CreatedAt: time.Now().UTC().Truncate(time.Second),
+	key, dryRun := r.Header.Get("Idempotency-Key"), r.URL.Query().Get("dryRun") == "true"
+	p.mu.Lock()
+	p.changes = append(p.changes, Submitted{Op: c.Op, Kind: c.Kind, ID: c.ID, Action: c.Action, Spec: c.After, Input: c.Input, Labels: c.Labels, DryRun: dryRun})
+	planners := slices.Clone(p.planners)
+	p.mu.Unlock()
+	state := "applied"
+	if dryRun {
+		state = "planned"
 	}
-	status := http.StatusAccepted
-	if s.DryRun {
-		cs.State, status = "planned", http.StatusOK
-	} else {
-		apply()
+	cs := p.changeSet(state, &addon.Actor{Type: "addon", ID: "addon_test", Name: p.man.ID, Source: "addon"}, []addon.ResourceChange{c})
+	cs.ID = p.next("chg_api")
+	cs.DryRun = dryRun
+	for _, fn := range planners {
+		fn(cs)
 	}
-	raw, _ := json.Marshal(cs)
+	status := http.StatusOK
+	if !dryRun {
+		status = http.StatusAccepted
+		p.apply(cs, secrets)
+	}
+	raw, _ := json.Marshal(p.grants.filterSet(cs))
+	a := answer{status: status, body: raw}
+	p.mu.Lock()
 	if key != "" {
-		p.keys[key] = raw
+		p.keys[key] = a
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	w.Write(raw)
+	p.mu.Unlock()
+	writeAnswer(w, a)
+}
+
+// apply carries out a change set's changes in what the fake panel holds.
+func (p *Panel) apply(cs *addon.ChangeSet, secrets map[string]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i, ch := range cs.Changes {
+		switch ch.Op {
+		case addon.OpCreate:
+			id := p.put(ch.Kind, addon.Resource{ID: ch.ID, Scope: ch.Scope, Labels: ch.Labels, Spec: ch.After})
+			cs.Changes[i].ID, cs.Changes[i].Revision = id, 1
+		case addon.OpUpdate:
+			if obj, ok := p.objects[ch.ID]; ok {
+				next := *obj
+				next.Spec = ch.After
+				if ch.Labels != nil {
+					next.Labels = ch.Labels
+				}
+				p.put(ch.Kind, next)
+				cs.Changes[i].Revision = next.Revision + 1
+			}
+		case addon.OpDelete:
+			if obj, ok := p.objects[ch.ID]; ok {
+				now := time.Now().UTC()
+				obj.DeletedAt = &now
+			}
+		}
+	}
+	first := cs.Changes[0].ID
+	p.changes[len(p.changes)-1].ID = first
+	for name, v := range secrets {
+		p.secrets[first+"/"+name] = v
+	}
 }
 
 func readBody(r *http.Request, v any) error {
@@ -264,150 +405,131 @@ func readBody(r *http.Request, v any) error {
 	if err != nil {
 		return err
 	}
+	if len(data) == 0 {
+		return nil
+	}
 	return json.Unmarshal(data, v)
 }
 
-// writableSpec reports the first field of a spec a write scope doesn't let
-// the add-on set, comparing with what the resource had.
-func writableSpec(s addon.DataScope, before, after json.RawMessage) (string, bool) {
-	for _, f := range changedFields(before, after) {
-		if !fieldWritable(s, f) {
-			return f, false
-		}
-	}
-	return "", true
-}
+// The handlers of changes check what the panel's API and pipeline check,
+// in their order: the body, the idempotency key, the permission for the
+// operation, the resource, its revision, and what the add-on may write.
 
 func (p *Panel) create(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("kind")
-	s, ok := p.grants.canWrite(kind)
-	if !ok {
-		p.forbidden(w, "create "+kind)
-		return
-	}
 	var in struct {
 		ID      string            `json:"id"`
 		Spec    json.RawMessage   `json:"spec"`
 		Labels  map[string]string `json:"labels"`
 		Secrets map[string]string `json:"secrets"`
 	}
-	if err := readBody(r, &in); err != nil || len(in.Spec) == 0 {
+	if err := readBody(r, &in); err != nil || len(in.Spec) == 0 || in.Spec[0] != '{' {
 		apiProblem(w, http.StatusUnprocessableEntity, "core.invalid", "A new resource needs its settings as spec.")
 		return
 	}
-	if f, ok := writableSpec(s, nil, in.Spec); !ok {
-		p.forbidden(w, "set "+f+" of "+kind)
+	if p.repeated(w, r) {
 		return
 	}
-	if len(in.Labels) > 0 && !whole(s) && !s.Labels {
-		p.forbidden(w, "label "+kind)
+	if !p.grants.permits(addon.OpCreate, kind, "") {
+		apiRefuse(w, p.forbidden("create", kind))
 		return
 	}
-	p.answer(w, r, Submitted{Op: addon.OpCreate, Kind: kind, ID: in.ID, Spec: in.Spec, Labels: in.Labels}, func() {
-		id := p.put(kind, addon.Resource{ID: in.ID, Spec: in.Spec, Labels: in.Labels})
-		p.changes[len(p.changes)-1].ID = id
-		for field, v := range in.Secrets {
-			p.secrets[id+"/"+field] = v
+	if in.ID != "" {
+		if obj, exists := p.Resource(in.ID); exists && obj.DeletedAt == nil {
+			apiProblem(w, http.StatusConflict, "core.already_exists", in.ID+" already exists.")
+			return
 		}
-	})
+	} else {
+		_, name, _ := strings.Cut(kind, ".")
+		in.ID = p.next(strings.ReplaceAll(name, "_", "") + "_test")
+	}
+	p.mu.Lock()
+	defaults := p.defaults[kind]
+	p.mu.Unlock()
+	after := in.Spec
+	if !p.grants.writes(kind).whole {
+		after = withDefaults(in.Spec, defaults)
+	}
+	p.submit(w, r, addon.ResourceChange{Op: addon.OpCreate, Kind: kind, ID: in.ID, Scope: addon.ServerScope(), Labels: in.Labels, After: after}, in.Secrets)
 }
 
 func (p *Panel) update(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("kind")
-	s, ok := p.grants.canWrite(kind)
-	if !ok {
-		p.forbidden(w, "change "+kind)
-		return
-	}
-	obj, found := p.find(w, r)
-	if !found {
-		return
-	}
 	var in struct {
 		Spec     json.RawMessage   `json:"spec"`
 		Labels   map[string]string `json:"labels"`
+		Secrets  map[string]string `json:"secrets"`
 		Revision int64             `json:"revision"`
 	}
-	if err := readBody(r, &in); err != nil || len(in.Spec) == 0 {
+	if err := readBody(r, &in); err != nil || len(in.Spec) == 0 || in.Spec[0] != '{' {
 		apiProblem(w, http.StatusUnprocessableEntity, "core.invalid", "New settings need the whole spec.")
 		return
 	}
+	if p.repeated(w, r) {
+		return
+	}
+	if !p.grants.permits(addon.OpUpdate, kind, "") {
+		apiRefuse(w, p.forbidden("change", kind))
+		return
+	}
+	obj, err := p.find(r)
+	if err != nil {
+		apiRefuse(w, err)
+		return
+	}
 	if in.Revision != 0 && in.Revision != obj.Revision {
-		apiProblem(w, http.StatusConflict, "core.conflict", "Someone changed "+obj.ID+" since it was read.")
+		apiProblem(w, http.StatusConflict, "core.conflict", fmt.Sprintf("The %s %s was changed by someone else. Reload it and try again.", kind, obj.ID))
 		return
 	}
-	// The add-on sends what it reads, which may be part of the settings;
-	// the rest stays as it is.
-	fields, _ := p.grants.canRead(kind)
-	if f, ok := writableSpec(s, project(obj.Spec, fields), in.Spec); !ok {
-		p.forbidden(w, "change "+f+" of "+kind)
-		return
+	// An update replaces the whole spec, as the panel takes it.
+	labels := in.Labels
+	if labels == nil {
+		labels = maps.Clone(obj.Labels)
 	}
-	if in.Labels != nil && !jsonEqual(in.Labels, obj.Labels) && !whole(s) && !s.Labels {
-		p.forbidden(w, "relabel "+kind)
-		return
-	}
-	p.answer(w, r, Submitted{Op: addon.OpUpdate, Kind: kind, ID: obj.ID, Spec: in.Spec, Labels: in.Labels}, func() {
-		merged := mergeSpec(obj.Spec, in.Spec, fields)
-		next := *obj
-		next.Spec = merged
-		if in.Labels != nil {
-			next.Labels = in.Labels
-		}
-		p.put(kind, next)
-	})
-}
-
-// mergeSpec takes the fields the add-on sent over a resource's settings,
-// keeping those it couldn't read.
-func mergeSpec(full, sent json.RawMessage, readable []string) json.RawMessage {
-	if readable == nil {
-		return sent
-	}
-	var doc, in map[string]any
-	json.Unmarshal(full, &doc)
-	json.Unmarshal(sent, &in)
-	if doc == nil {
-		doc = map[string]any{}
-	}
-	for k, v := range in {
-		doc[k] = v
-	}
-	out, _ := json.Marshal(doc)
-	return out
+	p.submit(w, r, addon.ResourceChange{
+		Op: addon.OpUpdate, Kind: kind, ID: obj.ID, Scope: obj.Scope, Revision: obj.Revision,
+		Before: obj.Spec, After: in.Spec, Labels: labels, LabelsBefore: maps.Clone(obj.Labels),
+	}, in.Secrets)
 }
 
 func (p *Panel) remove(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("kind")
-	s, ok := p.grants.canWrite(kind)
-	if !ok || !whole(s) && !s.Delete {
-		p.forbidden(w, "delete "+kind)
+	if p.repeated(w, r) {
 		return
 	}
-	obj, found := p.find(w, r)
-	if !found {
+	if !p.grants.permits(addon.OpDelete, kind, "") {
+		apiRefuse(w, p.forbidden("delete", kind))
 		return
 	}
-	p.answer(w, r, Submitted{Op: addon.OpDelete, Kind: kind, ID: obj.ID}, func() {
-		now := time.Now().UTC()
-		obj.DeletedAt = &now
-	})
+	obj, err := p.find(r)
+	if err != nil {
+		apiRefuse(w, err)
+		return
+	}
+	p.submit(w, r, addon.ResourceChange{Op: addon.OpDelete, Kind: kind, ID: obj.ID, Scope: obj.Scope, Revision: obj.Revision, Before: obj.Spec}, nil)
 }
 
 func (p *Panel) action(w http.ResponseWriter, r *http.Request) {
 	kind, action := r.PathValue("kind"), r.PathValue("action")
-	s, ok := p.grants.canWrite(kind)
-	if !ok || !whole(s) && !slices.Contains(s.Actions, action) {
-		p.forbidden(w, "run "+action+" on "+kind)
-		return
-	}
-	obj, found := p.find(w, r)
-	if !found {
-		return
-	}
 	var input json.RawMessage
 	if err := readBody(r, &input); err != nil {
-		input = nil
+		apiProblem(w, http.StatusUnprocessableEntity, "core.invalid", "The action's input isn't JSON.")
+		return
 	}
-	p.answer(w, r, Submitted{Op: addon.OpAction, Kind: kind, ID: obj.ID, Action: action, Input: input}, func() {})
+	if p.repeated(w, r) {
+		return
+	}
+	if !p.grants.permits(addon.OpAction, kind, action) {
+		apiRefuse(w, p.forbidden("run the "+action+" action of", kind))
+		return
+	}
+	obj, err := p.find(r)
+	if err != nil {
+		apiRefuse(w, err)
+		return
+	}
+	p.submit(w, r, addon.ResourceChange{
+		Op: addon.OpAction, Kind: kind, ID: obj.ID, Action: action, Scope: obj.Scope, Revision: obj.Revision, Input: input,
+		Before: obj.Spec, After: obj.Spec, Labels: obj.Labels, LabelsBefore: obj.Labels,
+	}, nil)
 }

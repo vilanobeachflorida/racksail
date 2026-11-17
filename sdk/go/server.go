@@ -45,9 +45,9 @@ type Addon struct {
 	Panel *Panel
 
 	mu        sync.Mutex
-	validate  []validateHook
-	modify    []modifyHook
-	observe   []observeHook
+	validate  []hook[func(context.Context, *ValidateCall) error]
+	modify    []hook[func(context.Context, *ModifyCall) error]
+	observe   []hook[func(context.Context, *ObserveCall) error]
 	system    map[string]func(context.Context, *SystemCall) error
 	provide   map[string]map[string]Method
 	kinds     map[string]KindHandler
@@ -56,19 +56,36 @@ type Addon struct {
 	observers sync.WaitGroup
 }
 
-type validateHook struct {
+type hook[F any] struct {
 	decl HookDecl
-	fn   func(context.Context, *ValidateCall) error
+	fn   F
 }
 
-type modifyHook struct {
-	decl HookDecl
-	fn   func(context.Context, *ModifyCall) error
-}
-
-type observeHook struct {
-	decl HookDecl
-	fn   func(context.Context, *ObserveCall) error
+// covering finds the one hook declared to cover a point. The panel calls
+// the add-on once for each of its hooks that covers the point, without
+// saying which, so two can't be told apart; Validate refuses a manifest
+// that declares them, and this refuses the call rather than answer twice.
+func covering[F any](hooks []hook[F], kind, point string) (F, *Problem) {
+	var found []hook[F]
+	for _, h := range hooks {
+		if MatchPoint(h.decl.Point, point) {
+			found = append(found, h)
+		}
+	}
+	var none F
+	switch len(found) {
+	case 0:
+		return none, &Problem{Status: http.StatusNotFound, Title: "Not Found", Code: "addon.no_hook",
+			Detail: fmt.Sprintf("The add-on has no %s hook at %s.", kind, point)}
+	case 1:
+		return found[0].fn, nil
+	}
+	points := make([]string, len(found))
+	for i, h := range found {
+		points[i] = h.decl.Point
+	}
+	return none, &Problem{Status: http.StatusInternalServerError, Title: "Internal Server Error", Code: "addon.overlapping_hooks",
+		Detail: fmt.Sprintf("The add-on's %s hooks on %s all cover %s, so the panel calls it once for each.", kind, strings.Join(points, " and "), point)}
 }
 
 type route struct {
@@ -160,7 +177,7 @@ func (a *Addon) ManifestYAML() ([]byte, error) {
 func (a *Addon) Validate(h Hook, fn func(ctx context.Context, c *ValidateCall) error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.validate = append(a.validate, validateHook{decl: h.decl(KindValidate), fn: fn})
+	a.validate = append(a.validate, hook[func(context.Context, *ValidateCall) error]{decl: h.decl(KindValidate), fn: fn})
 }
 
 // Modify registers a modify hook, which adds to or changes the change set
@@ -168,7 +185,7 @@ func (a *Addon) Validate(h Hook, fn func(ctx context.Context, c *ValidateCall) e
 func (a *Addon) Modify(h Hook, fn func(ctx context.Context, c *ModifyCall) error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.modify = append(a.modify, modifyHook{decl: h.decl(KindModify), fn: fn})
+	a.modify = append(a.modify, hook[func(context.Context, *ModifyCall) error]{decl: h.decl(KindModify), fn: fn})
 }
 
 // Observe registers an observe hook, which reacts once something happened.
@@ -178,7 +195,7 @@ func (a *Addon) Observe(h Hook, fn func(ctx context.Context, c *ObserveCall) err
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	h.Deadline, h.Failure, h.Security = 0, "", false
-	a.observe = append(a.observe, observeHook{decl: h.decl(KindObserve), fn: fn})
+	a.observe = append(a.observe, hook[func(context.Context, *ObserveCall) error]{decl: h.decl(KindObserve), fn: fn})
 }
 
 // System registers a system hook on a service's configuration point, such
@@ -299,15 +316,10 @@ func (a *Addon) serveHook(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	switch call.Kind {
 	case KindValidate:
-		var fn func(context.Context, *ValidateCall) error
-		for _, h := range validate {
-			if MatchPoint(h.decl.Point, call.Point) {
-				fn = h.fn
-				break
-			}
-		}
-		if fn == nil {
-			break
+		fn, p := covering(validate, call.Kind, call.Point)
+		if p != nil {
+			writeProblem(w, *p)
+			return
 		}
 		c := &ValidateCall{Call: base}
 		if call.ChangeSet != nil && call.Change != nil {
@@ -329,15 +341,10 @@ func (a *Addon) serveHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, HookReply{})
 		return
 	case KindModify:
-		var fn func(context.Context, *ModifyCall) error
-		for _, h := range modify {
-			if MatchPoint(h.decl.Point, call.Point) {
-				fn = h.fn
-				break
-			}
-		}
-		if fn == nil {
-			break
+		fn, p := covering(modify, call.Kind, call.Point)
+		if p != nil {
+			writeProblem(w, *p)
+			return
 		}
 		if call.ChangeSet == nil {
 			writeJSON(w, http.StatusOK, HookReply{})
@@ -351,27 +358,21 @@ func (a *Addon) serveHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, HookReply{ChangeSet: c.ChangeSet})
 		return
 	case KindObserve:
-		var fns []func(context.Context, *ObserveCall) error
-		for _, h := range observe {
-			if MatchPoint(h.decl.Point, call.Point) {
-				fns = append(fns, h.fn)
+		fn, p := covering(observe, call.Kind, call.Point)
+		if p != nil {
+			writeProblem(w, *p)
+			return
+		}
+		a.observers.Add(1)
+		go func() {
+			defer a.observers.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), observeTimeout)
+			defer cancel()
+			c := &ObserveCall{Call: base, Changes: call.Changes}
+			if err := fn(ctx, c); err != nil {
+				a.log().Warn("an observe hook failed", "point", call.Point, "error", err)
 			}
-		}
-		if len(fns) == 0 {
-			break
-		}
-		for _, fn := range fns {
-			a.observers.Add(1)
-			go func(fn func(context.Context, *ObserveCall) error) {
-				defer a.observers.Done()
-				ctx, cancel := context.WithTimeout(context.Background(), observeTimeout)
-				defer cancel()
-				c := &ObserveCall{Call: base, Changes: call.Changes}
-				if err := fn(ctx, c); err != nil {
-					a.log().Warn("an observe hook failed", "point", call.Point, "error", err)
-				}
-			}(fn)
-		}
+		}()
 		writeJSON(w, http.StatusOK, HookReply{})
 		return
 	case KindSystem:

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -273,6 +274,62 @@ func TestStepsOutsideTheDirectoryAreRefused(t *testing.T) {
 	if err := addon.CheckSteps(dir, []addon.Step{addon.EnsureDir("", dir+"/a", 0o755, true)}); err != nil {
 		t.Error(err)
 	}
+	for _, s := range []addon.Step{
+		addon.EnsureDir("", dir+"/a/", 0o755, true),
+		addon.WriteFile("", dir+"/a/../b", nil, 0o644),
+		addon.WriteFile("", dir+"//b", nil, 0o644),
+		{Op: "WriteFile", Input: json.RawMessage(`{"path":"` + dir + `/b","owner":{"user":"www-data"}}`)},
+	} {
+		if err := addon.CheckSteps(dir, []addon.Step{s}); err == nil {
+			t.Errorf("%s %s was allowed", s.Op, s.Input)
+		}
+	}
+	if err := addon.CheckSteps(dir, []addon.Step{{Op: "WriteFile", Input: json.RawMessage(`{"path":"` + dir + `/b","owner":{}}`)}}); err != nil {
+		t.Errorf("a step that gives no owner was refused: %v", err)
+	}
+}
+
+// Two hooks of one kind covering the same point can't be told apart, since
+// the panel calls the add-on once for each without saying which.
+func TestOverlappingHooks(t *testing.T) {
+	a := bare("overlap")
+	a.Validate(addon.Hook{Point: "web.site.*.validate"}, func(context.Context, *addon.ValidateCall) error { return nil })
+	a.Validate(addon.Hook{Point: "web.*.deploy.validate"}, func(context.Context, *addon.ValidateCall) error { return nil })
+	a.Observe(addon.Hook{Point: "web.site.deploy.validate"}, func(context.Context, *addon.ObserveCall) error { return nil })
+	err := a.Manifest().Validate()
+	if err == nil || !strings.Contains(err.Error(), "the validate hooks on web.site.*.validate and web.*.deploy.validate cover the same points") {
+		t.Fatalf("the manifest passed with %v", err)
+	}
+	if strings.Count(err.Error(), "cover the same points") != 1 {
+		t.Errorf("hooks of different kinds were taken to overlap: %v", err)
+	}
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/hooks/web.site.deploy.validate", "application/json",
+		strings.NewReader(`{"point":"web.site.deploy.validate","kind":"validate","data":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var p addon.Problem
+	json.NewDecoder(resp.Body).Decode(&p)
+	if resp.StatusCode != http.StatusInternalServerError || p.Code != "addon.overlapping_hooks" {
+		t.Errorf("the call answered %d %+v", resp.StatusCode, p)
+	}
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"web.site.*.validate", "web.*.deploy.validate", true},
+		{"web.site.cre*.plan", "web.site.*ate.plan", true},
+		{"web.site.create*.plan", "web.site.update*.plan", false},
+		{"web.site.*.plan", "web.site.create.validate", false},
+		{"web.*", "web.site.create", false},
+	} {
+		if got := addon.Overlap(c.a, c.b); got != c.want {
+			t.Errorf("Overlap(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
 }
 
 func TestRoutesAndScreens(t *testing.T) {
@@ -366,7 +423,7 @@ func TestPanelClientHeldToPermissions(t *testing.T) {
 		ID: "webhook-tidy", Name: "Webhook tidy", Version: "1.0.0", License: "MIT", Source: "https://example.com/tidy",
 		Author: "Example", Description: "Tidies webhooks.",
 		Permissions: addon.Permissions{
-			Read:    []addon.DataScope{{Kind: "web.site", Fields: []string{"domains"}}},
+			Read:    []addon.DataScope{{Kind: "web.site", Fields: []string{"domains"}}, {Kind: "core.webhook"}},
 			Write:   []addon.DataScope{{Kind: "core.webhook", Fields: []string{"url"}, Delete: true}},
 			Secrets: true,
 		},
@@ -387,13 +444,18 @@ func TestPanelClientHeldToPermissions(t *testing.T) {
 	if _, err := a.Panel.List(ctx, "mail.mailbox", addon.ListOptions{}); !addon.IsCode(err, "core.forbidden") {
 		t.Errorf("reading mailboxes answered %v", err)
 	}
-	if _, err := a.Panel.Update(ctx, "core.webhook", hook, addon.Update{Spec: map[string]any{"url": "https://hooks.example.com"}}, addon.Change{IdempotencyKey: "k1"}); err != nil {
+	// An update replaces the whole spec, so leaving a field out would take
+	// it away, which the add-on may not do to fields it may not write.
+	if _, err := a.Panel.Update(ctx, "core.webhook", hook, addon.Update{Spec: map[string]any{"url": "https://hooks.example.com"}}, addon.Change{}); !addon.IsCode(err, "addons.field_denied") {
+		t.Errorf("leaving events out answered %v", err)
+	}
+	if _, err := a.Panel.Update(ctx, "core.webhook", hook, addon.Update{Spec: map[string]any{"url": "https://hooks.example.com", "events": []string{"*"}}}, addon.Change{IdempotencyKey: "k1"}); err != nil {
 		t.Fatal(err)
 	}
 	if r, _ := p.Resource(hook); !strings.Contains(string(r.Spec), "https://") {
 		t.Errorf("the update left %s", r.Spec)
 	}
-	if _, err := a.Panel.Update(ctx, "core.webhook", hook, addon.Update{Spec: map[string]any{"url": "https://hooks.example.com", "events": []string{"web.*"}}}, addon.Change{}); !addon.IsCode(err, "core.forbidden") {
+	if _, err := a.Panel.Update(ctx, "core.webhook", hook, addon.Update{Spec: map[string]any{"url": "https://hooks.example.com", "events": []string{"web.*"}}}, addon.Change{}); !addon.IsCode(err, "addons.field_denied") {
 		t.Errorf("changing events answered %v", err)
 	}
 	if cs, err := a.Panel.Delete(ctx, "core.webhook", hook, addon.Change{DryRun: true}); err != nil || !cs.DryRun {
@@ -440,6 +502,8 @@ func TestMatchPoint(t *testing.T) {
 		{"web.site.*.validate", "web.site.deploy.plan", false},
 		{"core.boot", "core.boot", true},
 		{"web.*.validate", "web.site.create.validate", false},
+		{"web.site.re*.validate", "web.site.restart.validate", true},
+		{"web.site.re*.validate", "web.site.create.validate", false},
 	} {
 		if got := addon.MatchPoint(c.declared, c.point); got != c.want {
 			t.Errorf("MatchPoint(%q, %q) = %v", c.declared, c.point, got)
