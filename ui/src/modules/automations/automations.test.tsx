@@ -1,11 +1,18 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import type { Run, RunSummary } from "./api";
+import AutomationsCard from "./card";
 import automations from "./index";
 import catalogEntry from "./messages/en.json";
 import catalogRest from "./messages/rest/en.json";
@@ -251,6 +258,34 @@ describe("the automations screens", () => {
     expect(screen.getByRole("link", { name: "Deploy the shop, at ok" })).toHaveAttribute(
       "href",
       "/automations/auwf_1/runs/aurun_1",
+    );
+  });
+
+  it("sum up on the home screen what waits for someone and what failed lately", async () => {
+    const failed: RunSummary = {
+      ...waiting,
+      id: "aurun_2",
+      workflowName: "Nightly backup check",
+      state: "failed",
+      waiting: undefined,
+      queued: new Date(Date.now() - 60_000).toISOString(),
+      ended: new Date(Date.now() - 30_000).toISOString(),
+    };
+    const root = createRootRoute({ component: () => <AutomationsCard /> });
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    renderWithProviders(<RouterProvider router={router} />, {
+      api: api({ "GET /api/v1/automations/runs": () => json({ runs: [failed, waiting] }) }),
+      messages,
+    });
+    expect(
+      await screen.findByRole("link", { name: "Deploy the shop waits for approval" }),
+    ).toHaveAttribute("href", "/automations/auwf_1/runs/aurun_1");
+    expect(screen.getByRole("link", { name: "A run failed in the last day" })).toHaveAttribute(
+      "href",
+      "/automations/runs",
     );
   });
 

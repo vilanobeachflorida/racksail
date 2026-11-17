@@ -45,5 +45,15 @@ export default defineModule({
       screen: () => import("./screens/run"),
     },
   ],
+  homeCards: [
+    {
+      id: "automations",
+      title: m("automations.name"),
+      card: () => import("./card"),
+      size: "small",
+      order: 40,
+      permission: `${kindNames.workflow}.read`,
+    },
+  ],
   rest: () => import("./rest"),
 });

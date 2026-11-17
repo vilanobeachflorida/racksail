@@ -288,5 +288,11 @@
   "automations.recipient.typeName": "{type, select, person {Person} channel {Channel} other {Email}}",
   "automations.recipient.value": "Who",
   "automations.recipient.placeholder": "{type, select, person {Their user ID} channel {The channel's ID} other {name@example.com}}",
-  "automations.recipient.remove": "Remove"
+  "automations.recipient.remove": "Remove",
+  "automations.card.failed": "The automations' runs didn't load",
+  "automations.card.waiting": "{count, plural, one {{name} waits for approval} other {# runs wait for approval, {name} among them}}",
+  "automations.card.failedRuns": "{count, plural, one {A run failed in the last day} other {# runs failed in the last day}}",
+  "automations.card.quiet": "Nothing waits for you. {name} last ran {when}.",
+  "automations.card.none": "No automation has run yet.",
+  "automations.card.open": "Open automations"
 }
