@@ -9,9 +9,10 @@ import { useApi } from "@/lib/api/context";
 import { streams } from "@/lib/api/operations";
 import type { ChangeSet, ResourceChange } from "@/lib/changes";
 import { useLiveEvents } from "@/lib/live";
-import { kindNames } from "./links";
+import { kindNames } from "./kinds";
 
-export { kindNames, paths } from "./links";
+export { kindNames } from "./kinds";
+export { paths } from "./paths";
 
 export type WorkflowSpec = Schemas["AutomationsWorkflowSpec"];
 export type WorkflowStatus = Schemas["AutomationsWorkflowStatus"];

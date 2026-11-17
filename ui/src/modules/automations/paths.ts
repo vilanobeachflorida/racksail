@@ -1,12 +1,8 @@
 /*
- * What the module's entry file needs, kept apart from the screens' code so
- * the entry, which loads with the shell, stays small.
+ * Where the module's screens are, which the screens and the command bar's
+ * actions link to. The entry file doesn't need it, so it loads with them
+ * rather than with the shell.
  */
-
-/** The module's kinds, by what they are. */
-export const kindNames = {
-  workflow: "automations.workflow",
-} as const;
 
 const base = "/automations";
 

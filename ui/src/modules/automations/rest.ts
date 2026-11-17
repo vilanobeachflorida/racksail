@@ -1,7 +1,8 @@
 import { FileUp, History, Pencil, Play, Plus, Workflow } from "lucide-react";
 import { defineRest } from "../types";
-import { kindNames, paths } from "./links";
+import { kindNames } from "./kinds";
 import { m } from "./messages";
+import { paths } from "./paths";
 
 export default defineRest({
   description: m("automations.description"),

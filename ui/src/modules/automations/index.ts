@@ -1,6 +1,6 @@
 import { Workflow } from "lucide-react";
 import { defineModule } from "../types";
-import { kindNames } from "./links";
+import { kindNames } from "./kinds";
 import { m } from "./messages";
 
 export default defineModule({
