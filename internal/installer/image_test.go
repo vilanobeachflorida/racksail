@@ -135,6 +135,71 @@ func TestFindAnswersOnAUSBStick(t *testing.T) {
 	}
 }
 
+func TestKernelConsoles(t *testing.T) {
+	cases := map[string][]string{
+		"BOOT_IMAGE=/live/vmlinuz boot=live quiet splash console=ttyS0,115200n8 console=tty0": {"ttyS0,115200n8", "tty0"},
+		"console=tty0 console=ttyAMA0,115200n8":                                               {"tty0", "ttyAMA0,115200n8"},
+		"console=ttyS1,9600 console=tty0 console=ttyS1,9600":                                  {"tty0", "ttyS1,9600"},
+		"console=hvc0":            {"hvc0"},
+		"boot=live quiet":         nil,
+		"console=/dev/sda1":       nil,
+		"console=ttyS0;reboot":    nil,
+		"console=lp0 console=tty": {"tty"},
+	}
+	for cmdline, want := range cases {
+		if got := KernelConsoles(cmdline); !slices.Equal(got, want) {
+			t.Errorf("KernelConsoles(%q) = %q, want %q", cmdline, got, want)
+		}
+	}
+}
+
+// A server installed from the image keeps the consoles the image was
+// started with, GRUB's menu on the serial port among them, so its boot and
+// a login prompt show on its serial console too.
+func TestInstallKeepsTheConsoles(t *testing.T) {
+	m := installerMachine(t)
+	inv := inventory(t, m)
+	a := &Answers{Format: 1, Mode: ModeInstall, Disks: Disks{Layout: "single", Devices: []string{"/dev/vda"}, ConfirmWipe: true}, Account: Account{Username: "admin", SSHKeys: []string{testKey}}}
+	written := func(opts Options) string {
+		steps, err := InstallSteps(a, inv, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range steps {
+			for _, op := range s.Ops {
+				if in, ok := op.Input.(agent.TargetFilesInput); ok {
+					for _, f := range in.Files {
+						if f.Path == grubConsolesPath {
+							return string(f.Content)
+						}
+					}
+				}
+			}
+		}
+		return ""
+	}
+	if got := written(Options{Arch: "amd64", Source: ImageSource}); got != "" {
+		t.Errorf("without consoles the installer wrote %s:\n%s", grubConsolesPath, got)
+	}
+	got := written(Options{Arch: "amd64", Source: ImageSource, Consoles: []string{"ttyS0,115200n8", "tty0"}})
+	for _, want := range []string{
+		`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX console=ttyS0,115200n8 console=tty0"` + "\n",
+		`GRUB_TERMINAL="console serial"` + "\n",
+		`GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"` + "\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s lacks %q:\n%s", grubConsolesPath, want, got)
+		}
+	}
+	got = written(Options{Arch: "arm64", Source: ImageSource, Consoles: []string{"tty0", "ttyAMA0,115200n8"}})
+	if !strings.Contains(got, "console=tty0 console=ttyAMA0,115200n8\"") || strings.Contains(got, "GRUB_TERMINAL") {
+		t.Errorf("on arm64 GRUB keeps the firmware's console:\n%s", got)
+	}
+	if got := string(grubConsoles([]string{"ttyS1,9600e7"})); !strings.Contains(got, "--unit=1 --speed=9600\"") {
+		t.Errorf("a second serial port at 9600:\n%s", got)
+	}
+}
+
 // Right after the image boots, a USB stick may not have shown up when the
 // installer first looks; it keeps looking until the machine has been up for
 // AnswersSettle, and later starts look once.
