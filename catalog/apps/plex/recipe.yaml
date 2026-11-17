@@ -2,7 +2,8 @@ format: 1
 kind: app
 id: plex
 name: Plex Media Server
-version: "1.43.5.11079"
+# renovate: datasource=docker depName=plexinc/pms-docker versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\.(?<build>\d+)-[0-9a-f]+$
+version: "1.43.5.11079-b3b13e506"
 summary: Plex's media server, which streams your films, shows and music to the Plex apps. Proprietary.
 description: >-
   Plex Media Server organises the films, shows and music on one of your file shares and streams them to the
@@ -69,7 +70,9 @@ resources:
     spec:
       name: plex
       description: Plex Media Server
+      # renovate: datasource=docker depName=plexinc/pms-docker versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\.(?<build>\d+)-[0-9a-f]+$
       image: plexinc/pms-docker:1.43.5.11079-b3b13e506
+      digest: sha256:6d778d41daae68f89115aa87a44ae14a96b23e71a2093da173b5a9aac4091336
       gpu: "${inputs.gpu}"
       env:
         TZ: "${inputs.timezone}"

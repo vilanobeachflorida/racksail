@@ -2,6 +2,7 @@ format: 1
 kind: app
 id: jellyfin
 name: Jellyfin
+# renovate: datasource=docker depName=jellyfin/jellyfin
 version: "12.4"
 summary: The free media server that streams your films, shows and music to every screen.
 description: >-
@@ -51,7 +52,9 @@ resources:
     spec:
       name: jellyfin
       description: Jellyfin media server
+      # renovate: datasource=docker depName=jellyfin/jellyfin
       image: jellyfin/jellyfin:12.4
+      digest: sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
       gpu: "${inputs.gpu}"
       volumes:
         - {name: config, path: /config}

@@ -2,6 +2,7 @@ format: 1
 kind: app
 id: vaultwarden
 name: Vaultwarden
+# renovate: datasource=docker depName=vaultwarden/server
 version: "1.37.5"
 summary: A lightweight password manager server that the Bitwarden apps and browser extensions work with.
 description: >-
@@ -54,7 +55,9 @@ resources:
     spec:
       name: vaultwarden
       description: Vaultwarden password manager
+      # renovate: datasource=docker depName=vaultwarden/server
       image: vaultwarden/server:1.37.5
+      digest: sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
       env:
         DOMAIN: "https://${inputs.domain}"
         SIGNUPS_ALLOWED: "${inputs.signups}"

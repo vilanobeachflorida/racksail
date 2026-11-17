@@ -2,6 +2,7 @@ format: 1
 kind: app
 id: pihole
 name: Pi-hole
+# renovate: datasource=docker depName=pihole/pihole
 version: "2026.11.0"
 summary: A DNS server for your network that blocks ads and trackers for every device on it.
 description: >-
@@ -57,7 +58,9 @@ resources:
     spec:
       name: pihole
       description: Pi-hole DNS
+      # renovate: datasource=docker depName=pihole/pihole
       image: pihole/pihole:2026.11.0
+      digest: sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
       env:
         TZ: "${inputs.timezone}"
         # Queries reach the container from the engine's network rather than

@@ -2,6 +2,7 @@ format: 1
 kind: app
 id: navidrome
 name: Navidrome
+# renovate: datasource=docker depName=deluan/navidrome
 version: "0.64.2"
 summary: A light music server that streams your collection to the browser and to Subsonic apps.
 description: >-
@@ -45,7 +46,9 @@ resources:
     spec:
       name: navidrome
       description: Navidrome music server
+      # renovate: datasource=docker depName=deluan/navidrome
       image: deluan/navidrome:0.64.2
+      digest: sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
       volumes:
         - {name: data, path: /data}
         - {type: share, share: "${inputs.music}", path: /music, readOnly: true}

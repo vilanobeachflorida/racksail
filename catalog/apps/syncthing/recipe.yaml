@@ -2,6 +2,7 @@ format: 1
 kind: app
 id: syncthing
 name: Syncthing
+# renovate: datasource=docker depName=syncthing/syncthing
 version: "2.1.7"
 summary: Keeps folders in sync between your computers, phones and the server, directly and encrypted.
 description: >-
@@ -51,7 +52,9 @@ resources:
     spec:
       name: syncthing
       description: Syncthing file synchronisation
+      # renovate: datasource=docker depName=syncthing/syncthing
       image: syncthing/syncthing:2.1.7
+      digest: sha256:2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546
       hostname: "${inputs.deviceName}"
       env:
         # The share's files belong to root and the shares' group, so
