@@ -6,6 +6,7 @@
   "error.security.clamav_missing": "A scan looks for malware, but ClamAV isn't installed. Allow ClamAV in the module's settings.",
   "error.security.clamav_off": "ClamAV isn't in use. Turn on malware scanning in a scan first.",
   "error.security.clamav_updater": "ClamAV's signature updater is {state}, so its signatures go out of date.",
+  "error.security.file_moved": "{path} isn't there as it was found: it was moved, deleted or changed since. Scan it again to see what is there now.",
   "error.security.finding_state": "The finding is {state} already.",
   "error.security.in_archive": "{file} is inside the upload {path}, which can't be quarantined file by file. Delete the upload instead.",
   "error.security.no_engine": "A scan looks for web shells, malware or both. Choose at least one.",

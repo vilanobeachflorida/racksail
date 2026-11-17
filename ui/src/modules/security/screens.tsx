@@ -1,10 +1,11 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { usePageTitle } from "@/app/page-title";
 import { ScreenMessages } from "@/app/screens/catalog";
+import { newIdempotencyKey } from "@/app/screens/changes/api";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
@@ -25,10 +26,19 @@ import { useFormat } from "@/lib/format";
 import {
   base,
   type Finding,
+  purgeQuarantined,
+  type QuarantinedFile,
+  quarantineFinding,
+  restoreQuarantined,
+  type SettableState,
+  setFindingState,
+  updateSignatures,
   useEngines,
+  useFindingCount,
   useFindings,
   useIntegrityReport,
   useQuarantine,
+  useQuarantineCount,
   useRuns,
   useSecurityActions,
 } from "./api";
@@ -119,12 +129,144 @@ function SeverityBadge({ severity }: { severity: Finding["severity"] }) {
   );
 }
 
+/** What a preview found, as the dialog shows it. */
+type PreviewState =
+  | { step: "loading" }
+  | { step: "ready"; detail: ReactNode }
+  | { step: "failed"; message: string };
+
+/**
+ * An action that asks first: opening it previews the change with a dry
+ * run, which changes nothing, and confirming sends it with the key made
+ * when the dialog opened, so a retry is answered as the first try was.
+ */
+function PreviewedAction({
+  trigger,
+  title,
+  description,
+  confirmLabel,
+  destructive = false,
+  preview,
+  run,
+  done,
+}: {
+  trigger: ReactNode;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  /** Runs the dry run and says what the change would do. */
+  preview: () => Promise<ReactNode>;
+  run: (key: string) => Promise<unknown>;
+  done: string;
+}) {
+  const intl = useIntl();
+  const [key, setKey] = useState("");
+  const [state, setState] = useState<PreviewState>({ step: "loading" });
+  const [busy, setBusy] = useState(false);
+  // Each opening's preview; one that answers after the dialog was opened
+  // again is dropped.
+  const opened = useRef(0);
+  const onOpenChange = (open: boolean) => {
+    opened.current++;
+    if (!open) {
+      return;
+    }
+    const at = opened.current;
+    setKey(newIdempotencyKey());
+    setState({ step: "loading" });
+    preview().then(
+      (detail) => at === opened.current && setState({ step: "ready", detail }),
+      (e) => at === opened.current && setState({ step: "failed", message: errorMessage(intl, e) }),
+    );
+  };
+  return (
+    <ConfirmDialog
+      trigger={trigger}
+      onOpenChange={onOpenChange}
+      title={title}
+      description={description}
+      confirmLabel={confirmLabel}
+      destructive={destructive}
+      busy={busy || state.step === "loading"}
+      onConfirm={async () => {
+        setBusy(true);
+        try {
+          await run(key);
+          toast.success(done);
+        } catch (e) {
+          // The dialog stays open, saying what went wrong.
+          toast.error(errorMessage(intl, e));
+          throw e;
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div
+        className="rounded-md border border-critical-border px-3 py-2 text-sm"
+        aria-live="polite"
+      >
+        {state.step === "loading"
+          ? intl.formatMessage(m("security.preview.loading"))
+          : state.step === "failed"
+            ? intl.formatMessage(m("security.preview.failed"), { reason: state.message })
+            : state.detail}
+      </div>
+    </ConfirmDialog>
+  );
+}
+
+/** Where a finding's file is: its path, or the file inside an upload. */
+function FindingFile({ finding }: { finding: Finding }) {
+  const intl = useIntl();
+  if (!finding.entry) {
+    return <>{finding.path}</>;
+  }
+  return (
+    <>
+      {intl.formatMessage(m("security.findings.inArchive"), {
+        entry: finding.entry,
+        archive: finding.path,
+      })}
+    </>
+  );
+}
+
+/** A button that loads the next page of a list. */
+function MorePages({
+  next,
+  loading,
+  onMore,
+}: {
+  next: boolean;
+  loading: boolean;
+  onMore: () => void;
+}) {
+  const intl = useIntl();
+  if (!next) {
+    return null;
+  }
+  return (
+    <div>
+      <Button variant="outline" busy={loading} onClick={onMore}>
+        {intl.formatMessage(m("security.more"))}
+      </Button>
+    </div>
+  );
+}
+
+/** A count of up to a page, or more than that. */
+function countLabel(c: { count: number; more: boolean } | undefined) {
+  return c ? `${c.count}${c.more ? "+" : ""}` : "—";
+}
+
 function Overview() {
   const intl = useIntl();
   const f = useFormat();
   const can = usePermission();
-  const open = useFindings("open");
-  const quarantine = useQuarantine();
+  const open = useFindingCount("open");
+  const quarantine = useQuarantineCount();
   const runs = useRuns();
   const engines = useEngines(can("security.finding.read"));
   const integrity = useIntegrityReport(can("security.integrity.read"));
@@ -146,12 +288,12 @@ function Overview() {
       <div className="grid gap-4 sm:grid-cols-3">
         <StatTile
           label={intl.formatMessage(m("security.overview.open"))}
-          value={open.data ? String(open.data.items?.length ?? 0) : "—"}
+          value={countLabel(open.data)}
           icon={ShieldAlert}
         />
         <StatTile
           label={intl.formatMessage(m("security.overview.quarantined"))}
-          value={quarantine.data ? String(quarantine.data.items?.length ?? 0) : "—"}
+          value={countLabel(quarantine.data)}
           icon={ShieldCheck}
         />
         <StatTile
@@ -240,20 +382,23 @@ function Overview() {
                   })}
                 </span>
                 {can("security.signatures.update") ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={actions.signatures.isPending}
-                    onClick={() =>
-                      actions.signatures.mutate(undefined, {
-                        onSuccess: () =>
-                          toast.success(intl.formatMessage(m("security.engines.updating"))),
-                        onError: (e) => toast.error(errorMessage(intl, e)),
-                      })
+                  <PreviewedAction
+                    trigger={
+                      <Button variant="outline" size="sm">
+                        {intl.formatMessage(m("security.engines.update"))}
+                      </Button>
                     }
-                  >
-                    {intl.formatMessage(m("security.engines.update"))}
-                  </Button>
+                    title={intl.formatMessage(m("security.engines.updateTitle"))}
+                    description={intl.formatMessage(m("security.engines.updateDescription"))}
+                    confirmLabel={intl.formatMessage(m("security.engines.update"))}
+                    preview={() =>
+                      updateSignatures(actions.api, { dryRun: true }).then(() =>
+                        intl.formatMessage(m("security.preview.signatures")),
+                      )
+                    }
+                    run={(key) => actions.signatures.mutateAsync({ key })}
+                    done={intl.formatMessage(m("security.engines.updating"))}
+                  />
                 ) : null}
               </div>
             ) : (
@@ -268,18 +413,113 @@ function Overview() {
   );
 }
 
+/** What someone who manages findings may do with one, each previewed first. */
+function FindingActions({
+  finding: x,
+  actions,
+}: {
+  finding: Finding;
+  actions: ReturnType<typeof useSecurityActions>;
+}) {
+  const intl = useIntl();
+  const f = useFormat();
+  const file = x.entry || x.path;
+  const stateName = (state: Finding["state"]) =>
+    intl.formatMessage(m("security.findings.stateName"), { state });
+  const mark = (
+    state: SettableState,
+    label: string,
+    variant: "outline" | "ghost",
+    title: string,
+    description: string,
+    done: string,
+  ) => (
+    <PreviewedAction
+      trigger={
+        <Button size="sm" variant={variant}>
+          {label}
+        </Button>
+      }
+      title={title}
+      description={description}
+      confirmLabel={label}
+      preview={() =>
+        setFindingState(actions.api, x.id, state, { dryRun: true }).then((after) =>
+          intl.formatMessage(m("security.preview.state"), {
+            file,
+            from: stateName(x.state),
+            to: stateName(after.state),
+          }),
+        )
+      }
+      run={(key) => actions.setState.mutateAsync({ id: x.id, state, key })}
+      done={done}
+    />
+  );
+  if (x.state === "ignored" || x.state === "resolved") {
+    return mark(
+      "open",
+      intl.formatMessage(m("security.findings.reopen")),
+      "ghost",
+      intl.formatMessage(m("security.findings.reopenTitle"), { file }),
+      intl.formatMessage(m("security.findings.reopenDescription")),
+      intl.formatMessage(m("security.findings.reopened")),
+    );
+  }
+  if (x.state !== "open") {
+    return null;
+  }
+  return (
+    <>
+      {x.entry ? null : (
+        <PreviewedAction
+          trigger={
+            <Button size="sm">{intl.formatMessage(m("security.findings.quarantine"))}</Button>
+          }
+          title={intl.formatMessage(m("security.findings.quarantineTitle"), { file })}
+          description={intl.formatMessage(m("security.findings.quarantineDescription"))}
+          confirmLabel={intl.formatMessage(m("security.findings.quarantine"))}
+          preview={() =>
+            quarantineFinding(actions.api, x.id, { dryRun: true }).then((q) =>
+              intl.formatMessage(m("security.preview.quarantine"), {
+                file: q.path,
+                size: f.bytes(q.size),
+                expires: f.date(new Date(q.expires)),
+              }),
+            )
+          }
+          run={(key) => actions.quarantine.mutateAsync({ id: x.id, key })}
+          done={intl.formatMessage(m("security.findings.quarantined"))}
+        />
+      )}
+      {mark(
+        "ignored",
+        intl.formatMessage(m("security.findings.ignore")),
+        "outline",
+        intl.formatMessage(m("security.findings.ignoreTitle"), { file }),
+        intl.formatMessage(m("security.findings.ignoreDescription")),
+        intl.formatMessage(m("security.findings.ignored")),
+      )}
+      {mark(
+        "resolved",
+        intl.formatMessage(m("security.findings.resolve")),
+        "ghost",
+        intl.formatMessage(m("security.findings.resolveTitle"), { file }),
+        intl.formatMessage(m("security.findings.resolveDescription")),
+        intl.formatMessage(m("security.findings.resolved")),
+      )}
+    </>
+  );
+}
+
 function Findings() {
   const intl = useIntl();
   const f = useFormat();
   const can = usePermission();
   const findings = useFindings();
   const actions = useSecurityActions();
-  const act = (p: Promise<unknown>, done: string) =>
-    p.then(
-      () => toast.success(done),
-      (e) => toast.error(errorMessage(intl, e)),
-    );
   const manage = can("security.finding.manage");
+  const items = findings.data?.pages.flatMap((p) => p.items ?? []) ?? [];
   return (
     <>
       <Header
@@ -294,100 +534,113 @@ function Findings() {
           error={errorMessage(intl, findings.error)}
           onRetry={() => findings.refetch()}
         />
-      ) : (findings.data.items ?? []).length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState icon={ShieldCheck} title={intl.formatMessage(m("security.findings.empty"))} />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{intl.formatMessage(m("security.findings.file"))}</TableHead>
-              <TableHead>{intl.formatMessage(m("security.findings.what"))}</TableHead>
-              <TableHead>{intl.formatMessage(m("security.findings.seen"))}</TableHead>
-              <TableHead>{intl.formatMessage(m("security.findings.state"))}</TableHead>
-              {manage ? (
-                <TableHead className="sr-only">
-                  {intl.formatMessage(m("security.actions"))}
-                </TableHead>
-              ) : null}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {(findings.data.items ?? []).map((x) => (
-              <TableRow key={x.id}>
-                <TableCell className="max-w-80 break-all font-mono text-xs">{x.path}</TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SeverityBadge severity={x.severity} />
-                    <span>{x.title}</span>
-                  </div>
-                </TableCell>
-                <TableCell>{f.dateTime(new Date(x.lastSeen))}</TableCell>
-                <TableCell>
-                  {intl.formatMessage(m("security.findings.stateName"), { state: x.state })}
-                </TableCell>
+        <div className="flex flex-col gap-4">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{intl.formatMessage(m("security.findings.file"))}</TableHead>
+                <TableHead>{intl.formatMessage(m("security.findings.what"))}</TableHead>
+                <TableHead>{intl.formatMessage(m("security.findings.seen"))}</TableHead>
+                <TableHead>{intl.formatMessage(m("security.findings.state"))}</TableHead>
                 {manage ? (
-                  <TableCell>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {x.state === "open" ? (
-                        <>
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              act(
-                                actions.quarantine.mutateAsync(x.id),
-                                intl.formatMessage(m("security.findings.quarantined")),
-                              )
-                            }
-                          >
-                            {intl.formatMessage(m("security.findings.quarantine"))}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              act(
-                                actions.setState.mutateAsync({ id: x.id, state: "ignored" }),
-                                intl.formatMessage(m("security.findings.ignored")),
-                              )
-                            }
-                          >
-                            {intl.formatMessage(m("security.findings.ignore"))}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              act(
-                                actions.setState.mutateAsync({ id: x.id, state: "resolved" }),
-                                intl.formatMessage(m("security.findings.resolved")),
-                              )
-                            }
-                          >
-                            {intl.formatMessage(m("security.findings.resolve"))}
-                          </Button>
-                        </>
-                      ) : x.state === "ignored" || x.state === "resolved" ? (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            act(
-                              actions.setState.mutateAsync({ id: x.id, state: "open" }),
-                              intl.formatMessage(m("security.findings.reopened")),
-                            )
-                          }
-                        >
-                          {intl.formatMessage(m("security.findings.reopen"))}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </TableCell>
+                  <TableHead className="sr-only">
+                    {intl.formatMessage(m("security.actions"))}
+                  </TableHead>
                 ) : null}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {items.map((x) => (
+                <TableRow key={x.id}>
+                  <TableCell className="max-w-80 break-all font-mono text-xs">
+                    <FindingFile finding={x} />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SeverityBadge severity={x.severity} />
+                      <span>{x.title}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell>{f.dateTime(new Date(x.lastSeen))}</TableCell>
+                  <TableCell>
+                    {intl.formatMessage(m("security.findings.stateName"), { state: x.state })}
+                  </TableCell>
+                  {manage ? (
+                    <TableCell>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <FindingActions finding={x} actions={actions} />
+                      </div>
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <MorePages
+            next={findings.hasNextPage}
+            loading={findings.isFetchingNextPage}
+            onMore={() => void findings.fetchNextPage()}
+          />
+        </div>
       )}
+    </>
+  );
+}
+
+/** What someone who manages the quarantine may do with a file, previewed first. */
+function QuarantineActions({
+  file: q,
+  actions,
+}: {
+  file: QuarantinedFile;
+  actions: ReturnType<typeof useSecurityActions>;
+}) {
+  const intl = useIntl();
+  const f = useFormat();
+  return (
+    <>
+      <PreviewedAction
+        trigger={
+          <Button size="sm" variant="outline">
+            {intl.formatMessage(m("security.quarantine.restore"))}
+          </Button>
+        }
+        title={intl.formatMessage(m("security.quarantine.restoreTitle"), { path: q.path })}
+        description={intl.formatMessage(m("security.quarantine.restoreDescription"))}
+        confirmLabel={intl.formatMessage(m("security.quarantine.restore"))}
+        preview={() =>
+          restoreQuarantined(actions.api, q.id, undefined, { dryRun: true }).then((back) =>
+            intl.formatMessage(m("security.preview.restore"), { file: back.path }),
+          )
+        }
+        run={(key) => actions.restore.mutateAsync({ id: q.id, key })}
+        done={intl.formatMessage(m("security.quarantine.restored"))}
+      />
+      <PreviewedAction
+        trigger={
+          <Button size="sm" variant="destructive">
+            {intl.formatMessage(m("security.quarantine.delete"))}
+          </Button>
+        }
+        destructive
+        title={intl.formatMessage(m("security.quarantine.deleteTitle"), { path: q.path })}
+        description={intl.formatMessage(m("security.quarantine.deleteDescription"))}
+        confirmLabel={intl.formatMessage(m("security.quarantine.delete"))}
+        preview={() =>
+          purgeQuarantined(actions.api, q.id, { dryRun: true }).then((gone) =>
+            intl.formatMessage(m("security.preview.delete"), {
+              file: gone.path,
+              size: f.bytes(gone.size),
+              at: f.dateTime(new Date(gone.at)),
+            }),
+          )
+        }
+        run={(key) => actions.purge.mutateAsync({ id: q.id, key })}
+        done={intl.formatMessage(m("security.quarantine.deleted"))}
+      />
     </>
   );
 }
@@ -399,6 +652,7 @@ function Quarantine() {
   const files = useQuarantine();
   const actions = useSecurityActions();
   const manage = can("security.quarantine.manage");
+  const items = files.data?.pages.flatMap((p) => p.items ?? []) ?? [];
   return (
     <>
       <Header
@@ -413,89 +667,48 @@ function Quarantine() {
           error={errorMessage(intl, files.error)}
           onRetry={() => files.refetch()}
         />
-      ) : (files.data.items ?? []).length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState icon={ShieldCheck} title={intl.formatMessage(m("security.quarantine.empty"))} />
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{intl.formatMessage(m("security.findings.file"))}</TableHead>
-              <TableHead>{intl.formatMessage(m("security.quarantine.reason"))}</TableHead>
-              <TableHead>{intl.formatMessage(m("security.quarantine.size"))}</TableHead>
-              <TableHead>{intl.formatMessage(m("security.quarantine.expires"))}</TableHead>
-              {manage ? (
-                <TableHead className="sr-only">
-                  {intl.formatMessage(m("security.actions"))}
-                </TableHead>
-              ) : null}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {(files.data.items ?? []).map((q) => (
-              <TableRow key={q.id}>
-                <TableCell className="max-w-80 break-all font-mono text-xs">{q.path}</TableCell>
-                <TableCell>{q.reason}</TableCell>
-                <TableCell className="tabular-nums">{f.bytes(q.size)}</TableCell>
-                <TableCell>{f.date(new Date(q.expires))}</TableCell>
+        <div className="flex flex-col gap-4">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{intl.formatMessage(m("security.findings.file"))}</TableHead>
+                <TableHead>{intl.formatMessage(m("security.quarantine.reason"))}</TableHead>
+                <TableHead>{intl.formatMessage(m("security.quarantine.size"))}</TableHead>
+                <TableHead>{intl.formatMessage(m("security.quarantine.expires"))}</TableHead>
                 {manage ? (
-                  <TableCell>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <ConfirmDialog
-                        trigger={
-                          <Button size="sm" variant="outline">
-                            {intl.formatMessage(m("security.quarantine.restore"))}
-                          </Button>
-                        }
-                        destructive={false}
-                        title={intl.formatMessage(m("security.quarantine.restoreTitle"), {
-                          path: q.path,
-                        })}
-                        description={intl.formatMessage(
-                          m("security.quarantine.restoreDescription"),
-                        )}
-                        confirmLabel={intl.formatMessage(m("security.quarantine.restore"))}
-                        busy={actions.restore.isPending}
-                        onConfirm={() =>
-                          actions.restore.mutateAsync({ id: q.id }).then(
-                            () => {
-                              toast.success(intl.formatMessage(m("security.quarantine.restored")));
-                            },
-                            (e) => {
-                              toast.error(errorMessage(intl, e));
-                            },
-                          )
-                        }
-                      />
-                      <ConfirmDialog
-                        trigger={
-                          <Button size="sm" variant="destructive">
-                            {intl.formatMessage(m("security.quarantine.delete"))}
-                          </Button>
-                        }
-                        title={intl.formatMessage(m("security.quarantine.deleteTitle"), {
-                          path: q.path,
-                        })}
-                        description={intl.formatMessage(m("security.quarantine.deleteDescription"))}
-                        confirmLabel={intl.formatMessage(m("security.quarantine.delete"))}
-                        busy={actions.purge.isPending}
-                        onConfirm={() =>
-                          actions.purge.mutateAsync(q.id).then(
-                            () => {
-                              toast.success(intl.formatMessage(m("security.quarantine.deleted")));
-                            },
-                            (e) => {
-                              toast.error(errorMessage(intl, e));
-                            },
-                          )
-                        }
-                      />
-                    </div>
-                  </TableCell>
+                  <TableHead className="sr-only">
+                    {intl.formatMessage(m("security.actions"))}
+                  </TableHead>
                 ) : null}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {items.map((q) => (
+                <TableRow key={q.id}>
+                  <TableCell className="max-w-80 break-all font-mono text-xs">{q.path}</TableCell>
+                  <TableCell>{q.reason}</TableCell>
+                  <TableCell className="tabular-nums">{f.bytes(q.size)}</TableCell>
+                  <TableCell>{f.date(new Date(q.expires))}</TableCell>
+                  {manage ? (
+                    <TableCell>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <QuarantineActions file={q} actions={actions} />
+                      </div>
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <MorePages
+            next={files.hasNextPage}
+            loading={files.isFetchingNextPage}
+            onMore={() => void files.fetchNextPage()}
+          />
+        </div>
       )}
     </>
   );

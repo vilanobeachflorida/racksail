@@ -714,6 +714,30 @@ func (m *Module) quarantine(ctx context.Context, f *Finding, by string) (Quarant
 	return qf, nil
 }
 
+// previewQuarantine says what quarantining a finding's file would do,
+// changing nothing: the agent checks the file is still a regular file to
+// move, and the quarantined copy would be kept for the days the settings
+// say.
+func (m *Module) previewQuarantine(ctx context.Context, f Finding) (QuarantinedFile, error) {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return QuarantinedFile{}, i18n.ErrUnavailable.New("what", "The agent")
+	}
+	slug, err := slugOf(ctx, svc.Store, f.Account)
+	if err != nil {
+		return QuarantinedFile{}, err
+	}
+	out, err := Quarantine.Call(ctx, svc.Agent, QuarantineInput{ID: newQuarantineID(), Account: slug, Path: f.Path, SHA256: f.SHA256}, agent.CallOptions{Check: true})
+	if err != nil {
+		return QuarantinedFile{}, err
+	}
+	now := m.clock()
+	return QuarantinedFile{
+		Account: f.Account, Scope: f.Scope, Path: f.Path, Size: out.Size, SHA256: f.SHA256, Mode: out.Mode,
+		Reason: f.Title, Finding: f.ID, At: now, Expires: now.AddDate(0, 0, m.settingsOf(ctx).QuarantineDays),
+	}, nil
+}
+
 // useClam notes that a scan starts or stops using ClamAV's scanner. While
 // one uses it, the scanner holds clamLock shared, so stopping it idle,
 // which takes the lock alone, never cuts a scan short.

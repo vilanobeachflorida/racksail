@@ -1,3 +1,6 @@
 {
-  "security.name": "Security scanning"
+  "security.name": "Security scanning",
+  "security.route.findings": "Findings",
+  "security.route.quarantine": "Quarantine",
+  "security.route.integrity": "File integrity"
 }

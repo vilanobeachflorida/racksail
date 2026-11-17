@@ -25,6 +25,7 @@ var (
 	ErrNotFound      = i18n.Define("security.not_found", http.StatusNotFound, "{what} isn't there any more.")
 	ErrInArchive     = i18n.Define("security.in_archive", http.StatusConflict, "{file} is inside the upload {path}, which can't be quarantined file by file. Delete the upload instead.")
 	ErrFindingState  = i18n.Define("security.finding_state", http.StatusConflict, "The finding is {state} already.")
+	ErrFileMoved     = i18n.Define("security.file_moved", http.StatusConflict, "{path} isn't there as it was found: it was moved, deleted or changed since. Scan it again to see what is there now.")
 	ErrRestoreTaken  = i18n.Define("security.restore_taken", http.StatusConflict, "There is a file at {path} now. Move it away first, or put the quarantined file back under another name.")
 	ErrClamAVOff     = i18n.Define("security.clamav_off", http.StatusConflict, "ClamAV isn't in use. Turn on malware scanning in a scan first.")
 	ErrNoFiles       = i18n.Define("security.no_files", http.StatusConflict, "Scans read accounts' files through Files and terminal, which is off. Turn it on to scan.")

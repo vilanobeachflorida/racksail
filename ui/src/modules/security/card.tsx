@@ -1,14 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { base, useFindings } from "./api";
+import { base, useFindingCount } from "./api";
 import { SecurityMessages } from "./catalog";
 import { m } from "./ids";
 
 /** What scans found that nobody dealt with yet, for the home screen. */
 function Card() {
   const intl = useIntl();
-  const open = useFindings("open");
+  const open = useFindingCount("open");
   if (open.isPending) {
     return <Skeleton className="h-16 w-full" />;
   }
@@ -19,10 +19,12 @@ function Card() {
       </p>
     );
   }
-  const count = open.data.items?.length ?? 0;
+  const { count, more } = open.data;
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <p>{intl.formatMessage(m("security.card.open"), { count })}</p>
+      <p>
+        {intl.formatMessage(m(more ? "security.card.openMore" : "security.card.open"), { count })}
+      </p>
       <Link
         to={count > 0 ? `${base}/findings` : base}
         className="text-primary hover:underline focus-visible:focus-ring"

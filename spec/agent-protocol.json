@@ -16940,6 +16940,20 @@
       "SecurityClamScanOutput": {
         "additionalProperties": false,
         "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "errors": {
             "description": "Files it couldn't scan, with why",
             "items": {
@@ -16962,13 +16976,18 @@
           }
         },
         "required": [
-          "hits"
+          "hits",
+          "changed"
         ],
         "type": "object"
       },
       "SecurityFileHash": {
         "additionalProperties": false,
         "properties": {
+          "digest": {
+            "description": "An HMAC-SHA-256 of a file's contents, keyed with a key only the agent reads",
+            "type": "string"
+          },
           "gid": {
             "description": "The group that owns it",
             "format": "int64",
@@ -16984,12 +17003,8 @@
             "description": "The file's absolute path",
             "type": "string"
           },
-          "sha256": {
-            "description": "The SHA-256 of a file's contents",
-            "type": "string"
-          },
           "size": {
-            "description": "Its size in bytes",
+            "description": "Its size in bytes; left out of files not everyone may read",
             "format": "int64",
             "type": "integer"
           },
@@ -17047,6 +17062,15 @@
             ],
             "type": "string"
           },
+          "sha256": {
+            "description": "The SHA-256 of the file's contents",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its size in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
           "title": {
             "description": "What the rule finds",
             "type": "string"
@@ -17054,6 +17078,8 @@
         },
         "required": [
           "path",
+          "sha256",
+          "size",
           "rule",
           "title",
           "severity",
@@ -17106,13 +17132,45 @@
               "null"
             ]
           },
+          "keyId": {
+            "description": "A name of the key the digests were made with",
+            "type": "string"
+          },
           "truncated": {
             "description": "Whether there were more files than one check reads",
             "type": "boolean"
           }
         },
         "required": [
-          "files"
+          "files",
+          "keyId"
+        ],
+        "type": "object"
+      },
+      "SecurityIntegrityKeyOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keyId": {
+            "description": "A name of the key, which changes when the key does",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
         ],
         "type": "object"
       },
@@ -17234,9 +17292,10 @@
             "type": "string"
           },
           "format": {
-            "description": "zip or tar.gz for an archive, dir for a folder",
+            "description": "zip, tar or tar.gz for an archive, dir for a folder",
             "enum": [
               "zip",
+              "tar",
               "tar.gz",
               "dir"
             ],
@@ -17257,6 +17316,10 @@
       "SecurityScanReleaseOutput": {
         "additionalProperties": false,
         "properties": {
+          "dir": {
+            "description": "The folder read, within the account's files, once a link in the path's place was followed",
+            "type": "string"
+          },
           "files": {
             "description": "How many files the rules read",
             "format": "int64",
@@ -17271,6 +17334,10 @@
               "array",
               "null"
             ]
+          },
+          "truncated": {
+            "description": "Whether the check stopped at its bounds before reading everything",
+            "type": "boolean"
           }
         },
         "required": [
@@ -60157,7 +60224,7 @@
     },
     "/v1/ops/security.ClamScan": {
       "post": {
-        "description": "Starts ClamAV's scanner when it isn't running and has it scan the paths, passing it each file open so it reads nothing the agent didn't open, and returns the files it found malware in. Paths that are or pass through symbolic links are refused.",
+        "description": "Starts ClamAV's scanner when it isn't running and has it scan the paths, passing it each file open so it reads nothing the agent didn't open, and returns the files it found malware in. Paths that are or pass through symbolic links are refused. Starting the scanner is what it changes; a dry run says whether it would.",
         "operationId": "security.ClamScan",
         "parameters": [
           {
@@ -60268,9 +60335,235 @@
         ]
       }
     },
+    "/v1/ops/security.ClearState": {
+      "post": {
+        "description": "Deletes what the security module keeps in the agent's own state: the files in quarantine and the key integrity monitoring hashes files with.",
+        "operationId": "security.ClearState",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Delete the security module's state",
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/v1/ops/security.EnsureIntegrityKey": {
+      "post": {
+        "description": "Makes a random key in the agent's own state, readable by root alone, when there is none. Integrity monitoring keys its digests of system files with it, so what the panel keeps can't be used to confirm guesses of what a secret file holds.",
+        "operationId": "security.EnsureIntegrityKey",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityIntegrityKeyOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make the key integrity monitoring hashes files with",
+        "tags": [
+          "security"
+        ]
+      }
+    },
     "/v1/ops/security.HashFiles": {
       "post": {
-        "description": "Reads every file below system folders, without following symbolic links, and returns each one's SHA-256, permissions and owner, for integrity monitoring. It returns hashes only, never what the files hold.",
+        "description": "Reads every file below system folders, without following symbolic links, and returns each one's digest, permissions and owner, for integrity monitoring. The digests are keyed with a key only the agent reads, files only some may read go without their size, and nothing of what the files hold is returned.",
         "operationId": "security.HashFiles",
         "parameters": [
           {
@@ -60496,7 +60789,7 @@
     },
     "/v1/ops/security.Quarantine": {
       "post": {
-        "description": "Copies one of an account's files into the quarantine, which only root reads, checks the copy, and removes the file from the account's folder, reaching it without following symbolic links.",
+        "description": "Copies one of an account's files into the quarantine in the agent's own state, which only root reads, checks the copy, and removes the file from the account's folder, following no symbolic link on either side.",
         "operationId": "security.Quarantine",
         "parameters": [
           {
@@ -60722,7 +61015,7 @@
     },
     "/v1/ops/security.ScanRelease": {
       "post": {
-        "description": "Runs Racksail's web-shell rules over the PHP files in an archive uploaded for a deploy, or in a folder of an account's files, reading them in place without following symbolic links.",
+        "description": "Runs Racksail's web-shell rules over the PHP files in an archive uploaded for a deploy, or in a folder of an account's files, reading them in place without following symbolic links. A link in the folder's own place is followed when it leads to another folder of the same account, as a site's current release is reached. What it reads is bounded, and an archive is read only as far as it unpacks to a bounded size.",
         "operationId": "security.ScanRelease",
         "parameters": [
           {

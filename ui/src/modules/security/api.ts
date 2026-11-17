@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Schemas, unwrap } from "@/lib/api/client";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 
 /*
@@ -21,12 +21,36 @@ export const base = "/security";
 
 const key = ["security"] as const;
 
+/** How many rows a page of a list holds. */
+export const pageSize = 100;
+
+/** What scans found, a page at a time from the newest. */
 export function useFindings(state?: FindingState) {
   const api = useApi();
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: [...key, "findings", state ?? ""],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/v1/security/findings", {
+          params: {
+            query: { state, limit: pageSize, ...(pageParam ? { cursor: pageParam } : {}) },
+          },
+        }),
+      ),
+    getNextPageParam: (page) => page.next || undefined,
+  });
+}
+
+/** How many findings in a state there are, counted up to a page's worth. */
+export function useFindingCount(state: FindingState) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...key, "findings", "count", state],
     queryFn: () =>
-      unwrap(api.GET("/api/v1/security/findings", { params: { query: { state, limit: 500 } } })),
+      unwrap(
+        api.GET("/api/v1/security/findings", { params: { query: { state, limit: 500 } } }),
+      ).then((page) => ({ count: page.items?.length ?? 0, more: Boolean(page.next) })),
   });
 }
 
@@ -45,11 +69,31 @@ export function useAccountFindings(account: string | undefined) {
   });
 }
 
+/** The quarantine's files, a page at a time from the newest. */
 export function useQuarantine() {
   const api = useApi();
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: [...key, "quarantine"],
-    queryFn: () => unwrap(api.GET("/api/v1/security/quarantine", {})),
+    initialPageParam: "",
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/api/v1/security/quarantine", {
+          params: { query: { limit: pageSize, ...(pageParam ? { cursor: pageParam } : {}) } },
+        }),
+      ),
+    getNextPageParam: (page) => page.next || undefined,
+  });
+}
+
+/** How many files the quarantine holds, counted up to a page's worth. */
+export function useQuarantineCount() {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...key, "quarantine", "count"],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/security/quarantine", { params: { query: { limit: 500 } } })).then(
+        (page) => ({ count: page.items?.length ?? 0, more: Boolean(page.next) }),
+      ),
   });
 }
 
@@ -79,44 +123,98 @@ export function useEngines(enabled: boolean) {
   });
 }
 
-/** The module's actions on findings and quarantined files, refreshing what they change. */
+/**
+ * How a change is sent: as a preview, which changes nothing, or for real
+ * with the key the preview's dialog made, so a retry is answered as the
+ * first request was.
+ */
+export interface SendOptions {
+  dryRun?: boolean;
+  key?: string;
+}
+
+function sendParams(o: SendOptions) {
+  return {
+    query: o.dryRun ? { dryRun: true } : {},
+    header: o.key ? { "Idempotency-Key": o.key } : {},
+  };
+}
+
+export type SettableState = "open" | "ignored" | "resolved";
+
+export function setFindingState(api: ApiClient, id: string, state: SettableState, o: SendOptions) {
+  return unwrap(
+    api.POST("/api/v1/security/findings/{id}/state", {
+      params: { path: { id }, ...sendParams(o) },
+      body: { state },
+    }),
+  );
+}
+
+export function quarantineFinding(api: ApiClient, id: string, o: SendOptions) {
+  return unwrap(
+    api.POST("/api/v1/security/findings/{id}/quarantine", {
+      params: { path: { id }, ...sendParams(o) },
+    }),
+  );
+}
+
+export function restoreQuarantined(
+  api: ApiClient,
+  id: string,
+  path: string | undefined,
+  o: SendOptions,
+) {
+  return unwrap(
+    api.POST("/api/v1/security/quarantine/{id}/restore", {
+      params: { path: { id }, ...sendParams(o) },
+      body: path ? { path } : {},
+    }),
+  );
+}
+
+export function purgeQuarantined(api: ApiClient, id: string, o: SendOptions) {
+  return unwrap(
+    api.DELETE("/api/v1/security/quarantine/{id}", {
+      params: { path: { id }, ...sendParams(o) },
+    }),
+  );
+}
+
+export function updateSignatures(api: ApiClient, o: SendOptions) {
+  return unwrap(api.POST("/api/v1/security/clamav/signatures", { params: sendParams(o) }));
+}
+
+/**
+ * The module's actions on findings and quarantined files. Previews go
+ * straight to the API; what is sent for real refreshes what it changes.
+ */
 export function useSecurityActions() {
   const api = useApi();
   const client = useQueryClient();
   const settle = () => client.invalidateQueries({ queryKey: key });
   return {
+    api,
     setState: useMutation({
-      mutationFn: ({ id, state }: { id: string; state: "open" | "ignored" | "resolved" }) =>
-        unwrap(
-          api.POST("/api/v1/security/findings/{id}/state", {
-            params: { path: { id } },
-            body: { state },
-          }),
-        ),
+      mutationFn: ({ id, state, key }: { id: string; state: SettableState; key: string }) =>
+        setFindingState(api, id, state, { key }),
       onSettled: settle,
     }),
     quarantine: useMutation({
-      mutationFn: (id: string) =>
-        unwrap(api.POST("/api/v1/security/findings/{id}/quarantine", { params: { path: { id } } })),
+      mutationFn: ({ id, key }: { id: string; key: string }) => quarantineFinding(api, id, { key }),
       onSettled: settle,
     }),
     restore: useMutation({
-      mutationFn: ({ id, path }: { id: string; path?: string }) =>
-        unwrap(
-          api.POST("/api/v1/security/quarantine/{id}/restore", {
-            params: { path: { id } },
-            body: path ? { path } : {},
-          }),
-        ),
+      mutationFn: ({ id, path, key }: { id: string; path?: string; key: string }) =>
+        restoreQuarantined(api, id, path, { key }),
       onSettled: settle,
     }),
     purge: useMutation({
-      mutationFn: (id: string) =>
-        unwrap(api.DELETE("/api/v1/security/quarantine/{id}", { params: { path: { id } } })),
+      mutationFn: ({ id, key }: { id: string; key: string }) => purgeQuarantined(api, id, { key }),
       onSettled: settle,
     }),
     signatures: useMutation({
-      mutationFn: () => unwrap(api.POST("/api/v1/security/clamav/signatures", {})),
+      mutationFn: ({ key }: { key: string }) => updateSignatures(api, { key }),
       onSettled: settle,
     }),
   };

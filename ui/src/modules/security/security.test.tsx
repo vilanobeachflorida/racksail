@@ -1,5 +1,5 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
@@ -80,36 +80,137 @@ describe("security scanning", () => {
     );
   });
 
-  it("lists findings and quarantines one", async () => {
-    let quarantined = "";
+  it("names each screen and shows the module only to those who may read findings", () => {
+    const titles = (security.routes ?? []).map((r) => r.title.id);
+    expect(new Set(titles).size).toBe(titles.length);
+    for (const id of titles) {
+      expect(Object.keys(entryWords)).toContain(id);
+    }
+    expect((security.nav ?? []).map((n) => n.permission)).toEqual(["security.finding.read"]);
+  });
+
+  it("lists findings a page at a time", async () => {
+    const cursors: string[] = [];
+    const next = { ...finding, id: "f0123456789abcdef01234568", path: "sites/blog/old.php" };
+    const api = fakeApi({
+      "GET /api/v1/security/findings": (request) => {
+        const cursor = new URL(request.url).searchParams.get("cursor") ?? "";
+        cursors.push(cursor);
+        return reply(cursor === "" ? { items: [finding], next: "page-2" } : { items: [next] })();
+      },
+    });
+    show(api, "/security/findings");
+    expect(await screen.findByText(finding.path)).toBeTruthy();
+    expect(screen.queryByText(next.path)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByText(next.path)).toBeTruthy();
+    expect(cursors).toEqual(["", "page-2"]);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  it("previews a quarantine, then sends it with the preview's key until it's done", async () => {
+    const sent: { dryRun: boolean; key: string | null }[] = [];
+    let fail = true;
     const api = fakeApi({
       "GET /api/v1/security/findings": reply({ items: [finding] }),
       "POST /api/v1/security/findings/f0123456789abcdef01234567/quarantine": (request) => {
-        quarantined = new URL(request.url).pathname;
-        return reply({
-          id: "q0123456789abcdef01234567",
-          account,
-          scope: finding.scope,
-          path: finding.path,
-          size: 42,
-          sha256: "0".repeat(64),
-          mode: 420,
-          reason: finding.title,
-          at: "2026-11-10T03:01:00Z",
-          expires: "2027-02-08T03:01:00Z",
-        })();
+        const dryRun = new URL(request.url).searchParams.get("dryRun") === "true";
+        sent.push({ dryRun, key: request.headers.get("Idempotency-Key") });
+        if (!dryRun && fail) {
+          fail = false;
+          return problem(503, "unavailable");
+        }
+        return reply(quarantined)();
       },
     });
-    renderShell({
-      modules: [security],
-      messages: { ...shellMessages, ...entry },
-      path: "/security/findings",
-      api,
-      states: { security: "on" },
-    });
+    show(api, "/security/findings");
     expect(await screen.findByText(finding.path)).toBeTruthy();
-    expect(screen.getByText(finding.title)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Quarantine" }));
-    await waitFor(() => expect(quarantined).toContain("/quarantine"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      await within(dialog).findByText(/moves into quarantine.+deleted for good on/),
+    ).toBeTruthy();
+    expect(sent).toEqual([{ dryRun: true, key: null }]);
+
+    // The first try fails and the dialog stays open; the second is sent
+    // with the same key, so the server answers it as one request.
+    const confirm = within(dialog).getByRole("button", { name: "Quarantine" });
+    await userEvent.click(confirm);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Quarantine" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent).toHaveLength(3);
+    const [, first, second] = sent;
+    expect(first?.dryRun || second?.dryRun).toBe(false);
+    expect(first?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second?.key).toBe(first?.key);
+  });
+
+  it("says why a preview didn't work", async () => {
+    const api = fakeApi({
+      "GET /api/v1/security/findings": reply({ items: [finding] }),
+      "POST /api/v1/security/findings/f0123456789abcdef01234567/state": () =>
+        problem(409, "security.file_moved", { path: finding.path }),
+    });
+    show(api, "/security/findings");
+    expect(await screen.findByText(finding.path)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "It's safe" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText(/The preview didn't work/)).toBeTruthy();
+  });
+
+  it("shows a file inside an upload by its name in the upload, which can't be quarantined", async () => {
+    const inUpload: Finding = {
+      ...finding,
+      path: "sites/blog/uploads/theme.zip",
+      entry: "theme/shell.php",
+    };
+    const api = fakeApi({ "GET /api/v1/security/findings": reply({ items: [inUpload] }) });
+    show(api, "/security/findings");
+    expect(await screen.findByText("theme/shell.php in sites/blog/uploads/theme.zip")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "It's safe" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Quarantine" })).toBeNull();
+  });
+
+  it("counts open findings beyond a page as more", async () => {
+    const api = fakeApi({
+      "GET /api/v1/security/findings": reply({ items: [finding, finding], next: "more" }),
+      "GET /api/v1/security/quarantine": reply({ items: [] }),
+      "GET /api/v1/security/runs": reply({ items: [] }),
+    });
+    show(api, "/security");
+    expect(await screen.findByText("2+")).toBeTruthy();
+    expect(await screen.findByText("0")).toBeTruthy();
   });
 });
+
+const quarantined = {
+  id: "q0123456789abcdef01234567",
+  account,
+  scope: finding.scope,
+  path: finding.path,
+  size: 42,
+  sha256: "0".repeat(64),
+  mode: 420,
+  reason: finding.title,
+  at: "2026-11-10T03:01:00Z",
+  expires: "2027-02-08T03:01:00Z",
+};
+
+function problem(status: number, code: string, params: Record<string, string> = {}) {
+  return new Response(JSON.stringify({ title: "Refused", status, code, params }), {
+    status,
+    headers: { "Content-Type": "application/problem+json" },
+  });
+}
+
+function show(api: ReturnType<typeof fakeApi>, path: string) {
+  renderShell({
+    modules: [security],
+    messages: { ...shellMessages, ...entry },
+    path,
+    api,
+    states: { security: "on" },
+  });
+}

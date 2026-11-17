@@ -49,7 +49,14 @@ function Tab({ kind, resource }: ResourceContext) {
             key={f.id}
             className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
           >
-            <span className="min-w-0 break-all font-mono text-xs">{f.path}</span>
+            <span className="min-w-0 break-all font-mono text-xs">
+              {f.entry
+                ? intl.formatMessage(m("security.findings.inArchive"), {
+                    entry: f.entry,
+                    archive: f.path,
+                  })
+                : f.path}
+            </span>
             <span className="flex items-center gap-2">
               <span>{f.title}</span>
               <Badge variant={f.state === "open" ? "danger" : "neutral"}>

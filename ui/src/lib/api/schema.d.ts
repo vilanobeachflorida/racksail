@@ -13917,7 +13917,7 @@ export interface paths {
         };
         /**
          * List what scans found
-         * @description Lists the findings in the files the caller may see, newest first: each file a rule or ClamAV matched, how sure the match is, and whether someone dealt with it.
+         * @description Lists the findings in the files the caller may see, newest first, a page at a time: each file a rule or ClamAV matched, how sure the match is, and whether someone dealt with it.
          */
         get: operations["listSecurityFindings"];
         put?: never;
@@ -14109,7 +14109,7 @@ export interface paths {
         };
         /**
          * List quarantined files
-         * @description Lists the files the quarantine holds that the caller may see, newest first, with where each was and when it is deleted for good.
+         * @description Lists the files the quarantine holds that the caller may see, newest first, a page at a time, with where each was and when it is deleted for good.
          */
         get: operations["listSecurityQuarantine"];
         put?: never;
@@ -14169,7 +14169,7 @@ export interface paths {
         };
         /**
          * List scans' runs
-         * @description Lists the runs of the scans the caller may see, newest first: when each ran, what started it, what it read and what it found.
+         * @description Lists the runs of the scans the caller may see, newest first, a page at a time: when each ran, what started it, what it read and what it found.
          */
         get: operations["listSecurityRuns"];
         put?: never;
@@ -41568,6 +41568,8 @@ export interface components {
             what?: string[] | null;
         };
         SecurityFileHash: {
+            /** @description An HMAC-SHA-256 of a file's contents, keyed with a key only the agent reads */
+            digest?: string;
             /**
              * Format: int64
              * @description The group that owns it
@@ -41580,11 +41582,9 @@ export interface components {
             mode: number;
             /** @description The file's absolute path */
             path: string;
-            /** @description The SHA-256 of a file's contents */
-            sha256?: string;
             /**
              * Format: int64
-             * @description Its size in bytes
+             * @description Its size in bytes; left out of files not everyone may read
              */
             size?: number;
             /** @description Where a symbolic link leads */
@@ -41610,6 +41610,8 @@ export interface components {
              * @enum {string}
              */
             engine: "rules" | "clamav";
+            /** @description The file within the archive the path names, for what an upload for a deploy holds */
+            entry?: string;
             /**
              * Format: date-time
              * @description When it was first found
@@ -41666,6 +41668,8 @@ export interface components {
         SecurityFindingList: {
             /** @description The findings, newest first */
             items: components["schemas"]["SecurityFinding"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
         };
         /** @description File integrity: System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. */
         SecurityIntegrity: {
@@ -41816,6 +41820,8 @@ export interface components {
         SecurityQuarantineList: {
             /** @description The quarantined files, newest first */
             items: components["schemas"]["SecurityQuarantinedFile"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
         };
         SecurityQuarantinedFile: {
             /** @description The account it was taken from */
@@ -41932,6 +41938,8 @@ export interface components {
         SecurityRunList: {
             /** @description The runs, newest first */
             items: components["schemas"]["SecurityRun"][] | null;
+            /** @description The cursor of the next page; empty on the last */
+            next?: string;
         };
         SecurityRunOutput: {
             /** @description The job the work runs as, whose log shows its progress */
@@ -42098,6 +42106,8 @@ export interface components {
         SecurityScanStatus: {
             /** @description The ClamAV version that scans for malware, once it is installed */
             clamav?: string;
+            /** @description Whether ClamAV was set up for the scan's malware scanning */
+            clamavReady?: boolean;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
@@ -42126,6 +42136,11 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * @description Why the scan can't run now: files while Files and terminal, which it reads files through, is off
+             * @enum {string}
+             */
+            waiting?: "files";
         };
         /** @description New settings for a scan. */
         SecurityScanUpdateRequest: {
@@ -88052,6 +88067,8 @@ export interface operations {
                 scan?: string;
                 /** @description How many to list; 100 when left out */
                 limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -88574,6 +88591,10 @@ export interface operations {
             query?: {
                 /** @description Only files taken from this account */
                 account?: string;
+                /** @description How many to list; 100 when left out */
+                limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -88706,6 +88727,8 @@ export interface operations {
                 scan?: string;
                 /** @description How many to list; 50 when left out */
                 limit?: number;
+                /** @description Where to go on from: the previous page's next */
+                cursor?: string;
             };
             header?: never;
             path?: never;

@@ -14,14 +14,23 @@ const screen = (name: keyof Routes) => () =>
 export default defineModule({
   id: "security",
   name: m("security.name"),
-  nav: [{ id: "overview", label: m("security.name"), icon: ShieldCheck, to: "/", order: 1 }],
+  nav: [
+    {
+      id: "overview",
+      label: m("security.name"),
+      icon: ShieldCheck,
+      to: "/",
+      order: 1,
+      permission: "security.finding.read",
+    },
+  ],
   // Scans and integrity monitoring's settings are the panel's own screens
   // of the module's kinds, at /security/scans and /security/integrity.
   routes: [
     { path: "/", title: m("security.name"), screen: screen("Overview") },
-    { path: "/findings", title: m("security.name"), screen: screen("Findings") },
-    { path: "/quarantine", title: m("security.name"), screen: screen("Quarantine") },
-    { path: "/changes", title: m("security.name"), screen: screen("Integrity") },
+    { path: "/findings", title: m("security.route.findings"), screen: screen("Findings") },
+    { path: "/quarantine", title: m("security.route.quarantine"), screen: screen("Quarantine") },
+    { path: "/changes", title: m("security.route.integrity"), screen: screen("Integrity") },
   ],
   homeCards: [
     {

@@ -334,13 +334,18 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			}
 			return api.Keyed(ctx, "quarantineSecurityFinding", in.KeyedParams, func() (*quarantinedOutput, error) {
 				if in.DryRun {
-					return &quarantinedOutput{Status: answer(true), Body: QuarantinedFile{Account: f.Account, Scope: f.Scope, Path: f.Path, Size: f.Size, SHA256: f.SHA256, Reason: f.Title, Finding: f.ID}}, nil
+					// The agent checks the file is still there to move.
+					qf, err := m.previewQuarantine(ctx, f)
+					if err != nil {
+						return nil, movedOr(err, f.Path)
+					}
+					return &quarantinedOutput{Status: answer(true), Body: qf}, nil
 				}
 				actor, _ := api.Actor(ctx)
 				qf, err := m.quarantine(ctx, &f, actor.String())
 				m.audit(ctx, svc, "security.file.quarantine", f.Scope, "Quarantined "+f.Path, err)
 				if err != nil {
-					return nil, err
+					return nil, movedOr(err, f.Path)
 				}
 				m.refreshScan(ctx, f.Scan)
 				return &quarantinedOutput{Status: answer(in.DryRun), Body: qf}, nil
@@ -525,6 +530,15 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				return &signaturesOutput{Status: answer(in.DryRun), Body: res}, nil
 			})
 		})
+}
+
+// movedOr reports a file the agent found missing, or not as it was found,
+// as moved; anything else is returned as it is.
+func movedOr(err error, path string) error {
+	if errors.Is(err, system.ErrNotFound) || errors.Is(err, system.ErrInvalid) {
+		return ErrFileMoved.New("path", path)
+	}
+	return err
 }
 
 // authorizedFinding reads a finding the signed-in actor may act on with

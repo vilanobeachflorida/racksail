@@ -1,9 +1,13 @@
 package security
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Every operation is described, carries its risk, and each that changes
@@ -184,5 +189,63 @@ func TestFindingOperations(t *testing.T) {
 		if resp := api.Get(p); resp.Code != http.StatusOK {
 			t.Errorf("%s = %d %s", p, resp.Code, resp.Body)
 		}
+	}
+}
+
+// A quarantine's preview asks the agent whether the file is there to move
+// and says when the copy would be deleted, moving nothing; a file gone
+// since it was found is reported as moved.
+func TestQuarantinePreview(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	acct := e.Account(t)
+	slug, err := slugOf(ctx, e.Store, acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := e.Machine.Backend()
+	dir := "/"
+	for _, part := range strings.Split(strings.TrimPrefix(system.AccountDir(slug)+"/sites/blog", "/"), "/") {
+		dir = path.Join(dir, part)
+		_ = backend.Files.Mkdir(ctx, dir, 0o755, rootOwner)
+	}
+	file := system.AccountDir(slug) + "/sites/blog/shell.php"
+	if err := backend.Files.WriteFile(ctx, file, []byte(wso), 0o640, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(wso))
+	now := time.Now().UTC()
+	f := Finding{
+		Account: acct.ID, Scope: acct, Path: "sites/blog/shell.php", Engine: "rules", Rule: "php.eval.request", Title: "Runs PHP code a request sends",
+		Severity: SeverityHigh, State: StateOpen, SHA256: hex.EncodeToString(sum[:]), FirstSeen: now, LastSeen: now,
+	}
+	f.ID = f.key()
+	if err := m.putFinding(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	api := apiAs(t, e, m, owner(acct.ID))
+	url := "/api/v1/security/findings/" + f.ID + "/quarantine?dryRun=true"
+	resp := api.Post(url, "Idempotency-Key: quarantine-1")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("the preview = %d %s", resp.Code, resp.Body)
+	}
+	qf := decodeBody[QuarantinedFile](t, resp.Body.Bytes())
+	if qf.Path != f.Path || qf.Size != int64(len(wso)) || !qf.Expires.After(now) {
+		t.Fatalf("the preview = %+v", qf)
+	}
+	if _, err := backend.Files.Stat(ctx, file); err != nil {
+		t.Fatalf("the preview moved the file: %v", err)
+	}
+	if row, _ := m.records().get(ctx, recFinding, f.ID); decodeRows[Finding]([]recordRow{row})[0].State != StateOpen {
+		t.Fatal("the preview changed the finding")
+	}
+
+	if err := backend.Files.Remove(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	resp = api.Post(url, "Idempotency-Key: quarantine-2")
+	if resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), "security.file_moved") {
+		t.Fatalf("the preview of a file gone since = %d %s", resp.Code, resp.Body)
 	}
 }
