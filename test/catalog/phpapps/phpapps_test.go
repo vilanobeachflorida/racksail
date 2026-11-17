@@ -41,6 +41,9 @@ type app struct {
 	// log are commands the deploy log shows, in order: the recipe's build
 	// and hooks ran, and in the order it gives them.
 	log []string
+	// jobs are the site's scheduled jobs, by name: its framework preset's
+	// that the recipe keeps, and the recipe's own.
+	jobs []string
 }
 
 // wordpress are the files of a WordPress release that the checks and the
@@ -60,6 +63,7 @@ var apps = []app{
 			"$ wp config create", "$ wp config set DB_NAME", "$ wp config set DB_HOST", "$ wp config set DISALLOW_FILE_EDIT",
 			"$ wp eval --url=https://blog.example.test", "$ wp core update-db",
 		},
+		jobs: []string{"wp-cron"},
 	},
 	{
 		id: "woocommerce-shop", next: "11.2.3", files: wordpress,
@@ -69,6 +73,7 @@ var apps = []app{
 			"$ wp config create", "$ wp config set DB_HOST", "$ wp eval --url=https://shop.example.test", "$ wp core update-db",
 			"$ wp eval --url=https://shop.example.test", "$ wp plugin verify-checksums woocommerce", "$ wp wc update",
 		},
+		jobs: []string{"wp-cron"},
 	},
 	{
 		id: "laravel-app", next: "13.11.1",
@@ -79,6 +84,7 @@ var apps = []app{
 		routes: map[string]int{"/up": 200},
 		keep:   "storage/app/public/avatar.png",
 		log:    []string{"$ php -r", "$ composer install", "$ php artisan storage:link", "$ php artisan migrate --force", "$ php artisan optimize"},
+		jobs:   []string{"scheduler"},
 	},
 	{
 		id: "symfony", next: "7.4.100",
@@ -99,6 +105,7 @@ var apps = []app{
 		log: []string{
 			"$ composer require drush/drush", "$ php -r", "$ php -r", "$ php vendor/bin/drush updatedb --yes", "$ php vendor/bin/drush cache:rebuild",
 		},
+		jobs: []string{"cron"},
 	},
 	{
 		id: "joomla", next: "6.2.1",
@@ -120,6 +127,7 @@ var apps = []app{
 		},
 		keep: "custom_apps/calendar/appinfo/info.xml",
 		log:  []string{"$ php -r", "$ php -r", "$ php occ upgrade --no-interaction"},
+		jobs: []string{"cron"},
 	},
 	{
 		id: "magento-open-source", next: "2.4.10",
@@ -133,6 +141,8 @@ var apps = []app{
 			"$ composer install", "$ php -r", "$ php bin/magento setup:upgrade --keep-generated", "$ php bin/magento setup:di:compile",
 			"$ php bin/magento setup:static-content:deploy", "$ php bin/magento cache:flush",
 		},
+		// The index and consumers groups run apart from the rest.
+		jobs: []string{"cron", "cron-consumers", "cron-index"},
 	},
 }
 
@@ -206,6 +216,7 @@ func testApp(t *testing.T, a app) {
 		t.Fatalf("the live release is %q, want %s", got, r.Version)
 	}
 	te.checkLog(t, site, "r1")
+	te.checkJobs(t, site)
 	db, user := te.database(t, inst)
 	if name := r.Tests.Inputs["databaseName"]; db.Spec.Name != name || user.Spec.Username != name {
 		t.Errorf("the database is %s with user %s, want %v", db.Spec.Name, user.Spec.Username, name)
@@ -248,6 +259,7 @@ func testApp(t *testing.T, a app) {
 		t.Fatalf("after the upgrade the site is at %q", upgraded.Status.Release)
 	}
 	te.checkLog(t, upgraded, "r2")
+	te.checkJobs(t, upgraded)
 	// The subvolume the site's files are on is snapshotted, labelled for
 	// the version the upgrade leaves.
 	label := "recipe_" + strings.NewReplacer("-", "_", ".", "_").Replace(a.id+"_"+r.Version)
@@ -381,6 +393,28 @@ func (te *env) checkLog(t *testing.T, site *store.Object[web.SiteSpec, web.SiteS
 			return
 		}
 		at += i + len(want)
+	}
+}
+
+// checkJobs checks that the timers of the site's scheduled jobs are set,
+// and that it has no others.
+func (te *env) checkJobs(t *testing.T, site *store.Object[web.SiteSpec, web.SiteStatus]) {
+	t.Helper()
+	prefix := "racksail-site-" + slug + "-" + site.Spec.Name + "-job-"
+	timers, err := te.Machine.Backend().Units.List(context.Background(), prefix+"*.timer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobs []string
+	for _, u := range timers {
+		name := strings.TrimSuffix(strings.TrimPrefix(u.Name, prefix), ".timer")
+		jobs = append(jobs, name)
+		if u.ActiveState != "active" {
+			t.Errorf("the timer of the site's %s job is %s", name, u.ActiveState)
+		}
+	}
+	if slices.Sort(jobs); !slices.Equal(jobs, te.app.jobs) {
+		t.Errorf("the site's scheduled jobs are %q, want %q", jobs, te.app.jobs)
 	}
 }
 
