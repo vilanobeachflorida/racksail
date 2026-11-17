@@ -304,25 +304,36 @@ func (e *Engine) Fit(ctx context.Context, r *Recipe) error {
 		return ErrDoesntFit.New("name", r.Name, "reason", "it runs on "+strings.Join(r.Requires.Arch, " or ")+", not "+facts.Arch)
 	}
 	for _, f := range r.Requires.Features {
-		ok := true
-		switch f {
-		case "kvm":
-			ok = facts.KVM
-		case "iommu":
-			ok = facts.IOMMU
-		case "tpm":
-			ok = facts.TPM
-		case "virtualization":
-			ok = facts.CPU.Virtualization
-		default:
-			ok = facts.CPU.HasFlag(f)
-		}
-		if !ok {
+		if !HasFeature(facts, f) {
 			return ErrDoesntFit.New("name", r.Name, "reason", "it needs "+f)
 		}
 	}
 	return nil
 }
+
+// HasFeature reports whether a server has a hardware feature a recipe
+// needs: kvm, iommu, tpm, virtualization, x86-64-v2 or a processor flag.
+func HasFeature(facts system.MachineFacts, f string) bool {
+	switch f {
+	case "kvm":
+		return facts.KVM
+	case "iommu":
+		return facts.IOMMU
+	case "tpm":
+		return facts.TPM
+	case "virtualization":
+		return facts.CPU.Virtualization
+	case "x86-64-v2":
+		// Software built for that level of the instruction set needs it
+		// on Intel and AMD processors alone.
+		return facts.Arch != "amd64" || !slices.ContainsFunc(x8664v2, func(flag string) bool { return !facts.CPU.HasFlag(flag) })
+	}
+	return facts.CPU.HasFlag(f)
+}
+
+// x8664v2 are the processor flags the x86-64-v2 level adds to the first
+// x86-64 processors, as /proc/cpuinfo names them.
+var x8664v2 = []string{"cx16", "lahf_lm", "popcnt", "sse4_1", "sse4_2", "ssse3"}
 
 // onDemand reports whether a module turns itself on for a recipe.
 func (e *Engine) onDemand(id string) bool {
