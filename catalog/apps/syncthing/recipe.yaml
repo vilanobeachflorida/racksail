@@ -1,0 +1,94 @@
+format: 1
+kind: app
+id: syncthing
+name: Syncthing
+version: "2.1.7"
+summary: Keeps folders in sync between your computers, phones and the server, directly and encrypted.
+description: >-
+  Syncthing syncs folders between devices continuously, over encrypted connections straight from one device
+  to another, with no cloud in between. The server keeps the folders it syncs in the share you choose, at
+  /var/syncthing/Sync, so they are on the network and in the share's backups too; create new folders under
+  that path rather than elsewhere. Its keys, settings and index are in its data. It listens for other devices
+  on port 22000; as it runs on the engine's network, devices on your own network find it through Syncthing's
+  global discovery, or faster with the server's address, tcp://<address>:22000, added to the server's device
+  on them. Set a user and password under Actions, Settings, GUI before opening it to everyone.
+license: MPL-2.0
+licenseClass: open-source
+homepage: https://syncthing.net/
+source: https://github.com/syncthing/syncthing
+icon: icon.svg
+categories: [files, sync, backup]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 256, diskMB: 256}
+inputs:
+  - name: folders
+    type: resource
+    kind: shares.share
+    label: Share for synced folders
+    description: The file share Syncthing keeps the folders it syncs in, at /var/syncthing/Sync.
+    required: true
+  - name: deviceName
+    type: string
+    label: Device name
+    description: What the server is called on your other devices.
+    default: home-server
+    pattern: "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Syncthing's web interface is served with HTTPS, such as sync.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open the web interface
+    description: Syncthing's web interface has no password until you set one in it, so keep the panel's sign-in in front of it until then.
+    default: panel
+    options:
+      - {value: panel, label: Only people signed in to the panel}
+      - {value: public, label: "Everyone, once Syncthing has a password of its own"}
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: syncthing
+      description: Syncthing file synchronisation
+      image: syncthing/syncthing:2.1.7
+      hostname: "${inputs.deviceName}"
+      env:
+        # The share's files belong to root and the shares' group, so
+        # Syncthing runs as root in its container to read and write them.
+        PUID: "0"
+        PGID: "0"
+      ports:
+        - {name: sync, container: 22000, host: 22000, protocol: tcp, open: true}
+        - {name: sync-quic, container: 22000, host: 22000, protocol: udp, open: true}
+      volumes:
+        - {name: home, path: /var/syncthing}
+        - {type: share, share: "${inputs.folders}", path: /var/syncthing/Sync}
+      healthCheck:
+        shell: curl -fkLsS -m 2 http://127.0.0.1:8384/rest/noauth/health | grep -o --color=never OK || exit 1
+        intervalSeconds: 60
+        timeoutSeconds: 10
+        retries: 3
+      web:
+        port: 8384
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /rest/noauth/health
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Syncthing converts its index database when a new major version starts, which can take a while with many
+    files, so its data is snapshotted first. Devices on older major versions keep syncing, but upgrade them
+    soon after the server.
+uninstall:
+  keepData: true
+  notes: >-
+    Syncthing's keys, settings and index are kept unless you choose otherwise; with the keys the server keeps
+    its device ID if you install it again. The synced folders are on the share, which belongs to the Shares
+    module and is kept either way.
+tests:
+  inputs: {folders: share_05ak319j3wr63rrnef9taepzsj, domain: sync.example.test}
+  timeoutSeconds: 600
