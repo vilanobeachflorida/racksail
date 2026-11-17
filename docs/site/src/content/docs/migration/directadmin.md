@@ -3,4 +3,61 @@ title: "From DirectAdmin"
 description: "Import DirectAdmin users with their sites, mail, databases and DNS."
 ---
 
-Import DirectAdmin users with their sites, mail, databases and DNS.
+Racksail reads the backup DirectAdmin makes of a user: the account with everything it has, its package as a plan. Nothing on the DirectAdmin server is read or changed; the backup is all Racksail needs. See [Moving to Racksail](../overview/) for the steps every migration goes through.
+
+## Make a backup
+
+In DirectAdmin, an administrator backs a user up under **Admin Backup/Transfer**, a reseller under **Manage User Backups**, and a user under **Create/Restore Backups**. Each user's backup is one archive, such as `user.admin.acme.tar.gz`, or `.tar.zst` when DirectAdmin compresses with zstd; both are read. A reseller's own backup, `reseller.admin.<name>.tar.gz`, is read the same way.
+
+Choose **DirectAdmin** when you start the migration, then either upload the archive or give the HTTPS address the migration fetches it from, with a token when the address needs one. One migration reads one backup: move each user in a migration of its own. An archive without DirectAdmin's `backup/user.conf` is refused before anything else is read. A backup packed into a directory of another archive is read where it is.
+
+A backup doesn't say which PHP versions the server's slots ran. Give them in **PHP versions**, in the order of `php1_release`, `php2_release` and on in DirectAdmin's `/usr/local/directadmin/custombuild/options.conf`, such as `8.3, 8.1`, so each site runs the version of the slot it chose. Left out, sites run this server's default PHP, and the plan says so.
+
+## What comes over
+
+| In the backup | Here |
+|---|---|
+| The user | An account, under the same name when it is a valid account name, which you can change in the plan, with its name and email from `user.conf` |
+| Its package | A plan named after the package, with the limits `user.conf` gives it on disk space, bandwidth, domains, sites (domains and subdomains), databases, mailboxes and forwarders, and shell access when SSH was on. A user without a package, or on limits of its own, which DirectAdmin calls `custom`, gets a plan of its own |
+| Domains | Sites, their files from `domains/<domain>` with `public_html` the document root, answering on `www.` too |
+| Pointers | Other names the site answers on: aliases as they were, and pointers that redirected, which the plan lists to redirect again in the site's settings |
+| Subdomains | Sites of their own, their files from `public_html/<subdomain>`, left out of the domain's copy |
+| PHP versions | Each site's slot's version, from `php1_select` in its `domain.conf`; a domain with PHP off, or without PHP files, is a static site |
+| `.htaccess` files | The native stack, or the Apache-compatible stack when they need Apache |
+| Databases and their users | Databases from their dumps, plain or compressed, and users with their hosts, grants and password hashes |
+| Mailboxes | Mailboxes with their mail, quotas and password hashes, and the account's own mailbox from the archive of its home in the backup |
+| Forwarders and catch-alls | Aliases and the domain's catch-all |
+| Autoresponders and vacation messages | Automatic replies, with their subjects and text, and a vacation message's dates |
+| DNS zones | Zones of each domain and pointer, while the [DNS](../../modules/dns/) module is on, the records that pointed at the old server pointing here |
+| Cron jobs | Scheduled jobs, each of the site whose files it runs |
+
+Passwords keep working: mailboxes and database users come over with the hashes the backup keeps, written as `{SHA512-CRYPT}`, `{MD5-CRYPT}` and the like. A hash Racksail can't use, such as MySQL 8's `caching_sha2_password`, is listed in the plan, and its owner sets a new password. The account's own mailbox signs in with the account's password on DirectAdmin, which the backup doesn't keep, so its owner sets a new one.
+
+The backup doesn't say which engine its databases ran on. They are read as MariaDB's, which DirectAdmin installs, unless their collations are MySQL 8's own, such as `utf8mb4_0900_ai_ci`.
+
+The scan reads SSL certificates with their keys and FTP accounts too, and the plan lists them, but they stay behind until a module here imports them, and the plan says so. Racksail issues certificates for the sites itself once their domains point here. FTP accounts are read as SFTP users with their password hashes, kept to the same directory within the account's files, since Racksail doesn't serve FTP.
+
+## Resellers
+
+A reseller's backup holds the reseller's own account, not the accounts it sold: those are backups of their own, each read in a migration of its own. The reseller comes over as an account on its reseller package, and the plan lists what it could sell, from `reseller.conf`, to set on the reseller here. A user a reseller created says so in the plan: choose the reseller here the migration puts the account and its plan under, in the migration's choices.
+
+## What the plan tells you
+
+- **Limits plans don't have.** Inodes, FTP accounts, mailing lists, autoresponders and pointers are counted on DirectAdmin and not here; the plan lists those the package limited. Anonymous FTP doesn't come over.
+- **Sites that need Apache.** Each site's `.htaccess` files are read: WordPress's rules, Laravel's, a redirect to HTTPS, caching and compression are what the native stack does anyway, so those sites run natively. A rewrite of its own, a password-protected directory, `<Files>` rules or headers put the site on the Apache-compatible stack, and the plan shows the line that did it. `php_value` lines are PHP settings to set in the site's settings. The password files of protected directories come over among the site's files, in its `.htpasswd` directory, and the plan lists them to set by hand.
+- **Mail.** A forwarder to a program or a file, such as `|/usr/local/bin/handler.php`, and one that refused or dropped mail, are listed and left out. A catch-all that dropped mail refuses it here.
+- **Cron jobs.** Jobs that name paths under `/home/<user>` find the account's files laid out differently here, so check their commands. `@reboot` lines and variables such as `MAILTO` don't come over.
+- **Certificates.** An expired certificate, or one whose key isn't in the backup, isn't read at all.
+- **Large backups.** The scan lists an archive's first 100,000 entries. Past them, the sizes of what comes over are estimates and `.htaccess` files aren't read, and the plan says so.
+- **FTP accounts** kept to a directory outside the user's home are listed and left out.
+- **HTTPS from its own files.** A domain that served HTTPS from a `private_html` of its own, rather than the link to `public_html` DirectAdmin makes, serves `public_html` on HTTPS here.
+- **Suspended** users and domains come over active, and the plan says which were suspended.
+
+## Where the data comes from
+
+Everything is taken out of the backup where the migration keeps it, in one pass for each archive:
+
+- Site files from `domains/<domain>`, leaving out `logs`, `stats`, `public_ftp` and `private_html`, and the subdomains' directories in `public_html`. Files beside `public_html`, such as an app's code outside the web root, come with them.
+- Dumps from `backup/<database>.sql`, decompressed when DirectAdmin compressed them with gzip or zstd.
+- Mail from `imap/<domain>/<mailbox>/Maildir`, or from the domain's directory of `backup/` in backups of older versions, and the account's own mailbox from the `Maildir` of `backup/home.tar.gz`, which is taken out of the backup while its mail is copied and removed once it is.
+- Settings from `backup/user.conf`, each domain's directory of `backup/`, and each database's `.conf` beside its dump.
