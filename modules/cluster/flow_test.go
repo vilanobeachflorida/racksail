@@ -1,0 +1,342 @@
+package cluster
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
+)
+
+// pageKind is a kind of an account's with files of its own, the way a
+// site has, for the flows that copy what accounts hold.
+var pageKind = store.Define[pageSpec, store.Status](store.KindInfo{
+	Name: "notes.page", Prefix: "npage", Scope: store.ScopeAccount,
+	Title: "Page", Plural: "pages", Description: "A page of notes, for the cluster's tests.",
+})
+
+type pageSpec struct {
+	Name string `json:"name"`
+}
+
+func pageDir(id store.ID) string { return "/srv/racksail/notes/" + string(id) }
+
+type readyPage struct{}
+
+func (readyPage) Plan(ctx context.Context, obj *store.Object[pageSpec, store.Status], req reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (readyPage) Apply(ctx context.Context, obj *store.Object[pageSpec, store.Status], plan reconcile.Plan, ex reconcile.Executor) (store.Status, error) {
+	st := obj.Status
+	return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st, time.Now())
+}
+
+// readyAccount stands in for the accounts' own reconciler, which isn't
+// part of these tests.
+type readyAccount struct{}
+
+func (readyAccount) Plan(ctx context.Context, obj *store.Object[account.AccountSpec, account.AccountStatus], req reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (readyAccount) Apply(ctx context.Context, obj *store.Object[account.AccountSpec, account.AccountStatus], plan reconcile.Plan, ex reconcile.Executor) (account.AccountStatus, error) {
+	st := obj.Status
+	return st, reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+}
+
+type pagesModule struct{ modules.Base }
+
+func (pagesModule) Kinds() []store.Kind { return []store.Kind{pageKind} }
+
+func (pagesModule) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{reconcile.Typed(pageKind, readyPage{})}
+}
+
+// Backups says where a page's files are, which is what moves and standby
+// pairs copy.
+func (pagesModule) Backups() []modules.Backup {
+	return []modules.Backup{{Kind: pageKind.Name(), Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+		return []string{pageDir(r.ID)}, nil
+	}}}
+}
+
+func newPagesModule() pagesModule {
+	return pagesModule{modules.NewBase([]byte(`id: notes
+name: Notes
+description: Pages of notes, for the cluster's tests.
+version: 0.1.0
+license: AGPL-3.0-or-later
+category: apps
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 1, activeMemoryMB: 4, diskMB: 1}
+upstream: []
+`))}
+}
+
+// clusterOfTwo is a panel with the module and the pages module on, and
+// web2 joined through the module's real hub, a simulated server behind its
+// agent.
+func clusterOfTwo(t *testing.T) (*modulestest.Env, *Module, store.ID, *sim.Machine) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	m := testModule()
+	e := modulestest.New(t, modulestest.Options{
+		Reconcilers: func(*modules.Services) []reconcile.Reconciler {
+			return []reconcile.Reconciler{reconcile.Typed(account.Kind, readyAccount{})}
+		},
+	}, modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), modulestest.StandIn("dns"), newPagesModule(), m)
+	e.TurnOn(t, "network")
+	e.TurnOn(t, "cluster")
+	e.TurnOn(t, "notes")
+
+	id := store.NewID(Server.Info().Prefix)
+	token := addServer(t, e, id, ServerSpec{Name: "web2", Roles: []string{RoleWeb}, Address: "10.0.0.12"})
+	_, addr := m.running()
+	m.hub.mu.Lock()
+	fingerprint := m.hub.ca.Fingerprint()
+	m.hub.mu.Unlock()
+	creds, err := agent.Join(ctx, addr, token, fingerprint, "web2.example.net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine := sim.New(sim.Options{Hostname: "web2"})
+	conn := &agent.Connector{Addr: addr, Credentials: creds, Server: agent.NewServer(machine.Backend(), updates.Build().Version, nil), Conns: 4}
+	go func() { _ = conn.Run(ctx) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if ok, _ := m.online(id); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("web2's agent never connected")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	// What moves between servers is reconciled from the runner's queue, as
+	// the panel works it.
+	go e.Runner.Run(ctx, time.Hour)
+	return e, m, id, machine
+}
+
+// accountWithPage makes an account on the panel's own server with a page
+// whose file holds content, both reconciled.
+func accountWithPage(t *testing.T, e *modulestest.Env, content string) (store.Scope, store.ID) {
+	t.Helper()
+	ctx := t.Context()
+	scope := e.Account(t)
+	page := store.NewID(pageKind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: page, Kind: pageKind.Name(), Scope: scope}, Spec: modulestest.JSON(t, pageSpec{Name: "home"})})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []store.ID{scope.ID, page} {
+		if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Settle(t)
+	files := e.Machine.Backend().Files
+	mkdirs(t, files, pageDir(page), system.Owner{})
+	write(t, files, pageDir(page)+"/home.md", content, 0o644, system.Owner{})
+	return scope, page
+}
+
+// A standby pair copies the panel's server to web2 with Btrfs send and
+// receive, each copy from the last one's snapshot; failing over runs the
+// account and its page on web2 from the last copy, and failing back copies
+// what changed there back and runs them on the panel's server again.
+func TestStandbyCopyFailoverAndFailback(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	scope, page := accountWithPage(t, e, "# v1\n")
+	panelFiles, standbyFiles := e.Machine.Backend().Files, machine.Backend().Files
+	dir := pageDir(page)
+
+	// Paused, the pair copies only when asked, which keeps the test's
+	// copies its own.
+	e.MustApply(t, changeset.Request{Title: "Pair the panel's server with web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Standby.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, StandbySpec{Name: "panel-standby", Standby: web2, Paused: true}),
+	}}})
+	pairs, _, err := Standby.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(pairs) != 1 {
+		t.Fatalf("pairs = %v, %v", pairs, err)
+	}
+	id := pairs[0].ID
+
+	if err := m.copyStandby(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Status.LastCopy == nil || pair.Status.Copy == "" || len(pair.Status.Subvolumes) != 1 || pair.Status.Bytes == 0 {
+		t.Fatalf("after the first copy: %+v", pair.Status)
+	}
+	if got := read(t, standbyFiles, inCopy(pair.Status.Subvolumes, dir+"/home.md")); got != "# v1\n" {
+		t.Errorf("the first copy holds %q", got)
+	}
+	first := pair.Status.Subvolumes[0].Snapshot
+
+	write(t, panelFiles, dir+"/home.md", "# v2\n", 0o644, system.Owner{})
+	if err := m.copyStandby(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	pair, err = Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, standbyFiles, inCopy(pair.Status.Subvolumes, dir+"/home.md")); got != "# v2\n" {
+		t.Errorf("the second copy holds %q", got)
+	}
+	if pair.Status.Subvolumes[0].Snapshot == first {
+		t.Error("the second copy kept the first one's snapshot")
+	}
+	// Only the newest snapshot stays on the panel's server, to send the
+	// next copy from.
+	if _, err := panelFiles.Stat(ctx, first); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the first copy's snapshot is still there: %v", err)
+	}
+
+	if err := m.failover(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	pair, err = Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Status.State != StateFailedOver || pair.Status.FailedOver == nil || len(pair.Status.Resources) != 2 {
+		t.Fatalf("after failing over: %+v", pair.Status)
+	}
+	for _, rid := range []store.ID{scope.ID, page} {
+		if r, err := e.Store.Get(ctx, rid); err != nil || r.Server != web2 {
+			t.Errorf("%s runs on %q after failing over, %v", rid, r.Server, err)
+		}
+	}
+	if got := read(t, standbyFiles, dir+"/home.md"); got != "# v2\n" {
+		t.Errorf("the page on the standby = %q", got)
+	}
+	// A pair that failed over makes no copies until it fails back.
+	if err := m.copyStandby(ctx, id, nil); !ErrStandbyState.Is(err) {
+		t.Errorf("copying while failed over = %v", err)
+	}
+
+	write(t, standbyFiles, dir+"/home.md", "# v3\n", 0o644, system.Owner{})
+	if err := m.failback(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	pair, err = Standby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Status.State != StateStandingBy || pair.Status.Resources != nil || pair.Status.Subvolumes != nil {
+		t.Fatalf("after failing back: %+v", pair.Status)
+	}
+	for _, rid := range []store.ID{scope.ID, page} {
+		if r, err := e.Store.Get(ctx, rid); err != nil || r.Server != "" {
+			t.Errorf("%s runs on %q after failing back, %v", rid, r.Server, err)
+		}
+	}
+	if got := read(t, panelFiles, dir+"/home.md"); got != "# v3\n" {
+		t.Errorf("the page on the panel's server after failing back = %q", got)
+	}
+}
+
+// A move copies an account's page to web2 when it is applied and again
+// when asked, cuts over by running the account and its page there with the
+// last copy in place, and finishing removes the copies it kept there.
+func TestMoveCopyCutoverAndFinish(t *testing.T) {
+	ctx := t.Context()
+	e, _, web2, machine := clusterOfTwo(t)
+	scope, page := accountWithPage(t, e, "# v1\n")
+	standbyFiles := machine.Backend().Files
+	dir := pageDir(page)
+
+	e.MustApply(t, changeset.Request{Title: "Move the account to web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: web2}),
+	}}})
+	e.Settle(t)
+	moves, _, err := Move.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(moves) != 1 {
+		t.Fatalf("moves = %v, %v", moves, err)
+	}
+	mv := moves[0]
+	if mv.Status.Stage != StageReady || mv.Status.Copies != 1 || mv.Status.From != "" || len(mv.Status.Paths) != 1 || mv.Status.Paths[0] != dir {
+		t.Fatalf("after the first copy: %+v", mv.Status)
+	}
+	staging := DataDir + "/moves/" + string(mv.ID)
+	if _, err := standbyFiles.Stat(ctx, staging+"/"+archiveName(0)); err != nil {
+		t.Errorf("the copy isn't on web2: %v", err)
+	}
+	if r, _ := e.Store.Get(ctx, page); r.Server != "" {
+		t.Errorf("the page runs on %q before the cutover", r.Server)
+	}
+
+	// A second move of the account is refused while this one is unfinished.
+	if _, err := e.Submit(t, changeset.Request{Title: "Move the account again", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: web2}),
+	}}}); err == nil {
+		t.Error("a second move of the same account was accepted")
+	}
+
+	write(t, e.Machine.Backend().Files, dir+"/home.md", "# v2\n", 0o644, system.Owner{})
+	e.MustApply(t, changeset.Request{Title: "Cut the move over", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Move.Name(), ID: mv.ID, Action: "cutover",
+	}}})
+	mv, err = Move.Get(ctx, e.Store, mv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv.Status.Stage != StageCutOver || mv.Status.CutOver == nil || mv.Status.Copies != 2 {
+		t.Fatalf("after the cutover: %+v", mv.Status)
+	}
+	for _, rid := range []store.ID{scope.ID, page} {
+		if r, err := e.Store.Get(ctx, rid); err != nil || r.Server != web2 {
+			t.Errorf("%s runs on %q after the cutover, %v", rid, r.Server, err)
+		}
+	}
+	if got := read(t, standbyFiles, dir+"/home.md"); got != "# v2\n" {
+		t.Errorf("the page on web2 = %q", got)
+	}
+
+	e.MustApply(t, changeset.Request{Title: "Finish the move", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Move.Name(), ID: mv.ID, Action: "finish",
+	}}})
+	mv, err = Move.Get(ctx, e.Store, mv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv.Status.Stage != StageFinished {
+		t.Fatalf("after finishing: %+v", mv.Status)
+	}
+	if _, err := standbyFiles.Stat(ctx, staging); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the move's copies are still on web2: %v", err)
+	}
+	if got := read(t, standbyFiles, dir+"/home.md"); got != "# v2\n" {
+		t.Errorf("the page on web2 after finishing = %q", got)
+	}
+}

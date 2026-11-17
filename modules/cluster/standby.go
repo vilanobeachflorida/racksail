@@ -547,7 +547,9 @@ func (m *Module) copyStandby(ctx context.Context, id store.ID, rep jobs.Reporter
 		return m.writeStandby(ctx, id, func(st *StandbyStatus) { st.LastCopy, st.Bytes, st.Databases = &now, 0, nil })
 	}
 	progress(1, 4, "Taking the snapshots to copy")
-	stamp := time.Now().UTC().Format("20060102T150405")
+	// Milliseconds keep a copy made right after another apart from it.
+	at := time.Now().UTC()
+	stamp := at.Format("20060102T150405") + fmt.Sprintf("%03d", at.Nanosecond()/int(time.Millisecond))
 	label := "cluster_standby_" + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
 	snaps, err := agent.SnapshotPaths.Call(ctx, from, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{Owner: id})
 	if err != nil {
