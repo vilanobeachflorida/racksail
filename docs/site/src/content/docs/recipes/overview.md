@@ -60,6 +60,8 @@ Resources both versions have are updated, ones the new version adds are created,
 
 Uninstalling removes what the installation created, in reverse order. What holds data, such as databases and site files, is kept unless you choose otherwise, or the recipe says its data isn't worth keeping; an app whose volumes are all caches holds none and is removed. A kept resource stays where it is, with its data and the `racksail.com/kept-from` label, and with what it uses, such as the network a kept app joins, and can be used again or removed later. Removing one takes a snapshot of its data first, as every change that deletes data does.
 
+What a kept resource's entry in the recipe depends on stays with it too when it holds no data of its own, such as the database user a kept site connects as, so the site goes on reaching its database.
+
 Like every change set, an install, an upgrade and an uninstall can be undone. Only someone who may change the installation's account can upgrade or uninstall it; to anyone else, it doesn't exist.
 
 ## From the API
