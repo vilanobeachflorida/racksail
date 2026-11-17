@@ -31,7 +31,9 @@ inputs:
     label: Admin password
     required: true
     pattern: '[^"\\\x00-\x1f]+'
-    description: A long password of your own, without double quotes or backslashes.
+    description: >-
+      A long password of your own, without double quotes or backslashes. It stays in the site's encrypted
+      environment, which the site's PHP can read, so change it in Drupal once you have signed in.
   - name: name
     type: string
     label: Short name

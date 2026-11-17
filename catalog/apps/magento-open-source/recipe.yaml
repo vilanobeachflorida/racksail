@@ -34,7 +34,10 @@ inputs:
     label: Admin password
     required: true
     pattern: '[^"\\\x00-\x1f]+'
-    description: A long password of your own with both letters and numbers, as Magento asks, without double quotes or backslashes.
+    description: >-
+      A long password of your own with both letters and numbers, as Magento asks, without double quotes or
+      backslashes. It stays in the site's encrypted environment, which the site's PHP can read, so change it in
+      Magento once you have signed in.
   - name: adminPath
     type: string
     label: Admin path
