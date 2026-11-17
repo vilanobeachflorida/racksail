@@ -68,6 +68,13 @@ func TestRendering(t *testing.T) {
 	mail.CertFile, mail.STARTTLS = dir+"/"+certFile, true
 	golden(t, "mbsyncrc.golden", mbsyncConfig(mail))
 	golden(t, "openssl.golden", []byte(strings.Join(certArgs(netip.MustParseAddr("2001:db8::7"), 0, true, "mail.example.com"), "\n")+"\n"))
+
+	fetch := CurlSpec{URL: "https://backups.example.net:8443/acme.tar.gz?token=no", Addr: netip.MustParseAddr("2001:db8::7"), Header: true, Dir: dir,
+		Out: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/.download/.source.partial", MaxBytes: 1 << 30, BandwidthKiB: 2048, Resume: true}
+	golden(t, "curl.golden", []byte(strings.Join(curlArgs(fetch), "\n")+"\n"))
+	fetch = CurlSpec{URL: "https://203.0.113.7/backup.zip", Addr: netip.MustParseAddr("203.0.113.7"), Pin: "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=", Dir: dir,
+		Out: StagingRoot + "/mig_01h455vb4pex5vsknk084sn02q/.download/backup.partial", MaxBytes: 1 << 20}
+	golden(t, "curl-pinned.golden", []byte(strings.Join(curlArgs(fetch), "\n")+"\n"))
 }
 
 // isync refuses a Maildir++ store with a Path, and so does the
