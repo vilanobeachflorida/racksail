@@ -33,13 +33,12 @@ const (
 
 // fireSchedules starts a run for every schedule that came due. A schedule
 // seen for the first time only starts counting, and one that missed
-// several times while the panel was down fires once.
+// several times while the panel was down fires once. A paused workflow's
+// schedules come due and start nothing, so resuming it runs nothing for
+// the times it missed while it was paused.
 func (m *Module) fireSchedules(ctx context.Context, svc *modules.Services, workflows []*store.Object[WorkflowSpec, WorkflowStatus], now time.Time) {
 	rec := m.records()
 	for _, wf := range workflows {
-		if wf.Spec.Disabled {
-			continue
-		}
 		for _, t := range wf.Spec.Triggers {
 			if t.Type != TriggerSchedule {
 				continue
@@ -59,6 +58,9 @@ func (m *Module) fireSchedules(ctx context.Context, svc *modules.Services, workf
 				continue
 			}
 			_ = rec.SetMark(ctx, key, store.FormatTime(now))
+			if wf.Spec.Disabled {
+				continue
+			}
 			_, err = m.start(ctx, svc, wf, startRequest{Trigger: RunTrigger{Type: TriggerSchedule, ID: t.ID, Data: map[string]any{"time": next.Format(time.RFC3339)}}})
 			if err != nil {
 				m.warn(svc, "starting a scheduled run", err)

@@ -936,3 +936,41 @@ func TestResellerRead(t *testing.T) {
 	}
 }
 
+// A paused workflow's schedules pass while it is paused: resuming it runs
+// nothing at once for the times it missed, and its schedule goes on from
+// the next time.
+func TestPausedSchedules(t *testing.T) {
+	e := newEnv(t)
+	spec := WorkflowSpec{Name: "Hourly", Triggers: []Trigger{{ID: "hourly", Type: TriggerSchedule, Schedule: "0 * * * *"}},
+		Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
+	wf := e.create(t, store.ServerScope(), spec)
+	runs := func() int {
+		list, _, err := e.m.records().Runs(ctx, runQuery{Workflows: []store.ID{wf.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	pause := func(paused bool) {
+		spec.Disabled = paused
+		e.MustApply(t, changeset.Request{Title: "Pause or resume", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Workflow.Name(), ID: wf.ID, Spec: modulestest.JSON(t, spec)}}})
+	}
+	e.m.tick(ctx)
+	pause(true)
+	e.clock.Add(3*time.Hour + 30*time.Minute)
+	e.m.tick(ctx)
+	pause(false)
+	e.m.tick(ctx)
+	if n := runs(); n != 0 {
+		t.Fatalf("resuming ran %d times for the hours missed while paused", n)
+	}
+	got, err := Workflow.Get(ctx, e.Store, wf.ID)
+	if want := time.Date(2026, 11, 9, 16, 0, 0, 0, time.UTC); err != nil || len(got.Status.Next) != 1 || !got.Status.Next[0].At.Equal(want) {
+		t.Errorf("after resuming, the next run = %+v, %v; want %s", got.Status.Next, err, want)
+	}
+	e.clock.Add(31 * time.Minute)
+	e.m.tick(ctx)
+	if n := runs(); n != 1 {
+		t.Errorf("the next hour ran %d times", n)
+	}
+}
