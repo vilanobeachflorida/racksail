@@ -3,12 +3,19 @@ package migration
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/http"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 )
@@ -112,16 +119,214 @@ func methodNames() string {
 
 // poolOf is the source's pool a place belongs to, from the inventory.
 func (o *opened) poolOf(place string) *capabilities.PoolItem {
+	if it, ok := o.poolItemOf(place); ok {
+		return it.Pool
+	}
+	return nil
+}
+
+// poolItemOf is the item of the source's pool a place belongs to.
+func (o *opened) poolItemOf(place string) (capabilities.ArchiveItem, bool) {
 	inv := o.mig.Status.Inventory
 	if inv == nil {
-		return nil
+		return capabilities.ArchiveItem{}, false
 	}
 	for _, it := range inventoryItems(inv) {
 		if it.Pool != nil && slices.Contains(it.Pool.Places(), place) {
-			return it.Pool
+			return it, true
+		}
+	}
+	return capabilities.ArchiveItem{}, false
+}
+
+// ErrStorageOff says the source's disks can't be taken in.
+var ErrStorageOff = i18n.Define("migration.storage_off", http.StatusConflict,
+	"The source's disks are read where they are through the storage module, which is off. Turn it on and copy again.")
+
+// adoptPools has the storage module take in the source's pools that the
+// mounted and adopt transfers given read from and that aren't mounted
+// here yet, read-only: as pools of this server's for adopt transfers,
+// whose data stays where it is, and for the migration alone for mounted
+// ones, whose data is copied. It records where each of their places is
+// mounted, and the pools kept, which stay read-only until the migration
+// finishes. It answers why the places of each pool it couldn't take in
+// can't be read.
+func (m *Module) adoptPools(ctx context.Context, o *opened, transfers []hooks.ImportTransfer) map[string]error {
+	type need struct {
+		item capabilities.ArchiveItem
+		keep bool
+	}
+	needs := map[string]*need{}
+	var order []string
+	mounts := o.mounts()
+	for _, t := range transfers {
+		if t.Method != hooks.TransferMounted && t.Method != hooks.TransferAdopt {
+			continue
+		}
+		place, _, _ := strings.Cut(t.Path, "/")
+		if _, ok := mounts[place]; ok {
+			continue
+		}
+		it, ok := o.poolItemOf(place)
+		if !ok {
+			continue
+		}
+		n := needs[it.Pool.Name]
+		if n == nil {
+			n = &need{item: it}
+			needs[it.Pool.Name] = n
+			order = append(order, it.Pool.Name)
+		}
+		n.keep = n.keep || t.Method == hooks.TransferAdopt
+	}
+	failed := map[string]error{}
+	if len(order) == 0 {
+		return failed
+	}
+	alloc, err := capabilities.Storage.Get(m.services().Capabilities)
+	for _, name := range order {
+		n := needs[name]
+		perr := err
+		if perr != nil {
+			perr = ErrStorageOff.New()
+		} else {
+			perr = m.adoptPool(ctx, o, alloc, n.item, n.keep)
+		}
+		if perr != nil {
+			for _, p := range n.item.Pool.Places() {
+				failed[p] = perr
+			}
+		}
+	}
+	return failed
+}
+
+// adoptPool takes in one of the source's pools through the change
+// pipeline and records where its places are mounted.
+func (m *Module) adoptPool(ctx context.Context, o *opened, alloc capabilities.StorageAllocation, it capabilities.ArchiveItem, keep bool) error {
+	svc := m.services()
+	key, err := o.poolKey(ctx, it)
+	if err != nil {
+		return err
+	}
+	plan, err := alloc.Adopt(ctx, svc.Store, capabilities.AdoptRequest{
+		Owner: capabilities.Owner{ID: o.mig.ID, Kind: KindMigration, Scope: o.mig.Scope}, Pool: *it.Pool, Keep: keep, Key: key,
+	})
+	if err != nil {
+		return err
+	}
+	if len(plan.Changes) > 0 {
+		cs, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System(ID), Title: "Take in the disks of " + it.Title + " for " + o.mig.Spec.Name, Changes: plan.Changes})
+		if err != nil {
+			return err
+		}
+		if cs.Job != "" {
+			j, err := svc.Jobs.Wait(ctx, cs.Job)
+			if err != nil {
+				return err
+			}
+			if j.State != jobs.StateSucceeded {
+				return fmt.Errorf("taking in the disks of %s didn't finish: %s", it.Title, j.State)
+			}
+		}
+	}
+	if o.mig.Status.Mounts == nil {
+		o.mig.Status.Mounts = map[string]string{}
+	}
+	maps.Copy(o.mig.Status.Mounts, plan.Mounts)
+	return m.setStatus(ctx, o.mig.ID, func(st *MigrationStatus) {
+		if st.Mounts == nil {
+			st.Mounts = map[string]string{}
+		}
+		maps.Copy(st.Mounts, plan.Mounts)
+		if keep && plan.Pool.ID != "" && !slices.ContainsFunc(st.Adopted, func(a AdoptedPool) bool { return a.Pool == plan.Pool.ID }) {
+			st.Adopted = append(st.Adopted, AdoptedPool{Name: it.Pool.Name, Pool: plan.Pool.ID})
+		}
+	})
+}
+
+// poolKey is the key an encrypted pool's disks are opened with, as the
+// source reads it among its secrets; none for a pool not encrypted.
+func (o *opened) poolKey(ctx context.Context, it capabilities.ArchiveItem) ([]byte, error) {
+	encrypted := it.Pool.Encrypted || slices.ContainsFunc(it.Pool.Disks, func(d capabilities.PoolDisk) bool { return d.Encrypted })
+	if !encrypted {
+		return nil, nil
+	}
+	r, ok := o.inner.(source.SecretReader)
+	if !ok {
+		return nil, fmt.Errorf("%s is encrypted, and the source doesn't read the key it opens it with", it.Title)
+	}
+	list, err := r.Secrets(ctx, []capabilities.ArchiveItem{it})
+	if err != nil {
+		return nil, err
+	}
+	for _, sec := range list {
+		if sec.Item == it.Key && sec.Name == "key" {
+			return []byte(sec.Value), nil
+		}
+	}
+	return nil, fmt.Errorf("%s is encrypted, and the source has no key for it", it.Title)
+}
+
+// releasePools has the storage module unmount the source's disks it took
+// in for the migration alone; the pools kept stay, the server's own.
+func (m *Module) releasePools(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) error {
+	if len(mig.Status.Mounts) == 0 {
+		return nil
+	}
+	svc := m.services()
+	alloc, err := capabilities.Storage.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	changes, err := alloc.Release(ctx, svc.Store, mig.ID, false)
+	if err != nil || len(changes) == 0 {
+		return err
+	}
+	cs, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System(ID), Title: "Let go of the disks " + mig.Spec.Name + " read", Changes: changes})
+	if err != nil {
+		return err
+	}
+	if cs.Job != "" {
+		j, err := svc.Jobs.Wait(ctx, cs.Job)
+		if err != nil {
+			return err
+		}
+		if j.State != jobs.StateSucceeded {
+			return fmt.Errorf("letting go of the source's disks didn't finish: %s", j.State)
 		}
 	}
 	return nil
+}
+
+// ErrPoolMigrating refuses to make a pool writable that a migration still
+// reads where it is.
+var ErrPoolMigrating = i18n.Define("migration.pool_migrating", http.StatusConflict,
+	"{pool} stays as it came until {migration} finishes, since what it imported is read from it where it is. Finish the migration first.")
+
+// checkWritable refuses to make a pool writable while an unfinished
+// migration took it in.
+func (m *Module) checkWritable(ctx context.Context, c *hooks.Context) error {
+	svc := m.services()
+	if c.Change == nil || svc == nil {
+		return nil
+	}
+	var refusal error
+	err := eachMigration(ctx, svc.Store, func(mig *store.Object[MigrationSpec, MigrationStatus]) {
+		if refusal != nil || mig.Deleted() || mig.Status.Stage == StageFinished {
+			return
+		}
+		for _, a := range mig.Status.Adopted {
+			if a.Pool == c.Change.ID {
+				refusal = ErrPoolMigrating.New("pool", a.Name, "migration", mig.Spec.Name)
+				return
+			}
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return refusal
 }
 
 // inventoryItems are every item an inventory has, the source's own and
@@ -247,30 +452,31 @@ func (m *Module) copyMounted(ctx context.Context, o *opened, t hooks.ImportTrans
 }
 
 // checkAdopted checks an adopt transfer's data is where it says, in a
-// place taken in where it is, which the import reads in place.
-func (m *Module) checkAdopted(ctx context.Context, o *opened, t hooks.ImportTransfer) error {
+// place taken in where it is, and answers where, which the import reads
+// in place.
+func (m *Module) checkAdopted(ctx context.Context, o *opened, t hooks.ImportTransfer) (string, error) {
 	root, rel, err := placePath(t, o.mounts())
 	if err != nil {
-		return err
+		return "", err
 	}
 	mnt, err := remote.OpenMounted(ctx, m.services().Agent, o.mig.ID, root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if rel == "" {
-		return nil
+		return root, nil
 	}
 	parent, name := path.Split(rel)
 	entries, _, err := mnt.List(ctx, strings.TrimSuffix(parent, "/"), 0)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, e := range entries {
 		if path.Base(e.Name) == name {
-			return nil
+			return path.Join(root, rel), nil
 		}
 	}
-	return fmt.Errorf("%s isn't on the source's disks", t.Path)
+	return "", fmt.Errorf("%s isn't on the source's disks", t.Path)
 }
 
 // keepOpened keeps in the status what opening the source found of the
@@ -283,4 +489,10 @@ func (o *opened) keepOpened(st *MigrationStatus) {
 	if o.fetched != nil {
 		st.Fetched = o.fetched
 	}
+}
+
+// placeOf is the place a mounted or adopt transfer's path starts with.
+func placeOf(t hooks.ImportTransfer) string {
+	place, _, _ := strings.Cut(t.Path, "/")
+	return place
 }

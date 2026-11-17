@@ -291,6 +291,8 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 		dests[i].path, dests[i].dir = dataPath(mig.ID, acct, t.Item, d)
 		states[i] = TransferState{Item: t.Item, Data: t.Data, Method: string(t.Method), Account: acct}
 	}
+	// The source's disks are taken in before anything is read from them.
+	unmounted := m.adoptPools(ctx, o, transfers)
 	var own []netip.Addr
 	var out []TransferState
 	failed := 0
@@ -378,6 +380,8 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 					err = errors.New(st.Error)
 				}
 			}
+		case (t.Method == hooks.TransferMounted || t.Method == hooks.TransferAdopt) && unmounted[placeOf(t)] != nil:
+			err = unmounted[placeOf(t)]
 		case t.Method == hooks.TransferMounted:
 			var stats remote.CopyStats
 			if stats, err = m.copyMounted(ctx, o, t, dests[i]); err == nil {
@@ -385,7 +389,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 			}
 		case t.Method == hooks.TransferAdopt:
 			// The data stays where it is; the import reads it in place.
-			err = m.checkAdopted(ctx, o, t)
+			st.InPlace, err = m.checkAdopted(ctx, o, t)
 		default:
 			err = ErrTransferMethod.New("item", it.Title, "method", string(t.Method), "methods", methodNames())
 		}
@@ -950,6 +954,11 @@ func (m *Module) runFinish(ctx context.Context, job *jobs.Job, raw json.RawMessa
 	}
 	rep.Progress(1, 2, "Deleting the copies")
 	if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: remote.StagingDir(mig.ID), Recursive: true}, agent.CallOptions{Owner: mig.ID}); err != nil {
+		return nil, err
+	}
+	// The pools kept are the server's from here on, and writable once a
+	// person says so; the disks mounted to copy from are let go.
+	if err := m.releasePools(ctx, mig); err != nil {
 		return nil, err
 	}
 	m.forgetSecrets(ctx, mig.ID)

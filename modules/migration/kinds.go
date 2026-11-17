@@ -269,6 +269,9 @@ type TransferState struct {
 	// user couldn't read, which stayed behind.
 	ReadAs     string `json:"readAs,omitempty" doc:"The user on the source the copy read as, so it brought nothing that user couldn't read"`
 	Unreadable int64  `json:"unreadable,omitempty" doc:"How many files that user couldn't read, which stayed behind"`
+	// InPlace is where data that stays where it is, on a pool taken in,
+	// is read from by the import.
+	InPlace string `json:"inPlace,omitempty" doc:"Where the data is read from where it is, on one of the source's pools taken in, rather than copied"`
 }
 
 // ImportRecord is a change set that imported accounts.

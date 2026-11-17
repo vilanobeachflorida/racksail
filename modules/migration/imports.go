@@ -228,7 +228,10 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 					continue
 				}
 				path, dir := dataPath(mig.ID, t.Account, it.Key, d)
-				data = append(data, capabilities.ImportData{Item: it.Key, Name: d.Name, Type: d.Type, Format: d.Format, Engine: d.Engine, Path: path, Unpacked: dir})
+				if t.InPlace != "" {
+					path = t.InPlace
+				}
+				data = append(data, capabilities.ImportData{Item: it.Key, Name: d.Name, Type: d.Type, Format: d.Format, Engine: d.Engine, Path: path, Unpacked: dir, InPlace: t.InPlace != ""})
 			}
 		}
 		var secrets []capabilities.ArchiveSecret

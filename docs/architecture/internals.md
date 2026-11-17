@@ -569,7 +569,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 |---|---|---|---|
 | `dns.records` | `DNSRecords` | dns | web, mail, hosting, home, network, cluster, migration |
 | `databases.provisioning` | `DatabaseProvisioning` | databases | web, containers |
-| `storage.pools` | `StorageAllocation` | storage | shares, containers, vms, backups |
+| `storage.pools` | `StorageAllocation` | storage | shares, containers, vms, backups, migration |
 | `network.addresses` | `AddressAllocation` | network | web, mail, hosting, dns, containers, vms, cluster, migration |
 | `network.bridges` | `BridgeAllocation` | network | vms, containers |
 | `network.firewall` | `FirewallOpenings` | network | every module that serves a port, and the panel for the edge's publications and certificates |
