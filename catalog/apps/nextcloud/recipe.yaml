@@ -1,0 +1,159 @@
+format: 1
+kind: app
+id: nextcloud
+name: Nextcloud
+# renovate: datasource=github-releases depName=nextcloud/server
+version: "35.0.2"
+summary: Files, calendars and contacts on your own server, installed with its database and an admin account.
+description: >-
+  Installs Nextcloud server from download.nextcloud.com as a PHP site with its own MariaDB or MySQL database and
+  user, running Nextcloud's own installer with the admin account, so it is ready to sign in to when the install
+  finishes. Everyone's files live in a data directory outside the document root, and the configuration and the apps
+  installed from Nextcloud's app store are kept from one release to the next, so a new version of this recipe
+  replaces Nextcloud's own code only and runs its upgrade before the release goes live. Background jobs run from
+  the site's schedule every five minutes.
+license: AGPL-3.0-or-later
+licenseClass: open-source
+homepage: https://nextcloud.com/
+source: https://github.com/nextcloud/server
+icon: icon.svg
+categories: [files, collaboration, productivity]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [web, databases], memoryMB: 1024, diskMB: 1024, arch: [amd64, arm64]}
+inputs:
+  - {name: domain, type: domain, label: Domain, required: true, description: "The address Nextcloud answers on, such as cloud.example.com."}
+  - {name: adminUser, type: string, label: Admin username, default: admin, pattern: "[A-Za-z0-9._@-]{3,60}"}
+  - {name: adminEmail, type: email, label: Admin email, required: true, description: "The admin's email address, for password resets and notices."}
+  - name: adminPassword
+    type: password
+    label: Admin password
+    required: true
+    pattern: '[^"\\\x00-\x1f]+'
+    description: A long password of your own, without double quotes or backslashes.
+  - name: name
+    type: string
+    label: Site name
+    default: nextcloud
+    pattern: "[a-z]([a-z0-9-]{0,30}[a-z0-9])?"
+    description: The site's short name in its account, which names its directory and services.
+  - name: databaseName
+    type: string
+    label: Database name
+    required: true
+    pattern: "[a-z][a-z0-9_]{0,31}"
+    description: The name of the database and of its user. On a shared database server it starts with the account's name and an underscore, such as acme_cloud.
+  - {name: databasePassword, type: password, label: Database password, required: true, description: "The password of the database's user, which only the site uses."}
+  - name: databaseServer
+    type: resource
+    kind: databases.server
+    label: Database server
+    required: true
+    description: The MariaDB, MySQL or Percona server the database goes on.
+  - name: phpVersion
+    type: select
+    label: PHP version
+    default: "8.4"
+    options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]
+downloads:
+  # renovate: datasource=github-releases depName=nextcloud/server
+  - url: https://download.nextcloud.com/server/releases/nextcloud-35.0.2.zip
+    sha256: 2f1dcec6a7cdab70346e80a823ccaaa2001a6085013d9f2ae0a2606fa38c2835
+    size: 295932821
+resources:
+  - name: database
+    kind: databases.database
+    # Upgrades replace the specs, so what a new database would be given by
+    # default is spelled out.
+    spec: {server: "${inputs.databaseServer}", name: "${inputs.databaseName}", charset: utf8mb4, description: "Nextcloud at ${inputs.domain}"}
+  - name: databaseUser
+    kind: databases.user
+    spec:
+      server: "${inputs.databaseServer}"
+      username: "${inputs.databaseName}"
+      password: "${inputs.databasePassword}"
+      grants: [{database: "${resources.database.id}", access: all}]
+      description: "Nextcloud at ${inputs.domain}"
+    dependsOn: [database]
+  - name: site
+    kind: web.site
+    spec:
+      name: "${inputs.name}"
+      domains: [{name: "${inputs.domain}"}]
+      # The app knows its address, so the site answers on that name only,
+      # never redirected to the www or bare one.
+      www: "off"
+      stack: php
+      runtime: {version: "${inputs.phpVersion}"}
+      database: "${resources.database.id}"
+      source:
+        type: archive
+        archive:
+          # renovate: datasource=github-releases depName=nextcloud/server
+          url: https://download.nextcloud.com/server/releases/nextcloud-35.0.2.zip
+          sha256: 2f1dcec6a7cdab70346e80a823ccaaa2001a6085013d9f2ae0a2606fa38c2835
+          size: 295932821
+          strip: 1
+      # The configuration and the apps from the app store outlive releases;
+      # the data directory is outside the document root altogether.
+      shared: [config, custom_apps]
+      php: {memoryLimitMB: 512, uploadMaxMB: 512, maxExecutionSeconds: 300, extensions: [imagick, gmp]}
+      schedules:
+        - {name: cron, when: "*/5 * * * *", command: php -f cron.php}
+      env:
+        NEXTCLOUD_DOMAIN: "${inputs.domain}"
+        NEXTCLOUD_ADMIN_USER: "${inputs.adminUser}"
+        NEXTCLOUD_ADMIN_EMAIL: "${inputs.adminEmail}"
+      secretNames: [NEXTCLOUD_ADMIN_PASSWORD]
+      secrets: '{"NEXTCLOUD_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
+      build:
+        commands:
+          # Apps from the store go to custom_apps, beside the release's own,
+          # wherever the release that runs them is.
+          - >-
+            php -r '$php = "<?php\n\$CONFIG = [\"apps_paths\" => [\n"
+            . "  [\"path\" => OC::\$SERVERROOT . \"/apps\", \"url\" => \"/apps\", \"writable\" => false],\n"
+            . "  [\"path\" => OC::\$SERVERROOT . \"/custom_apps\", \"url\" => \"/custom_apps\", \"writable\" => true],\n]];\n";
+            if (file_put_contents("config/apps.config.php", $php) === false) exit(1);'
+      hooks:
+        before:
+          # Nextcloud is installed into an empty database only, with its data
+          # directory beside the releases rather than in one.
+          - >-
+            php -r '$CONFIG = []; if (is_file("config/config.php")) include "config/config.php"; if (!empty($CONFIG["installed"])) exit(0);
+            $dsn = (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT"))
+            . ";dbname=" . getenv("DB_DATABASE");
+            if (count((new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))->query("SHOW TABLES")->fetchAll()) > 0) {
+            fwrite(STDERR, "The database already holds tables, but Nextcloud has no configuration to use them with.\n"); exit(1); }
+            $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
+            $host = getenv("DB_SOCKET") ? "localhost:" . getenv("DB_SOCKET") : getenv("DB_HOST") . ":" . getenv("DB_PORT");
+            $run([PHP_BINARY, "occ", "maintenance:install", "--no-interaction", "--database=mysql", "--database-name=" . getenv("DB_DATABASE"),
+            "--database-user=" . getenv("DB_USERNAME"), "--database-pass=" . getenv("DB_PASSWORD"), "--database-host=" . $host,
+            "--admin-user=" . getenv("NEXTCLOUD_ADMIN_USER"), "--admin-pass=" . getenv("NEXTCLOUD_ADMIN_PASSWORD"),
+            "--admin-email=" . getenv("NEXTCLOUD_ADMIN_EMAIL"), "--data-dir=" . dirname(getcwd(), 2) . "/shared/data"]);
+            $run([PHP_BINARY, "occ", "config:system:set", "trusted_domains", "0", "--value=" . getenv("NEXTCLOUD_DOMAIN")]);
+            $run([PHP_BINARY, "occ", "config:system:set", "overwrite.cli.url", "--value=https://" . getenv("NEXTCLOUD_DOMAIN")]);
+            $run([PHP_BINARY, "occ", "background:cron"]);'
+          - php occ upgrade --no-interaction
+    dependsOn: [database, databaseUser]
+health:
+  - {type: resource, target: site, timeoutSeconds: 600}
+  - {type: http, target: "https://${inputs.domain}/status.php", expect: "200", timeoutSeconds: 120}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    The site's files and database are snapshotted, then the new Nextcloud release is deployed beside the live one and
+    Nextcloud's upgrade runs before it goes live, which disables apps the new version can't run. The configuration,
+    the apps from the app store and everyone's files are kept. Nextcloud moves one major version at a time, so take
+    each major version of this recipe in turn.
+uninstall:
+  keepData: true
+  notes: The database, its user and the site's files, everyone's files in the data directory included, are kept unless you choose to remove them.
+tests:
+  inputs:
+    domain: cloud.example.test
+    adminEmail: admin@example.test
+    adminPassword: correct-horse-battery-staple
+    databaseName: acme_cloud
+    databasePassword: another-long-database-password
+    databaseServer: dbserver_01kbg000000000000000000mdb
+  timeoutSeconds: 1200
