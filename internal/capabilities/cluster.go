@@ -51,6 +51,16 @@ type ClusterServer struct {
 	CPU  string `json:"cpu,omitempty" doc:"Its CPU's model"`
 }
 
+// ClusterAddresses is what cluster.servers also does when the cluster
+// module provides it: say where an account's records point while the
+// account runs on a server of the cluster rather than the panel's own.
+type ClusterAddresses interface {
+	// AccountAddresses returns the public addresses of the server the
+	// account runs on, or its address when it has none; ok is false while
+	// the account runs on the panel's own server.
+	AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) (addrs []netip.Addr, ok bool, err error)
+}
+
 // ClusterPlacement is what cluster.servers also does when the cluster
 // module provides it: choose the server a new resource goes on, by the
 // cluster's placement settings and the servers' roles.

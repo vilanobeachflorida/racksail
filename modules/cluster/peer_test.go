@@ -176,3 +176,39 @@ func TestRemovingTheModuleUnpeers(t *testing.T) {
 		t.Errorf("allow sets = %v, the address put there by hand went too", allowed)
 	}
 }
+
+// An account's records point at the public addresses of the server it runs
+// on, or at its address when it has none, and at the panel's own server's
+// while it runs there.
+func TestAccountAddresses(t *testing.T) {
+	ctx := t.Context()
+	e, m := apiEnv(t)
+	web2 := storeServer(t, e, ServerSpec{Name: "web2", Address: "10.0.0.12", PublicAddresses: []string{"198.51.100.12", "2001:db8::12"}}, true)
+	web3 := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13"}, true)
+	on := func(server store.ID) store.ID {
+		t.Helper()
+		scope := e.Account(t)
+		if err := (&servers{m: m}).Moved(ctx, scope.ID, server); err != nil {
+			t.Fatal(err)
+		}
+		return scope.ID
+	}
+	c := &servers{m: m}
+	for _, tc := range []struct {
+		account store.ID
+		want    []string
+	}{
+		{on(web2), []string{"198.51.100.12", "2001:db8::12"}},
+		{on(web3), []string{"10.0.0.13"}},
+		{e.Account(t).ID, nil},
+	} {
+		addrs, ok, err := c.AccountAddresses(ctx, e.Store, tc.account)
+		var got []string
+		for _, a := range addrs {
+			got = append(got, a.String())
+		}
+		if err != nil || ok != (tc.want != nil) || !slices.Equal(got, tc.want) {
+			t.Errorf("AccountAddresses = %v, %v, %v; want %v", got, ok, err, tc.want)
+		}
+	}
+}

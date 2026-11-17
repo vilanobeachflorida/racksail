@@ -491,6 +491,7 @@ type servers struct{ m *Module }
 var (
 	_ capabilities.ClusterServers   = (*servers)(nil)
 	_ capabilities.ClusterPlacement = (*servers)(nil)
+	_ capabilities.ClusterAddresses = (*servers)(nil)
 )
 
 // Place implements capabilities.ClusterPlacement.
@@ -586,6 +587,35 @@ func clusterAddress(ifaces []system.Interface) netip.Addr {
 // Agent implements capabilities.ClusterServers.
 func (c *servers) Agent(ctx context.Context, server store.ID) (agent.Client, error) {
 	return c.m.agentOf(ctx, server)
+}
+
+// AccountAddresses implements capabilities.ClusterAddresses, for the
+// records of an account that runs on a server of the cluster.
+func (c *servers) AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) ([]netip.Addr, bool, error) {
+	acct, err := rd.Get(ctx, account)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, false, nil
+	}
+	if err != nil || acct.Server == "" {
+		return nil, false, err
+	}
+	s, err := Server.Get(ctx, rd, acct.Server)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	var out []netip.Addr
+	for _, v := range s.Spec.PublicAddresses {
+		if a, err := netip.ParseAddr(v); err == nil {
+			out = append(out, a)
+		}
+	}
+	if a, err := netip.ParseAddr(s.Spec.Address); err == nil && len(out) == 0 {
+		out = append(out, a)
+	}
+	return out, len(out) > 0, nil
 }
 
 // Moved implements capabilities.ClusterServers: it places the resource on

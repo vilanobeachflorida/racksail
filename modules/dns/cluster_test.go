@@ -3,11 +3,15 @@ package dns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -133,5 +137,74 @@ func TestClusterSecondaryFollowsItsServer(t *testing.T) {
 	drop, err := recs.DropSecondary(ctx, e.Store, owner.ID)
 	if err != nil || len(drop) != 1 || drop[0].Op != changeset.OpDelete {
 		t.Errorf("dropping: %+v, %v", drop, err)
+	}
+}
+
+// clusterOf stands in for the cluster module: accounts run on its servers,
+// which have the addresses given.
+type clusterOf map[store.ID][]netip.Addr
+
+func (clusterOf) Servers(ctx context.Context, rd store.Reader) ([]capabilities.ClusterServer, error) {
+	return nil, nil
+}
+
+func (clusterOf) Agent(ctx context.Context, server store.ID) (agent.Client, error) {
+	return nil, errors.New("no agents here")
+}
+
+func (clusterOf) Moved(ctx context.Context, resource, server store.ID) error { return nil }
+
+func (c clusterOf) AccountAddresses(ctx context.Context, rd store.Reader, account store.ID) ([]netip.Addr, bool, error) {
+	r, err := rd.Get(ctx, account)
+	if err != nil || r.Server == "" {
+		return nil, false, err
+	}
+	return c[r.Server], true, nil
+}
+
+// A new zone of an account that runs on another server of the cluster
+// points at that server, and one of an account on this server at this
+// server's addresses.
+func TestDefaultRecordsOfAnAccountOnAnotherServer(t *testing.T) {
+	ctx := context.Background()
+	web2 := store.ID("srv_01k70000000000000000000002")
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, network(),
+		modulestest.StandIn("cluster", capabilities.Servers.Provide(clusterOf{web2: {netip.MustParseAddr("198.51.100.12")}})), m)
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "cluster")
+	runQueue(t, e)
+
+	apex := func(scope store.Scope, zone string) string {
+		t.Helper()
+		zc := zoneChange(t, scope, ZoneSpec{Name: zone})
+		e.MustApply(t, changeset.Request{Title: "Create " + zone, Changes: []changeset.Change{zc}})
+		list, err := zoneRecords(ctx, e.Store, zc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range list {
+			if r.Spec.Name == Apex && r.Spec.Type == TypeA {
+				return r.Spec.Value
+			}
+		}
+		t.Fatalf("%s has no address at its apex: %+v", zone, list)
+		return ""
+	}
+
+	id := store.NewID(account.Kind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: id, Kind: account.Kind.Name(), Scope: store.AccountScope(id), Server: web2},
+			Spec: modulestest.JSON(t, account.AccountSpec{Slug: "shop", Name: "Shop"}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := apex(store.AccountScope(id), "shop.test"); got != "198.51.100.12" {
+		t.Errorf("the zone of an account on web2 points at %s", got)
+	}
+	if got := apex(e.Account(t), "home.test"); got == "198.51.100.12" {
+		t.Errorf("the zone of an account on this server points at web2's %s", got)
 	}
 }

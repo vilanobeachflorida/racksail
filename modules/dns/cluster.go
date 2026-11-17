@@ -22,6 +22,29 @@ var (
 	_ capabilities.DNSMoves       = (*records)(nil)
 )
 
+// clusterAddresses are the addresses an account's new zones point at
+// while it runs on a server of the cluster rather than this one; ok is
+// false when they point at this server's.
+func (m *Module) clusterAddresses(ctx context.Context, rd store.Reader, account store.ID) ([]capabilities.NetworkAddress, bool, error) {
+	s, err := capabilities.Servers.Get(m.capabilities())
+	if err != nil {
+		return nil, false, nil
+	}
+	c, ok := s.(capabilities.ClusterAddresses)
+	if !ok {
+		return nil, false, nil
+	}
+	list, ok, err := c.AccountAddresses(ctx, rd, account)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	out := make([]capabilities.NetworkAddress, 0, len(list))
+	for _, a := range list {
+		out = append(out, capabilities.NetworkAddress{IP: a})
+	}
+	return out, true, nil
+}
+
 // movedTTLLabel keeps on a record the TTL it had before a move lowered it,
 // 0 for the zone's.
 const movedTTLLabel = "racksail.com/ttl-before-move"

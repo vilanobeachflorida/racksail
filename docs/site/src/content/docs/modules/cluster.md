@@ -62,7 +62,7 @@ The placement settings, under **Settings → Placement** or **Placement settings
 - **Balanced** puts each new account on the server with the most room left.
 - **Packed** fills one server before the next, keeping others free for large accounts.
 
-The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps, goes on the account's server, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on.
+The panel's own server takes no accounts unless the settings let it, as on a small cluster. Placing something on a server by hand is held to the same rules. What an account owns, such as its sites and apps, goes on the account's server, and a database goes on its database server's. Anything placed on a server reconciles through that server's agent from then on. With the DNS module, a new zone of an account on another server gets its default records pointing at that server's public addresses, or at its address when it has none.
 
 ## Moving an account
 
