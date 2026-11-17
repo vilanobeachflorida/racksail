@@ -12,8 +12,8 @@ description: >-
   from it. The documents and their archived copies are in the app's data, with its database and search index,
   next to the Valkey broker it hands its work to, on a network only the two of them join. OCR reads English,
   German, French, Italian and Spanish out of the box; any other Tesseract language you name, such as por or
-  chi_sim, is installed from Debian's packages each time Paperless starts, which needs the internet. Sign in
-  with the administrator below.
+  chi_sim, is installed from Debian's packages when Paperless first starts, which needs the internet. Sign
+  in with the administrator below.
 license: GPL-3.0-only
 licenseClass: open-source
 homepage: https://docs.paperless-ngx.com/
@@ -56,7 +56,7 @@ inputs:
     description: >-
       The languages of your documents as Tesseract names them, joined with +, such as eng, deu+eng or por+eng.
       English (eng), German (deu), French (fra), Italian (ita) and Spanish (spa) come with Paperless; any other
-      is installed each time it starts.
+      is installed when it first starts.
     default: eng
     pattern: "[a-z]{3}(_[a-z]{3,4}){0,2}(\\+[a-z]{3}(_[a-z]{3,4}){0,2}){0,7}"
   - name: timezone
