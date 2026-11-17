@@ -143,9 +143,9 @@ func register(a huma.API, svc *modules.Services) {
 		OperationID: "saveSetupWizard", Method: http.MethodPut, Path: api.Prefix + "/setup", Tags: tags, Security: api.Protected,
 		Summary: "Save the setup wizard's progress",
 		Description: "Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. " +
-			"The steps' own settings are saved by their own operations.",
+			"The steps' own settings are saved by their own operations. With dryRun=true it only checks the request, and answers with the progress it would save.",
 	}
-	api.Describe(&op, api.Info{Permission: string(PermManage), Risk: store.RiskLow, DryRun: true, Reversible: true})
+	api.Describe(&op, api.Info{Permission: string(PermManage), Risk: store.RiskLow, Reversible: true})
 	huma.Register(a, op, func(ctx context.Context, in *saveInput) (*wizardOutput, error) {
 		if err := api.Authorize(ctx, svc.Authorizer, PermManage, auth.Target{Scope: store.ServerScope()}); err != nil {
 			return nil, err

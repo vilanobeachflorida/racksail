@@ -13982,7 +13982,7 @@ export interface paths {
         get: operations["getSetupWizard"];
         /**
          * Save the setup wizard's progress
-         * @description Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations.
+         * @description Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. With dryRun=true it only checks the request, and answers with the progress it would save.
          */
         put: operations["saveSetupWizard"];
         post?: never;

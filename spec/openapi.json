@@ -143297,7 +143297,7 @@
         "x-racksail-risk": "read"
       },
       "put": {
-        "description": "Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations.",
+        "description": "Marks steps of the setup wizard done, skipped or to do, and finishes the wizard so the panel stops offering it, or offers it again. The steps' own settings are saved by their own operations. With dryRun=true it only checks the request, and answers with the progress it would save.",
         "operationId": "saveSetupWizard",
         "parameters": [
           {
@@ -143365,7 +143365,6 @@
         "tags": [
           "Setup"
         ],
-        "x-racksail-dry-run": true,
         "x-racksail-permission": "core.setup.manage",
         "x-racksail-reversible": true,
         "x-racksail-risk": "low"

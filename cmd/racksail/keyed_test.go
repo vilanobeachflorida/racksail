@@ -64,6 +64,8 @@ var keyless = map[string]string{
 	"lintDnsZone":           noChange,
 	"previewDnsImport":      noChange,
 	"receiveWebSiteWebhook": delivery,
+
+	"checkSetup": noChange,
 }
 
 // Every call that changes something takes dryRun, which checks it without
