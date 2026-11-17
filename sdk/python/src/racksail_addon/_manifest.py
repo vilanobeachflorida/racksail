@@ -41,7 +41,8 @@ _SCOPE = ("kind", "fields", "labels", "delete", "actions")
 _RESOURCES = ("cpu", "memoryMB")
 _UI = ("type", "label", "icon", "kind", "path")
 _ROUTE_KEYS = ("method", "path", "summary")
-_KIND = ("name", "prefix", "scope", "title", "plural", "description", "schema", "status", "actions")
+_KIND = ("name", "prefix", "scope", "title", "plural", "description", "schema", "status", "secrets", "actions")
+_SECRET_PATH = re.compile(r"[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*")
 _ACTION_KEYS = ("name", "title", "summary", "description", "risk", "destructive", "reversible", "input")
 _UI_TYPES = ("nav", "tab", "card", "command", "settings", "column")
 _METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
@@ -175,8 +176,21 @@ def validate(m):
     if not isinstance(kinds, list):
         bad("kinds must be a list")
         kinds = []
-    problems += _kind_problems(kinds, granted)
+    problems += _kind_problems(kinds, granted, perms.get("secrets") is True)
     return problems
+
+
+def _schema_property(schema, path):
+    """Return the schema of the property at a dotted path of a JSON Schema,
+    through the properties of objects, or None, as the panel finds a kind's
+    secret fields."""
+    at = schema
+    for name in path.split("."):
+        props = at.get("properties") if isinstance(at, dict) else None
+        if not isinstance(props, dict):
+            return None
+        at = props.get(name)
+    return at if isinstance(at, dict) else None
 
 
 def _unknown(where, d, known):
@@ -326,7 +340,7 @@ def _ui_problems(e, routes):
     return problems
 
 
-def _kind_problems(kinds, granted):
+def _kind_problems(kinds, granted, reads_secrets):
     if not kinds:
         return []
     problems = []
@@ -366,6 +380,24 @@ def _kind_problems(kinds, granted):
             if key in seen:
                 bad(f"the kind {name} has a name, prefix or plural another of the add-on's kinds has")
             seen.add(key)
+        secrets = k.get("secrets", [])
+        if not _strings(secrets):
+            bad(f"the secrets of {name} must be a list of fields")
+            secrets = []
+        if secrets and not reads_secrets:
+            bad(f"the kind {name} keeps secrets, which the add-on reads with secrets under permissions")
+        listed = set()
+        for path in secrets:
+            prop = _schema_property(k.get("schema"), path)
+            if len(path) > 48 or not _SECRET_PATH.fullmatch(path):
+                bad(f"the secret field {_q(path)} of {name} must be camelCase names joined by dots, at most 48 characters")
+            elif path in listed:
+                bad(f"the kind {name} names the secret field {path} twice")
+            elif prop is None:
+                bad(f"the secret field {path} isn't a property of the schema of {name}")
+            elif prop.get("type") != "string":
+                bad(f"the secret field {path} of {name} must have type string, as its value is kept as text")
+            listed.add(path)
         actions = k.get("actions", [])
         if not isinstance(actions, list):
             bad(f"the actions of {name} must be a list")

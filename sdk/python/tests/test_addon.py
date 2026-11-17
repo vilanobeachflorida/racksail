@@ -390,6 +390,21 @@ class AddonTest(unittest.TestCase):
             self.addon.panel.secret("site_01/deploy-key")
         self.assertEqual(e.exception.code, "addons.no_secrets")
 
+    def test_panel_client_reads_the_secrets_its_fields_hold(self):
+        # One that may read some fields of a kind reads only the secrets
+        # those fields hold.
+        self.panel.perms["secrets"] = True
+        self.panel.put("web.site", {"id": "site_01", "spec": {"domains": [{"name": "example.com", "key": "site_01/tls-key"}]}})
+        self.panel.put_secret("site_01/tls-key", "pem")
+        refs = self.panel.put_secrets("site_01", {"deployKey": "k"})
+        self.assertRegex(refs["deployKey"], r"^site_01/deploy-key\.chg_test\d+$")
+        self.assertEqual(self.panel.resource("site_01")["spec"]["deployKey"], refs["deployKey"])
+        self.assertEqual(self.addon.panel.secret("site_01/tls-key"), "pem")
+        with self.assertRaises(racksail_addon.APIError) as e:
+            self.addon.panel.secret(refs["deployKey"])
+        self.assertEqual(e.exception.code, "core.not_found")
+        self.assertEqual(self.panel.put_secrets("site_09", {"deployKey": "k"}), {})
+
     def test_manifest(self):
         m = self.addon.manifest()
         self.assertEqual(m["permissions"]["hooks"], ["observe", "validate", "modify", "system"])
@@ -460,6 +475,30 @@ class ManifestTest(unittest.TestCase):
         problems = self.problems(addon)
         for part in ("everywhere", "Print", "risk"):
             self.assertIn(part, problems)
+
+    def test_secret_fields(self):
+        schema = {"type": "object", "properties": {
+            "token": {"type": "string"}, "port": {"type": "integer"},
+            "auth": {"type": "object", "properties": {"apiKey": {"type": "string"}}}}}
+
+        def problems(secrets, reads=True):
+            addon = bare(permissions={"secrets": True} if reads else {})
+            addon.kind({"name": "helper.note", "prefix": "hnote", "scope": "server", "title": "Note", "plural": "notes",
+                        "description": "x", "schema": schema, "secrets": secrets}, lambda c: {}, lambda c: {})
+            return self.problems(addon)
+
+        self.assertEqual(problems(["token", "auth.apiKey"]), "")
+        for secrets, reads, problem in (
+            (["token"], False, "reads with secrets under permissions"),
+            (["Token"], True, "camelCase names joined by dots"),
+            (["a" * 49], True, "at most 48 characters"),
+            (["token", "token"], True, "names the secret field token twice"),
+            (["auth.secret"], True, "isn't a property of the schema"),
+            (["port"], True, "must have type string"),
+            ("token", True, "must be a list of fields"),
+        ):
+            with self.subTest(secrets=secrets):
+                self.assertIn(problem, problems(secrets, reads))
 
     def test_yaml(self):
         self.assertEqual(_yaml.dump({"a": "1:30", "b": "on", "c": "0x1F", "d": "1_000", "e": "plain text", "f": "- x",

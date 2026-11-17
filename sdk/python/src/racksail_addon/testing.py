@@ -780,6 +780,55 @@ class FakePanel:
         """Keep a secret, <owner resource ID>/<name>, for the add-on to read."""
         self.secrets[ref] = value
 
+    def put_secrets(self, rid, values):
+        """Set secret fields of a resource the fake panel holds as a change
+        that brought their values would: each value is kept as one of the
+        resource's secrets and the field holds its reference, which it
+        returns by field. The fields are dotted paths, such as a kind's
+        secret fields."""
+        with self._lock:
+            r = self.objects.get(rid)
+            if r is None:
+                return {}
+            cs = self._next("chg_test")
+            refs = {}
+            for path, value in values.items():
+                ref = _secret_ref(rid, path, cs)
+                self.secrets[ref] = value
+                _set_path(r["spec"], path, ref)
+                refs[path] = ref
+            return refs
+
+    def _keep_secrets(self, change, cs, values):
+        # Does with the values a change brings what the panel does. For a
+        # kind the add-on adds, each is the value of one of its secret
+        # fields, kept as a secret named for the field and the change set,
+        # whose reference the field then holds; a secret field never holds a
+        # value itself. Other kinds' values are kept by the name they came
+        # with. It returns the values by reference.
+        decl = next((k for k in self.manifest.get("kinds") or [] if k.get("name") == change["kind"]), None)
+        if decl is None or change["op"] in ("delete", "action"):
+            return {f"{change['id']}/{name}": str(v) for name, v in values.items()}
+        fields = decl.get("secrets") or []
+        doc = change.get("after")
+        if not isinstance(doc, dict):
+            raise _Refused(422, "core.invalid", f"The settings of a {change['kind']} must be an object.")
+        for path in fields:
+            v = _path_value(doc, path)
+            if isinstance(v, str) and v and not v.startswith(change["id"] + "/"):
+                raise _Refused(422, "core.invalid", f"{path} of a {change['kind']} holds a reference to one of the resource's own "
+                                                    "secrets, and its value is sent separately, in secrets.")
+        kept = {}
+        for path, value in values.items():
+            if path not in fields:
+                raise _Refused(422, "core.invalid", f"{path} isn't a secret field of {change['kind']}.")
+            field = ""
+            if value != "":
+                field = _secret_ref(change["id"], path, cs)
+                kept[field] = str(value)
+            _set_path(doc, path, field)
+        return kept
+
     def _addon_actor(self):
         return {"type": "addon", "id": "addon_test", "name": self.manifest["id"], "source": "addon"}
 
@@ -810,25 +859,29 @@ class FakePanel:
             if not path_allowed(d["path"], a["fields"]):
                 raise _Refused(403, "addons.field_denied", f"{name} may not change {d['path']} of a {kind}.")
 
-    def _answer(self, change, dry_run, key):
+    def _answer(self, change, dry_run, key, secrets=None):
         # Records a change the add-on asked for, plans its change set as the
-        # panel would, and applies it unless it is a dry run.
+        # panel would, and applies it, with the secrets it keeps, unless it
+        # is a dry run.
         with self._lock:
             if key and key in self._keys:
                 return self._keys[key]
             self.check_write(change)
+            csid = self._next("chg_api")
+            values = self._keep_secrets(change, csid, secrets if isinstance(secrets, dict) else {})
             self.submitted.append({"op": change["op"], "kind": change["kind"], "id": change.get("id", ""),
                                    "action": change.get("action", ""), "spec": copy.deepcopy(change.get("after")),
                                    "input": copy.deepcopy(change.get("input")), "labels": copy.deepcopy(change.get("labels")),
                                    "dryRun": dry_run})
             cs = self.change_set(change, state="planned" if dry_run else "applied", actor=self._addon_actor())
-            cs["id"] = self._next("chg_api")
+            cs["id"] = csid
             if dry_run:
                 cs["dryRun"] = True
             for fn in self._planners:
                 fn(cs)
             if not dry_run:
                 self._apply(cs)
+                self.secrets.update(values)
             answer = (200 if dry_run else 202, self.grants.filter_set(cs))
             if key:
                 self._keys[key] = answer
@@ -952,7 +1005,11 @@ class FakePanel:
                 if not panel.perms.get("secrets"):
                     return self._problem(403, "addons.no_secrets", f"{panel.manifest['name']} wasn't allowed to read secrets.")
                 owner = panel.objects.get(ref.split("/")[0])
-                if owner is None or owner.get("deleted") or not panel.grants.can_read(owner["kind"])[1] or ref not in panel.secrets:
+                # One that may see some fields of a kind reads only the
+                # secrets those fields hold.
+                fields, readable = panel.grants.can_read(owner["kind"]) if owner else (None, False)
+                if (owner is None or owner.get("deleted") or not readable or ref not in panel.secrets
+                        or (fields is not None and not _holds_ref(project(owner.get("spec"), fields), ref))):
                     return self._problem(404, "core.not_found", f"{ref} doesn't exist or was deleted.")
                 return self._send(200, {"ref": ref, "value": panel.secrets[ref]}, {"Cache-Control": "no-store"})
 
@@ -1000,10 +1057,7 @@ class FakePanel:
                           "scope": {"level": "server"}, "labels": body.get("labels") or {}}
                 if panel.grants.writes(kind)["whole"] or not panel._defaults.get(kind):
                     change["after"] = body["spec"]
-                status, cs = panel._answer(change, dry_run, key)
-                if status == 202:
-                    for ref, value in (body.get("secrets") or {}).items():
-                        panel.secrets[f"{cs['changes'][0]['id']}/{ref}"] = value
+                status, cs = panel._answer(change, dry_run, key, body.get("secrets"))
                 return self._send(status, cs)
 
             def _update(self, kind, rid, body, dry_run, key):
@@ -1016,15 +1070,51 @@ class FakePanel:
                 change = {"op": "update", "kind": kind, "id": rid, "scope": r["scope"], "revision": r["revision"],
                           "before": r.get("spec"), "after": body["spec"],
                           "labels": labels if labels is not None else r.get("labels") or {}, "labelsBefore": r.get("labels") or {}}
-                status, cs = panel._answer(change, dry_run, key)
-                if status == 202:
-                    for ref, value in (body.get("secrets") or {}).items():
-                        panel.secrets[f"{rid}/{ref}"] = value
+                status, cs = panel._answer(change, dry_run, key, body.get("secrets"))
                 return self._send(status, cs)
 
             do_GET = do_POST = do_PUT = do_DELETE = _serve
 
         return Handler
+
+
+def _secret_ref(rid, path, cs):
+    """Name the secret holding a field's value as a change set set it, as the
+    panel names them: <resource ID>/<field>.<change set ID>, with the field's
+    capitals as a hyphen and the letter."""
+    return f"{rid}/" + "".join("-" + c.lower() if c.isupper() else c for c in path) + f".{cs}"
+
+
+def _path_value(doc, path):
+    at = doc
+    for name in path.split("."):
+        if not isinstance(at, dict):
+            return None
+        at = at.get(name)
+    return at
+
+
+def _set_path(doc, path, value):
+    """Set the value at a dotted path of a mapping, making the mappings on
+    the way."""
+    names = path.split(".")
+    for name in names[:-1]:
+        if not isinstance(doc.get(name), dict):
+            doc[name] = {}
+        doc = doc[name]
+    doc[names[-1]] = value
+
+
+def _holds_ref(doc, ref):
+    """Report whether a document holds a secret's reference as one of its
+    values."""
+    if isinstance(doc, str):
+        return doc == ref
+    if isinstance(doc, list):
+        return any(_holds_ref(x, ref) for x in doc)
+    if isinstance(doc, dict):
+        return any(_holds_ref(x, ref) for x in doc.values())
+    return False
 
 
 def _run(step):
