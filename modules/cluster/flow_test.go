@@ -342,8 +342,9 @@ func TestMoveCopyCutoverAndFinish(t *testing.T) {
 	}
 }
 
-// A cutover that failed after running the page on web2 but before putting
-// its files there still puts them there when it is tried again.
+// A cutover the panel stopped in the middle of, after running the page on
+// web2 but before putting its files there, can be tried again and still
+// puts them there.
 func TestMoveCutoverAgainAfterFailing(t *testing.T) {
 	ctx := t.Context()
 	e, m, web2, machine := clusterOfTwo(t)
@@ -360,12 +361,16 @@ func TestMoveCutoverAgainAfterFailing(t *testing.T) {
 	}
 	id := moves[0].ID
 
-	// The cutover ran the page on web2, then failed.
+	// The cutover ran the page on web2, then the panel stopped.
 	if err := (&servers{m: m}).Moved(ctx, page, web2); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage, st.Error = StageFailed, "web2 didn't answer" }); err != nil {
+	if err := m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage = StageCuttingOut }); err != nil {
 		t.Fatal(err)
+	}
+	m.interruptedMoves(ctx)
+	if mv, err := Move.Get(ctx, e.Store, id); err != nil || mv.Status.Stage != StageFailed || mv.Status.Error == "" {
+		t.Fatalf("after the panel stopped while cutting over: %+v, %v", mv.Status, err)
 	}
 
 	write(t, e.Machine.Backend().Files, dir+"/home.md", "# v2\n", 0o644, system.Owner{})
@@ -440,7 +445,7 @@ func TestFailoverAndFailbackAgain(t *testing.T) {
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State = StateFailingBack }); err != nil {
 		t.Fatal(err)
 	}
-	m.interrupted(ctx)
+	m.interruptedStandbys(ctx)
 	pair, err = Standby.Get(ctx, e.Store, id)
 	if err != nil || pair.Status.Error == "" || pair.Status.Phase != store.PhaseFailed {
 		t.Fatalf("after the panel stopped while failing back: %+v, %v", pair.Status, err)

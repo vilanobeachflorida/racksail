@@ -445,6 +445,32 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 	return nil
 }
 
+// interruptedMoves marks the moves the panel stopped in the middle of
+// copying or cutting over, which nothing runs any more, as failed, so they
+// can be copied or cut over again.
+func (m *Module) interruptedMoves(ctx context.Context) {
+	svc := m.services()
+	moves, _, err := Move.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return
+	}
+	for _, mv := range moves {
+		if _, running := m.moving.Load(mv.ID); running || mv.Deleted() {
+			continue
+		}
+		var msg string
+		switch mv.Status.Stage {
+		case StageCopying:
+			msg = "The panel stopped while the move was copying; copy again."
+		case StageCuttingOut:
+			msg = "The panel stopped while the move was cutting over; cut over again."
+		default:
+			continue
+		}
+		_ = m.writeMove(ctx, mv.ID, func(st *MoveStatus) { st.Stage, st.Error = StageFailed, msg })
+	}
+}
+
 // finishMove removes what a cut-over move's account left on the old
 // server, and the copies the move made on the new one.
 func (m *Module) finishMove(ctx context.Context, id store.ID) error {

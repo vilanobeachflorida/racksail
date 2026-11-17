@@ -78,7 +78,7 @@ The move then copies the account's files to the new server, as an archive of eac
 
 Once nobody reaches the old server any more, **Finish** removes the account's old copy from it and the copies the move kept on the new one. Until then the old copy is still there, should you need it.
 
-A move that fails says why on its row and can be copied again or cut over again. An account moves one move at a time, and a move can't take an account to the server it is on.
+A move that fails says why on its row and can be copied again or cut over again, as can one the panel stopped in the middle of when it restarted. An account moves one move at a time, and a move can't take an account to the server it is on.
 
 ## Standby and failover
 

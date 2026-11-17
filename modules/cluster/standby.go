@@ -429,9 +429,10 @@ func canFailBack(st StandbyStatus) bool {
 	return st.State == StateFailedOver || st.State == StateFailingBack && st.Error != ""
 }
 
-// interrupted marks the failovers and failbacks the panel stopped in the
-// middle of, which nothing runs any more, so they can be tried again.
-func (m *Module) interrupted(ctx context.Context) {
+// interruptedStandbys marks the failovers and failbacks the panel stopped
+// in the middle of, which nothing runs any more, so they can be tried
+// again.
+func (m *Module) interruptedStandbys(ctx context.Context) {
 	svc := m.services()
 	pairs, _, err := Standby.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit})
 	if err != nil {
