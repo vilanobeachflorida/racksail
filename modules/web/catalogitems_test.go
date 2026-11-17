@@ -425,9 +425,23 @@ func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
 		t.Fatal("a site that needs no PHP removed the PHP the item installed")
 	}
-	shop := te.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}}, nil)
+	shop := te.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"},
+		PHP: PHPSettings{Extensions: []string{"redis"}}}, nil)
 	if shop.Status.Phase != store.PhaseReady {
 		t.Fatalf("the PHP site is %s: %s", shop.Status.Phase, shop.Status.Message)
+	}
+	if rt := runtimeObject(t, te, rtID); !slices.Contains(rt.Spec.Extensions, "redis") {
+		t.Fatalf("the site's extension isn't on the item's PHP: %v", rt.Spec.Extensions)
+	}
+	// Upgrading the item writes its recipe's spec, which has none of the
+	// sites' extensions; they stay.
+	rt := runtimeObject(t, te, rtID)
+	te.MustApply(t, changeset.Request{Title: "Upgrade PHP 8.4", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Runtime.Name(), ID: rtID, Revision: rt.Revision,
+		Spec: modulestest.JSON(t, RuntimeSpec{Name: RuntimePHP, Version: "8.4"}), Labels: rt.Labels,
+	}}})
+	if rt := runtimeObject(t, te, rtID); !slices.Contains(rt.Spec.Extensions, "redis") || rt.Status.Phase != store.PhaseReady {
+		t.Fatalf("after the upgrade, the item's PHP is %s with %v", rt.Status.Phase, rt.Spec.Extensions)
 	}
 	all, _, err := Runtime.List(context.Background(), te.Store, store.Query{Kind: Runtime.Name(), Limit: store.MaxLimit})
 	if err != nil {

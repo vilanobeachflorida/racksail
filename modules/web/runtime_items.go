@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -45,13 +46,68 @@ func heldByInstallation(ctx context.Context, rd store.Reader, rt *store.Object[R
 
 // runtimeHooks keep a catalog item from taking its runtime away from the
 // sites that run on it: uninstalling the item waits until they have moved
-// to another. The module's own runtimes need no such hook, since it only
-// removes those no site needs.
+// to another, and upgrading it keeps the PHP extensions they asked for.
+// The module's own runtimes need no such hook, since it only removes those
+// no site needs.
 func (m *Module) runtimeHooks() []hooks.Registration {
 	return []hooks.Registration{{
 		Point: hooks.KindPoint(Runtime.Name(), "delete", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
 		Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.keepItemRuntime,
+	}, {
+		Point: hooks.KindPoint(Runtime.Name(), "update", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
+		Failure: hooks.Allow, Deadline: 5 * time.Second, Label: "Web hosting", OnModify: m.keepSiteExtensions,
 	}}
+}
+
+// keepSiteExtensions keeps the PHP extensions sites asked for on a PHP line
+// whose spec a change rewrites without them, such as upgrading the item
+// that installed it, so the sites keep what they run with.
+func (m *Module) keepSiteExtensions(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok || c.ChangeSet == nil {
+		return nil
+	}
+	var want map[string]RuntimeSpec
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		if ch.Kind != Runtime.Name() || ch.Op != changeset.OpUpdate || len(ch.After) == 0 {
+			continue
+		}
+		var spec RuntimeSpec
+		if err := json.Unmarshal(ch.After, &spec); err != nil {
+			return err
+		}
+		if spec.Name != RuntimePHP {
+			continue
+		}
+		if want == nil {
+			sites, err := sitesIn(ctx, rd)
+			if err != nil {
+				return err
+			}
+			want = needed(sites)
+		}
+		ref := spec.Ref
+		if ref == "" {
+			ref = runtimeRef(spec.Name, spec.Version, spec.Build)
+		}
+		w, used := want[ref]
+		if !used {
+			continue
+		}
+		exts := mergeStrings(spec.Extensions, w.Extensions)
+		if len(exts) == len(spec.Extensions) {
+			continue
+		}
+		slices.Sort(exts)
+		spec.Extensions = exts
+		after, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		c.ChangeSet.Changes[i].After = after
+	}
+	return nil
 }
 
 // keepItemRuntime refuses to remove a runtime a catalog item installed
