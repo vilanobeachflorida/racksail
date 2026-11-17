@@ -78,11 +78,16 @@ function StepItem({ record, run }: { record: StepRecord; run: Run }) {
       {record.error ? <p className="text-danger text-sm">{record.error}</p> : null}
       {record.decision ? (
         <p className="text-sm">
-          {intl.formatMessage(m("automations.step.decision"), {
-            approved: record.decision.approved,
-            by: record.decision.by,
-            comment: record.decision.comment || "none",
-          })}
+          {record.decision.comment
+            ? intl.formatMessage(m("automations.step.decisionComment"), {
+                approved: record.decision.approved,
+                by: record.decision.by,
+                comment: record.decision.comment,
+              })
+            : intl.formatMessage(m("automations.step.decision"), {
+                approved: record.decision.approved,
+                by: record.decision.by,
+              })}
         </p>
       ) : null}
       {record.changeSet ? (
@@ -110,6 +115,11 @@ function StepItem({ record, run }: { record: StepRecord; run: Run }) {
             >
               <time className="text-muted-foreground">{format.time(new Date(line.at))}</time>{" "}
               {line.message}
+              {line.detail ? (
+                <span className="block whitespace-pre-wrap ps-4 text-muted-foreground">
+                  {line.detail}
+                </span>
+              ) : null}
             </li>
           ))}
         </ol>

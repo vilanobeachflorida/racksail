@@ -17,6 +17,7 @@ import {
   paths,
   type RunSummary,
   templatePath,
+  useOverview,
   useRuns,
   useTemplates,
   useWorkflows,
@@ -191,9 +192,9 @@ function Workflows() {
     }
     return found;
   }, [runs.data]);
-  const approvals = (runs.data ?? []).filter(
-    (r) => r.state === "waiting" && r.waiting?.reason === "approval",
-  );
+  const overview = useOverview();
+  const approvals = overview.data?.waiting ?? [];
+  const waiting = overview.data?.approvals ?? 0;
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q
@@ -243,12 +244,10 @@ function Workflows() {
             {workflows.length > 0 ? add : null}
           </div>
         </header>
-        {approvals.length > 0 ? (
+        {waiting > 0 ? (
           <Alert
             tone="warning"
-            title={intl.formatMessage(m("automations.list.approvals"), {
-              count: approvals.length,
-            })}
+            title={intl.formatMessage(m("automations.list.approvals"), { count: waiting })}
           >
             <ul className="flex flex-col gap-1">
               {approvals.map((r) => (
@@ -264,6 +263,15 @@ function Workflows() {
                   </Link>
                 </li>
               ))}
+              {waiting > approvals.length ? (
+                <li>
+                  <Link to={paths.runs} className="text-primary underline-offset-4 hover:underline">
+                    {intl.formatMessage(m("automations.list.moreApprovals"), {
+                      count: waiting - approvals.length,
+                    })}
+                  </Link>
+                </li>
+              ) : null}
             </ul>
           </Alert>
         ) : null}

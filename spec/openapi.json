@@ -1541,6 +1541,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "detail": {
+            "description": "What the run's expressions gave the line, such as an approval's message or a notification's title; left out of a redacted run",
+            "type": "string"
+          },
           "level": {
             "description": "info, warning or error",
             "enum": [
@@ -1622,6 +1626,41 @@
         "required": [
           "to",
           "title"
+        ],
+        "type": "object"
+      },
+      "AutomationsOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "approvals": {
+            "description": "How many runs wait for approval",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "How many runs failed in the last day",
+            "format": "int64",
+            "type": "integer"
+          },
+          "last": {
+            "$ref": "#/components/schemas/AutomationsRunSummary",
+            "description": "The newest run, when there is one"
+          },
+          "waiting": {
+            "description": "The runs waiting for approval, newest first, up to 50",
+            "items": {
+              "$ref": "#/components/schemas/AutomationsRunSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "approvals",
+          "waiting",
+          "failed"
         ],
         "type": "object"
       },
@@ -1775,7 +1814,7 @@
             "type": "string"
           },
           "redacted": {
-            "description": "Whether its steps' results, its variables and its trigger's data are left out, as they can hold what the workflow may read and the viewer may not",
+            "description": "Whether its steps' results, its variables, its trigger's data and its log lines' details are left out, as they can hold what the workflow may read and the viewer may not",
             "type": "boolean"
           },
           "scope": {
@@ -68014,6 +68053,50 @@
         "x-racksail-risk": "medium"
       }
     },
+    "/api/v1/automations/overview": {
+      "get": {
+        "description": "Counts the runs of the workflows you may read that wait for approval, newest first with the first 50 of them, and those that failed in the last day, however many runs there are, with the newest run of all.",
+        "operationId": "getAutomationsOverview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationsOverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show what waits and what failed",
+        "tags": [
+          "Automations"
+        ],
+        "x-racksail-kind": "automations.workflow",
+        "x-racksail-operation": "overview",
+        "x-racksail-permission": "automations.workflow.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/automations/runs": {
       "get": {
         "description": "Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. getAutomationsRun has a run's steps with their logs.",
@@ -68116,7 +68199,7 @@
     },
     "/api/v1/automations/runs/{run}": {
       "get": {
-        "description": "Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it. Steps' results, variables and the trigger's data are left out, and redacted set, for someone who may see the workflow but not read all its identity may.",
+        "description": "Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it. For someone who may see the workflow but not read all its identity may, redacted is set and steps' results, variables, the trigger's data and what the run's expressions gave its log lines are left out, and an approval's message unless they may decide on it.",
         "operationId": "getAutomationsRun",
         "parameters": [
           {

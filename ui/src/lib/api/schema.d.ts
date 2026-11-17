@@ -368,6 +368,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automations/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what waits and what failed
+         * @description Counts the runs of the workflows you may read that wait for approval, newest first with the first 50 of them, and those that failed in the last day, however many runs there are, with the newest run of all.
+         */
+        get: operations["getAutomationsOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/automations/runs": {
         parameters: {
             query?: never;
@@ -397,7 +417,7 @@ export interface paths {
         };
         /**
          * Show a workflow run
-         * @description Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it. Steps' results, variables and the trigger's data are left out, and redacted set, for someone who may see the workflow but not read all its identity may.
+         * @description Shows a run with every step: how it went, how often it was tried, the change set it made, what it gave later steps, who decided an approval, and its log line by line, with the workflow as the run follows it. For someone who may see the workflow but not read all its identity may, redacted is set and steps' results, variables, the trigger's data and what the run's expressions gave its log lines are left out, and an approval's message unless they may decide on it.
          */
         get: operations["getAutomationsRun"];
         put?: never;
@@ -17362,6 +17382,8 @@ export interface components {
              * @description When
              */
             at: string;
+            /** @description What the run's expressions gave the line, such as an approval's message or a notification's title; left out of a redacted run */
+            detail?: string;
             /**
              * @description info, warning or error
              * @enum {string}
@@ -17391,6 +17413,22 @@ export interface components {
             title: string;
             /** @description Who is told */
             to: components["schemas"]["AutomationsRecipient"][] | null;
+        };
+        AutomationsOverview: {
+            /**
+             * Format: int64
+             * @description How many runs wait for approval
+             */
+            approvals: number;
+            /**
+             * Format: int64
+             * @description How many runs failed in the last day
+             */
+            failed: number;
+            /** @description The newest run, when there is one */
+            last?: components["schemas"]["AutomationsRunSummary"];
+            /** @description The runs waiting for approval, newest first, up to 50 */
+            waiting: components["schemas"]["AutomationsRunSummary"][] | null;
         };
         AutomationsReadStep: {
             /** @description The kind of resource, such as core.service_certificate */
@@ -17473,7 +17511,7 @@ export interface components {
              * @description When it was started
              */
             queued: string;
-            /** @description Whether its steps' results, its variables and its trigger's data are left out, as they can hold what the workflow may read and the viewer may not */
+            /** @description Whether its steps' results, its variables, its trigger's data and its log lines' details are left out, as they can hold what the workflow may read and the viewer may not */
             redacted?: boolean;
             /** @description Who the workflow belongs to */
             scope: components["schemas"]["Scope"];
@@ -48636,6 +48674,35 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAutomationsOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationsOverview"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -6,12 +6,9 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/design/c
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { StatusDot } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
-import { paths, useRuns } from "./api";
+import { paths, useOverview } from "./api";
 import { AutomationsMessages } from "./catalog";
 import { m } from "./messages";
-
-/** A day, in milliseconds: failures older than this are no news. */
-const day = 24 * 60 * 60 * 1000;
 
 const link = "text-primary text-sm underline-offset-4 hover:underline focus-visible:focus-ring";
 
@@ -34,46 +31,43 @@ function Frame({ children, footer }: { children: ReactNode; footer?: ReactNode }
   );
 }
 
-/** How automations go: runs that wait for someone, and those that failed lately. */
+/**
+ * How automations go: runs that wait for someone, and those that failed in
+ * the last day, counted over every run, however busy the server is.
+ */
 function Summary() {
   const intl = useIntl();
   const format = useFormat();
-  const runs = useRuns({ limit: 100 });
-  if (runs.isPending) {
+  const overview = useOverview();
+  if (overview.isPending) {
     return <Skeleton className="h-12 w-full" />;
   }
-  if (runs.isError) {
+  if (overview.isError) {
     return (
       <p className="text-muted-foreground">{intl.formatMessage(m("automations.card.failed"))}</p>
     );
   }
-  const now = Date.now();
-  const waiting = runs.data.filter(
-    (r) => r.state === "waiting" && r.waiting?.reason === "approval",
-  );
-  const failed = runs.data.filter(
-    (r) => r.state === "failed" && now - new Date(r.ended ?? r.queued).getTime() < day,
-  );
-  const last = runs.data[0];
+  const { approvals, failed, last } = overview.data;
+  const newest = overview.data.waiting?.[0];
   return (
     <>
-      {waiting[0] ? (
-        <Link to={paths.run(waiting[0].workflow, waiting[0].id)} className={link}>
+      {approvals > 0 && newest ? (
+        <Link to={paths.run(newest.workflow, newest.id)} className={link}>
           {intl.formatMessage(m("automations.card.waiting"), {
-            count: waiting.length,
-            name: waiting[0].workflowName,
+            count: approvals,
+            name: newest.workflowName,
           })}
         </Link>
       ) : null}
-      {failed[0] ? (
+      {failed > 0 ? (
         <Link to={paths.runs} className="rounded-sm hover:underline focus-visible:focus-ring">
           <StatusDot
             status="error"
-            label={intl.formatMessage(m("automations.card.failedRuns"), { count: failed.length })}
+            label={intl.formatMessage(m("automations.card.failedRuns"), { count: failed })}
           />
         </Link>
       ) : null}
-      {waiting.length === 0 && failed.length === 0 ? (
+      {approvals === 0 && failed === 0 ? (
         last ? (
           <StatusDot
             status="ok"

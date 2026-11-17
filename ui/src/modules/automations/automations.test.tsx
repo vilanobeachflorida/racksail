@@ -11,7 +11,7 @@ import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
-import type { Run, RunSummary } from "./api";
+import type { Overview, Run, RunSummary, StepRecord } from "./api";
 import AutomationsCard from "./card";
 import automations from "./index";
 import catalogEntry from "./messages/en.json";
@@ -128,11 +128,23 @@ const run: Run = {
   spec: deploy.spec as Run["spec"],
 };
 
+/** What the overview says, which leaves out what an approval asks. */
+function overview(over: Partial<Overview> = {}): Overview {
+  return {
+    approvals: 1,
+    waiting: [{ ...waiting, waiting: { reason: "approval" } }],
+    failed: 0,
+    last: waiting,
+    ...over,
+  };
+}
+
 function api(extra: Parameters<typeof fakeApi>[0] = {}) {
   return fakeApi({
     "GET /api/v1/kinds": () => json({ kinds: [workflowKind] }),
     "GET /api/v1/automations/workflows": () => json({ items: [deploy] }),
     "GET /api/v1/automations/workflows/auwf_1": () => json(deploy),
+    "GET /api/v1/automations/overview": () => json(overview()),
     "GET /api/v1/automations/runs": () => json({ runs: [waiting] }),
     "GET /api/v1/automations/runs/aurun_1": () => json(run),
     "GET /api/v1/catalog/items": () => json({ items: [] }),
@@ -254,39 +266,75 @@ describe("the automations screens", () => {
     expect(await screen.findByText("Deploy the shop")).toBeInTheDocument();
     expect(screen.getByText("On the schedule 0 2 * * *")).toBeInTheDocument();
     expect(screen.getByText("When something posts to its webhook")).toBeInTheDocument();
-    expect(screen.getByText("A run waits for approval")).toBeInTheDocument();
+    expect(await screen.findByText("A run waits for approval")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Deploy the shop, at ok" })).toHaveAttribute(
       "href",
       "/automations/auwf_1/runs/aurun_1",
     );
   });
 
-  it("sum up on the home screen what waits for someone and what failed lately", async () => {
-    const failed: RunSummary = {
-      ...waiting,
-      id: "aurun_2",
-      workflowName: "Nightly backup check",
-      state: "failed",
-      waiting: undefined,
-      queued: new Date(Date.now() - 60_000).toISOString(),
-      ended: new Date(Date.now() - 30_000).toISOString(),
-    };
-    const root = createRootRoute({ component: () => <AutomationsCard /> });
-    const router = createRouter({
-      routeTree: root,
-      history: createMemoryHistory({ initialEntries: ["/"] }),
-    });
-    renderWithProviders(<RouterProvider router={router} />, {
-      api: api({ "GET /api/v1/automations/runs": () => json({ runs: [failed, waiting] }) }),
+  it("count every run that waits for approval, past those it lists", async () => {
+    renderShell({
+      modules: [automations],
       messages,
+      path: "/automations",
+      api: api({ "GET /api/v1/automations/overview": () => json(overview({ approvals: 73 })) }),
     });
-    expect(
-      await screen.findByRole("link", { name: "Deploy the shop waits for approval" }),
-    ).toHaveAttribute("href", "/automations/auwf_1/runs/aurun_1");
-    expect(screen.getByRole("link", { name: "A run failed in the last day" })).toHaveAttribute(
+    expect(await screen.findByText("73 runs wait for approval")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Deploy the shop, at ok" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "72 more wait, among the runs" })).toHaveAttribute(
       "href",
       "/automations/runs",
     );
+  });
+
+  it("sum up on the home screen what waits for someone and what failed lately", async () => {
+    const card = (body: Overview) => {
+      const root = createRootRoute({ component: () => <AutomationsCard /> });
+      const router = createRouter({
+        routeTree: root,
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+      });
+      return renderWithProviders(<RouterProvider router={router} />, {
+        api: api({ "GET /api/v1/automations/overview": () => json(body) }),
+        messages,
+      });
+    };
+    const first = card(overview());
+    expect(
+      await screen.findByRole("link", { name: "Deploy the shop waits for approval" }),
+    ).toHaveAttribute("href", "/automations/auwf_1/runs/aurun_1");
+    expect(screen.queryByText(/failed in the last day/)).not.toBeInTheDocument();
+    first.unmount();
+
+    // The counts are the server's, over every run, not over a page of them.
+    const busy = card(overview({ approvals: 120, failed: 7 }));
+    expect(
+      await screen.findByRole("link", {
+        name: "120 runs wait for approval, Deploy the shop among them",
+      }),
+    ).toHaveAttribute("href", "/automations/auwf_1/runs/aurun_1");
+    expect(screen.getByRole("link", { name: "7 runs failed in the last day" })).toHaveAttribute(
+      "href",
+      "/automations/runs",
+    );
+    busy.unmount();
+
+    card(
+      overview({
+        approvals: 0,
+        waiting: [],
+        last: {
+          ...waiting,
+          state: "succeeded",
+          waiting: undefined,
+          queued: new Date().toISOString(),
+        },
+      }),
+    );
+    expect(
+      await screen.findByText(/^Nothing waits for you\. Deploy the shop last ran/),
+    ).toBeInTheDocument();
   });
 
   it("list every run a page at a time, older ones on request", async () => {
@@ -413,11 +461,41 @@ describe("the automations screens", () => {
   it("show a run's steps and logs, and approve it through a preview", async () => {
     let body: unknown;
     const user = userEvent.setup();
+    const decided: Run = {
+      ...run,
+      steps: [
+        {
+          ...(run.steps?.[0] as StepRecord),
+          logs: [
+            {
+              at: "2026-11-09T10:00:00Z",
+              level: "info",
+              message: "Deployed web_1 to staging",
+              detail: "3 files changed",
+            },
+          ],
+        },
+        {
+          id: "check",
+          type: "approval",
+          state: "succeeded",
+          decision: { approved: true, by: "lead", at: "2026-11-09T10:01:00Z", comment: "none" },
+        },
+        {
+          id: "second",
+          type: "approval",
+          state: "succeeded",
+          decision: { approved: false, by: "ops", at: "2026-11-09T10:02:00Z" },
+        },
+        { id: "ok", type: "approval", state: "waiting" },
+      ],
+    };
     renderShell({
       modules: [automations],
       messages,
       path: "/automations/auwf_1/runs/aurun_1",
       api: api({
+        "GET /api/v1/automations/runs/aurun_1": () => json(decided),
         "POST /api/v1/automations/workflows/auwf_1/actions/approve": async (request) => {
           body = await request.json();
           return json(changeSet({ id: "chg_ok", title: "Approve" }));
@@ -426,6 +504,10 @@ describe("the automations screens", () => {
     });
     expect(await screen.findByText("This run waits for a decision")).toBeInTheDocument();
     expect(screen.getByText("Deployed web_1 to staging")).toBeInTheDocument();
+    expect(screen.getByText("3 files changed")).toBeInTheDocument();
+    // A comment that reads "none" is a comment like any other.
+    expect(screen.getByText("Approved by lead: none")).toBeInTheDocument();
+    expect(screen.getByText("Rejected by ops")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open its change set" })).toHaveAttribute(
       "href",
       "/changes/chg_stage",

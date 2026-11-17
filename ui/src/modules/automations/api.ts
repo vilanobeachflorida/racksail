@@ -25,6 +25,7 @@ export type Recipient = Schemas["AutomationsRecipient"];
 export type Run = Schemas["AutomationsRun"];
 export type RunState = Run["state"];
 export type RunSummary = Schemas["AutomationsRunSummary"];
+export type Overview = Schemas["AutomationsOverview"];
 export type StepRecord = Schemas["AutomationsStepRecord"];
 export type ListedItem = Schemas["ListedItem"];
 
@@ -152,6 +153,20 @@ export function useRuns(query: { workflow?: string; state?: RunState; limit?: nu
       );
       return body.runs ?? [];
     },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/**
+ * What waits for approval and what failed in the last day, counted over
+ * every run of the workflows the person may read, with the newest run.
+ */
+export function useOverview() {
+  const api = useApi();
+  useRunUpdates();
+  return useQuery({
+    queryKey: [...runsKey, "overview"],
+    queryFn: () => unwrap(api.GET("/api/v1/automations/overview")),
     staleTime: Number.POSITIVE_INFINITY,
   });
 }
