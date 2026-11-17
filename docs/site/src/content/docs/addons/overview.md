@@ -40,7 +40,7 @@ Approving `override`, `secrets` or `system` hooks always takes a server admin. S
 
 Add-ons are resources like any other, so installing one is a change with a preview: the panel shows what it will download, the sandbox it sets up and the permissions it grants, and nothing happens until you apply it. Applying it downloads the add-on's program and checks its checksum, writes the add-on's service, `racksail-addon@<id>.service`, and opens its socket. systemd starts the add-on the first time the panel calls it, and the panel attaches its hooks, providers and entries.
 
-Installing an add-on is a high-risk change, since it runs code on the server, and its catalog decides what may be installed: an add-on that names its catalog must be exactly what the catalog's signed index offers. See [Publishing add-ons](../publishing/#what-panels-check).
+Installing an add-on is a high-risk change, since it runs code on the server, and its catalog decides what may be installed: an add-on that names its catalog must be exactly what the catalog's signed index offers. See [Publishing add-ons](../publishing/#what-panels-check). [Official add-ons](../official/) describes those the official catalog offers and how to set each one up.
 
 With the racksail command:
 
