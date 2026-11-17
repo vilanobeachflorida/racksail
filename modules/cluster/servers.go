@@ -312,7 +312,7 @@ func (m *Module) peerAddrs(ctx context.Context, self store.ID) []netip.Addr {
 // peer lets the cluster's other servers reach a joined server's cluster
 // ports (system.ClusterPorts), and nothing else of it: their addresses go
 // into the cluster sets of Racksail's ruleset there, which only the
-// cluster fills and whose rule accepts those ports alone, and those of
+// cluster fills and whose rules accept those ports alone, and those of
 // servers that left come out again. A server without Racksail's firewall
 // has nothing to open.
 func (m *Module) peer(ctx context.Context, client agent.Client, self store.ID, st *ServerStatus) error {

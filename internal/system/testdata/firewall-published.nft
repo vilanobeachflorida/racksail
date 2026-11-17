@@ -36,8 +36,10 @@ table inet racksail {
 		ip6 saddr @deny_v6 drop
 		ip saddr @allow_v4 accept
 		ip6 saddr @allow_v6 accept
-		ip saddr @cluster_v4 tcp dport 8446 accept
-		ip6 saddr @cluster_v6 tcp dport 8446 accept
+		ip saddr @cluster_v4 tcp dport { 53, 8446 } accept
+		ip6 saddr @cluster_v6 tcp dport { 53, 8446 } accept
+		ip saddr @cluster_v4 udp dport 53 accept
+		ip6 saddr @cluster_v6 udp dport 53 accept
 		ip saddr { 198.51.100.7 } meta l4proto tcp ct original proto-dst 8920 accept comment "Office"
 	}
 	chain published {

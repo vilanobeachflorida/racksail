@@ -122,8 +122,10 @@ table inet racksail {
 		ip6 saddr @deny_v6 drop
 		ip saddr @allow_v4 accept
 		ip6 saddr @allow_v6 accept
-		ip saddr @cluster_v4 tcp dport 8446 accept
-		ip6 saddr @cluster_v6 tcp dport 8446 accept
+		ip saddr @cluster_v4 tcp dport { 53, 8446 } accept
+		ip6 saddr @cluster_v6 tcp dport { 53, 8446 } accept
+		ip saddr @cluster_v4 udp dport 53 accept
+		ip6 saddr @cluster_v6 udp dport 53 accept
 		ip saddr @ban_ssh_v4 drop
 		ip6 saddr @ban_ssh_v6 drop
 		ip saddr @ban_sftp_v4 drop

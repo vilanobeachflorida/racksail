@@ -293,8 +293,11 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	// mistyping a password.
 	b.WriteString("\t\tip saddr @deny_v4 drop\n\t\tip6 saddr @deny_v6 drop\n")
 	b.WriteString("\t\tip saddr @allow_v4 accept\n\t\tip6 saddr @allow_v6 accept\n")
-	ports := clusterPorts()
-	fmt.Fprintf(&b, "\t\tip saddr @cluster_v4 tcp dport %s accept\n\t\tip6 saddr @cluster_v6 tcp dport %s accept\n", ports, ports)
+	for _, proto := range []string{"tcp", "udp"} {
+		if ports := clusterPorts(proto); ports != "" {
+			fmt.Fprintf(&b, "\t\tip saddr @cluster_v4 %s dport %s accept\n\t\tip6 saddr @cluster_v6 %s dport %s accept\n", proto, ports, proto, ports)
+		}
+	}
 	for _, ban := range p.Bans {
 		fmt.Fprintf(&b, "\t\tip saddr @ban_%s_v4 drop\n\t\tip6 saddr @ban_%s_v6 drop\n", ban.Name, ban.Name)
 	}
@@ -818,22 +821,36 @@ func writeIntervalSet(b *bytes.Buffer, name, typ string, elems []string) {
 	b.WriteString("\t}\n")
 }
 
-// ClusterPorts are the TCP ports a server lets the other servers of its
-// cluster reach, from the addresses in its cluster sets: Incus's, which a
-// virtual machine moving between two of them goes through. Nothing else
-// of a server is open to the others for being in the cluster; what they
-// reach besides, they reach as anyone does.
-func ClusterPorts() []uint16 { return []uint16{MigrationPort} }
+// ClusterPort is a port a server lets the other servers of its cluster
+// reach, from the addresses in its cluster sets.
+type ClusterPort struct {
+	Protocol string
+	Port     uint16
+}
 
-// clusterPorts is ClusterPorts as a rule matches them.
-func clusterPorts() string {
-	ports := ClusterPorts()
-	if len(ports) == 1 {
-		return strconv.Itoa(int(ports[0]))
+// ClusterPorts are what a server lets the other servers of its cluster
+// reach: Incus's port, which a virtual machine moving between two of them
+// goes through, and DNS, which a primary tells a secondary its zones
+// changed through. Nothing else of a server is open to the others for
+// being in the cluster; what they reach besides, they reach as anyone does.
+func ClusterPorts() []ClusterPort {
+	return []ClusterPort{{"tcp", 53}, {"udp", 53}, {"tcp", MigrationPort}}
+}
+
+// clusterPorts is a protocol's ClusterPorts as a rule matches them; ""
+// when it has none.
+func clusterPorts(proto string) string {
+	var list []string
+	for _, p := range ClusterPorts() {
+		if p.Protocol == proto {
+			list = append(list, strconv.Itoa(int(p.Port)))
+		}
 	}
-	list := make([]string, len(ports))
-	for i, p := range ports {
-		list[i] = strconv.Itoa(int(p))
+	switch len(list) {
+	case 0:
+		return ""
+	case 1:
+		return list[0]
 	}
 	return "{ " + strings.Join(list, ", ") + " }"
 }

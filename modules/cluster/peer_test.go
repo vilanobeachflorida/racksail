@@ -77,7 +77,7 @@ func setElements(t *testing.T, c agent.Client, name string, v6 bool) []string {
 }
 
 // Joined servers let each other reach the cluster's ports and nothing
-// else: a server's cluster sets, whose rule accepts only those ports, get
+// else: a server's cluster sets, whose rules accept only those ports, get
 // the panel's addresses and those of the other joined servers, and lose
 // those of a server that leaves, while its allow sets, which let in every
 // port, stay as they were.
@@ -94,9 +94,9 @@ func TestPeering(t *testing.T) {
 	}
 
 	ruleset := racksailRuleset(t)
-	ports := fmt.Sprintf("ip saddr @cluster_v4 tcp dport %d accept", system.MigrationPort)
-	if !strings.Contains(ruleset, ports) || strings.Count(ruleset, "@cluster_v4") != 1 {
-		t.Fatalf("the cluster sets let in more than Incus's port:\n%s", ruleset)
+	tcp := fmt.Sprintf("ip saddr @cluster_v4 tcp dport { 53, %d } accept", system.MigrationPort)
+	if !strings.Contains(ruleset, tcp) || !strings.Contains(ruleset, "ip saddr @cluster_v4 udp dport 53 accept") || strings.Count(ruleset, "@cluster_v4") != 2 {
+		t.Fatalf("the cluster sets let in more than Incus's port and DNS:\n%s", ruleset)
 	}
 	if _, err := agent.ApplyFirewall.Call(ctx, client, agent.ApplyFirewallInput{Ruleset: ruleset}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
