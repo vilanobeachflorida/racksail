@@ -6,11 +6,11 @@ name: Forgejo
 version: "17.0.1"
 summary: A self-hosted Git forge with pull requests, issues, packages, a wiki and Actions.
 description: >-
-  Runs Forgejo's rootless image as a container app, with its repositories, attachments and SQLite database in
-  one data volume and its configuration in another, served with HTTPS at the domain you choose and with Git
+  Runs Forgejo's own image as a container app, with its repositories, attachments, SQLite database,
+  configuration and SSH host keys in its data volume, served with HTTPS at the domain you choose and with Git
   over SSH on a port of its own. Open the address right after installing to finish Forgejo's setup page, which
-  has the database and addresses filled in already, and to create the administrator's account: until then,
-  anyone who reaches the address could. The SSH port in the setup page should be the one chosen here.
+  has the database, the addresses and the SSH port filled in already, and to create the administrator's
+  account: until then, anyone who reaches the address could.
 license: GPL-3.0-or-later
 licenseClass: open-source
 homepage: https://forgejo.org/
@@ -44,18 +44,22 @@ resources:
     spec:
       name: "${inputs.name}"
       description: Forgejo, served at ${inputs.domain}
-      image: codeberg.org/forgejo/forgejo:17.0.1-rootless
-      digest: sha256:5ef02fbcf22beef56b8c844952ffad58cfe177b6f98e46e6abb5df90b88dc8d3
+      image: codeberg.org/forgejo/forgejo:17.0.1
+      digest: sha256:fcd19ff4ebc85fb098a67e8e1d0d5a84d07dd6e8a23edcfdfd5b71a6178953be
       env:
         FORGEJO__server__DOMAIN: "${inputs.domain}"
         FORGEJO__server__SSH_DOMAIN: "${inputs.domain}"
         FORGEJO__server__ROOT_URL: "https://${inputs.domain}/"
         FORGEJO__database__DB_TYPE: sqlite3
+      # The image's own command, run through env so that clone addresses name
+      # the SSH port: "${inputs.sshPort}" alone is a number, which the
+      # variables above can't hold.
+      command: [/usr/bin/env, "FORGEJO__server__SSH_PORT=${inputs.sshPort}", /usr/bin/s6-svscan, /etc/s6]
       ports:
-        - {name: ssh, container: 2222, host: "${inputs.sshPort}", open: true}
+        # OpenSSH listens on 22 in the container.
+        - {name: ssh, container: 22, host: "${inputs.sshPort}", open: true}
       volumes:
-        - {name: data, path: /var/lib/gitea}
-        - {name: config, path: /etc/gitea}
+        - {name: data, path: /data}
       web: {port: 3000, publish: true, host: "${inputs.domain}", access: public, healthPath: /api/healthz}
       restart: unless-stopped
       updates: {policy: notify}
@@ -64,12 +68,12 @@ health:
 upgrade:
   strategy: snapshot-then-replace
   notes: >-
-    Upgrading pulls the new image, pinned by its digest, after a snapshot of both volumes, and Forgejo migrates
-    its database when it starts. Read the release notes of every major version in between first: some change
-    settings or need actions taken by hand.
+    Upgrading pulls the new image, pinned by its digest, after a snapshot of the data volume, and Forgejo
+    migrates its database when it starts. Read the release notes of every major version in between first: some
+    change settings or need actions taken by hand.
 uninstall:
   keepData: true
-  notes: The repositories, the database and the configuration are kept unless you choose to remove them.
+  notes: The data volume, with the repositories, the database and the configuration, is kept unless you choose to remove it.
 tests:
   inputs: {domain: git.example.test}
   timeoutSeconds: 600

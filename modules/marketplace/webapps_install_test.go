@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -562,23 +563,34 @@ func webRecipeOf(t *testing.T, dir string) *recipes.Recipe {
 	return r
 }
 
-// The container apps pin their images by digest, keep their data in
-// volumes, and publish their web interface at the domain with HTTPS.
+// The container apps run their project's own image at the version the
+// recipe names, pinned by digest, keep their data in volumes, and publish
+// their web interface at the domain with HTTPS.
 func TestWebContainerAppsInstall(t *testing.T) {
 	for _, tc := range []struct {
-		item, image string
-		check       func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec)
+		item, repository string
+		volumes          []string
+		check            func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec)
 	}{
-		{item: "forgejo", image: "codeberg.org/forgejo/forgejo:17.0.1-rootless", check: func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec) {
+		{item: "forgejo", repository: "codeberg.org/forgejo/forgejo", volumes: []string{"/data"}, check: func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec) {
 			env := webEnvOf(c)
 			if env["FORGEJO__server__ROOT_URL"] != "https://git.example.test/" || env["FORGEJO__database__DB_TYPE"] != "sqlite3" {
 				t.Errorf("Forgejo's variables: %v", env)
 			}
-			if len(app.Spec.Ports) != 1 || app.Spec.Ports[0].Host != 2222 || app.Spec.Ports[0].Container != 2222 {
+			// OpenSSH listens on 22 in the container, and clone addresses
+			// name the port the server publishes it on.
+			if len(app.Spec.Ports) != 1 || app.Spec.Ports[0].Host != 2222 || app.Spec.Ports[0].Container != 22 || !app.Spec.Ports[0].Open {
 				t.Errorf("Forgejo's SSH port: %+v", app.Spec.Ports)
 			}
+			// The image's entrypoint runs the command it is given: the
+			// image's own, through env, which gives Forgejo's setup the SSH
+			// port.
+			want := []string{"/usr/bin/env", "FORGEJO__server__SSH_PORT=2222", "/usr/bin/s6-svscan", "/etc/s6"}
+			if !slices.Equal(c.Command, want) || len(c.Entrypoint) != 0 || env["FORGEJO__server__SSH_DOMAIN"] != "git.example.test" {
+				t.Errorf("clone addresses don't name the published SSH port: the container runs %q through %q with %v", c.Command, c.Entrypoint, env)
+			}
 		}},
-		{item: "uptime-kuma", image: "louislam/uptime-kuma:2.5.9-rootless", check: func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec) {
+		{item: "uptime-kuma", repository: "louislam/uptime-kuma", volumes: []string{"/app/data"}, check: func(t *testing.T, e *webAppsEnv, app *store.Object[containers.AppSpec, containers.AppStatus], c system.ContainerSpec) {
 			if webEnvOf(c)["UPTIME_KUMA_DB_TYPE"] != "sqlite" {
 				t.Errorf("Uptime Kuma's variables: %v", c.Env)
 			}
@@ -595,16 +607,30 @@ func TestWebContainerAppsInstall(t *testing.T) {
 			app, c := e.app(t, webResource(t, inst, "app"))
 			r := webRecipeOf(t, "apps/"+tc.item)
 			pinned, _ := r.Resources[0].Spec["digest"].(string)
-			if app.Spec.Image != tc.image || app.Spec.Digest != pinned || !strings.Contains(c.Image, pinned) {
-				t.Errorf("the app runs %s (%s), the container %s; the recipe pins %s", app.Spec.Image, app.Spec.Digest, c.Image, pinned)
+			// The containers module makes the directories volumes mount
+			// owned by root, or by the account's user, root in the
+			// container, and leaves them to the containers. Both images
+			// start as root and give their data to the user their app runs
+			// as, which their rootless variants can't, so the app runs the
+			// image itself, as its root, at the version the recipe names.
+			if app.Spec.Image != tc.repository+":"+r.Version || !strings.HasPrefix(pinned, "sha256:") || app.Spec.Digest != pinned || !strings.Contains(c.Image, pinned) {
+				t.Errorf("the app runs %s (%s), the container %s; the recipe is %s %s, pinned at %s", app.Spec.Image, app.Spec.Digest, c.Image, r.ID, r.Version, pinned)
+			}
+			if c.User != "" || app.Spec.User != "" {
+				t.Errorf("the container starts as %q, not as its image's root", c.User)
 			}
 			if app.Status.Web == nil || app.Status.Web.URL != "https://"+r.Tests.Inputs["domain"].(string) {
 				t.Errorf("the web interface: %+v", app.Status.Web)
 			}
+			var paths []string
 			for _, v := range app.Spec.Volumes {
+				paths = append(paths, v.Path)
 				if v.Exclude {
 					t.Errorf("backups leave out %s", v.Path)
 				}
+			}
+			if !slices.Equal(paths, tc.volumes) {
+				t.Errorf("the app keeps %v, not what its image does at %v", paths, tc.volumes)
 			}
 			tc.check(t, e, app, c)
 		})
