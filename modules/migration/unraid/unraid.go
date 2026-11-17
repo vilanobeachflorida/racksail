@@ -1,0 +1,400 @@
+// Package unraid imports from Unraid servers: the array, whose data disks
+// keep their XFS, Btrfs or ZFS file systems and are pooled with mergerfs
+// here, with SnapRAID parity built anew on a disk people choose; the
+// pools; the user shares with their users and who may reach them; the
+// containers dockerMan added, from their templates; and the VMs libvirt
+// defines, with their disk images. It reads the flash drive, mounted on
+// this server or live over SSH from the running server, and changes
+// nothing there. The disks themselves are moved into this server, where
+// the storage module takes them in read-only, so the files stay where
+// they are; the old parity disks are left as they are.
+package unraid
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
+)
+
+// Name is the source's name in a migration's settings.
+const Name = "unraid"
+
+// The source's own settings.
+const (
+	// OptionDisks is keep, for the old disks to become pools of this
+	// server's with the files where they are, or copy, for their files to
+	// be copied onto this server's pools.
+	OptionDisks = "disks"
+	// OptionParity are the serial numbers of the empty disks the array's
+	// new parity is built on.
+	OptionParity = "parity"
+	// OptionKey is the passphrase or key file the old server unlocks its
+	// encrypted disks with.
+	OptionKey = "key"
+)
+
+// Where a running server keeps what the scan reads, and where the flash
+// drive keeps it once it is mounted here.
+const (
+	bootDir      = "/boot"
+	emhttpDisks  = "/var/local/emhttp/disks.ini"
+	libvirtDir   = "/etc/libvirt/qemu"
+	versionFile  = "/etc/unraid-version"
+	flashExtra   = "racksail"
+	flashDisks   = flashExtra + "/disks.ini"
+	flashLibvirt = flashExtra + "/qemu"
+	flashSizes   = flashExtra + "/vdisks.txt"
+	findBin      = "/usr/bin/find"
+	duBin        = "/usr/bin/du"
+)
+
+func init() {
+	source.Register(source.Source{
+		Name: Name, Title: "Unraid",
+		Description: "The array, pools, shares and their users, Docker containers and VMs of an Unraid server, read from its flash drive mounted here or over SSH while it runs. The disks move into this server and keep their files.",
+		Reaches:     []source.Reach{source.ReachMounted, source.ReachSSH},
+		Fields: []source.Field{
+			{Name: OptionDisks, Title: "The old disks", Choices: []string{"keep", "copy"},
+				Description: "keep: the array's and pools' disks become this server's pools, read-only until you make them writable, with the files where they are. copy: their files are copied onto this server's pools, and the disks are let go when the migration finishes. keep when left out."},
+			{Name: OptionParity, Title: "Disks for the new parity",
+				Description: "The serial numbers of this server's empty disks the array's SnapRAID parity is built on, separated by commas, each at least as large as the largest data disk. The old parity disks are left as they are."},
+			{Name: OptionKey, Title: "Encryption key", Secret: true, Multiline: true,
+				Description: "The passphrase or key file the old server unlocks its encrypted disks with, if they are encrypted."},
+		},
+		Validate: validate,
+		Open: func(_ context.Context, env source.Env) (hooks.Importer, error) {
+			switch {
+			case env.Mounted != nil:
+				return &Importer{env: env, files: mountedFiles{env.Mounted}}, nil
+			case env.Session != nil:
+				return &Importer{env: env, files: sshFiles{env.Session}}, nil
+			}
+			return nil, fmt.Errorf("an Unraid server is read from its flash drive mounted here or over SSH")
+		},
+	})
+}
+
+// validate checks the source's own settings: the new parity disks'
+// serial numbers.
+func validate(s source.Settings) []i18n.FieldError {
+	serials := parityOption(s.Options[OptionParity])
+	at := "spec.settings.options." + OptionParity
+	switch {
+	case len(serials) > maxParity:
+		return []i18n.FieldError{i18n.Field(at, i18n.ErrBadValue, "reason", fmt.Sprintf("SnapRAID takes at most %d parity disks", maxParity))}
+	}
+	for i, serial := range serials {
+		if len(serial) > 128 || strings.ContainsFunc(serial, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+			return []i18n.FieldError{i18n.Field(at, i18n.ErrBadValue, "reason", "a serial number is one word of up to 128 characters")}
+		}
+		if slices.Contains(serials[:i], serial) {
+			return []i18n.FieldError{i18n.Field(at, i18n.ErrBadValue, "reason", serial+" is given twice")}
+		}
+	}
+	return nil
+}
+
+func parityOption(s string) []string { return splitList(s) }
+
+// Importer reads an Unraid server.
+type Importer struct {
+	env   source.Env
+	files reader
+
+	mu   sync.Mutex
+	plan *plan
+}
+
+var (
+	_ hooks.Importer      = (*Importer)(nil)
+	_ source.SecretReader = (*Importer)(nil)
+)
+
+// reader reads what a scan needs of a server, one way or the other.
+type reader interface {
+	read(ctx context.Context) (Files, error)
+}
+
+// load reads the server and makes its plan, once for the importer.
+func (im *Importer) load(ctx context.Context) (*plan, error) {
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	if im.plan != nil {
+		return im.plan, nil
+	}
+	f, err := im.files.read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := Parse(f)
+	if err != nil {
+		return nil, err
+	}
+	p, err := buildPlan(c, im.options())
+	if err != nil {
+		return nil, err
+	}
+	im.plan = p
+	return p, nil
+}
+
+func (im *Importer) options() Options {
+	o := im.env.Settings.Options
+	return Options{
+		Copy:   o[OptionDisks] == "copy",
+		Parity: parityOption(o[OptionParity]),
+		Key:    o[OptionKey] != "",
+	}
+}
+
+// Scan implements hooks.Importer.
+func (im *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
+	p, err := im.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.inv, nil
+}
+
+// Transfers implements hooks.Importer: every item's data is read where it
+// is on the old disks, taken in place when they stay as pools of this
+// server's, and copied from them otherwise.
+func (im *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]hooks.ImportTransfer, error) {
+	p, err := im.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	method := hooks.TransferAdopt
+	if im.options().Copy {
+		method = hooks.TransferMounted
+	}
+	var out []hooks.ImportTransfer
+	for _, it := range items {
+		for _, d := range it.Data {
+			place, ok := p.places[dataKey(it.Key, d.Name)]
+			if !ok {
+				continue
+			}
+			out = append(out, hooks.ImportTransfer{Item: it.Key, Data: d.Name, Method: method, Path: place, SizeBytes: p.sizes[dataKey(it.Key, d.Name)]})
+		}
+	}
+	return out, nil
+}
+
+// Secrets implements source.SecretReader: the key encrypted pools open
+// with, from the migration's settings, and apps' masked variables, which
+// the containers module keeps as their secret environment.
+func (im *Importer) Secrets(ctx context.Context, items []capabilities.ArchiveItem) ([]capabilities.ArchiveSecret, error) {
+	p, err := im.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []capabilities.ArchiveSecret
+	for _, it := range items {
+		switch {
+		case it.Type == capabilities.ItemPool && p.encrypted[it.Key]:
+			if im.env.Secret == nil || im.env.Settings.Options[OptionKey] == "" {
+				continue
+			}
+			key, err := im.env.Secret(ctx, source.OptionSecret(OptionKey))
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, capabilities.ArchiveSecret{Item: it.Key, Name: "key", Value: key})
+		case it.Type == capabilities.ItemApp && len(p.secretEnv[it.Key]) > 0:
+			env := p.secretEnv[it.Key]
+			var b strings.Builder
+			for _, name := range sortedKeys(env) {
+				b.WriteString(name + "=" + env[name] + "\n")
+			}
+			out = append(out, capabilities.ArchiveSecret{Item: it.Key, Name: "spec.secretEnv", Value: b.String()})
+		}
+	}
+	return out, nil
+}
+
+// configFiles are the files of config/ the scan reads, beside the shares',
+// pools', templates' and plugins' it lists.
+var configFiles = []string{"ident.cfg", "network.cfg", "docker.cfg", "domain.cfg", "passwd", "vfio-pci.cfg", "disk.cfg", "share.cfg"}
+
+// configDirs are the directories of config/ the scan lists, with the end
+// of the names of the files it reads in each.
+var configDirs = map[string]string{"shares": ".cfg", "pools": ".cfg", templateDir: ".xml", "plugins": ".plg"}
+
+// mountedFiles reads the flash drive mounted on this server: config/ as
+// Unraid keeps it, and racksail/, where people copy what a running server
+// keeps only in memory and its libvirt image before they shut it down.
+type mountedFiles struct{ m *remote.Mounted }
+
+func (r mountedFiles) read(ctx context.Context) (Files, error) {
+	entries, _, err := r.m.List(ctx, "", 2)
+	if err != nil {
+		return Files{}, err
+	}
+	has := map[string]string{}
+	for _, e := range entries {
+		has[e.Name] = e.Type
+	}
+	if has["config"] != remote.EntryDir {
+		return Files{}, fmt.Errorf("%s isn't an Unraid flash drive: it has no config directory", r.m.Root())
+	}
+	names := []string{"syslinux/syslinux.cfg", flashDisks, flashSizes}
+	for _, n := range configFiles {
+		names = append(names, "config/"+n)
+	}
+	list := func(dir, suffix string) error {
+		if has[dir] != remote.EntryDir {
+			return nil
+		}
+		found, _, err := r.m.List(ctx, dir, 0)
+		if err != nil {
+			return err
+		}
+		for _, e := range found {
+			if e.Type == remote.EntryFile && strings.HasSuffix(e.Name, suffix) {
+				names = append(names, e.Name)
+			}
+		}
+		return nil
+	}
+	for _, dir := range sortedKeys(configDirs) {
+		if dir == templateDir {
+			// The plugins directory is listed below config/ two deep.
+			has["config/"+dir] = remote.EntryDir
+		}
+		if err := list("config/"+dir, configDirs[dir]); err != nil && dir != templateDir {
+			return Files{}, err
+		}
+	}
+	if err := list(flashLibvirt, ".xml"); err != nil {
+		return Files{}, err
+	}
+	files, err := r.m.ReadFiles(ctx, maxXML, names...)
+	if err != nil {
+		return Files{}, err
+	}
+	f := Files{Config: map[string][]byte{}, Domains: map[string][]byte{}, Disks: files[flashDisks], Syslinux: files["syslinux/syslinux.cfg"]}
+	for name, data := range files {
+		switch {
+		case strings.HasPrefix(name, "config/"):
+			f.Config[strings.TrimPrefix(name, "config/")] = data
+		case strings.HasPrefix(name, flashLibvirt+"/"):
+			f.Domains[path.Base(name)] = data
+		}
+	}
+	f.Sizes = parseSizes(files[flashSizes])
+	return f, nil
+}
+
+// parseSizes reads the sizes of the VMs' disk images people list on the
+// flash drive, as du -ab prints them: a size in bytes and a path.
+func parseSizes(data []byte) map[string]int64 {
+	out := map[string]int64{}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		size, p, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok {
+			size, p, ok = strings.Cut(strings.TrimSpace(line), " ")
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(size), 10, 64)
+		if !ok || err != nil || n <= 0 || !path.IsAbs(strings.TrimSpace(p)) {
+			continue
+		}
+		out[path.Clean(strings.TrimSpace(p))] = n
+	}
+	return out
+}
+
+// sshFiles reads a running server over SSH, with programs that only read.
+type sshFiles struct{ s *remote.Session }
+
+func (r sshFiles) read(ctx context.Context) (Files, error) {
+	names := []string{emhttpDisks, bootDir + "/syslinux/syslinux.cfg", versionFile}
+	for _, n := range configFiles {
+		names = append(names, bootDir+"/config/"+n)
+	}
+	for _, dir := range sortedKeys(configDirs) {
+		found, err := r.find(ctx, bootDir+"/config/"+dir, "*"+configDirs[dir])
+		if err != nil {
+			return Files{}, err
+		}
+		names = append(names, found...)
+	}
+	domains, err := r.find(ctx, libvirtDir, "*.xml")
+	if err != nil {
+		return Files{}, err
+	}
+	names = append(names, domains...)
+	files, err := r.s.ReadFiles(ctx, names)
+	if err != nil {
+		return Files{}, err
+	}
+	f := Files{Config: map[string][]byte{}, Domains: map[string][]byte{}, Disks: files[emhttpDisks], Syslinux: files[bootDir+"/syslinux/syslinux.cfg"]}
+	if v := parseCfg(files[versionFile])["version"]; v != "" {
+		f.Version = v
+	}
+	for name, data := range files {
+		switch {
+		case strings.HasPrefix(name, bootDir+"/config/"):
+			f.Config[strings.TrimPrefix(name, bootDir+"/config/")] = data
+		case strings.HasPrefix(name, libvirtDir+"/"):
+			f.Domains[path.Base(name)] = data
+		}
+	}
+	// The VMs' disk images are sized where they are, as the definitions
+	// name them.
+	var images []string
+	for _, data := range f.Domains {
+		d, err := parseDomain(data)
+		if err != nil {
+			continue
+		}
+		for _, disk := range d.Disks {
+			if strings.HasPrefix(disk.File, "/mnt/") && !slices.Contains(images, disk.File) {
+				images = append(images, disk.File)
+			}
+		}
+	}
+	slices.Sort(images)
+	f.Sizes = map[string]int64{}
+	for start := 0; start < len(images); start += 100 {
+		res, err := r.s.Run(ctx, append([]string{duBin, "-sb", "--"}, images[start:min(start+100, len(images))]...)...)
+		if err != nil {
+			return Files{}, err
+		}
+		for p, n := range parseSizes(res.Stdout) {
+			f.Sizes[p] = n
+		}
+	}
+	return f, nil
+}
+
+// find lists the files of a directory of the server whose names match a
+// pattern; a directory that isn't there has none.
+func (r sshFiles) find(ctx context.Context, dir, pattern string) ([]string, error) {
+	res, err := r.s.Run(ctx, findBin, dir, "-maxdepth", "1", "-type", "f", "-name", pattern, "-print0")
+	if err != nil {
+		return nil, err
+	}
+	// find exits with 1 when the directory isn't there, listing nothing.
+	if res.ExitCode > 1 {
+		return nil, fmt.Errorf("listing %s on the Unraid server: %s", dir, res.Stderr)
+	}
+	var out []string
+	for name := range strings.SplitSeq(string(res.Stdout), "\x00") {
+		if name != "" && path.Dir(name) == dir {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
