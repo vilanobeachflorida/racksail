@@ -448,9 +448,19 @@ func shipReplica(ctx context.Context, from, to agent.Client, src, dst string, ow
 		}
 		pr, pw := io.Pipe()
 		c := &counter{r: pr}
-		go func() { pw.CloseWithError(up.Download(ctx, path.Join(src, rel), pw)) }()
+		read := make(chan error, 1)
+		go func() {
+			err := up.Download(ctx, path.Join(src, rel), pw)
+			pw.CloseWithError(err)
+			read <- err
+		}()
 		err := down.Upload(ctx, agent.UploadInput{Path: target, Mode: 0o600}, c)
 		pr.CloseWithError(err)
+		if rerr := <-read; errors.Is(rerr, system.ErrNotFound) || agent.ErrNotFound.Is(rerr) {
+			// Litestream compacted it away since the listing.
+			delete(here, rel)
+			continue
+		}
 		if err != nil {
 			return sent, err
 		}

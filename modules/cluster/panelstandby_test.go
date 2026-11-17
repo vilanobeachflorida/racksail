@@ -2,7 +2,9 @@ package cluster
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"path"
 	"strings"
 	"testing"
@@ -214,5 +216,46 @@ func TestPromotedPanel(t *testing.T) {
 	m.shipPanel(ctx)
 	if got := read(t, standby, ReplicaDir+"/ltx/0001.ltx"); got != "replica" {
 		t.Errorf("the replica on web2 holds %q", got)
+	}
+}
+
+// compacting is an agent whose files Litestream deletes between a listing
+// and their download.
+type compacting struct {
+	*agent.Local
+	before func(path string)
+}
+
+func (c compacting) Download(ctx context.Context, p string, w io.Writer) error {
+	c.before(p)
+	return c.Local.Download(ctx, p, w)
+}
+
+// A replica file Litestream compacts away while it ships is left out, and
+// goes from the standby too, rather than failing the shipment.
+func TestShipReplicaSkipsCompacted(t *testing.T) {
+	ctx := t.Context()
+	e, _, _, machine := clusterOfTwo(t)
+	panel, standby := e.Machine.Backend().Files, machine.Backend().Files
+	src, dst := "/var/lib/racksail/replica", ReplicaDir
+	mkdirs(t, panel, src+"/ltx/0", system.Owner{})
+	write(t, panel, src+"/ltx/0/1-1.ltx", "one", 0o600, system.Owner{})
+	write(t, panel, src+"/ltx/0/2-2.ltx", "two", 0o600, system.Owner{})
+	mkdirs(t, standby, dst+"/ltx/0", system.Owner{})
+	write(t, standby, dst+"/ltx/0/2-2.ltx", "2", 0o600, system.Owner{})
+	from := compacting{Local: agent.NewLocal(e.Machine.Backend(), nil), before: func(p string) {
+		if strings.HasSuffix(p, "/2-2.ltx") {
+			_ = panel.Remove(ctx, p)
+		}
+	}}
+	sent, err := shipReplica(ctx, from, agent.NewLocal(machine.Backend(), nil), src, dst, "panelstandby_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, standby, dst+"/ltx/0/1-1.ltx"); got != "one" || sent != 3 {
+		t.Errorf("web2 got %q, %d bytes sent", got, sent)
+	}
+	if _, err := standby.Stat(ctx, dst+"/ltx/0/2-2.ltx"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("a file compacted away is still on web2: %v", err)
 	}
 }

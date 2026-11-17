@@ -132,5 +132,6 @@ The module's own records, its servers, placement settings, moves, standby pairs 
 - A database server on one server is reached from another over the network, which its own settings must allow.
 - Joined servers let each other in on every port, not only those Racksail uses.
 - A standby panel is up to a minute behind the panel: what changed after the replica last arrived isn't there once the standby is promoted.
+- A promoted standby sets up again what ran on the lost panel's own server, its accounts and the rest, as the panel's database describes them, but without their files or the contents of their databases: bring those back from backups.
 
 Virtual machines move between servers with the [Virtual machines](../vms/) module.
