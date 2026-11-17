@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,8 +15,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +37,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/modules/containers"
 )
 
@@ -176,6 +183,13 @@ func newHomeEnv(t *testing.T) *homeEnv {
 						return nil, nil
 					}
 					return b.Paths(ctx, r)
+				},
+				HoldsData: func(ctx context.Context, r *store.Resource) (bool, error) {
+					b, ok := backup(svc, r.Kind)
+					if !ok {
+						return false, nil
+					}
+					return b.Holds(ctx, r)
 				},
 				Facts: func(ctx context.Context) (system.MachineFacts, error) {
 					return agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
@@ -355,6 +369,60 @@ func (h *homeEnv) apps(t *testing.T, inst *homeInstallation) map[string]*homeApp
 	return out
 }
 
+// homeNetwork is a container network an installation made.
+type homeNetwork = store.Object[containers.NetworkSpec, containers.NetworkStatus]
+
+// networks are the container networks an installation made.
+func (h *homeEnv) networks(t *testing.T, inst *homeInstallation) []*homeNetwork {
+	t.Helper()
+	var out []*homeNetwork
+	for _, res := range inst.Spec.Resources {
+		if res.Kind != containers.NetworkKind.Name() {
+			continue
+		}
+		n, err := containers.NetworkKind.Get(context.Background(), h.Store, res.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// engineNetwork is a network as the engine has it.
+func (h *homeEnv) engineNetwork(t *testing.T, name string) (system.NetworkInfo, bool) {
+	t.Helper()
+	nets, err := h.Machine.Backend().Containers.Networks(context.Background(), homeDocker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(nets, func(n system.NetworkInfo) bool { return n.Name == name })
+	if i < 0 {
+		return system.NetworkInfo{}, false
+	}
+	return nets[i], true
+}
+
+// ownNetwork checks that an installation's apps, and no others, join the
+// network of the name given, which the installation made.
+func (h *homeEnv) ownNetwork(t *testing.T, apps map[string]*homeApp, name string) {
+	t.Helper()
+	var names []string
+	for _, app := range apps {
+		names = append(names, app.Spec.Name)
+		c, _ := h.container(t, app)
+		n, err := containers.NetworkKind.Get(context.Background(), h.Store, app.Spec.Network.Network)
+		if err != nil || app.Spec.Network.Mode != containers.NetworkCustom || n.Spec.Name != name || n.Status.Phase != store.PhaseReady || c.Network != name {
+			t.Errorf("%s joins %+v, and its container %q: %v", app.Spec.Name, app.Spec.Network, c.Network, err)
+		}
+	}
+	slices.Sort(names)
+	n, ok := h.engineNetwork(t, name)
+	if !ok || n.Driver != "bridge" || !slices.Equal(slices.Sorted(slices.Values(n.Containers)), names) {
+		t.Errorf("the network %s is %+v, not a bridge for %v alone", name, n, names)
+	}
+}
+
 // container is an app's container as the engine has it.
 func (h *homeEnv) container(t *testing.T, app *homeApp) (system.ContainerSpec, system.ContainerInfo) {
 	t.Helper()
@@ -371,6 +439,16 @@ func homeVars(c system.ContainerSpec) map[string]string {
 	out := map[string]string{}
 	for _, kv := range c.Env {
 		k, v, _ := strings.Cut(kv, "=")
+		out[k] = v
+	}
+	return out
+}
+
+// homeVarsOf is an environment as env prints it, as a map.
+func homeVarsOf(env string) map[string]string {
+	out := map[string]string{}
+	for line := range strings.Lines(env) {
+		k, v, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
 		out[k] = v
 	}
 	return out
@@ -432,6 +510,9 @@ func (h *homeEnv) checkApp(t *testing.T, app *homeApp, host string) {
 	}
 	if c.Image != want {
 		t.Errorf("%s runs %s, not %s", s.Name, c.Image, want)
+	}
+	if !homeDigest.MatchString(s.Digest) {
+		t.Errorf("%s's image %s isn't pinned to a digest: %q", s.Name, s.Image, s.Digest)
 	}
 	if s.HealthCheck == nil || c.Health == nil || info.Health != "healthy" {
 		t.Errorf("%s has no health check of its own, or fails it: %+v, %q", s.Name, c.Health, info.Health)
@@ -505,6 +586,9 @@ func (h *homeEnv) checkApp(t *testing.T, app *homeApp, host string) {
 	}
 }
 
+// homeDigest is an image digest as the apps are pinned to them.
+var homeDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
 // homeData are the data volumes each app's backups and snapshots keep, by
 // the app's name: its settings, libraries and databases, and not the caches,
 // thumbnails, transcodes and exports it makes again, nor the shares, which
@@ -553,8 +637,10 @@ var homeChecks = map[string]homeCheck{
 		if vars["DB_PASSWORD"] != "Tr4inStationPhotos2026" || homeVars(dbc)["POSTGRES_PASSWORD"] != vars["DB_PASSWORD"] {
 			t.Errorf("Immich's server and database don't share the database password: %q, %q", vars["DB_PASSWORD"], homeVars(dbc)["POSTGRES_PASSWORD"])
 		}
-		// The server finds the others by their names on the engine's
-		// network, which every app here is on.
+		// The server finds the others by their names on a network the four
+		// of them join and no other app does, as Valkey takes jobs from
+		// anyone who reaches it.
+		h.ownNetwork(t, apps, "immich")
 		for _, name := range []string{vars["DB_HOSTNAME"], vars["REDIS_HOSTNAME"], strings.TrimSuffix(strings.TrimPrefix(vars["IMMICH_MACHINE_LEARNING_URL"], "http://"), ":3003")} {
 			i := slices.IndexFunc(slices.Collect(maps.Values(apps)), func(a *homeApp) bool { return a.Spec.Name == name })
 			if i < 0 {
@@ -593,6 +679,11 @@ var homeChecks = map[string]homeCheck{
 		if vars["DOMAIN"] != "https://vault.example.test" || vars["SIGNUPS_ALLOWED"] != "false" || vars["ADMIN_TOKEN"] != "correct-horse-battery-staple" {
 			t.Errorf("Vaultwarden's variables %v", vars)
 		}
+		// Sign-ins are told apart by the address the edge says they came
+		// from, rather than all coming from the edge.
+		if vars["IP_HEADER"] != "X-Forwarded-For" {
+			t.Errorf("Vaultwarden reads who connected from %q", vars["IP_HEADER"])
+		}
 	},
 	"syncthing": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
 		app := apps["app"]
@@ -618,6 +709,40 @@ var homeChecks = map[string]homeCheck{
 		}
 		if m, ok := homeMount(c, "/usr/src/paperless/consume"); !ok || m.ReadOnly || m.Source != h.shares["share_052d6xep82czfg5thpw6qzp4n0"] {
 			t.Errorf("Paperless takes documents in from %+v", m)
+		}
+		// The broker takes tasks from anyone who reaches it, so only
+		// Paperless does.
+		h.ownNetwork(t, apps, "paperless-ngx")
+		// OCR reads the languages given, and Paperless starts from the
+		// image's own /init with the Tesseract languages it installs named
+		// from them, as Debian's packages are.
+		if vars["PAPERLESS_OCR_LANGUAGE"] != "deu+por+chi_sim" {
+			t.Errorf("Paperless reads %q", vars["PAPERLESS_OCR_LANGUAGE"])
+		}
+		if !slices.Equal(c.Command, []string{"/init"}) || len(c.Entrypoint) != 4 || c.Entrypoint[0] != "/bin/sh" || c.Entrypoint[1] != "-c" {
+			t.Fatalf("Paperless starts with %q %q", c.Entrypoint, c.Command)
+		}
+		if _, err := exec.LookPath(c.Entrypoint[0]); err != nil {
+			t.Logf("the languages Paperless installs aren't checked without %s", c.Entrypoint[0])
+			return
+		}
+		for ocr, want := range map[string]string{
+			vars["PAPERLESS_OCR_LANGUAGE"]: "deu por chi-sim",
+			"eng":                          "eng",
+			"chi_tra_vert+deu_latf+eng":    "chi-tra-vert deu-latf eng",
+		} {
+			// The image's entrypoint runs what it is given, here env in
+			// place of /init, with the variable it sets.
+			cmd := exec.Command(c.Entrypoint[0], append(slices.Clone(c.Entrypoint[1:]), "env")...)
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "PAPERLESS_OCR_LANGUAGE=" + ocr}
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("Paperless's entrypoint: %v", err)
+			}
+			got, _ := homeVarsOf(string(out))["PAPERLESS_OCR_LANGUAGES"]
+			if got != want {
+				t.Errorf("for OCR in %q Paperless installs %q, not %q", ocr, got, want)
+			}
 		}
 	},
 	"audiobookshelf": func(t *testing.T, h *homeEnv, apps map[string]*homeApp) {
@@ -655,6 +780,19 @@ var homeMore = map[string]map[string]any{
 	"plex":      {"gpu": true},
 	"syncthing": {"domain": ""},
 	"navidrome": {"domain": ""},
+	// Two languages beyond the five Paperless comes with, one of them with
+	// a script.
+	"paperless-ngx": {"ocrLanguage": "deu+por+chi_sim"},
+}
+
+// host is where an app is served, as its install test and homeMore say.
+func (h *homeEnv) host(t *testing.T, id string) string {
+	t.Helper()
+	host, _ := h.recipe(t, id).Tests.Inputs["domain"].(string)
+	if d, ok := homeMore[id]["domain"]; ok {
+		host = d.(string)
+	}
+	return host
 }
 
 func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
@@ -701,15 +839,17 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 		if len(apps) == 0 {
 			t.Fatalf("%s made no container app", id)
 		}
-		host, _ := h.recipe(t, id).Tests.Inputs["domain"].(string)
-		if d, ok := homeMore[id]["domain"]; ok {
-			host = d.(string)
-		}
+		host := h.host(t, id)
 		secrets[id] = map[string]string{}
 		for _, app := range apps {
 			web := ""
 			if app.Spec.Web != nil {
 				web = host
+				// The version the catalog lists is the release of the image
+				// the app is served from, whose tags some prefix with a v.
+				if ref, err := system.ParseImageRef(app.Spec.Image); err != nil || strings.TrimPrefix(ref.Tag, "v") != inst.Spec.Version {
+					t.Errorf("%s %s is served from %s", id, inst.Spec.Version, app.Spec.Image)
+				}
 			}
 			h.checkApp(t, app, web)
 			// Secret values are in the change's secrets, never in the
@@ -736,17 +876,21 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 	}
 
 	// Uninstalling keeps the apps' data, as every one of these recipes
-	// says it does unless asked otherwise: the apps stay, with their data,
-	// detached from the installation. Navidrome is uninstalled without its
-	// data, which goes with it. The shares are never touched.
+	// says it does unless asked otherwise: the apps that hold data stay,
+	// with it, detached from the installation, and so do the networks they
+	// join, while those whose volumes are all caches, as Immich's machine
+	// learning with its models, go. Navidrome and Paperless-ngx are
+	// uninstalled without their data, which goes with them, network and
+	// all. The shares are never touched.
 	files := h.Machine.Backend().Files
 	for _, id := range homeAppIDs {
 		var in recipes.UninstallInput
-		keep := id != "navidrome"
+		keep := id != "navidrome" && id != "paperless-ngx"
 		if !keep {
 			in.KeepData = &keep
 		}
 		apps := h.apps(t, installed[id])
+		networks := h.networks(t, installed[id])
 		req, err := h.Services.Recipes.UninstallRequest(ctx, installed[id].ID, in)
 		if err != nil {
 			t.Fatal(homeError(err))
@@ -759,14 +903,21 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 			res, err := h.Store.Get(ctx, app.ID)
 			info, exists := h.Machine.ContainerState(homeDocker, app.Spec.Name)
 			_, statErr := files.Stat(ctx, app.Spec.DataDir)
-			// An app without data volumes, as Immich's Valkey, never had a
-			// data directory.
-			data := slices.ContainsFunc(app.Spec.Volumes, func(v containers.AppVolume) bool { return v.Type == containers.VolumeData })
-			switch {
-			case keep && (err != nil || res.Labels["racksail.com/kept-from"] != id || !exists || info.State != "running" || data && statErr != nil):
+			switch kept := keep && len(homeData[app.Spec.Name]) > 0; {
+			case kept && (err != nil || res.Labels["racksail.com/kept-from"] != id || !exists || info.State != "running" || statErr != nil):
 				t.Errorf("uninstalling %s didn't keep %s and its data: %v, %+v, %v", id, app.Spec.Name, err, info, statErr)
-			case !keep && (!store.ErrNotFound.Is(err) || exists || statErr == nil):
-				t.Errorf("uninstalling %s without its data kept %s or its data", id, app.Spec.Name)
+			case !kept && (!store.ErrNotFound.Is(err) || exists || statErr == nil):
+				t.Errorf("uninstalling %s kept %s, which holds nothing to keep, or its data", id, app.Spec.Name)
+			}
+		}
+		for _, n := range networks {
+			res, err := h.Store.Get(ctx, n.ID)
+			_, there := h.engineNetwork(t, n.Spec.Name)
+			switch {
+			case keep && (err != nil || res.Labels["racksail.com/kept-from"] != id || !there):
+				t.Errorf("uninstalling %s didn't keep the network %s its apps that stay join: %v", id, n.Spec.Name, err)
+			case !keep && (!store.ErrNotFound.Is(err) || there):
+				t.Errorf("uninstalling %s without its data kept the network %s", id, n.Spec.Name)
 			}
 		}
 	}
@@ -776,6 +927,241 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 		}
 		if _, err := files.Stat(ctx, dir); err != nil {
 			t.Errorf("the share %s's files are gone: %v", id, err)
+		}
+	}
+}
+
+// An upgrade from the catalog replaces what the recipes set and keeps what
+// the apps and networks were given when they were made, such as where an
+// app's data is, the port the edge reaches it at and a network's driver,
+// none of which can change; the data is snapshotted first.
+func TestHomeServerAppsUpgrade(t *testing.T) {
+	if testing.Short() {
+		t.Skip("installs and upgrades apps for home servers on a simulated server")
+	}
+	h := newHomeEnv(t)
+	ctx := context.Background()
+	versions := map[string][2]string{"jellyfin": {"12.4", "12.5"}, "immich": {"3.4.1", "3.4.2"}}
+	installed := map[string]*homeInstallation{}
+	before := map[string]map[string]*homeApp{}
+	networks := map[string][]*homeNetwork{}
+	for id := range versions {
+		installed[id] = h.install(t, id, homeMore[id], false)
+		before[id] = h.apps(t, installed[id])
+		networks[id] = h.networks(t, installed[id])
+	}
+	if t.Failed() {
+		return
+	}
+	files := h.Machine.Backend().Files
+	settings := path.Join(before["jellyfin"]["app"].Spec.DataDir, "config", "system.xml")
+	if err := files.WriteFile(ctx, settings, []byte("<ServerConfiguration/>"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+
+	root := filepath.Join(t.TempDir(), "catalog")
+	if err := os.CopyFS(root, os.DirFS("..")); err != nil {
+		t.Fatal(err)
+	}
+	for id, v := range versions {
+		homeBump(t, root, id, v[0], v[1])
+	}
+	h.catalog.publish(t, root)
+	h.sync(t)
+	h.Machine.ResetCalls()
+	for id, v := range versions {
+		req, err := h.Services.Recipes.UpgradeRequest(ctx, installed[id].ID, recipes.UpgradeInput{})
+		if err != nil {
+			t.Fatalf("upgrading %s: %s", id, homeError(err))
+		}
+		h.apply(t, req)
+		inst := h.installation(t, installed[id].ID)
+		if inst.Status.Phase != store.PhaseReady || inst.Spec.Version != v[1] || inst.Status.Applied != v[1] {
+			t.Errorf("%s's installation after the upgrade: %+v", id, inst.Status)
+		}
+		for _, hc := range inst.Status.Health {
+			if !hc.OK {
+				t.Errorf("%s's health check of %s: %s", id, hc.Target, hc.Message)
+			}
+		}
+		host := h.host(t, id)
+		for name, app := range h.apps(t, inst) {
+			old := before[id][name]
+			if old == nil || app.ID != old.ID {
+				t.Errorf("upgrading %s replaced its %s", id, name)
+				continue
+			}
+			if app.Spec.DataDir != old.Spec.DataDir || (app.Spec.Web == nil) != (old.Spec.Web == nil) ||
+				app.Spec.Web != nil && app.Spec.Web.LocalPort != old.Spec.Web.LocalPort {
+				t.Errorf("upgrading %s moved %s's data from %s to %s, or its web port from %+v to %+v", id, app.Spec.Name, old.Spec.DataDir, app.Spec.DataDir, old.Spec.Web, app.Spec.Web)
+			}
+			web := ""
+			if app.Spec.Web != nil {
+				web = host
+				if ref, err := system.ParseImageRef(app.Spec.Image); err != nil || strings.TrimPrefix(ref.Tag, "v") != v[1] {
+					t.Errorf("%s %s is served from %s", id, v[1], app.Spec.Image)
+				}
+			}
+			h.checkApp(t, app, web)
+			// The secrets given at install are kept, not asked for again.
+			oldc, newc := homeVars(h.mustContainerOf(t, old)), homeVars(h.mustContainerOf(t, app))
+			for _, k := range app.Spec.SecretEnvNames {
+				if newc[k] == "" || newc[k] != oldc[k] {
+					t.Errorf("upgrading %s changed %s's %s", id, app.Spec.Name, k)
+				}
+			}
+		}
+		for _, n := range networks[id] {
+			now, err := containers.NetworkKind.Get(ctx, h.Store, n.ID)
+			if err != nil || now.Spec != n.Spec || now.Status.Phase != store.PhaseReady {
+				t.Errorf("upgrading %s changed its network from %+v to %+v: %v", id, n.Spec, now, err)
+			}
+		}
+		if id == "immich" {
+			h.ownNetwork(t, h.apps(t, inst), "immich")
+		}
+	}
+	if got, err := files.ReadFile(ctx, settings, 0); err != nil || string(got) != "<ServerConfiguration/>" {
+		t.Errorf("Jellyfin's settings after the upgrade: %q, %v", got, err)
+	}
+	// Each app's data was snapshotted before its upgrade, labelled with
+	// what it was upgraded from.
+	for id, v := range versions {
+		label := "/recipe_" + id + "_" + strings.ReplaceAll(v[0], ".", "_") + "/"
+		if !slices.ContainsFunc(h.Machine.Calls(), func(c sim.Call) bool {
+			return c.Area == "btrfs" && c.Op == "snapshot" && strings.Contains(c.Target, label)
+		}) {
+			t.Errorf("%s's data wasn't snapshotted before its upgrade: %v", id, h.Machine.Calls())
+		}
+	}
+}
+
+// mustContainerOf is the container an app had, as the engine had it when
+// the app was read.
+func (h *homeEnv) mustContainerOf(t *testing.T, app *homeApp) system.ContainerSpec {
+	t.Helper()
+	c, _ := h.container(t, app)
+	return c
+}
+
+// homeBump moves an app to a new version in a copy of the catalog: its
+// version, and the images tagged with it, pinned to new digests.
+func homeBump(t *testing.T, root, id, from, to string) {
+	t.Helper()
+	file := filepath.Join(root, "apps", id, "recipe.yaml")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(raw), "\n")
+	bumped := 0
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case trimmed == `version: "`+from+`"`:
+			lines[i] = strings.Replace(line, from, to, 1)
+		case strings.HasPrefix(trimmed, "image: ") && (strings.HasSuffix(trimmed, ":"+from) || strings.HasSuffix(trimmed, ":v"+from)):
+			lines[i] = strings.TrimSuffix(line, from) + to
+			sum := sha256.Sum256([]byte(lines[i]))
+			next := strings.Index(lines[i+1], "digest: ")
+			if next < 0 {
+				t.Fatalf("%s's image %s has no digest after it", id, trimmed)
+			}
+			lines[i+1] = lines[i+1][:next] + "digest: sha256:" + hex.EncodeToString(sum[:])
+			bumped++
+		}
+	}
+	if bumped == 0 {
+		t.Fatalf("%s has no image tagged %s", id, from)
+	}
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each image the apps for home servers run is pinned to a digest, which
+// Renovate's manager for the catalog finds with the image's tag, as it
+// finds the version an app is marked with, so a new release comes as a
+// pull request that moves them together. Immich's PostgreSQL and Valkey
+// move with the compose file of an Immich release, and its version, whose
+// tags have a v the version hasn't, with them, by hand: the install test
+// holds the version to the server's tag.
+func TestHomeServerAppImagesArePinned(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "renovate.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		CustomManagers []struct {
+			ManagerFilePatterns []string `json:"managerFilePatterns"`
+			MatchStrings        []string `json:"matchStrings"`
+		} `json:"customManagers"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	var matchers []*regexp.Regexp
+	for _, m := range cfg.CustomManagers {
+		if slices.Contains(m.ManagerFilePatterns, `/^catalog/.+/recipe\.yaml$/`) {
+			for _, s := range m.MatchStrings {
+				matchers = append(matchers, regexp.MustCompile(s))
+			}
+		}
+	}
+	if len(matchers) == 0 {
+		t.Fatal("Renovate has no manager for the catalog's recipes")
+	}
+	cat, err := Load("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byHand := map[string]bool{"immich database": true, "immich redis": true}
+	for _, id := range homeAppIDs {
+		it, ok := cat.Item(id)
+		if !ok {
+			t.Fatalf("the catalog has no %s", id)
+		}
+		text, err := os.ReadFile(filepath.Join("..", it.Dir, "recipe.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// What Renovate finds: each image or version by name, value and
+		// digest.
+		found := map[string]bool{}
+		for _, re := range matchers {
+			for _, m := range re.FindAllStringSubmatch(string(text), -1) {
+				dep := map[string]string{}
+				for i, name := range re.SubexpNames() {
+					dep[name] = m[i]
+				}
+				if dep["datasource"] != "docker" {
+					t.Errorf("Renovate looks %s's %s up in %s", id, dep["depName"], dep["datasource"])
+				}
+				found[dep["depName"]+" "+dep["currentValue"]+" "+dep["currentDigest"]] = true
+			}
+		}
+		for _, res := range it.Recipe.Resources {
+			if res.Kind != containers.AppKind.Name() {
+				continue
+			}
+			image, _ := res.Spec["image"].(string)
+			digest, _ := res.Spec["digest"].(string)
+			ref, err := system.ParseImageRef(image)
+			if err != nil || ref.Tag == "" || !homeDigest.MatchString(digest) {
+				t.Errorf("%s's %s runs %q pinned to %q", id, res.Name, image, digest)
+				continue
+			}
+			name := strings.TrimSuffix(image, ":"+ref.Tag)
+			marked := found[name+" "+ref.Tag+" "+digest]
+			switch {
+			case byHand[id+" "+res.Name] && marked:
+				t.Errorf("Renovate moves %s's %s, which moves with %s's releases", id, image, it.Recipe.Name)
+			case !byHand[id+" "+res.Name] && !marked:
+				t.Errorf("Renovate doesn't find %s's %s pinned to %s", id, image, digest)
+			}
+			if _, web := res.Spec["web"]; web && id != "immich" && !found[name+" "+it.Recipe.Version+" "] {
+				t.Errorf("Renovate doesn't find %s's version %s as %s's", id, it.Recipe.Version, name)
+			}
 		}
 	}
 }
