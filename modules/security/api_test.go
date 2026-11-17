@@ -1,0 +1,188 @@
+package security
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Every operation is described, carries its risk, and each that changes
+// something takes dryRun and an Idempotency-Key.
+func TestOperationsAreDescribed(t *testing.T) {
+	_, a := humatest.New(t)
+	New().RegisterAPI(a, &modules.Services{})
+	count := 0
+	for p, item := range a.OpenAPI().Paths {
+		for method, op := range map[string]*huma.Operation{http.MethodGet: item.Get, http.MethodPost: item.Post, http.MethodDelete: item.Delete} {
+			if op == nil {
+				continue
+			}
+			count++
+			if op.Summary == "" || op.Description == "" || op.Extensions["x-racksail-risk"] == nil {
+				t.Errorf("%s %s (%s) needs a summary, a description and a risk", method, p, op.OperationID)
+			}
+			if method == http.MethodGet {
+				continue
+			}
+			dry, key := false, false
+			for _, param := range op.Parameters {
+				dry = dry || (param.In == "query" && param.Name == "dryRun")
+				key = key || (param.In == "header" && param.Name == "Idempotency-Key")
+			}
+			if !dry || !key {
+				t.Errorf("%s %s takes dryRun %v and an Idempotency-Key %v", method, p, dry, key)
+			}
+		}
+	}
+	if count != 10 {
+		t.Errorf("%d operations, want 10", count)
+	}
+}
+
+// apiAs serves the module's operations to an actor.
+func apiAs(t *testing.T, e *modulestest.Env, m *Module, actor *auth.Actor) humatest.TestAPI {
+	t.Helper()
+	_, a := humatest.New(t)
+	a.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, auth.WithActor(ctx.Context(), actor)))
+	})
+	m.RegisterAPI(a, e.Services)
+	return a
+}
+
+func decodeBody[T any](t *testing.T, body []byte) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(body, &v); err != nil {
+		t.Fatalf("%s: %v", body, err)
+	}
+	return v
+}
+
+// owner is a person who runs one account.
+func owner(acct store.ID) *auth.Actor {
+	return &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "owner", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(acct)}}}
+}
+
+// Lists show what the caller may see a page at a time, the pages filled
+// from the caller's own accounts; a change previews with dryRun and is
+// recorded in the audit log once made.
+func TestFindingOperations(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "security")
+	mine, theirs := e.Account(t), e.Account(t)
+	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	var ids []string
+	for i, scope := range []store.Scope{mine, theirs, mine, theirs, mine, mine, mine} {
+		f := Finding{
+			Account: scope.ID, Scope: scope, Path: fmt.Sprintf("sites/blog/x%d.php", i), Engine: "rules", Rule: "php.eval.request",
+			Title: "Runs PHP code a request sends", Severity: SeverityHigh, State: StateOpen, FirstSeen: base, LastSeen: base.Add(time.Duration(i) * time.Minute),
+		}
+		f.ID = f.key()
+		if err := m.putFinding(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		if scope == mine {
+			ids = append(ids, f.ID)
+		}
+	}
+
+	api := apiAs(t, e, m, owner(mine.ID))
+	var seen []string
+	cursor := ""
+	for pages := 0; ; pages++ {
+		if pages > 5 {
+			t.Fatal("the pages never end")
+		}
+		url := "/api/v1/security/findings?limit=2"
+		if cursor != "" {
+			url += "&cursor=" + cursor
+		}
+		resp := api.Get(url)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("findings = %d %s", resp.Code, resp.Body)
+		}
+		page := decodeBody[FindingList](t, resp.Body.Bytes())
+		for _, f := range page.Items {
+			if f.Account != mine.ID {
+				t.Fatalf("the owner sees %s's finding", f.Account)
+			}
+			seen = append(seen, f.ID)
+		}
+		if page.Next == "" {
+			break
+		}
+		if len(page.Items) != 2 {
+			t.Fatalf("a page before the last has %d findings", len(page.Items))
+		}
+		cursor = page.Next
+	}
+	if len(seen) != len(ids) || seen[0] != ids[len(ids)-1] {
+		t.Fatalf("the owner's pages = %v, want %v newest first", seen, ids)
+	}
+	if resp := api.Get("/api/v1/security/findings?cursor=nope"); resp.Code != http.StatusBadRequest {
+		t.Errorf("a bad cursor = %d %s", resp.Code, resp.Body)
+	}
+	if resp := apiAs(t, e, m, e.Admin).Get("/api/v1/security/findings?limit=500"); resp.Code != http.StatusOK || len(decodeBody[FindingList](t, resp.Body.Bytes()).Items) != 7 {
+		t.Errorf("the admin's findings = %d %s", resp.Code, resp.Body)
+	}
+
+	// Another account's finding is not there for the owner.
+	theirsRows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, Accounts: []string{string(theirs.ID)}})
+	other := decodeRows[Finding](theirsRows)[0]
+	if resp := api.Post("/api/v1/security/findings/"+other.ID+"/state", map[string]any{"state": "ignored"}); resp.Code != http.StatusNotFound {
+		t.Errorf("marking another account's finding = %d %s", resp.Code, resp.Body)
+	}
+
+	// A preview changes nothing; the change is made once, and recorded.
+	id := ids[0]
+	resp := api.Post("/api/v1/security/findings/"+id+"/state?dryRun=true", "Idempotency-Key: mark-safe-1", map[string]any{"state": "ignored"})
+	if resp.Code != http.StatusOK || decodeBody[Finding](t, resp.Body.Bytes()).State != StateIgnored {
+		t.Fatalf("the preview = %d %s", resp.Code, resp.Body)
+	}
+	if row, _ := m.records().get(ctx, recFinding, id); decodeRows[Finding]([]recordRow{row})[0].State != StateOpen {
+		t.Fatal("the preview changed the finding")
+	}
+	resp = api.Post("/api/v1/security/findings/"+id+"/state", "Idempotency-Key: mark-safe-1", map[string]any{"state": "ignored"})
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("marking it safe = %d %s", resp.Code, resp.Body)
+	}
+	row, _ := m.records().get(ctx, recFinding, id)
+	if f := decodeRows[Finding]([]recordRow{row})[0]; f.State != StateIgnored || f.By == "" {
+		t.Fatalf("the finding = %+v", f)
+	}
+	records, _, err := e.Events.QueryAudit(ctx, events.Query{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audited := 0
+	for _, r := range records {
+		if r.Action == "security.finding.ignored" && r.Scope == mine {
+			audited++
+		}
+	}
+	if audited != 1 {
+		t.Errorf("%d audit records of marking it safe: %+v", audited, records)
+	}
+
+	// Quarantined files and runs are paged too.
+	for _, p := range []string{"/api/v1/security/quarantine?limit=1", "/api/v1/security/runs?limit=1"} {
+		if resp := api.Get(p); resp.Code != http.StatusOK {
+			t.Errorf("%s = %d %s", p, resp.Code, resp.Body)
+		}
+	}
+}

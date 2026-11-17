@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -455,5 +456,68 @@ func TestScansWaitWhileFilesIsOff(t *testing.T) {
 	}
 	if n := queued(); n != 0 {
 		t.Errorf("%d scans started right after a failed run", n)
+	}
+}
+
+// A file uploaded through the file manager is scanned by each scan that
+// scans uploads and reads the account's files, and what it finds reaches
+// the attention inbox of those who may see the account's files, and no one
+// else's.
+func TestUploadsAreScannedIntoTheInbox(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(files), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	scope, other := e.Account(t), e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Scan.Name(), Scope: scope, Spec: mustJSON(ScanSpec{Name: "uploads", WebShells: true, OnUpload: true, Schedule: ScheduleOff}),
+	}}})
+	put(t, e, files, scope.ID, acct.Spec.Slug, "sites/blog/wp-content/uploads/cache.php", "<?php system($_GET['c']);")
+	if err := e.Events.Publish(ctx, events.Event{
+		Type: "files.upload.finished", Severity: events.SeverityInfo, Scope: scope,
+		Data: mustJSON(uploadEvent{Account: scope.ID, Paths: []string{"sites/blog/wp-content/uploads/cache.php"}}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var found []Finding
+	deadline := time.Now().Add(10 * time.Second)
+	for len(found) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		rows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+		found = decodeRows[Finding](rows)
+	}
+	if len(found) != 1 || found[0].Rule != "php.exec.request" || found[0].Path != "sites/blog/wp-content/uploads/cache.php" {
+		t.Fatalf("findings after the upload = %+v", found)
+	}
+	e.Settle(t)
+	runs, _ := m.records().list(ctx, recordQuery{Kind: recRun, All: true})
+	if r := decodeRows[Run](runs); len(r) != 1 || r[0].Trigger != "upload" {
+		t.Errorf("runs = %+v", r)
+	}
+
+	items, err := m.inboxItems(ctx, inbox.Query{Scopes: []store.Scope{scope}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Code != "web_shell_found" || items[0].Params["path"] != found[0].Path || items[0].Access.Permission != PermFindingRead {
+		t.Fatalf("the account's inbox = %+v", items)
+	}
+	if items, _ := m.inboxItems(ctx, inbox.Query{Scopes: []store.Scope{other}}); len(items) != 0 {
+		t.Errorf("another account's inbox = %+v", items)
+	}
+
+	// Marked as safe, it leaves the inbox.
+	f := found[0]
+	f.State = StateIgnored
+	if err := m.putFinding(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if items, _ := m.inboxItems(ctx, inbox.Query{All: true}); len(items) != 0 {
+		t.Errorf("the inbox after marking it safe = %+v", items)
 	}
 }
