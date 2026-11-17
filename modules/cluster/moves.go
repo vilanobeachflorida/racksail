@@ -380,6 +380,16 @@ func (m *Module) runMove(ctx context.Context, id store.ID, cutover bool, rep job
 	if err != nil {
 		return err
 	}
+	// A cutover that failed half way already runs some of them on the new
+	// server; their files still come from the old one.
+	for _, rid := range mv.Status.Resources {
+		if slices.ContainsFunc(resources, func(r *store.Resource) bool { return r.ID == rid }) {
+			continue
+		}
+		if r, err := svc.Store.Get(ctx, rid); err == nil && !r.Deleted() && r.Server == mv.Spec.To {
+			resources = append(resources, r)
+		}
+	}
 	paths, err := m.dataPaths(ctx, resources)
 	if err != nil {
 		return err

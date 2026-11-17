@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -338,5 +339,47 @@ func TestMoveCopyCutoverAndFinish(t *testing.T) {
 	}
 	if got := read(t, standbyFiles, dir+"/home.md"); got != "# v2\n" {
 		t.Errorf("the page on web2 after finishing = %q", got)
+	}
+}
+
+// A cutover that failed after running the page on web2 but before putting
+// its files there still puts them there when it is tried again.
+func TestMoveCutoverAgainAfterFailing(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	scope, page := accountWithPage(t, e, "# v1\n")
+	dir := pageDir(page)
+	e.MustApply(t, changeset.Request{Title: "Move the account to web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Move.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, MoveSpec{Account: scope.ID, To: web2}),
+	}}})
+	e.Settle(t)
+	moves, _, err := Move.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(moves) != 1 || moves[0].Status.Stage != StageReady {
+		t.Fatalf("moves = %v, %v", moves, err)
+	}
+	id := moves[0].ID
+
+	// The cutover ran the page on web2, then failed.
+	if err := (&servers{m: m}).Moved(ctx, page, web2); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.writeMove(ctx, id, func(st *MoveStatus) { st.Stage, st.Error = StageFailed, "web2 didn't answer" }); err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, e.Machine.Backend().Files, dir+"/home.md", "# v2\n", 0o644, system.Owner{})
+	e.MustApply(t, changeset.Request{Title: "Cut the move over again", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Move.Name(), ID: id, Action: "cutover",
+	}}})
+	mv, err := Move.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv.Status.Stage != StageCutOver || !slices.Contains(mv.Status.Resources, page) {
+		t.Fatalf("after cutting over again: %+v", mv.Status)
+	}
+	if got := read(t, machine.Backend().Files, dir+"/home.md"); got != "# v2\n" {
+		t.Errorf("the page on web2 = %q", got)
 	}
 }
