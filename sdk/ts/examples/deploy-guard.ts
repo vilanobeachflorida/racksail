@@ -40,7 +40,7 @@ export function frozen(value: string, now: Date): string | undefined {
 }
 
 addon.validate("web.site.deploy.validate", (call) => {
-  const labels: Record<string, string> = call.change?.["labels"] ?? {};
+  const labels = call.change?.labels ?? {};
   if (!(freezeLabel in labels)) return;
   const reason = frozen(labels[freezeLabel] ?? "", new Date());
   if (reason) throw deny(reason);

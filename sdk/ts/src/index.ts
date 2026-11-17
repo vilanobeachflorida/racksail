@@ -12,7 +12,7 @@
  * each registration adds itself to the manifest with the hook level it
  * needs. "@racksail/addon-sdk/testing" fakes the panel for its tests.
  */
-import { apiVersions as versions } from "./addon.ts";
+import { apiVersions as versions } from "./manifest.ts";
 
 /** The hook API versions this SDK speaks, newest first. */
 export const apiVersions = versions;
@@ -25,10 +25,26 @@ export function supports(version: string): version is ApiVersion {
   return (apiVersions as readonly string[]).includes(version);
 }
 
-export { Addon, AddonError, Denied, HookCall, decodeSettings, deny, failed, invalid, matchPoint } from "./addon.ts";
-export type { AddonRequest, AddonResponse, DNSProvider, HookOptions, JSONObject } from "./addon.ts";
+export {
+  Addon, AddonError, Denied, HookCall, Reply, actorOf, decodeSettings, deny, failed, invalid, matchRoute, maxCall, mfaFailed,
+  mfaPassed, mfaPending, readBody, refuse, signIn,
+} from "./addon.ts";
+export type {
+  AddonRequest, DNSProvider, DNSRecord, DNSRecordSet, HookOptions, Identity, Logger, Message, Method, MFAChallenge, MFAResult,
+  MFAUser, NewChange, NotificationEvent, Notifier, PasswordSignIn, RedirectSignIn, RouteHandler, SecondStep, SignIn,
+  SignInProvider, SignInStart,
+} from "./addon.ts";
+export { capabilities, levels, matchPoint, overlap, validateManifest } from "./manifest.ts";
+export type {
+  ActionDecl, Capability, DataScope, HookDecl, KindDecl, Limits, Manifest, ManifestInput, Permissions, RouteDecl, UIEntry,
+} from "./manifest.ts";
 export { APIError, NoPanelError, Panel, connectPanel, envPanelSocket } from "./panel.ts";
-export type { ChangeOptions } from "./panel.ts";
-export { checkSteps, ensureDir, kindOps, listDir, readFile, removePath, statPath, writeFile } from "./kinds.ts";
-export type { Step } from "./kinds.ts";
+export type { ChangeOptions, ListOptions, NewResource, Resource, ResourceList, Update } from "./panel.ts";
+export { headers, isObject, problem } from "./protocol.ts";
+export type {
+  Actor, ChangeSet, ConfigPatch, Conflict, Contribution, Effect, Estimate, FieldDiff, FieldProblem, Health, HealthCheck,
+  HookBody, HookLevel, HookReply, JSONObject, JSONValue, KindAction, KindApplied, KindCall, KindPlan, KindResource, Op,
+  Problem, ResourceChange, Risk, Scope, Snapshot, Source, Step, StepOutcome, StepResult,
+} from "./protocol.ts";
+export { checkSteps, cleanPath, ensureDir, kindOps, listDir, readFile, removePath, statPath, writeFile } from "./kinds.ts";
 export { dumpYAML } from "./yaml.ts";
