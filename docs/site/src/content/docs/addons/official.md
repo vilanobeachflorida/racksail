@@ -7,7 +7,7 @@ The official catalog offers add-ons that Racksail's maintainers build and publis
 
 | Add-on | What it does | Who can install it |
 |---|---|---|
-| [Deploy guard](#deploy-guard) | Holds deploys of sites labelled `deploy-freeze` | A server admin, or an account's owner for their account |
+| [Deploy guard](#deploy-guard) | Holds deploys of sites labelled `deploy-freeze` | Anyone who may install add-ons, and an account's owner for their account |
 | [Chat notifier](#chat-notifier) | Posts to Slack and Discord rooms when a site is deployed and when a backup doesn't succeed | A server admin |
 | [Cloudflare DNS](#cloudflare-dns) | Keeps the records of zones hosted at Cloudflare | A server admin |
 | LDAP sign-in | Signs people in with their username and password in an LDAP directory or Active Directory | A server admin |
@@ -28,7 +28,7 @@ The deploy guard holds a site's deploys while the site has the `deploy-freeze` l
 
 A deploy of a frozen site is refused before anything is planned, with the reason shown to the person deploying, such as *Deploys of this site are frozen until the end of 24 December 2026 (UTC), as its deploy-freeze label says.* Other changes to the site, and deploys of other sites, go on as usual.
 
-It attaches a validate hook at `web.site.deploy.validate` and reads nothing of a site but its labels. It asks for no permission an account's owner can't approve, so an owner can install it for their own account's sites, and a server admin for the whole server. Its source is also the example the [developer guide](../develop/) builds step by step.
+It attaches a validate hook at `web.site.deploy.validate` and reads nothing of a site but its labels. It asks for no permission that takes a server admin, so anyone who may install add-ons can install it for the whole server, and an account's owner for their own account's sites. Its source is also the example the [developer guide](../develop/) builds step by step.
 
 ## Chat notifier
 
