@@ -249,6 +249,11 @@ func (r *moveReconciler) Apply(ctx context.Context, obj *store.Object[MoveSpec, 
 			return st, nil
 		}
 		st.From, st.Stage = account.Server, StageCopying
+		// The job copies from where the account runs, which it reads from
+		// the move, so that is stored before the job can start.
+		if err := m.writeMove(ctx, obj.ID, func(s *MoveStatus) { s.From, s.Stage = st.From, st.Stage }); err != nil {
+			return st, err
+		}
 		if _, err := svc.Jobs.Enqueue(ctx, jobMove, moveArgs{Move: obj.ID, Cutover: obj.Spec.Cutover == CutoverAuto},
 			jobs.Options{Title: "Copy an account to its new server", Actor: auth.System("cluster"), Resource: obj.ID}); err != nil {
 			return st, err

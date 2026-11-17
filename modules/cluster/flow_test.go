@@ -649,3 +649,39 @@ func TestMoveRefusesServerBehind(t *testing.T) {
 		t.Errorf("moving an account to a server a release behind: %v", err)
 	}
 }
+
+// A new move stores where the account runs before its copy job can start,
+// since the job copies from there.
+func TestMoveStoresWhereItComesFrom(t *testing.T) {
+	ctx := t.Context()
+	e, m := apiEnv(t)
+	web2 := storeServer(t, e, ServerSpec{Name: "web2", Address: "10.0.0.12", Roles: []string{RoleWeb}}, true)
+	acct := store.NewID(account.Kind.Info().Prefix)
+	mv := store.NewID(Move.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		if err := tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: acct, Kind: account.Kind.Name(), Scope: store.AccountScope(acct), Server: web2},
+			Spec: modulestest.JSON(t, account.AccountSpec{Slug: "away", Name: "Away"}),
+		}); err != nil {
+			return err
+		}
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: mv, Kind: Move.Name(), Scope: store.ServerScope()},
+			Spec: modulestest.JSON(t, MoveSpec{Account: acct}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := Move.Get(ctx, e.Store, mv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&moveReconciler{m: m}).Apply(ctx, obj, reconcile.Plan{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// What the runner would store from Apply isn't stored yet.
+	stored, err := Move.Get(ctx, e.Store, mv)
+	if err != nil || stored.Status.From != web2 || stored.Status.Stage == "" {
+		t.Errorf("before the reconcile's status is stored, the move holds %+v, %v", stored.Status, err)
+	}
+}
