@@ -121,6 +121,19 @@ var apps = []app{
 		keep: "custom_apps/calendar/appinfo/info.xml",
 		log:  []string{"$ php -r", "$ php -r", "$ php occ upgrade --no-interaction"},
 	},
+	{
+		id: "magento-open-source", next: "2.4.10",
+		files: map[string]string{
+			"composer.json": `{"name": "magento/magento2ce", "require": {"magento/magento-composer-installer": "*"}}`, "composer.lock": "{}",
+			"bin/magento": "#!/usr/bin/env php\n<?php", "app/etc/di.xml": "<config/>", "pub/index.php": "<?php", "pub/health_check.php": "<?php",
+		},
+		routes: map[string]int{"/": 200},
+		keep:   "pub/media/catalog/product/p/h/photo.jpg",
+		log: []string{
+			"$ composer install", "$ php -r", "$ php bin/magento setup:upgrade --keep-generated", "$ php bin/magento setup:di:compile",
+			"$ php bin/magento setup:static-content:deploy", "$ php bin/magento cache:flush",
+		},
+	},
 }
 
 // TestApps installs each PHP app of the official catalog with its install
