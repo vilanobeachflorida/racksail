@@ -97,7 +97,9 @@ When the backups module is on, a pair can also name a backups destination, such 
 
 ## Standby panel
 
-A standby panel keeps another server ready to become the panel if the panel's own server is lost. Under **Multi-server → Standby → Standby panel**, choose the server, check the preview and apply it. Racksail installs Litestream on the panel's server and on the standby, checked against the checksums Racksail pins. Litestream streams the panel's database into a replica every second, and the replica goes to the standby every minute with the key the panel's secrets are sealed with. The card says when the replica last arrived.
+A standby panel keeps another server ready to become the panel if the panel's own server is lost. Under **Multi-server → Standby → Standby panel**, choose the server, check the preview and apply it. Racksail installs Litestream on the panel's server and on the standby, checked against the checksums Racksail pins. Litestream streams the panel's database into a replica every second, and every minute the replica goes to the standby with the panel's secrets, still encrypted. The key they are encrypted with goes there once, sealed for the standby as the credential `racksail-standby-secrets-key`, beside the key of the standby's own panel. The card says when the replica last arrived and whether the key is there.
+
+Removing the standby panel, or choosing another server for it, takes the replica, the secrets and the key off the server that kept them.
 
 If the panel's server is lost, run this as root on the standby:
 
@@ -105,7 +107,7 @@ If the panel's server is lost, run this as root on the standby:
 sudo racksail agent promote --yes
 ```
 
-It stops the standby's own panel, keeps its database aside under a name ending in `.before-promote-` and the time, restores the panel's database from the replica and starts the panel with it. If the restore fails, the standby's own database is put back. Then point the panel's name at the standby's address, so people and the other servers' agents reach it there. The restored panel still lists the old standby panel: remove it, and the standby itself from the cluster's servers, then set up a new standby panel on another server.
+It first checks that the replica, the secrets and the key are there, and changes nothing if one is missing. It then stops the standby's own panel and keeps its database, secrets and key file aside under names ending in `.before-promote-` and the time, and its key as the credential `racksail-secrets-key-before-promote-` and the time. It restores the panel's database from the replica, puts the panel's secrets and their key in place and starts the panel with them. If a step fails, the standby's own panel is put back as it was. Then point the panel's name at the standby's address, so people and the other servers' agents reach it there. The restored panel still lists the old standby panel: remove it, and the standby itself from the cluster's servers, then set up a new standby panel on another server.
 
 ## Versions and upgrades
 

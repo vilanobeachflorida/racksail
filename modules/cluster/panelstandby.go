@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -18,10 +19,12 @@ import (
 
 // A standby panel keeps what a server of the cluster needs to become the
 // panel: Litestream streams the panel's database into a replica directory
-// as it changes, the module ships the replica to the standby every minute,
-// and the key the panel's secrets are sealed with goes there once, sealed
-// for that server. On the standby, sudo racksail agent promote restores the
-// database from the replica and starts the panel.
+// as it changes, the module ships the replica and the panel's encrypted
+// secrets to the standby every minute, and the key the secrets are
+// encrypted with goes there once, sealed for that server under a name of
+// its own, since the standby's own panel has a key too. On the standby,
+// sudo racksail agent promote restores the database from the replica, puts
+// the secrets and their key in place and starts the panel.
 
 // LitestreamVersion is the release of Litestream the module installs.
 const LitestreamVersion = "0.5.17"
@@ -50,6 +53,12 @@ const (
 	// ReplicaDir holds the replica of the panel's database, on the panel
 	// and, shipped there, on the standby.
 	ReplicaDir = DataDir + "/panel/replica"
+	// SecretsDir holds the copy of the panel's encrypted secrets shipped
+	// to the standby.
+	SecretsDir = DataDir + "/panel/secrets"
+	// KeyCredential is the credential the standby keeps the panel's key
+	// sealed in.
+	KeyCredential = "racksail-standby-secrets-key"
 )
 
 // LitestreamDir is where Litestream is installed, and LitestreamBinary
@@ -111,7 +120,8 @@ type PanelStandbyStatus struct {
 	Version   string     `json:"version,omitempty" doc:"The Litestream release that streams the database"`
 	Shipped   *time.Time `json:"shipped,omitempty" doc:"When the replica last reached the standby"`
 	Bytes     int64      `json:"bytes,omitempty" doc:"What the last shipment sent, in bytes"`
-	KeyCopied bool       `json:"keyCopied,omitempty" doc:"Whether the key the panel's secrets are sealed with is on the standby"`
+	KeyCopied bool       `json:"keyCopied,omitempty" doc:"Whether the key the panel's secrets are encrypted with is on the standby"`
+	KeyServer store.ID   `json:"keyServer,omitempty" doc:"The server the key was copied to"`
 	Error     string     `json:"error,omitempty" doc:"Why the last shipment failed"`
 }
 
@@ -120,8 +130,8 @@ var PanelStandby = store.Define[PanelStandbySpec, PanelStandbyStatus](store.Kind
 	Name: "cluster.panel_standby", Prefix: "panelstandby", Scope: store.ScopeServer, Singleton: true,
 	Title: "Standby panel", Plural: "standby-panel",
 	Description: "Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, " +
-		"which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, " +
-		"run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there.",
+		"which goes to that server every minute with the panel's secrets and the key they are encrypted with. If the panel's server is lost, " +
+		"run sudo racksail agent promote on the standby: it restores the database from the replica, puts the secrets in place and starts the panel there.",
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskLow, Delete: store.RiskMedium},
 	UI: store.UIHints{
 		Icon: "database", TitleField: "server",
@@ -189,8 +199,12 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 			st = fresh.Status
 		}
 	}
-	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil || obj.Deleted() {
+	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil {
 		return st, err
+	}
+	if obj.Deleted() {
+		r.m.dropPanelCopies(ctx, obj.ID, obj.Spec.Server, st.KeyServer)
+		return st, nil
 	}
 	st.Version = LitestreamVersion
 	if st.Shipped == nil {
@@ -209,9 +223,9 @@ func (m *Module) checkPanelStandby(ctx context.Context, rd store.Reader, spec Pa
 	return nil
 }
 
-// shipPanel takes the replica of the panel's database to the standby,
-// installing Litestream there the first time, and the key the panel's
-// secrets are sealed with once.
+// shipPanel takes the replica of the panel's database and the panel's
+// secrets to the standby, installing Litestream there the first time, and
+// the key the secrets are encrypted with once.
 func (m *Module) shipPanel(ctx context.Context) {
 	svc := m.services()
 	if svc == nil {
@@ -222,7 +236,7 @@ func (m *Module) shipPanel(ctx context.Context) {
 		return
 	}
 	ps := list[0]
-	err = m.ship(ctx, ps)
+	sent, keyed, err := m.ship(ctx, ps)
 	now := time.Now().UTC()
 	_ = svc.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
 		cur, err2 := PanelStandby.Get(ctx, tx, ps.ID)
@@ -230,11 +244,15 @@ func (m *Module) shipPanel(ctx context.Context) {
 			return err2
 		}
 		st := cur.Status
+		if keyed {
+			st.KeyServer = ps.Spec.Server
+		}
+		st.KeyCopied = st.KeyServer != "" && st.KeyServer == cur.Spec.Server
 		if err != nil {
 			st.Error = err.Error()
 			st.Status.Phase, st.Status.Message = store.PhaseDegraded, "The replica didn't reach the standby: "+st.Error
 		} else {
-			st.Error, st.Shipped = "", &now
+			st.Error, st.Shipped, st.Bytes = "", &now, sent
 			if st.Status.Phase == store.PhasePending || st.Status.Phase == store.PhaseDegraded {
 				st.Status.Phase, st.Status.Message = store.PhaseReady, ""
 			}
@@ -245,57 +263,113 @@ func (m *Module) shipPanel(ctx context.Context) {
 		}
 		return tx.UpdateStatus(ctx, ps.ID, raw)
 	})
+	if keyed && ps.Status.KeyServer != "" && ps.Status.KeyServer != ps.Spec.Server {
+		// The standby moved to another server, which now has everything;
+		// the one before keeps nothing of the panel's.
+		m.dropPanelCopies(ctx, ps.ID, ps.Status.KeyServer)
+	}
 }
 
-func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, PanelStandbyStatus]) error {
+// ship sends the replica and the secrets to the standby, and the key when
+// that server doesn't have it yet, which keyed reports.
+func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, PanelStandbyStatus]) (sent int64, keyed bool, err error) {
 	svc := m.services()
 	standby, err := m.agentOf(ctx, ps.Spec.Server)
 	if err != nil {
-		return err
+		return 0, false, err
 	}
 	srv, err := Server.Get(ctx, svc.Store, ps.Spec.Server)
 	if err != nil {
-		return err
+		return 0, false, err
 	}
 	a, err := litestreamArchive(srv.Status.Arch)
 	if err != nil {
-		return err
+		return 0, false, err
 	}
 	a.Dest = LitestreamDir()
 	if st, err := agent.StatPath.Call(ctx, standby, agent.PathInput{Path: LitestreamBinary()}, agent.CallOptions{Owner: ps.ID}); err != nil || !st.Exists {
 		if _, err := agent.InstallArchive.Call(ctx, standby, agent.InstallArchiveInput{Archive: *a}, agent.CallOptions{Owner: ps.ID}); err != nil {
-			return err
+			return 0, false, err
 		}
+	}
+	state := system.StateDir
+	if svc.Config.Paths.State != "" {
+		state = svc.Config.Paths.State
 	}
 	staging := path.Join(DataDir, "panel", "ship")
-	sent, err := copyPaths(ctx, svc.Agent, standby, []string{ReplicaDir}, staging, ps.ID)
+	sent, err = copyPaths(ctx, svc.Agent, standby, []string{ReplicaDir, path.Join(state, "secrets")}, staging, ps.ID)
 	if err != nil {
-		return err
+		return sent, false, err
 	}
 	if err := placePaths(ctx, svc.Agent, standby, []string{ReplicaDir}, staging, ps.ID); err != nil {
-		return err
+		return sent, false, err
 	}
-	if !ps.Status.KeyCopied {
-		key, err := agent.UnsealCredential.Call(ctx, svc.Agent, agent.CredentialInput{Name: system.SecretsCredential}, agent.CallOptions{Owner: ps.ID})
+	// The secrets stay beside the replica, owned by root, until promoting
+	// puts them where the standby's own panel keeps its own.
+	if err := placeArchive(ctx, standby, path.Join(staging, archiveName(1)), SecretsDir, system.Owner{}, ps.ID); err != nil {
+		return sent, false, err
+	}
+	if ps.Status.KeyCopied && ps.Status.KeyServer == ps.Spec.Server {
+		return sent, false, nil
+	}
+	key, err := m.panelKey(ctx, state, ps.ID)
+	if err != nil {
+		return sent, false, err
+	}
+	in := agent.SealCredentialInput{Name: KeyCredential, Value: key}
+	_, err = agent.SealCredential.Call(ctx, standby, in, agent.CallOptions{Owner: ps.ID})
+	if agent.ErrConflict.Is(err) {
+		// What the credential holds is the key of a panel this server
+		// stood by for before.
+		if _, err = agent.RemoveCredential.Call(ctx, standby, agent.CredentialInput{Name: KeyCredential}, agent.CallOptions{Owner: ps.ID}); err == nil {
+			_, err = agent.SealCredential.Call(ctx, standby, in, agent.CallOptions{Owner: ps.ID})
+		}
+	}
+	if err != nil {
+		return sent, false, err
+	}
+	return sent, true, nil
+}
+
+// panelKey returns the key the panel's secrets are encrypted with: the
+// sealed credential, or the key file on a machine where it couldn't be
+// sealed.
+func (m *Module) panelKey(ctx context.Context, state string, owner store.ID) ([]byte, error) {
+	svc := m.services()
+	v, err := agent.UnsealCredential.Call(ctx, svc.Agent, agent.CredentialInput{Name: system.SecretsCredential}, agent.CallOptions{Owner: owner})
+	if err == nil {
+		return v.Value, nil
+	}
+	if !agent.ErrNotFound.Is(err) {
+		return nil, err
+	}
+	f, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: path.Join(state, "secrets.key"), MaxBytes: 4096}, agent.CallOptions{Owner: owner})
+	if err != nil {
+		return nil, fmt.Errorf("the key the panel's secrets are encrypted with is neither sealed as %s nor in a key file: %w", system.SecretsCredential, err)
+	}
+	key, err := hex.DecodeString(strings.TrimSpace(string(f.Content)))
+	if err != nil {
+		return nil, fmt.Errorf("the panel's key file isn't a hex key: %w", err)
+	}
+	return key, nil
+}
+
+// dropPanelCopies removes what a standby panel shipped to servers: the
+// replica, the secrets and the key. A server that doesn't answer keeps
+// them; removing it from the cluster takes them away with it.
+func (m *Module) dropPanelCopies(ctx context.Context, owner store.ID, servers ...store.ID) {
+	done := map[store.ID]bool{}
+	for _, server := range servers {
+		// No server is the panel's own, whose replica Litestream writes.
+		if server == "" || done[server] {
+			continue
+		}
+		done[server] = true
+		client, err := m.agentOf(ctx, server)
 		if err != nil {
-			return err
+			continue
 		}
-		if _, err := agent.SealCredential.Call(ctx, standby, agent.SealCredentialInput{Name: system.SecretsCredential, Value: key.Value}, agent.CallOptions{Owner: ps.ID}); err != nil {
-			return err
-		}
-		_ = svc.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
-			cur, err := PanelStandby.Get(ctx, tx, ps.ID)
-			if err != nil {
-				return err
-			}
-			st := cur.Status
-			st.KeyCopied, st.Bytes = true, sent
-			raw, err := json.Marshal(st)
-			if err != nil {
-				return err
-			}
-			return tx.UpdateStatus(ctx, ps.ID, raw)
-		})
+		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: path.Dir(ReplicaDir), Recursive: true}, agent.CallOptions{Owner: owner})
+		_, _ = agent.RemoveCredential.Call(ctx, client, agent.CredentialInput{Name: KeyCredential}, agent.CallOptions{Owner: owner})
 	}
-	return nil
 }

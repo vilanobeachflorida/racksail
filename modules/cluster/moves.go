@@ -605,27 +605,32 @@ func copyPaths(ctx context.Context, from, to agent.Client, paths []string, dir s
 func placePaths(ctx context.Context, from, to agent.Client, paths []string, dir string, owner store.ID) error {
 	for i, p := range paths {
 		archive := path.Join(dir, archiveName(i))
-		if st, err := agent.StatPath.Call(ctx, to, agent.PathInput{Path: archive}, agent.CallOptions{Owner: owner}); err != nil || !st.Exists {
-			continue
-		}
 		var who system.Owner
 		if info, err := agent.StatPath.Call(ctx, from, agent.PathInput{Path: p}, agent.CallOptions{Owner: owner}); err == nil && info.Exists {
 			who = system.Owner{User: info.Info.Owner, Group: info.Info.Group}
 		}
-		parent := path.Dir(p)
-		if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: parent, Mode: 0o755, Parents: true}, agent.CallOptions{Owner: owner}); err != nil {
-			return err
-		}
-		// The archive holds what is inside the path, so it unpacks into the
-		// path itself, which dataPaths keeps under the data filesystem.
-		rel := func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, dataMount), "/") }
-		if _, err := agent.ExtractArchive.Call(ctx, to, agent.ExtractArchiveInput{
-			Root: dataMount, Archive: rel(archive), Dest: rel(p), Format: system.FormatTarZst, Owner: who, Merge: true,
-		}, agent.CallOptions{Owner: owner}); err != nil {
+		if err := placeArchive(ctx, to, archive, p, who, owner); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// placeArchive unpacks an archive copyPaths kept into dest, both under the
+// data filesystem. The archive holds what is inside the path it was made
+// from, so it unpacks into dest itself. A missing archive places nothing.
+func placeArchive(ctx context.Context, to agent.Client, archive, dest string, who system.Owner, owner store.ID) error {
+	if st, err := agent.StatPath.Call(ctx, to, agent.PathInput{Path: archive}, agent.CallOptions{Owner: owner}); err != nil || !st.Exists {
+		return nil
+	}
+	if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: path.Dir(dest), Mode: 0o755, Parents: true}, agent.CallOptions{Owner: owner}); err != nil {
+		return err
+	}
+	rel := func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, dataMount), "/") }
+	_, err := agent.ExtractArchive.Call(ctx, to, agent.ExtractArchiveInput{
+		Root: dataMount, Archive: rel(archive), Dest: rel(dest), Format: system.FormatTarZst, Owner: who, Merge: true,
+	}, agent.CallOptions{Owner: owner})
+	return err
 }
 
 // counter counts what goes through it.

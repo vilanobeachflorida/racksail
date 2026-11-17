@@ -2337,13 +2337,13 @@ export interface paths {
         };
         /**
          * List standby panel
-         * @description Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there. Lists the standby panel you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the panel's secrets and the key they are encrypted with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica, puts the secrets in place and starts the panel there. Lists the standby panel you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listClusterStandbyPanel"];
         put?: never;
         /**
          * Create a standby panel
-         * @description Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the panel's secrets and the key they are encrypted with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica, puts the secrets in place and starts the panel there. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createClusterPanelStandby"];
         delete?: never;
@@ -2361,7 +2361,7 @@ export interface paths {
         };
         /**
          * Get a standby panel
-         * @description Returns one standby panel: its settings (spec), and what Racksail last saw of it (status). Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there.
+         * @description Returns one standby panel: its settings (spec), and what Racksail last saw of it (status). Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the panel's secrets and the key they are encrypted with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica, puts the secrets in place and starts the panel there.
          */
         get: operations["getClusterPanelStandby"];
         /**
@@ -20611,7 +20611,7 @@ export interface components {
             /** @description The account move's new settings, which replace the old ones whole */
             spec: components["schemas"]["ClusterMoveSpec"];
         };
-        /** @description Standby panel: Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the key the panel's secrets are sealed with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica and starts the panel there. */
+        /** @description Standby panel: Keeps a server of the cluster ready to become the panel: Litestream streams the panel's database into a replica as it changes, which goes to that server every minute with the panel's secrets and the key they are encrypted with. If the panel's server is lost, run sudo racksail agent promote on the standby: it restores the database from the replica, puts the secrets in place and starts the panel there. */
         ClusterPanelStandby: {
             /**
              * Format: date-time
@@ -20701,8 +20701,10 @@ export interface components {
             conditions?: components["schemas"]["Condition"][] | null;
             /** @description Why the last shipment failed */
             error?: string;
-            /** @description Whether the key the panel's secrets are sealed with is on the standby */
+            /** @description Whether the key the panel's secrets are encrypted with is on the standby */
             keyCopied?: boolean;
+            /** @description The server the key was copied to */
+            keyServer?: string;
             /** @description English summary of the current state */
             message?: string;
             /**

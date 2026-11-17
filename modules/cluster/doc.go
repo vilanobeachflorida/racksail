@@ -20,8 +20,9 @@
 // there. A standby pair copies a server's data subvolumes to another with
 // Btrfs send and receive, with dumps of its databases, and fails over by
 // DNS or by moving a failover address, and back. A standby panel streams
-// the panel's database with Litestream to a server that `racksail agent
-// promote` turns into the panel.
+// the panel's database with Litestream to a server, with the panel's
+// secrets and their key, which `racksail agent promote` turns into the
+// panel.
 //
 // Its screens live in ui/src/modules/cluster and its documentation in
 // docs/site/src/content/docs/modules/cluster.md.
