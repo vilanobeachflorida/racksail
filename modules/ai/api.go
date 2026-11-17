@@ -686,7 +686,7 @@ func (m *Module) decide(ctx context.Context, svc *modules.Services, actor *auth.
 	case !approve:
 		result.Tool.State, result.Text = CallDenied, "The person refused this, so it didn't run."
 	case call.Name == toolShell:
-		result = m.runShell(assistant, svc, call, result)
+		result = m.runShell(assistant, svc, c.ID, call, result)
 	default:
 		tool, ok := m.chat.cat.Tool(m.chat.apiDoc(), call.Name)
 		if !ok {

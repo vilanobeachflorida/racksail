@@ -15,6 +15,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -35,11 +37,11 @@ type ShellInput struct {
 func (in ShellInput) Validate() error {
 	switch {
 	case strings.TrimSpace(in.Command) == "":
-		return errors.New("no command was given")
+		return fmt.Errorf("no command was given: %w", system.ErrInvalid)
 	case len(in.Command) > maxCommand:
-		return fmt.Errorf("the command is longer than %d bytes", maxCommand)
+		return fmt.Errorf("the command is longer than %d bytes: %w", maxCommand, system.ErrInvalid)
 	case strings.ContainsRune(in.Command, 0) || !utf8.ValidString(in.Command):
-		return errors.New("the command isn't text")
+		return fmt.Errorf("the command isn't text: %w", system.ErrInvalid)
 	}
 	return nil
 }
@@ -90,7 +92,7 @@ var RunShell = agent.Register(agent.Def[ShellInput, ShellOutput]{
 })
 
 // runShell runs an approved shell call and returns its result message.
-func (m *Module) runShell(ctx context.Context, svc *modules.Services, call ToolCall, result Message) Message {
+func (m *Module) runShell(ctx context.Context, svc *modules.Services, conv store.ID, call ToolCall, result Message) Message {
 	result.Tool.Risk = store.RiskHigh
 	var args struct {
 		Command string `json:"command"`
@@ -99,14 +101,17 @@ func (m *Module) runShell(ctx context.Context, svc *modules.Services, call ToolC
 	if svc == nil || svc.Agent == nil {
 		result.Tool.State, result.Tool.Error = CallFailed, "the server can't be reached"
 		result.Text = "The command didn't run: the server can't be reached."
+		m.auditShell(ctx, svc, conv, args.Command, nil, errors.New("the server can't be reached"))
 		return result
 	}
 	out, err := RunShell.Call(ctx, svc.Agent, ShellInput{Command: args.Command}, agent.CallOptions{})
 	if err != nil {
 		result.Tool.State, result.Tool.Error = CallFailed, err.Error()
 		result.Text = "The command didn't run: " + err.Error()
+		m.auditShell(ctx, svc, conv, args.Command, nil, err)
 		return result
 	}
+	m.auditShell(ctx, svc, conv, args.Command, &out, nil)
 	red := newRedactor()
 	text := fmt.Sprintf("exit code %d\n--- stdout\n%s\n--- stderr\n%s", out.ExitCode, red.Text(out.Stdout), red.Text(out.Stderr))
 	result.Tool.State = CallDone
@@ -114,6 +119,56 @@ func (m *Module) runShell(ctx context.Context, svc *modules.Services, call ToolC
 	lines, _ := json.Marshal(strings.Split(strings.TrimRight(red.Text(out.Stdout+out.Stderr), "\n"), "\n"))
 	result.Cards = append(result.Cards, Card{Type: "log", Title: args.Command, Data: lines})
 	return result
+}
+
+// maxAuditOutput bounds how much of each stream a command printed its
+// audit record keeps.
+const maxAuditOutput = 8 << 10
+
+// shellAudit is what the audit log keeps of a command run as root.
+type shellAudit struct {
+	Conversation store.ID `json:"conversation"`
+	Command      string   `json:"command"`
+	ExitCode     *int     `json:"exitCode,omitempty"`
+	Stdout       string   `json:"stdout,omitempty"`
+	Stderr       string   `json:"stderr,omitempty"`
+}
+
+// auditShell keeps in the panel's audit log every command the shell tool
+// ran as root, or was refused or failed to run, with who approved it, how
+// it exited and what it printed, redacted and shortened. The agent's own
+// audit trail never keeps an operation's input, so this is the record of
+// what ran.
+func (m *Module) auditShell(ctx context.Context, svc *modules.Services, conv store.ID, command string, out *ShellOutput, cause error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if svc == nil || svc.Audit == nil || !ok {
+		return
+	}
+	red := newRedactor()
+	shown := red.Text(command)
+	d := shellAudit{Conversation: conv, Command: shown}
+	rec := events.AuditRecord{
+		Actor: *actor, Action: string(PermShell), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
+		Summary: "Ran a command the assistant proposed as root: " + truncate(shown, 200),
+	}
+	switch {
+	case cause != nil && ErrShellOff.Is(cause):
+		rec.Outcome, rec.Reason = events.OutcomeDenied, i18n.From(cause).Message
+		rec.Summary = "Was refused a command the assistant proposed, as root on the server doesn't allow the shell tool: " + truncate(shown, 200)
+	case cause != nil:
+		rec.Outcome, rec.Reason = events.OutcomeFailed, i18n.From(cause).Message
+		rec.Summary = "Couldn't run a command the assistant proposed as root: " + truncate(shown, 200)
+	case out.ExitCode != 0:
+		rec.Outcome, rec.Reason = events.OutcomeFailed, fmt.Sprintf("It exited with code %d.", out.ExitCode)
+	}
+	if out != nil {
+		code := out.ExitCode
+		d.ExitCode, d.Stdout, d.Stderr = &code, truncate(red.Text(out.Stdout), maxAuditOutput), truncate(red.Text(out.Stderr), maxAuditOutput)
+	}
+	rec.Details, _ = json.Marshal(d)
+	if err := svc.Audit.Record(context.WithoutCancel(ctx), rec); err != nil && svc.Log != nil {
+		svc.Log.Error("writing an audit record", "action", rec.Action, "error", err)
+	}
 }
 
 type shellInput struct {
