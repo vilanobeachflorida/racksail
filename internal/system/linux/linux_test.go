@@ -990,7 +990,23 @@ func TestOSRunner(t *testing.T) {
 	if _, err := r.Run(ctx, system.Command{Path: "/bin/cat", Stdin: []byte("x"), StdinFile: in}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("standard input given twice: %v", err)
 	}
+	var dump bytes.Buffer
+	out, err = r.Run(ctx, system.Command{Path: "/usr/bin/head", Args: []string{"-c", "100000", "/dev/zero"}, Stdout: &dump, MaxOutput: 10})
+	if err != nil || dump.Len() != 100000 || len(out.Stdout) != 0 {
+		t.Errorf("standard output to a writer: %d bytes, %q, %v", dump.Len(), out.Stdout, err)
+	}
+	if _, err := r.Run(ctx, system.Command{Path: "/usr/bin/head", Args: []string{"-c", "10000000", "/dev/zero"}, Stdout: failingWriter{}}); err == nil {
+		t.Error("output to a writer that fails should stop the program")
+	}
+	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", StdoutRate: 1024}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("an output rate without a writer: %v", err)
+	}
 }
+
+// failingWriter fails every write, as a full disk does.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
 
 // sendCommand builds one command of a Btrfs send stream, with its checksum.
 func sendCommand(kind uint16, attrs ...[]byte) []byte {

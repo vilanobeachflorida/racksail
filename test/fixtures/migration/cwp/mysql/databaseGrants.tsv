@@ -1,0 +1,4 @@
+acme_shop	localhost	acme\_shop	Y	Y	Y	Y	N	N	N	N	N	N	N	N	N	N	N	N	N	N	N
+acme_wp	localhost	acme\_wp	Y	Y	Y	Y	Y	Y	N	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y
+acme_wp	%	acme\_wp	Y	Y	Y	Y	Y	Y	N	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y
+bluebird_site	localhost	bluebird\_site	Y	Y	Y	Y	Y	Y	N	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y	Y

@@ -12849,6 +12849,383 @@
         },
         "type": "object"
       },
+      "MigrationConn": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "description": "The source's address, as the panel checked it",
+            "format": "ip",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "The SHA256 fingerprint the host key must have",
+            "type": "string"
+          },
+          "hostKey": {
+            "description": "The source's host key, as known_hosts writes it after the host",
+            "type": "string"
+          },
+          "key": {
+            "description": "The private key it signs in with, without a passphrase",
+            "type": "string"
+          },
+          "password": {
+            "description": "The password it signs in with",
+            "type": "string"
+          },
+          "port": {
+            "description": "Its SSH port; 22 when left out",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user": {
+            "description": "The user to sign in as",
+            "examples": [
+              "root"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "addr",
+          "user",
+          "hostKey",
+          "fingerprint"
+        ],
+        "type": "object"
+      },
+      "MigrationDumpInput": {
+        "additionalProperties": false,
+        "properties": {
+          "argv": {
+            "description": "The dump command on the source, such as mysqldump with its options and the database",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bandwidthKiB": {
+            "description": "The most the dump takes, in KiB a second; no cap when left out",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "conn": {
+            "$ref": "#/components/schemas/MigrationConn",
+            "description": "How the source is reached"
+          },
+          "dest": {
+            "description": "The file the dump goes to, in the migration's staging directory",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conn",
+          "argv",
+          "dest"
+        ],
+        "type": "object"
+      },
+      "MigrationDumpOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "sizeBytes": {
+            "description": "The dump's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sizeBytes"
+        ],
+        "type": "object"
+      },
+      "MigrationHostKey": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "description": "Its SHA256 fingerprint, as ssh-keygen -l prints it",
+            "examples": [
+              "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "description": "The key, as known_hosts writes it after the host",
+            "type": "string"
+          },
+          "type": {
+            "description": "The key's algorithm, such as ssh-ed25519",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "fingerprint",
+          "key"
+        ],
+        "type": "object"
+      },
+      "MigrationHostKeysInput": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "description": "The server's address",
+            "format": "ip",
+            "type": "string"
+          },
+          "port": {
+            "description": "Its SSH port; 22 when left out",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "addr"
+        ],
+        "type": "object"
+      },
+      "MigrationHostKeysOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "description": "The host keys the server answered with",
+            "items": {
+              "$ref": "#/components/schemas/MigrationHostKey"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
+      "MigrationMailStats": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "description": "Messages the Maildir has once the copy is done",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "type": "object"
+      },
+      "MigrationPullInput": {
+        "additionalProperties": false,
+        "properties": {
+          "as": {
+            "description": "The user on the source the copy reads as; the user signed in as when left out",
+            "examples": [
+              "acme"
+            ],
+            "type": "string"
+          },
+          "bandwidthKiB": {
+            "description": "The most the copy takes, in KiB a second; no cap when left out",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "conn": {
+            "$ref": "#/components/schemas/MigrationConn",
+            "description": "How the source is reached"
+          },
+          "dest": {
+            "description": "Where it goes, in the migration's staging directory",
+            "type": "string"
+          },
+          "directory": {
+            "description": "Whether a directory's contents are mirrored",
+            "type": "boolean"
+          },
+          "exclude": {
+            "description": "Patterns of what is left out",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "The directory or file on the source",
+            "examples": [
+              "/home/acme/public_html"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "conn",
+          "source",
+          "dest"
+        ],
+        "type": "object"
+      },
+      "MigrationPullMailInput": {
+        "additionalProperties": false,
+        "properties": {
+          "addr": {
+            "description": "The IMAP server's address, as the panel checked it",
+            "format": "ip",
+            "type": "string"
+          },
+          "dest": {
+            "description": "The Maildir the mail goes to, in the migration's staging directory",
+            "type": "string"
+          },
+          "name": {
+            "description": "The server's name: the certificate it shows for it is checked, then the only one the copy takes",
+            "examples": [
+              "mail.example.com"
+            ],
+            "type": "string"
+          },
+          "password": {
+            "description": "The mailbox's password",
+            "type": "string"
+          },
+          "port": {
+            "description": "Its port; 993 when left out, or 143 with STARTTLS",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "starttls": {
+            "description": "Whether it speaks plain IMAP and upgrades",
+            "type": "boolean"
+          },
+          "username": {
+            "description": "The mailbox's user",
+            "type": "string"
+          }
+        },
+        "required": [
+          "addr",
+          "username",
+          "password",
+          "dest"
+        ],
+        "type": "object"
+      },
+      "MigrationPullStats": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "What the files take, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Files the source has",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sent": {
+            "description": "Bytes copied this time",
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "The first of the files that stayed behind",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "transferred": {
+            "description": "Files copied this time",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unreadable": {
+            "description": "Files the user the copy read as couldn't read, which stayed behind",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "transferred",
+          "bytes",
+          "sent"
+        ],
+        "type": "object"
+      },
+      "MigrationRunInput": {
+        "additionalProperties": false,
+        "properties": {
+          "argv": {
+            "description": "The program on the source and its arguments",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "conn": {
+            "$ref": "#/components/schemas/MigrationConn",
+            "description": "How the source is reached"
+          },
+          "maxOutput": {
+            "description": "The most of the output kept, in bytes; 8 MiB when left out, 32 MiB at most",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conn",
+          "argv"
+        ],
+        "type": "object"
+      },
+      "MigrationRunOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "exitCode": {
+            "description": "How it exited",
+            "format": "int64",
+            "type": "integer"
+          },
+          "stderr": {
+            "description": "What it printed as errors",
+            "type": "string"
+          },
+          "stdout": {
+            "contentEncoding": "base64",
+            "description": "What the command printed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stdout",
+          "exitCode"
+        ],
+        "type": "object"
+      },
       "MigrationSend": {
         "additionalProperties": false,
         "properties": {
@@ -12893,6 +13270,41 @@
           "operation",
           "certificate",
           "secrets"
+        ],
+        "type": "object"
+      },
+      "MigrationUpdateZoneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "conn": {
+            "$ref": "#/components/schemas/MigrationConn",
+            "description": "How the source is reached"
+          },
+          "content": {
+            "contentEncoding": "base64",
+            "description": "What the file holds",
+            "type": "string"
+          },
+          "path": {
+            "description": "The zone's file on the source: named as the zone, with .db after it or db. before it, directly in /var/named, /var/lib/bind or /var/cache/bind",
+            "examples": [
+              "/var/named/example.com.db"
+            ],
+            "type": "string"
+          },
+          "zone": {
+            "description": "The zone's name",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "conn",
+          "zone",
+          "path",
+          "content"
         ],
         "type": "object"
       },
@@ -57594,6 +58006,684 @@
         "summary": "Write mail configuration",
         "tags": [
           "mail"
+        ]
+      }
+    },
+    "/v1/ops/migration.Dump": {
+      "post": {
+        "description": "Runs mysqldump or pg_dump on a server a migration imports from, over SSH, and keeps what it prints in a file of the migration's staging directory, which the agent writes itself through a view of the directory that follows no link, streaming so the dump never passes through memory, and which takes its place only once the dump is whole.",
+        "operationId": "migration.Dump",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationDumpInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationDumpOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Dump a source's database",
+        "tags": [
+          "migration"
+        ]
+      }
+    },
+    "/v1/ops/migration.HostKeys": {
+      "post": {
+        "description": "Asks a server for its SSH host keys with ssh-keyscan, as an unprivileged user, so the person starting a migration can check the fingerprint the migration then pins.",
+        "operationId": "migration.HostKeys",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationHostKeysInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationHostKeysOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Look up a server's SSH host keys",
+        "tags": [
+          "migration"
+        ]
+      }
+    },
+    "/v1/ops/migration.Pull": {
+      "post": {
+        "description": "Copies a directory or file from a server a migration imports from into the migration's staging directory with rsync over SSH, as the migration's own user, keeping links that stay inside and leaving out devices and set-ID bits. On a source signed in to as root, it can read there as another user, such as the account whose files they are, so the copy brings nothing that user couldn't read. Copying again only brings what changed.",
+        "operationId": "migration.Pull",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationPullInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationPullStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Copy files from a source",
+        "tags": [
+          "migration"
+        ]
+      }
+    },
+    "/v1/ops/migration.PullMail": {
+      "post": {
+        "description": "Copies every folder of a mailbox from another server's IMAP into a Maildir in a migration's staging directory with mbsync, as the migration's own user, deleting nothing on either side. Copying again only brings what arrived since. mbsync connects to the address the panel checked; with the server's name, the certificate the server shows for it is checked with openssl first and then the only one mbsync takes.",
+        "operationId": "migration.PullMail",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationPullMailInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationMailStats"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Copy a mailbox from an IMAP server",
+        "tags": [
+          "migration"
+        ]
+      }
+    },
+    "/v1/ops/migration.Run": {
+      "post": {
+        "description": "Runs one program on a server a migration imports from, over SSH with its host key pinned, as the migration's own user here: one that only reads there, such as cat, find or a database query that selects.",
+        "operationId": "migration.Run",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationRunInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationRunOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read a source over SSH",
+        "tags": [
+          "migration"
+        ]
+      }
+    },
+    "/v1/ops/migration.UpdateZone": {
+      "post": {
+        "description": "Writes a zone file on a server a migration imports from and has its BIND reload the zone, for a cutover that lowers the zone's TTLs or points its names at this server while the domain's name servers are still the old ones.",
+        "operationId": "migration.UpdateZone",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationUpdateZoneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Change a zone on a source",
+        "tags": [
+          "migration"
         ]
       }
     },

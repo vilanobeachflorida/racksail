@@ -413,6 +413,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"connectFilesRootTerminal":   {path: map[string]string{"ticket": strings.Repeat("a", 48)}},
 		"listFilesTerminalSessions":  {},
 		"getFilesTerminalTranscript": {path: map[string]string{"session": strings.Repeat("a", 32)}},
+
+		// The migration module: migrations are the server's admins'.
+		"listMigrationSources":    {},
+		"lookUpMigrationHostKeys": {body: map[string]any{"host": "old.example.com"}},
+		"importMigrationAccounts": {path: map[string]string{"id": string(store.NewID("mig"))}, body: map[string]any{}},
 		// The network module: the server's network is its admins'.
 		"getNetworkInventory":     {},
 		"getNetworkPendingChange": {},

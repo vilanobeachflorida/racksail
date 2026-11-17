@@ -70,6 +70,9 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 		cmd.Stdin = f
 	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if c.Stdout != nil {
+		cmd.Stdout = system.Paced(ctx, c.Stdout, c.StdoutRate)
+	}
 	err = cmd.Run()
 	out := system.Output{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}
 	var exitErr *exec.ExitError
@@ -89,8 +92,8 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 // Stream runs a program with its standard input and output connected to in
 // and out.
 func (r *OSRunner) Stream(ctx context.Context, c system.Command, in io.Reader, out io.Writer) error {
-	if c.StdinFile != "" {
-		return fmt.Errorf("streaming into %s takes its input from the stream: %w", c.Path, system.ErrInvalid)
+	if c.StdinFile != "" || c.Stdout != nil {
+		return fmt.Errorf("streaming through %s takes its input and output from the stream: %w", c.Path, system.ErrInvalid)
 	}
 	cmd, err := r.command(ctx, c)
 	if err != nil {
