@@ -187,6 +187,10 @@ const methodWords = {
   rsync: m("migration.method.rsync"),
   dump: m("migration.method.dump"),
   imap: m("migration.method.imap"),
+  download: m("migration.method.download"),
+  archive: m("migration.method.archive"),
+  mounted: m("migration.method.mounted"),
+  adopt: m("migration.method.adopt"),
 } as const;
 
 /** A piece of an item's data and how it is copied, in the person's words. */

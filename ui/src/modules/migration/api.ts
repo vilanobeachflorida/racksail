@@ -17,6 +17,9 @@ export type MigrationStatus = Schemas["MigrationStatus"];
 export type Plan = Schemas["MigrationPlan"];
 export type Warning = Schemas["MigrationWarning"];
 export type SourceInfo = Schemas["MigrationSourceInfo"];
+export type MigrationSettings = Schemas["MigrationSettings"];
+export type SourceField = Schemas["MigrationField"];
+export type Reach = SourceInfo["reach"];
 export type HostKey = Schemas["MigrationHostKey"];
 export type Transfer = Schemas["MigrationTransferState"];
 export type Mapping = Schemas["MigrationMapping"];
@@ -82,6 +85,39 @@ export async function importAccounts(
       body: {},
     }),
   )) as unknown as ChangeSet;
+}
+
+/** The ways a source is reached, its default first. */
+export function reachesOf(s: SourceInfo | undefined): Reach[] {
+  const declared = list(s?.reaches) as Reach[];
+  return declared.length > 0 ? declared : s ? [s.reach] : [];
+}
+
+function hostOf(url: string | undefined): string | undefined {
+  if (!url) {
+    return undefined;
+  }
+  try {
+    return new URL(url).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What a migration reads, in a word: the server it reaches, the archive it
+ * reads, the host it fetches from or asks, or the directory mounted here.
+ */
+export function whereFrom(spec: Pick<MigrationSpec, "settings" | "source">): string {
+  const s = spec.settings;
+  return (
+    s.ssh?.host ||
+    s.upload?.name ||
+    hostOf(s.download?.url) ||
+    hostOf(s.api?.url) ||
+    s.mounted?.path ||
+    spec.source
+  );
 }
 
 /** Where a migration's screen is. */
