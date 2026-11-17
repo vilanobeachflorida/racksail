@@ -251,6 +251,9 @@ type HTTPEndpoint struct {
 	// in hex, for sources whose certificates no authority signed, such as
 	// WHM on its own port; the system's roots check it otherwise.
 	CertSHA256 string `json:"certSha256,omitempty" doc:"The SHA-256 of the source's certificate, for one no authority signed"`
+	// SHA256 is the file's own SHA-256, in hex, which the download checks
+	// once it is fetched, when the source knows it.
+	SHA256 string `json:"sha256,omitempty" doc:"The SHA-256 of the file, checked once it is fetched"`
 	// Header, Prefix and Secret sign the request in: the header holds
 	// Prefix followed by the secret's value, such as Authorization with
 	// "whm root:" and the WHM API token.
@@ -546,6 +549,8 @@ func (h *HTTPEndpoint) validate() error {
 	switch {
 	case h.CertSHA256 != "" && !certPattern.MatchString(h.CertSHA256):
 		return errors.New("the certificate's SHA-256 isn't 64 hex digits")
+	case h.SHA256 != "" && !certPattern.MatchString(h.SHA256):
+		return errors.New("the file's SHA-256 isn't 64 hex digits")
 	case (h.Header == "") != (h.Secret == ""):
 		return errors.New("a header signs the request in with a secret setting, and a secret setting needs its header")
 	case h.Header != "" && !headerPattern.MatchString(h.Header):

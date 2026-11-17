@@ -121,6 +121,11 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 			copied[t.Item+" "+t.Data] = t
 		}
 	}
+	// What nothing here copies stays behind, as the plan warned.
+	behind := map[string]bool{}
+	for _, u := range st.Unsupported {
+		behind[u.Item+" "+u.Data] = true
+	}
 	provs := archiveProviders(svc.Capabilities)
 	var off []string
 	check := func(items []capabilities.ArchiveItem, notSynced func() error) error {
@@ -132,7 +137,7 @@ func (m *Module) buildImport(ctx context.Context, mig *store.Object[MigrationSpe
 			for _, d := range it.Data {
 				// A site's password files are the migration's to place,
 				// and a site comes over without them.
-				if _, ok := copied[it.Key+" "+d.Name]; !ok && !isPasswordData(d.Name) {
+				if _, ok := copied[it.Key+" "+d.Name]; !ok && !isPasswordData(d.Name) && !behind[it.Key+" "+d.Name] {
 					return notSynced()
 				}
 			}

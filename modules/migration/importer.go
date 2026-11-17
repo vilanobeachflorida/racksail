@@ -3,11 +3,19 @@ package migration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"net"
+	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 	"github.com/vilanobeachflorida/racksail/modules/migration/source"
@@ -21,8 +29,15 @@ type opened struct {
 	// sources the module comes with.
 	inner   any
 	session *remote.Session
-	m       *Module
-	mig     *store.Object[MigrationSpec, MigrationStatus]
+	// env is what the connect step opened, for a source the module comes
+	// with.
+	env source.Env
+	// uploadChecked and fetched are what opening found of the uploaded
+	// or fetched archive, which the job keeps in the status.
+	uploadChecked string
+	fetched       *FetchedState
+	m             *Module
+	mig           *store.Object[MigrationSpec, MigrationStatus]
 	// sessions are those of the SSH endpoints transfers name, by where
 	// they reach.
 	sessions map[string]*remote.Session
@@ -71,20 +86,28 @@ func (m *Module) endpoint(ctx context.Context, mig *store.Object[MigrationSpec, 
 }
 
 // open connects to a migration's source: a source the module comes with,
-// with what it needs to reach it, or an add-on's provider of
-// provide.importer, with its settings' secret values filled in.
+// once its connect step opened the reach the settings choose, or an
+// add-on's provider of provide.importer, with its settings' secret values
+// filled in.
 func (m *Module) open(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) (*opened, error) {
 	svc := m.services()
 	o := &opened{m: m, mig: mig, sessions: map[string]*remote.Session{}}
 	scope := scopeOf(mig)
 	if b, ok := source.Lookup(mig.Spec.Source); ok {
-		env := source.Env{Migration: mig.ID, Settings: mig.Spec.Settings, Mapping: mig.Spec.Mapping}
-		if b.Reach == source.ReachSSH {
-			s, err := o.dial(ctx, mig.Spec.Settings.Endpoint())
-			if err != nil {
-				return nil, err
-			}
-			env.Session, o.session = s, s
+		env := source.Env{Migration: mig.ID, Settings: mig.Spec.Settings, Mapping: mig.Spec.Mapping, Reach: b.ReachOf(mig.Spec.Settings),
+			Secret: func(ctx context.Context, setting hooks.SecretSetting) (string, error) {
+				return m.secret(ctx, mig, setting)
+			}}
+		connect := b.Connect
+		if connect == nil {
+			connect = source.ConnectReach
+		}
+		if err := connect(ctx, &env, reacher{o}); err != nil {
+			return nil, err
+		}
+		o.env = env
+		if o.session == nil {
+			o.session = env.Session
 		}
 		imp, err := b.Open(ctx, env)
 		if err != nil {
@@ -120,6 +143,141 @@ func (m *Module) open(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 	return o, nil
 }
 
+// Errors of the reaches the migration opens.
+var (
+	ErrUploadIncomplete = i18n.Define("migration.upload_incomplete", http.StatusConflict,
+		"The archive isn't all uploaded yet: {bytes} of {size} are there. Carry on uploading it first.")
+	ErrUploadMismatch = i18n.Define("migration.upload_mismatch", http.StatusUnprocessableEntity,
+		"The uploaded archive isn't the one described: {reason}. Upload it again.")
+)
+
+// reacher opens the reaches of a migration's source for its connect
+// step, with the migration's secrets and its staging directory.
+type reacher struct{ o *opened }
+
+func (r reacher) SSH(ctx context.Context, ep *hooks.SSHEndpoint) (*remote.Session, error) {
+	s, err := r.o.dial(ctx, ep)
+	if err == nil && r.o.session == nil {
+		r.o.session = s
+	}
+	return s, err
+}
+
+// Uploaded opens the uploaded archive once every piece is there, checking
+// the SHA-256 they make the first time.
+func (r reacher) Uploaded(ctx context.Context) (*remote.Archive, error) {
+	mig, svc := r.o.mig, r.o.m.services()
+	up := mig.Spec.Settings.Upload
+	if up == nil {
+		return nil, fmt.Errorf("the source has no upload settings")
+	}
+	st := mig.Status.Upload
+	if st == nil || !st.Complete || st.SizeBytes != up.SizeBytes {
+		var have int64
+		if st != nil {
+			have = st.Bytes
+		}
+		return nil, ErrUploadIncomplete.New("bytes", sizeText(have), "size", sizeText(up.SizeBytes))
+	}
+	if st.SHA256 == "" || (up.SHA256 != "" && st.SHA256 != up.SHA256) {
+		out, err := remote.CheckUpload.Call(ctx, svc.Agent, remote.CheckUploadInput{Dir: remote.UploadDir(mig.ID), SizeBytes: up.SizeBytes, SHA256: up.SHA256}, agent.CallOptions{Owner: mig.ID})
+		if errors.Is(err, remote.ErrUploadMismatch) {
+			return nil, ErrUploadMismatch.New("reason", err.Error())
+		}
+		if err != nil {
+			return nil, err
+		}
+		r.o.uploadChecked = out.SHA256
+	}
+	return remote.OpenArchive(ctx, svc.Agent, mig.ID, remote.UploadDir(mig.ID))
+}
+
+// Fetch fetches an archive for the source into the staging directory and
+// opens it. Its name starts with a dot, which the names of the downloads
+// transfers ask for never do.
+func (r reacher) Fetch(ctx context.Context, ep hooks.HTTPEndpoint, name string) (*remote.Archive, error) {
+	dest := downloadDir(r.o) + "/." + safeName(name)
+	stats, err := r.o.fetch(ctx, ep, dest)
+	if err != nil {
+		return nil, err
+	}
+	r.o.fetched = &FetchedState{SizeBytes: stats.SizeBytes, SHA256: stats.SHA256, At: time.Now().UTC()}
+	return remote.OpenArchive(ctx, r.o.m.services().Agent, r.o.mig.ID, dest)
+}
+
+// API makes a client of the source's API with its token's value.
+func (r reacher) API(ctx context.Context, s source.APISettings) (*source.APIClient, error) {
+	token, err := r.o.m.secret(ctx, r.o.mig, source.SettingAPIToken)
+	if err != nil {
+		return nil, err
+	}
+	dial, err := r.o.m.dialer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return source.NewAPIClient(s, token, dial)
+}
+
+// Mount opens a directory mounted on this server.
+func (r reacher) Mount(ctx context.Context, p string) (*remote.Mounted, error) {
+	return remote.OpenMounted(ctx, r.o.m.services().Agent, r.o.mig.ID, p)
+}
+
+// dialer connects to sources' hosts at an address that isn't this
+// server's, as SSH sessions check theirs; tests replace it.
+func (m *Module) dialer(ctx context.Context) (source.Dialer, error) {
+	if m.dial != nil {
+		return m.dial, nil
+	}
+	own, err := remote.OwnAddresses(ctx, m.services().Agent)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		a, err := remote.Address(ctx, host, own, m.resolve)
+		if err != nil {
+			return nil, err
+		}
+		d := net.Dialer{Timeout: 30 * time.Second}
+		return d.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
+	}, nil
+}
+
+// fetch fetches a file over HTTPS into dest, in the staging directory,
+// from the address the URL's host checks out at, signed in with the
+// secret the endpoint names.
+func (o *opened) fetch(ctx context.Context, ep hooks.HTTPEndpoint, dest string) (remote.FetchStats, error) {
+	svc := o.m.services()
+	u, err := url.Parse(ep.URL)
+	if err != nil {
+		return remote.FetchStats{}, err
+	}
+	own, err := remote.OwnAddresses(ctx, svc.Agent)
+	if err != nil {
+		return remote.FetchStats{}, err
+	}
+	addr, err := remote.Address(ctx, u.Hostname(), own, o.m.resolve)
+	if err != nil {
+		return remote.FetchStats{}, err
+	}
+	in := remote.FetchInput{URL: ep.URL, Addr: addr, CertSHA256: ep.CertSHA256, SHA256: ep.SHA256, Dest: dest, MaxBytes: remote.MaxExtractBytes, BandwidthKiB: o.mig.Spec.BandwidthKiB}
+	if r := o.m.stagingRoom(ctx); r.ok {
+		in.MaxBytes = max(min(r.free, remote.MaxExtractBytes), 1)
+	}
+	if ep.Secret != "" {
+		v, err := o.m.secret(ctx, o.mig, ep.Secret)
+		if err != nil {
+			return remote.FetchStats{}, err
+		}
+		in.Header, in.Value = ep.Header, ep.Prefix+v
+	}
+	return remote.Fetch.Call(ctx, svc.Agent, in, agent.CallOptions{Owner: o.mig.ID})
+}
+
 // filledSettings are the migration's settings with the values of their
 // secrets in place of the references, as add-ons get them.
 func (m *Module) filledSettings(ctx context.Context, mig *store.Object[MigrationSpec, MigrationStatus]) (json.RawMessage, error) {
@@ -147,6 +305,18 @@ func (m *Module) filledSettings(ctx context.Context, mig *store.Object[Migration
 		s.Mail = &mail
 		if err := fill(source.SettingMailPasswords, &mail.Passwords); err != nil {
 			return nil, err
+		}
+	}
+	if len(s.Options) > 0 {
+		opts := maps.Clone(s.Options)
+		s.Options = opts
+		for _, name := range source.SecretOptions {
+			if v, ok := opts[name]; ok && v != "" {
+				if err := fill(source.OptionSecret(name), &v); err != nil {
+					return nil, err
+				}
+				opts[name] = v
+			}
 		}
 	}
 	return json.Marshal(s)

@@ -168,6 +168,19 @@ func computePlan(ctx context.Context, rd store.Reader, caps *capabilities.Regist
 		warn(Warning{Code: "source", Item: w.Item, Message: w.Message, Params: map[string]string{"message": w.Message}})
 	}
 	c := choose(mig.Spec, inv)
+	chosenKeys := map[string]string{}
+	for _, it := range c.allItems() {
+		chosenKeys[it.Key] = it.Title
+	}
+	for _, u := range mig.Status.Unsupported {
+		title, ok := chosenKeys[u.Item]
+		if !ok {
+			continue
+		}
+		warn(Warning{Code: "transfer_unsupported", Item: u.Item, Account: c.accountOf(u.Item),
+			Params:  map[string]string{"item": title, "data": u.Data, "method": u.Method, "reason": u.Reason},
+			Message: fmt.Sprintf("The %s of %s can't be copied here by %s, so it stays behind: %s", u.Data, title, u.Method, u.Reason)})
+	}
 	imported := map[string]store.ID{}
 	for _, rec := range mig.Status.Imports {
 		if rec.State == "rolled_back" {

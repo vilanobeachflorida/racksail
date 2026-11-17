@@ -77,7 +77,7 @@ func init() {
 	source.Register(source.Source{
 		Name: Name, Title: "CentOS Web Panel",
 		Description: "Accounts, sites, databases, mail, DNS zones, certificates, cron jobs and FTP users from a CWP server, read over SSH as root.",
-		Reach:       source.ReachSSH,
+		Reaches:     []source.Reach{source.ReachSSH},
 		Open: func(ctx context.Context, env source.Env) (hooks.Importer, error) {
 			if env.Session == nil || env.Settings.SSH == nil {
 				return nil, fmt.Errorf("a CWP server is read over SSH")

@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
+	"github.com/vilanobeachflorida/racksail/modules/migration/source"
 
 	// The sources the module comes with register themselves.
 	_ "github.com/vilanobeachflorida/racksail/modules/migration/cwp"
@@ -38,6 +39,8 @@ type Module struct {
 	svc atomic.Pointer[modules.Services]
 	// resolve finds the addresses of sources' names; tests replace it.
 	resolve remote.Resolver
+	// dial connects to a source's API; tests replace it.
+	dial source.Dialer
 
 	mu       sync.Mutex
 	fqdn     string

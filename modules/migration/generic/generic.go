@@ -64,7 +64,7 @@ func init() {
 	source.Register(source.Source{
 		Name: Name, Title: "Any server over SSH",
 		Description: "Sites' files, databases and mail from any Linux server, which you map to sites and mailboxes yourself.",
-		Reach:       source.ReachSSH, Mapping: true,
+		Reaches:     []source.Reach{source.ReachSSH}, Mapping: true,
 		Open: func(ctx context.Context, env source.Env) (hooks.Importer, error) {
 			if env.Session == nil || env.Settings.SSH == nil {
 				return nil, fmt.Errorf("the server is read over SSH")

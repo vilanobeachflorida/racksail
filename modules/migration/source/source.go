@@ -1,14 +1,18 @@
 // Package source is what the migration module's sources share: how a
-// source plugs in (Source and its registry), the settings a migration
-// keeps for reaching one, the mapping people make for a server that is no
-// panel, and the parsers of what servers print that more than one source
-// reads, such as crontabs, zone files and database clients' output.
+// source plugs in (Source and its registry), the ways it is reached and
+// the settings a migration keeps for each, the mapping people make for a
+// server that is no panel, and the parsers of what servers print that
+// more than one source reads, such as crontabs, zone files and database
+// clients' output.
 //
 // A source is a subpackage of modules/migration that registers itself
 // from an init function: cwp for CentOS Web Panel and generic for any SSH
-// server, with the other panels beside them. Each opens to a
-// hooks.Importer, the same interface add-ons provide at provide.importer,
-// so the migration treats them alike.
+// server, with the other panels beside them. It declares how it is
+// reached (Reach), over SSH, from an archive uploaded or fetched, through
+// an HTTPS API or from a path mounted here, with settings of its own
+// (Field); the migration connects the reach and opens the source to a
+// hooks.Importer, the same interface add-ons provide at
+// provide.importer, so the migration treats them alike.
 package source
 
 import (
@@ -29,26 +33,28 @@ import (
 	"github.com/vilanobeachflorida/racksail/modules/migration/remote"
 )
 
-// Reach is how a source is reached.
-type Reach string
-
-// How sources are reached. Only SSH is built so far; the panels whose
-// backups people upload, and Unraid's disks, come with their sources.
-const (
-	ReachSSH Reach = "ssh"
-)
-
 // Source is a kind of server the migration module imports from.
 type Source struct {
 	// Name is what a migration's spec names it by, such as cwp.
 	Name        string
 	Title       string
 	Description string
-	Reach       Reach
+	// Reaches are the ways the source is reached, its default first; a
+	// migration's settings choose one, with that reach's block.
+	Reaches []Reach
 	// Mapping says people choose what comes over on a mapping screen from
 	// what Discover found, as for a server that is no panel and keeps no
 	// record of its sites and mailboxes.
 	Mapping bool
+	// Fields are the source's own settings, kept in Settings.Options.
+	Fields []Field
+	// Validate checks the settings beyond what the reach and the fields
+	// say, with paths below spec.settings; Check calls it once those
+	// pass.
+	Validate func(s Settings) []i18n.FieldError
+	// Connect opens the migration's reach before Open, keeping what it
+	// opened in env; ConnectReach, the shared step, when nil.
+	Connect func(ctx context.Context, env *Env, r Reacher) error
 	// Open connects to the source for a migration.
 	Open func(ctx context.Context, env Env) (hooks.Importer, error)
 }
@@ -61,8 +67,20 @@ type Env struct {
 	// Mapping is what people chose on the mapping screen, for sources
 	// with one.
 	Mapping *Mapping
-	// Session reaches the source over SSH, for sources reached that way.
+	// Reach is how the migration reaches the source, and the fields below
+	// what the connect step opened for it.
+	Reach Reach
+	// Session reaches the source over SSH.
 	Session *remote.Session
+	// Archive is the archive uploaded to the migration, or fetched for it.
+	Archive *remote.Archive
+	// API asks the source's HTTPS API.
+	API *APIClient
+	// Mounted is the source's directory mounted on this server.
+	Mounted *remote.Mounted
+	// Secret resolves one of the migration's secret settings to its
+	// value, such as a secret field's, OptionSecret(name).
+	Secret func(ctx context.Context, setting hooks.SecretSetting) (string, error)
 }
 
 // Discoverer is implemented by importers whose sources people map by
@@ -102,9 +120,10 @@ var (
 // Register adds a source. Sources register from init functions, so a
 // mistake stops the binary from starting.
 func Register(s Source) {
-	if !namePattern.MatchString(s.Name) || s.Title == "" || s.Open == nil || s.Reach == "" {
-		panic(fmt.Sprintf("migration source %q needs a name, a title, how it is reached and Open", s.Name))
+	if !namePattern.MatchString(s.Name) || s.Title == "" || s.Open == nil {
+		panic(fmt.Sprintf("migration source %q needs a name, a title and Open", s.Name))
 	}
+	checkSource(s)
 	mu.Lock()
 	defer mu.Unlock()
 	if _, dup := sources[s.Name]; dup {
@@ -134,10 +153,21 @@ func All() []Source {
 }
 
 // Settings are how a migration reaches its source, as its spec keeps them:
-// the fields that hold secrets hold references to the migration's own.
+// the reach chosen and its block, the IMAP server mail comes from, and the
+// source's own options. The fields that hold secrets hold references to
+// the migration's own.
 type Settings struct {
-	SSH  *SSHSettings  `json:"ssh,omitempty" doc:"How the source is reached over SSH"`
-	Mail *MailSettings `json:"mail,omitempty" doc:"The IMAP server mail is copied from, for sources whose mail only it serves"`
+	// Reach is one of the source's reaches; its first when left out, as
+	// migrations made before sources had more than one keep it.
+	Reach    Reach             `json:"reach,omitempty" enum:"ssh,upload,download,api,mounted" doc:"How the source is reached, among the ways it can be; its first when left out"`
+	SSH      *SSHSettings      `json:"ssh,omitempty" doc:"How the source is reached over SSH"`
+	Mail     *MailSettings     `json:"mail,omitempty" doc:"The IMAP server mail is copied from, for sources whose mail only it serves"`
+	Upload   *UploadSettings   `json:"upload,omitempty" doc:"The archive uploaded to the migration, for a source read from one"`
+	Download *DownloadSettings `json:"download,omitempty" doc:"The archive the migration fetches over HTTPS, for a source read from one"`
+	API      *APISettings      `json:"api,omitempty" doc:"The source's HTTPS API, for a source asked through one"`
+	Mounted  *MountedSettings  `json:"mounted,omitempty" doc:"The directory on this server the source's files are in, for a disk or share mounted here"`
+	// Options are the source's own settings, by the names of its fields.
+	Options map[string]string `json:"options,omitempty" doc:"The source's own settings, as its fields describe them"`
 }
 
 // SSHSettings say how a source is reached over SSH.
@@ -161,13 +191,6 @@ type MailSettings struct {
 	// its user, which people type on the mapping screen.
 	Passwords string `json:"passwords,omitempty" doc:"The mailboxes' passwords, kept as one secret"`
 }
-
-// Secret settings transfers sign in with, by their paths in Settings.
-const (
-	SettingSSHPassword   hooks.SecretSetting = "ssh.password"
-	SettingSSHKey        hooks.SecretSetting = "ssh.key"
-	SettingMailPasswords hooks.SecretSetting = "mail.passwords"
-)
 
 // SSHSecret is the secret setting an SSH source signs in with.
 func (s Settings) SSHSecret() (key, password hooks.SecretSetting) {

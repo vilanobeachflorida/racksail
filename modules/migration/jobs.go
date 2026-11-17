@@ -51,7 +51,7 @@ var jobOf = map[string]string{
 // ErrTransferMethod is a copy by a method this server's migrations can't
 // make, which an add-on's importer may answer with.
 var ErrTransferMethod = i18n.Define("migration.transfer_method", http.StatusUnprocessableEntity,
-	"The source copies {item} by {method}, which only the sources that bring their own copies, such as cPanel's backups or Unraid's disks, use.")
+	"The source copies {item} by {method}, which this server doesn't copy by: it copies by {methods}, and by what a source copies itself.")
 
 // jobArgs are what every migration job takes.
 type jobArgs struct {
@@ -208,11 +208,18 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 		reports = h.Htaccess()
 		addPasswordData(inv, reports)
 	}
+	// What can't be copied is known now, from how the source would copy
+	// each item, so the plan says so before anything is.
+	o.mig.Status.Inventory = inv
+	unsupported, err := o.unsupportedOf(ctx, inv)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	// The plan reads the store, so it is worked out before the status is
 	// written, from the status the scan leaves.
 	cur := *mig
-	cur.Status.Inventory, cur.Status.Htaccess = inv, reports
+	cur.Status.Inventory, cur.Status.Htaccess, cur.Status.Unsupported = inv, reports, unsupported
 	plan, err := computePlan(ctx, m.services().Store, m.services().Capabilities, &cur)
 	if err != nil {
 		return nil, err
@@ -220,6 +227,8 @@ func (m *Module) runScan(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	summary := ScanData{Accounts: len(inv.Accounts), Warnings: len(inv.Warnings)}
 	err = m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
 		st.Inventory, st.Discovery, st.Htaccess, st.ScannedAt, st.Plan = inv, disc, reports, now, plan
+		st.Unsupported = unsupported
+		o.keepOpened(st)
 		if st.Stage == "" || st.Stage == StageNew || st.Stage == StageRolledBack {
 			st.Stage = StageScanned
 		}
@@ -246,29 +255,66 @@ func withData(items []capabilities.ArchiveItem) []capabilities.ArchiveItem {
 
 // copyAll copies what transfers say into the staging directory, item by
 // item, and records how each went; a copy that fails doesn't stop the
-// others.
+// others. The downloads that archive transfers take data out of are
+// fetched first, and the archive transfers of one archive taken out of
+// it together, in one pass.
 func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []hooks.ImportTransfer, rep jobs.Reporter) ([]TransferState, int) {
 	mig := o.mig
 	items := map[string]capabilities.ArchiveItem{}
 	for _, it := range c.allItems() {
 		items[it.Key] = it
 	}
+	copier, _ := o.inner.(source.Copier)
+	archives := map[string]*remote.Archive{}
+	fetchErrs := map[string]error{}
+	for _, t := range transfers {
+		if t.Method != hooks.TransferDownload || t.ID == "" {
+			continue
+		}
+		rep.Progress(0, int64(len(transfers)), "Fetching "+t.ID)
+		dest := downloadDir(o) + "/" + safeName(t.ID)
+		_, err := o.fetch(ctx, *t.HTTP, dest)
+		if err == nil {
+			archives[t.ID], err = remote.OpenArchive(ctx, m.services().Agent, mig.ID, dest)
+		}
+		if err != nil {
+			fetchErrs[t.ID] = err
+			rep.Log(slog.LevelWarn, "a download failed", "download", t.ID, "err", err)
+		}
+	}
+	dests := make([]copyDest, len(transfers))
+	states := make([]TransferState, len(transfers))
+	for i, t := range transfers {
+		it := items[t.Item]
+		d, _ := it.DataNamed(t.Data)
+		acct := c.accountOf(t.Item)
+		dests[i].path, dests[i].dir = dataPath(mig.ID, acct, t.Item, d)
+		states[i] = TransferState{Item: t.Item, Data: t.Data, Method: string(t.Method), Account: acct}
+	}
 	var own []netip.Addr
 	var out []TransferState
 	failed := 0
+	extracted := map[int]bool{}
 	for i, t := range transfers {
 		if err := jobs.Stopped(ctx); err != nil {
 			break
 		}
+		if t.Method == hooks.TransferDownload && t.ID != "" {
+			continue
+		}
 		it := items[t.Item]
-		d, _ := it.DataNamed(t.Data)
-		acct := c.accountOf(t.Item)
-		dest, dir := dataPath(mig.ID, acct, t.Item, d)
+		dest, dir := dests[i].path, dests[i].dir
+		st := &states[i]
 		rep.Progress(int64(i), int64(len(transfers)), "Copying "+it.Title)
-		st := TransferState{Item: t.Item, Data: t.Data, Method: string(t.Method), Account: acct}
 		var err error
-		switch t.Method {
-		case hooks.TransferRsync:
+		switch {
+		case extracted[i]:
+			// Taken out with an earlier transfer of the same archive.
+		case copier != nil && copier.Copies(t):
+			var stats source.CopyStats
+			stats, err = copier.Copy(ctx, t, dest)
+			st.SizeBytes, st.Files, st.Copied = stats.Bytes, stats.Files, stats.Files
+		case t.Method == hooks.TransferRsync:
 			var s *remote.Session
 			if s, err = o.dial(ctx, t.SSH); err == nil {
 				var stats remote.PullStats
@@ -288,13 +334,13 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 						"files", stats.Unreadable, "first", stats.Skipped)
 				}
 			}
-		case hooks.TransferDump:
+		case t.Method == hooks.TransferDump:
 			var s *remote.Session
 			if s, err = o.dial(ctx, t.SSH); err == nil {
 				st.SizeBytes, err = s.Dump(ctx, t.Command, dest, mig.Spec.BandwidthKiB)
 				st.Files, st.Copied = 1, 1
 			}
-		case hooks.TransferIMAP:
+		case t.Method == hooks.TransferIMAP:
 			if own == nil {
 				own, err = remote.OwnAddresses(ctx, m.services().Agent)
 			}
@@ -303,10 +349,50 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 				n, err = m.pullMail(ctx, mig, t, dest, own)
 				st.Files, st.Copied = int64(n), int64(n)
 			}
+		case t.Method == hooks.TransferDownload:
+			var stats remote.FetchStats
+			if stats, err = o.fetch(ctx, *t.HTTP, dest); err == nil {
+				st.SizeBytes, st.Files = stats.SizeBytes, 1
+				if stats.Fetched {
+					st.Copied = 1
+				}
+			}
+		case t.Method == hooks.TransferArchive:
+			archive := o.env.Archive
+			if t.Archive != "" {
+				archive, err = archives[t.Archive], fetchErrs[t.Archive]
+			}
+			if err == nil && archive == nil {
+				err = fmt.Errorf("the source has no archive to take %s out of", t.Path)
+			}
+			if err == nil {
+				var idx []int
+				for j := i; j < len(transfers); j++ {
+					if transfers[j].Method == hooks.TransferArchive && transfers[j].Archive == t.Archive && !(copier != nil && copier.Copies(transfers[j])) {
+						idx = append(idx, j)
+						extracted[j] = true
+					}
+				}
+				m.copyArchive(ctx, o, archive, idx, transfers, dests, states)
+				if st.Error != "" {
+					err = errors.New(st.Error)
+				}
+			}
+		case t.Method == hooks.TransferMounted:
+			var stats remote.CopyStats
+			if stats, err = m.copyMounted(ctx, o, t, dests[i]); err == nil {
+				st.SizeBytes, st.Files, st.Copied = stats.Bytes, stats.Files, stats.Copied
+			}
+		case t.Method == hooks.TransferAdopt:
+			// The data stays where it is; the import reads it in place.
+			err = m.checkAdopted(ctx, o, t)
 		default:
-			err = ErrTransferMethod.New("item", it.Title, "method", string(t.Method))
+			err = ErrTransferMethod.New("item", it.Title, "method", string(t.Method), "methods", methodNames())
 		}
 		st.SyncedAt = time.Now().UTC()
+		if err == nil && st.Error != "" {
+			err = errors.New(st.Error)
+		}
 		if err != nil {
 			failed++
 			st.Error = err.Error()
@@ -314,7 +400,7 @@ func (m *Module) copyAll(ctx context.Context, o *opened, c chosen, transfers []h
 		} else {
 			rep.Log(slog.LevelInfo, "copied", "item", t.Item, "data", t.Data, "bytes", st.SizeBytes)
 		}
-		out = append(out, st)
+		out = append(out, *st)
 	}
 	return out, failed
 }
@@ -576,6 +662,16 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		}
 		transfers = append(transfers, passwordTransfers(mig, data, transfers)...)
 	}
+	// What can't be copied stays behind, as the plan said when the source
+	// was scanned, rather than failing copy by copy.
+	if bad := o.unsupported(transfers, data); len(bad) > 0 {
+		transfers = slices.DeleteFunc(transfers, func(t hooks.ImportTransfer) bool {
+			return slices.ContainsFunc(bad, func(u UnsupportedTransfer) bool { return u.Item == t.Item && u.Data == t.Data })
+		})
+		for _, u := range bad {
+			rep.Log(slog.LevelWarn, "a copy the source asks for can't be made here, so it stays behind", "item", u.Item, "data", u.Data, "method", u.Method, "reason", u.Reason)
+		}
+	}
 	sizes := map[string]int64{}
 	for _, it := range data {
 		for _, d := range it.Data {
@@ -586,6 +682,11 @@ func (m *Module) sync(ctx context.Context, mig *store.Object[MigrationSpec, Migr
 		return nil, 0, err
 	}
 	states, failed := m.copyAll(ctx, o, c, transfers, rep)
+	if o.uploadChecked != "" || o.fetched != nil {
+		if err := m.setStatus(ctx, mig.ID, o.keepOpened); err != nil {
+			return states, failed, err
+		}
+	}
 	if err := jobs.Stopped(ctx); err != nil {
 		return states, failed, err
 	}

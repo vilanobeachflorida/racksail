@@ -146,6 +146,50 @@ type MigrationStatus struct {
 	// MailPasswords are the mailboxes whose passwords people typed and the
 	// migration keeps, for mail copied over IMAP.
 	MailPasswords []string `json:"mailPasswords,omitempty" doc:"The mailboxes whose passwords the migration keeps, for mail copied over IMAP"`
+	// Unsupported are the copies the source asks for that can't be made
+	// here, as the last scan found them, which stay behind.
+	Unsupported []UnsupportedTransfer `json:"unsupported,omitempty" doc:"The copies the source asks for that can't be made here, which stay behind"`
+	// Upload is how the archive uploaded to the migration is coming along,
+	// for a source read from one.
+	Upload *UploadState `json:"upload,omitempty" doc:"How the archive uploaded to the migration is coming along"`
+	// Fetched is the archive fetched for a source read from one.
+	Fetched *FetchedState `json:"fetched,omitempty" doc:"The archive fetched over HTTPS for the source"`
+	// Mounts are where the places of the source's pools are mounted here,
+	// by their names, for the mounted and adopt transfers.
+	Mounts map[string]string `json:"mounts,omitempty" doc:"Where the places of the source's pools are mounted here, by the names transfers' paths start with"`
+	// Adopted are the pools taken in where they are for adopt transfers,
+	// which stay read-only until the migration finishes.
+	Adopted []AdoptedPool `json:"adopted,omitempty" doc:"The source's pools taken in where they are, read-only until the migration finishes"`
+}
+
+// UploadState is how an upload to a migration is coming along.
+type UploadState struct {
+	// Bytes is what is there of SizeBytes.
+	Bytes     int64 `json:"bytes" doc:"How many of the archive's bytes are there"`
+	SizeBytes int64 `json:"sizeBytes" doc:"The archive's size, in bytes"`
+	// Parts are the pieces there, by number, each UploadChunkBytes but
+	// the last.
+	Parts []int `json:"parts,omitempty" doc:"The pieces there are, by number from 0"`
+	// ChunkBytes is the size of every piece but the last.
+	ChunkBytes int  `json:"chunkBytes" doc:"The size of every piece but the last, in bytes"`
+	Complete   bool `json:"complete,omitempty" doc:"Whether every piece is there"`
+	// SHA256 is what the pieces make, once the archive was checked whole.
+	SHA256    string    `json:"sha256,omitempty" doc:"The archive's SHA-256, once it was checked whole"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero" doc:"When a piece last arrived"`
+}
+
+// FetchedState is the archive a download reach fetched.
+type FetchedState struct {
+	SizeBytes int64     `json:"sizeBytes" doc:"Its size, in bytes"`
+	SHA256    string    `json:"sha256" doc:"Its SHA-256 in hex"`
+	At        time.Time `json:"at" doc:"When it was fetched whole"`
+}
+
+// AdoptedPool is a pool of the source taken in where it is.
+type AdoptedPool struct {
+	// Name is the pool's name on the source, and Pool the pool here.
+	Name string   `json:"name" doc:"The pool's name on the source"`
+	Pool store.ID `json:"pool" doc:"The pool it became here"`
 }
 
 // Plan is what comes over, where it goes and what to know first.
@@ -319,7 +363,7 @@ type JobOutput struct {
 var (
 	ErrBusy          = i18n.Define("migration.busy", http.StatusConflict, "The migration is busy with a job already: {job}. Wait for it to finish or cancel it.")
 	ErrStage         = i18n.Define("migration.stage", http.StatusConflict, "The migration can't {action} yet: {reason}.")
-	ErrUnknownSource = i18n.Define("migration.unknown_source", http.StatusUnprocessableEntity, "There is no migration source called {source}. Choose cwp, ssh, or an importer an add-on provides.")
+	ErrUnknownSource = i18n.Define("migration.unknown_source", http.StatusUnprocessableEntity, "There is no migration source called {source}. Choose one the sources list has: cwp, ssh, or an importer an add-on provides.")
 	ErrBlocked       = i18n.Define("migration.blocked", http.StatusConflict, "The plan has to change before data is copied: {reason}.")
 	ErrModulesOff    = i18n.Define("migration.modules_off", http.StatusConflict, "Turn on {modules} first: they keep what this migration imports.")
 	ErrNothingToCopy = i18n.Define("migration.nothing_to_copy", http.StatusConflict, "Nothing is chosen to come over. Choose accounts or map what comes over first.")
@@ -373,22 +417,31 @@ var Migration = store.Define[MigrationSpec, MigrationStatus](store.KindInfo{
 	UI: store.UIHints{
 		Icon: "truck", TitleField: "name", SubtitleField: "source", Hidden: true,
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.source", Format: "badge"}, {Field: "status.stage", Format: "badge"}, {Field: "status.phase", Format: "status"}},
-		Fields: map[string]store.FieldHint{
-			"settings.ssh.password":   {Sensitive: true, Widget: "password"},
-			"settings.ssh.key":        {Sensitive: true, Widget: "textarea"},
-			"settings.mail.passwords": {Sensitive: true},
-		},
+		Fields:  sensitiveHints(),
 	},
 	Backup: store.Backup{Exclude: true, Reason: "A migration's copies are the source's data on the way in; what it imports is backed up with the accounts it makes."},
 }).WithDefaults(defaultMigration).WithValidator(validateMigration)
 
-func defaultMigration(_ context.Context, m *store.Object[MigrationSpec, MigrationStatus]) error {
-	if ssh := m.Spec.Settings.SSH; ssh != nil {
-		ssh.Host = strings.TrimSpace(ssh.Host)
-		if ssh.User == "" {
-			ssh.User = "root"
+// sensitiveHints mark the settings that hold secrets, whatever the
+// source: the value goes to the migration's secrets and the settings keep
+// a reference, which the API never turns back into the value.
+func sensitiveHints() map[string]store.FieldHint {
+	out := map[string]store.FieldHint{}
+	for _, p := range source.SensitiveSettings() {
+		hint := store.FieldHint{Sensitive: true, Widget: "password"}
+		switch p {
+		case string(source.SettingSSHKey), string(source.OptionSecret("key")):
+			hint.Widget = "textarea"
+		case string(source.SettingMailPasswords):
+			hint.Widget = ""
 		}
+		out["settings."+p] = hint
 	}
+	return out
+}
+
+func defaultMigration(_ context.Context, m *store.Object[MigrationSpec, MigrationStatus]) error {
+	m.Spec.Settings.Defaults()
 	return nil
 }
 
@@ -405,20 +458,16 @@ func validateMigration(ctx context.Context, m, _ *store.Object[MigrationSpec, Mi
 	if !sourceName.MatchString(s.Source) {
 		fields = append(fields, field("spec.source", "use cwp, ssh or an add-on's importer"))
 	}
-	if b, ok := source.Lookup(s.Source); ok && b.Reach == source.ReachSSH {
-		ssh := s.Settings.SSH
-		switch {
-		case ssh == nil || ssh.Host == "":
-			fields = append(fields, field("spec.settings.ssh.host", "give the source's name or address"))
-		case len(ssh.Host) > 253 || strings.ContainsAny(ssh.Host, " /@\t\n"):
-			fields = append(fields, field("spec.settings.ssh.host", "use a host name or an address"))
-		}
-		if ssh != nil && ssh.HostKey != "" && !hooks.ValidHostKey(ssh.HostKey) {
-			fields = append(fields, field("spec.settings.ssh.hostKey", "use the SHA256 fingerprint ssh-keygen -l prints"))
-		}
+	// A source the module comes with checks the settings as it declares
+	// them; an add-on's importer checks its own when it is opened, and
+	// is reached as its add-on says.
+	if b, ok := source.Lookup(s.Source); ok {
+		fields = append(fields, b.Check(s.Settings)...)
 		if !b.Mapping && s.Mapping != nil && (len(s.Mapping.Sites)+len(s.Mapping.Databases)+len(s.Mapping.Mailboxes)) > 0 {
 			fields = append(fields, field("spec.mapping", "this source reads what comes over itself; only a server that is no panel is mapped by hand"))
 		}
+	} else if s.Settings.Reach != "" || s.Settings.Upload != nil || s.Settings.Download != nil || s.Settings.API != nil || s.Settings.Mounted != nil {
+		fields = append(fields, field("spec.settings.reach", "an add-on's importer is reached as its add-on says, with its options"))
 	}
 	if mail := s.Settings.Mail; mail != nil && mail.Host != "" && (len(mail.Host) > 253 || strings.ContainsAny(mail.Host, " /@\t\n")) {
 		fields = append(fields, field("spec.settings.mail.host", "use a host name or an address"))

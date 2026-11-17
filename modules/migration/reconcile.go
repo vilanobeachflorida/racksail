@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -72,16 +73,33 @@ func (r *reconciler) Plan(ctx context.Context, obj *store.Object[MigrationSpec, 
 			Path: staging, Mode: 0o700, Owner: system.Owner{User: remote.User},
 		}))
 	}
-	// Signing in with a password takes sshpass, which reading the source
-	// needs from the first scan.
-	if ssh := obj.Spec.Settings.SSH; ssh != nil && ssh.Password != "" && ssh.Key == "" {
-		more, err := r.install(ctx, req.Read, "sshpass")
+	// Reading the source needs some of it from the first scan.
+	for _, sw := range scanSoftware(obj.Spec) {
+		more, err := r.install(ctx, req.Read, sw)
 		if err != nil {
 			return reconcile.Plan{}, err
 		}
 		steps = append(more, steps...)
 	}
 	return reconcile.Plan{Steps: steps}, nil
+}
+
+// scanSoftware is what reaching a source takes: sshpass to sign in with a
+// password, and curl to fetch the archive it is read from, with openssl to
+// read the key of a server whose certificate is pinned.
+func scanSoftware(spec MigrationSpec) []string {
+	var out []string
+	if ssh := spec.Settings.SSH; ssh != nil && ssh.Password != "" && ssh.Key == "" {
+		out = append(out, "sshpass")
+	}
+	b, ok := source.Lookup(spec.Source)
+	if ok && b.ReachOf(spec.Settings) == source.ReachDownload {
+		out = append(out, "curl")
+		if d := spec.Settings.Download; d != nil && d.CertSHA256 != "" {
+			out = append(out, "openssl")
+		}
+	}
+	return out
 }
 
 func (r *reconciler) Apply(ctx context.Context, obj *store.Object[MigrationSpec, MigrationStatus], plan reconcile.Plan, ex reconcile.Executor) (MigrationStatus, error) {
@@ -260,8 +278,9 @@ func (r *reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest
 }
 
 // syncSoftware is what copies from a source need: rsync always, sshpass
-// to sign in with a password, and mbsync for mail from an IMAP server,
-// with openssl to read the certificate the server shows.
+// to sign in with a password, mbsync for mail from an IMAP server, with
+// openssl to read the certificate the server shows, and curl for what a
+// source's HTTPS server serves.
 func syncSoftware(spec MigrationSpec) []string {
 	out := []string{"rsync"}
 	if ssh := spec.Settings.SSH; ssh != nil && ssh.Password != "" && ssh.Key == "" {
@@ -270,12 +289,29 @@ func syncSoftware(spec MigrationSpec) []string {
 	if spec.Settings.Mail != nil && spec.Settings.Mail.Host != "" {
 		out = append(out, "isync", "openssl")
 	}
-	if _, ok := source.Lookup(spec.Source); !ok {
-		// An add-on's importer may name an IMAP server or a password of its
-		// own in its transfers.
-		out = append(out, "sshpass", "isync", "openssl")
+	b, ok := source.Lookup(spec.Source)
+	if !ok {
+		// An add-on's importer may name an IMAP server, a password of its
+		// own or a download in its transfers.
+		out = append(out, "sshpass", "isync", "openssl", "curl")
+		slices.Sort(out)
+		return slices.Compact(out)
 	}
-	return out
+	switch b.ReachOf(spec.Settings) {
+	case source.ReachDownload:
+		out = append(out, "curl")
+		if d := spec.Settings.Download; d != nil && d.CertSHA256 != "" {
+			out = append(out, "openssl")
+		}
+	case source.ReachAPI:
+		// What an API serves comes down through downloads.
+		out = append(out, "curl")
+		if a := spec.Settings.API; a != nil && a.CertSHA256 != "" {
+			out = append(out, "openssl")
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func hasImports(st MigrationStatus) bool {

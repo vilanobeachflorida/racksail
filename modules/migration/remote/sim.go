@@ -1184,6 +1184,9 @@ func simOpenSSL(_ context.Context, _ *sim.Machine, cmd system.Command) (system.O
 		}
 		return ""
 	}
+	if out, ok := simServerCertificate(args); ok {
+		return out, nil
+	}
 	if len(args) == 0 || args[0] != "s_client" || !slices.Contains(args, "-verify_return_error") {
 		return fail(1, "openssl: unexpected arguments"), nil
 	}

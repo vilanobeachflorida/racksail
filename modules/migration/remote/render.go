@@ -24,6 +24,7 @@ const (
 	programRsync   = "/usr/bin/rsync"
 	programMbsync  = "/usr/bin/mbsync"
 	programOpenSSL = "/usr/bin/openssl"
+	programCurl    = "/usr/bin/curl"
 	// programRunuser and programReadlink run on the source, where every
 	// distribution a panel runs on keeps them there.
 	programRunuser  = "/usr/sbin/runuser"
