@@ -2,7 +2,7 @@
 
 Themes for the panel, its emails and the pages visitors of hosted sites see: the default theme plus high-contrast and compact ones, and any others people contribute. A theme item holds the theme itself, `theme.yaml` with the fonts and images it refers to, next to a recipe that carries what every catalog item has: maintainers, license class, icon and categories. The recipe has no inputs or resources; the marketplace installs the theme package.
 
-The [racksail](racksail/), [high-contrast](high-contrast/) and [compact](compact/) themes are built into Racksail. Their `theme.yaml` files aren't edited here: `make gen` writes them from `internal/theme`, and a test fails when they drift. Their recipes and icons are kept by hand, so a new version of a built-in theme needs its recipe's version changed too.
+The [racksail](racksail/), [high-contrast](high-contrast/) and [compact](compact/) themes are built into Racksail. Their `theme.yaml` files aren't edited here: `make gen` writes them from `internal/theme`, and a test fails when they drift. Their recipes and icons are kept by hand, so a new version of a built-in theme needs its recipe's version changed too. The marketplace module's tests install every theme here from a catalog, as a panel does, and wait for its health check.
 
 Rules for themes, besides the catalog's:
 
