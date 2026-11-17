@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -15,8 +17,8 @@ import (
 )
 
 // The documentation is searched with SQLite's full-text search: its pages
-// are split at their headings into sections, indexed in a database kept in
-// memory the first time anyone searches.
+// are split at their headings into sections, indexed in a database of the
+// module's own kept in memory the first time anyone searches.
 
 // docsBase is where the documentation site is published.
 const docsBase = "https://vilanobeachflorida.github.io/racksail/"
@@ -29,8 +31,11 @@ type DocHit struct {
 }
 
 type docsIndex struct {
-	once sync.Once
+	// mu serializes searches, which take a millisecond, on the one
+	// connection that holds the index.
+	mu   sync.Mutex
 	db   *sql.DB
+	conn *sql.Conn
 	err  error
 	// pages are the documentation's pages; tests give their own.
 	pages fs.FS
@@ -38,29 +43,55 @@ type docsIndex struct {
 
 func newDocsIndex() *docsIndex { return &docsIndex{pages: site.Pages} }
 
-func (d *docsIndex) open() (*sql.DB, error) {
-	d.once.Do(func() {
-		db, err := sql.Open("sqlite", "file:racksail-docs?mode=memory&cache=shared")
-		if err != nil {
-			d.err = err
-			return
-		}
-		// One connection keeps the database in memory alive and serializes
-		// searches, which take a millisecond.
-		db.SetMaxOpenConns(1)
-		if _, err := db.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(title, heading, link UNINDEXED, body, tokenize = 'porter unicode61')`); err != nil {
-			db.Close()
-			d.err = fmt.Errorf("making the documentation's index: %w", err)
-			return
-		}
-		if err := d.fill(db); err != nil {
-			db.Close()
-			d.err = err
-			return
-		}
-		d.db = db
-	})
-	return d.db, d.err
+// connection returns the connection that holds the index, building it the
+// first time. An in-memory database lives as long as its connection, so
+// the index is kept on a connection taken from the pool for good, where
+// no pool setting can close it, and the next search builds it again
+// should that connection be lost all the same. d.mu is held.
+func (d *docsIndex) connection(ctx context.Context) (*sql.Conn, error) {
+	if d.conn != nil || d.err != nil {
+		return d.conn, d.err
+	}
+	// A search that is given up mustn't leave the index half built.
+	ctx = context.WithoutCancel(ctx)
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := d.build(ctx, conn); err != nil {
+		conn.Close()
+		db.Close()
+		// The pages are built in, so what failed fails again.
+		d.err = err
+		return nil, err
+	}
+	d.db, d.conn = db, conn
+	return conn, nil
+}
+
+// reset lets go of a lost connection, so the next search builds the index
+// again. d.mu is held.
+func (d *docsIndex) reset() {
+	if d.conn != nil {
+		d.conn.Close()
+	}
+	if d.db != nil {
+		d.db.Close()
+	}
+	d.db, d.conn = nil, nil
+}
+
+// build makes the index on conn.
+func (d *docsIndex) build(ctx context.Context, conn *sql.Conn) error {
+	if _, err := conn.ExecContext(ctx, `CREATE VIRTUAL TABLE docs USING fts5(title, heading, link UNINDEXED, body, tokenize = 'porter unicode61')`); err != nil {
+		return fmt.Errorf("making the documentation's index: %w", err)
+	}
+	return d.fill(ctx, conn)
 }
 
 var (
@@ -69,13 +100,13 @@ var (
 )
 
 // fill indexes every page, section by section.
-func (d *docsIndex) fill(db *sql.DB) error {
-	tx, err := db.Begin()
+func (d *docsIndex) fill(ctx context.Context, conn *sql.Conn) error {
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`INSERT INTO docs (title, heading, link, body) VALUES (?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO docs (title, heading, link, body) VALUES (?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -105,7 +136,7 @@ func (d *docsIndex) fill(db *sql.DB) error {
 			if s.anchor != "" {
 				link += "#" + s.anchor
 			}
-			if _, err := stmt.Exec(s.title, s.heading, link, s.body); err != nil {
+			if _, err := stmt.ExecContext(ctx, s.title, s.heading, link, s.body); err != nil {
 				return err
 			}
 		}
@@ -185,10 +216,6 @@ func (d *docsIndex) Search(ctx context.Context, query string, limit int) ([]DocH
 	if len(words) == 0 {
 		return nil, nil
 	}
-	db, err := d.open()
-	if err != nil {
-		return nil, err
-	}
 	// Each word may match the start of a longer one; sections with every
 	// word come first, as bm25 ranks them.
 	terms := make([]string, len(words))
@@ -196,7 +223,25 @@ func (d *docsIndex) Search(ctx context.Context, query string, limit int) ([]DocH
 		terms[i] = `"` + w + `"*`
 	}
 	match := strings.Join(terms, " OR ")
-	rows, err := db.QueryContext(ctx, `SELECT title, heading, link, snippet(docs, 3, '', '', ' … ', 24) FROM docs WHERE docs MATCH ? ORDER BY bm25(docs, 5.0, 3.0, 0, 1.0) LIMIT ?`, match, limit)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for lost := false; ; lost = true {
+		conn, err := d.connection(ctx)
+		if err != nil {
+			return nil, err
+		}
+		hits, err := search(ctx, conn, match, limit)
+		if !lost && (errors.Is(err, sql.ErrConnDone) || errors.Is(err, driver.ErrBadConn)) {
+			d.reset()
+			continue
+		}
+		return hits, err
+	}
+}
+
+// search runs a full-text query on the index.
+func search(ctx context.Context, conn *sql.Conn, match string, limit int) ([]DocHit, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT title, heading, link, snippet(docs, 3, '', '', ' … ', 24) FROM docs WHERE docs MATCH ? ORDER BY bm25(docs, 5.0, 3.0, 0, 1.0) LIMIT ?`, match, limit)
 	if err != nil {
 		return nil, err
 	}

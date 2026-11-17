@@ -130,10 +130,25 @@ func TestDocsSearch(t *testing.T) {
 	if hits, _ := d.Search(ctx, "   ", 5); len(hits) != 0 {
 		t.Errorf("an empty search found %+v", hits)
 	}
-	// The panel's own documentation is searchable.
+	// The panel's own documentation is searchable, in an index of its own.
 	real, err := newDocsIndex().Search(ctx, "assistant", 3)
 	if err != nil || len(real) == 0 {
 		t.Errorf("the documentation = %+v, %v", real, err)
+	}
+	for _, h := range real {
+		if strings.HasPrefix(h.Title, "Mail:") || strings.HasPrefix(h.Title, "Web:") {
+			t.Errorf("the documentation found a test page: %+v", h)
+		}
+	}
+	if hits, _ := d.Search(ctx, "assistant", 5); len(hits) != 0 {
+		t.Errorf("the test pages found the documentation: %+v", hits)
+	}
+	// An index whose connection was lost is built again.
+	d.mu.Lock()
+	d.conn.Close()
+	d.mu.Unlock()
+	if hits, err := d.Search(ctx, "quotas", 5); err != nil || len(hits) != 1 || hits[0].Title != "Mail: Quotas" {
+		t.Errorf("after losing the connection = %+v, %v", hits, err)
 	}
 }
 
