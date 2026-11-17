@@ -276,3 +276,21 @@ func TestShipReplicaSkipsCompacted(t *testing.T) {
 		t.Errorf("a file compacted away is still on web2: %v", err)
 	}
 }
+
+// A standby panel goes only on a joined server of the cluster: not on one
+// still waiting to join, nor on one that isn't there.
+func TestPanelStandbyNeedsJoinedServer(t *testing.T) {
+	e, _ := apiEnv(t)
+	waiting := storeServer(t, e, ServerSpec{Name: "web3", Address: "10.0.0.13", Roles: []string{RoleWeb}}, false)
+	joined := storeServer(t, e, ServerSpec{Name: "web2", Address: "10.0.0.12", Roles: []string{RoleWeb}}, true)
+	gone := store.NewID(Server.Info().Prefix)
+	for server, ok := range map[store.ID]bool{waiting: false, gone: false, joined: true} {
+		_, err := e.Submit(t, changeset.Request{Title: "Set up a standby panel", DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: PanelStandby.Name(), Scope: store.ServerScope(),
+			Spec: modulestest.JSON(t, PanelStandbySpec{Server: server}),
+		}}})
+		if ok != (err == nil) || (!ok && !ErrNoServer.Is(err)) {
+			t.Errorf("a standby panel on %s: %v", server, err)
+		}
+	}
+}
