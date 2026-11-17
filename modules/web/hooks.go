@@ -55,6 +55,7 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkBuilder,
 		},
 	}
+	regs = append(regs, m.runtimeHooks()...)
 	// The pages visitors see instead of a site wear the host's theme, so
 	// sites showing one follow a change of it, where the panel keeps themes.
 	if svc.Kinds == nil {
@@ -133,8 +134,9 @@ func needed(sites []*store.Object[SiteSpec, SiteStatus]) map[string]RuntimeSpec 
 }
 
 // runtimeChanges are the changes that install the runtimes the sites need
-// and remove those they don't: installing on first use, and extensions
-// added to a PHP line as a site asks for them.
+// and remove those they don't, unless a catalog item installed them:
+// installing on first use, and extensions added to a PHP line as a site
+// asks for them.
 func runtimeChanges(ctx context.Context, rd store.Reader, sites []*store.Object[SiteSpec, SiteStatus], removing bool) ([]changeset.Change, error) {
 	want := needed(sites)
 	have, _, err := Runtime.List(ctx, rd, store.Query{Kind: Runtime.Name(), Limit: store.MaxLimit})
@@ -151,7 +153,13 @@ func runtimeChanges(ctx context.Context, rd store.Reader, sites []*store.Object[
 		w, ok := want[rt.Spec.Ref]
 		switch {
 		case !ok && removing:
-			out = append(out, changeset.Change{Op: changeset.OpDelete, Kind: Runtime.Name(), ID: rt.ID})
+			held, err := heldByInstallation(ctx, rd, rt)
+			if err != nil {
+				return nil, err
+			}
+			if !held {
+				out = append(out, changeset.Change{Op: changeset.OpDelete, Kind: Runtime.Name(), ID: rt.ID})
+			}
 		case ok && rt.Spec.Name == RuntimePHP:
 			exts := mergeStrings(rt.Spec.Extensions, w.Extensions)
 			slices.Sort(exts)
