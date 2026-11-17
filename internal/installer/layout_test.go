@@ -247,9 +247,45 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 		t.Errorf("erased %q, want %q", erased, want)
 	}
 
-	// A reinstall keeps the data subvolumes and makes the root afresh.
+	// A reinstall keeps the data subvolumes and makes the root afresh, with
+	// the subvolumes the old root held inside it, as a container engine
+	// leaves under /var/lib.
+	if err := RunSteps(ctx, client, again, nil); err != nil {
+		t.Fatal(err)
+	}
+	disks = inventory(t, m)
 	a.Disks.KeepData, a.Disks.ConfirmWipe = true, false
-	if err := b.Files.WriteFile(ctx, filepath.Join(system.InstallTarget, "/etc/leftover"), []byte("old"), 0o644, system.Owner{}); err != nil {
+	layout, err := PlanLayout(a.Disks, disks, "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rescue mode's mount finds every subvolume of the system.
+	in := agent.MountInstalledInput{Devices: layout.Root.Devices, ESP: layout.ESPs()[0], Subvolumes: layout.Subvolumes}
+	if _, err := agent.MountInstalledSystem.Call(ctx, client, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseTarget(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	// The old root holds a file and subvolumes of its own.
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: layout.Root.Devices[0], Target: system.InstallTarget, FSType: "btrfs", Options: []string{"subvolid=5"}}); err != nil {
+		t.Fatal(err)
+	}
+	leftover := filepath.Join(system.InstallTarget, "@/etc/leftover")
+	for _, dir := range []string{"@/etc", "@/var/lib"} {
+		if err := mkdirAll(ctx, b.Files, filepath.Join(system.InstallTarget, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.Files.WriteFile(ctx, leftover, []byte("old"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, nested := range []string{"@/var/lib/machines", "@/var/lib/machines/web"} {
+		if err := b.Btrfs.CreateSubvolume(ctx, filepath.Join(system.InstallTarget, nested)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.Mounts.Unmount(ctx, system.InstallTarget); err != nil {
 		t.Fatal(err)
 	}
 	steps, err = InstallSteps(a, disks, Options{Arch: "amd64", Source: ImageSource})
@@ -261,8 +297,34 @@ account: {username: admin, sshKeys: ["` + testKey + `"]}
 			t.Error("a reinstall that keeps data mustn't partition the disks")
 		}
 	}
+	before := len(m.Calls())
 	if err := RunSteps(ctx, client, steps, nil); err != nil {
 		t.Fatal(err)
+	}
+	var deleted, created []string
+	for _, c := range m.Calls()[before:] {
+		name := c.Target[strings.LastIndex(c.Target, "/")+1:]
+		switch {
+		case c.Area == "btrfs" && c.Op == "delete_subvolume":
+			deleted = append(deleted, strings.TrimPrefix(c.Target, system.InstallTarget))
+		case c.Area == "btrfs" && c.Op == "create_subvolume":
+			created = append(created, name)
+		}
+	}
+	// The root goes with what it held, deepest first, and nothing else does.
+	if want := []string{"/@/var/lib/machines/web", "/@/var/lib/machines", "/@"}; !slices.Equal(deleted, want) {
+		t.Errorf("deleted %q, want %q", deleted, want)
+	}
+	if !slices.Contains(created, "@") {
+		t.Errorf("the root wasn't made afresh: created %q", created)
+	}
+	for _, sv := range []string{"@log", "@state", "@srv", "@db", "@snapshots"} {
+		if slices.Contains(created, sv) {
+			t.Errorf("%s was made again instead of kept", sv)
+		}
+	}
+	if _, err := b.Files.Stat(ctx, leftover); err == nil {
+		t.Error("the old root's files survived the reinstall")
 	}
 }
 

@@ -30,8 +30,9 @@
    | 
    | [updates]
    | channel = "beta"
-   --- /etc/systemd/network/50-racksail-uplink.network (0644)
-   | # Managed by Racksail. Changes made here are overwritten.
+   --- /etc/systemd/network/90-racksail-installer-uplink.network (0644)
+   | # Written by the Racksail installer. The network module takes this port over once it
+   | # configures it; the Network entry of the console's menu changes it until then.
    | 
    | [Match]
    | Name=e*
@@ -39,8 +40,9 @@
    | [Network]
    | IPv6AcceptRA=no
    | VLAN=vlan20
-   --- /etc/systemd/network/50-racksail-vlan20.netdev (0644)
-   | # Managed by Racksail. Changes made here are overwritten.
+   --- /etc/systemd/network/90-racksail-installer-vlan20.netdev (0644)
+   | # Written by the Racksail installer. The network module takes this port over once it
+   | # configures it; the Network entry of the console's menu changes it until then.
    | 
    | [NetDev]
    | Name=vlan20
@@ -48,8 +50,9 @@
    | 
    | [VLAN]
    | Id=20
-   --- /etc/systemd/network/50-racksail-vlan20.network (0644)
-   | # Managed by Racksail. Changes made here are overwritten.
+   --- /etc/systemd/network/90-racksail-installer-vlan20.network (0644)
+   | # Written by the Racksail installer. The network module takes this port over once it
+   | # configures it; the Network entry of the console's menu changes it until then.
    | 
    | [Match]
    | Name=vlan20
@@ -302,8 +305,8 @@
    | command -v racksail >/dev/null 2>&1 || exit 0
    | exec racksail motd 2>/dev/null
    --- /etc/systemd/system/getty@tty1.service.d/racksail-console.conf (0644)
-   | # The server's own screen shows Racksail's status instead of a login
-   | # prompt; Alt+F2 switches to one.
+   | # The server's own screen shows Racksail's status and its menu instead of
+   | # a login prompt; Alt+F2 switches to one.
    | [Service]
    | ExecStart=
    | ExecStart=-/usr/local/bin/racksail console
@@ -311,11 +314,12 @@
    | StandardOutput=tty
    | StandardError=journal
    | Environment=TERM=linux LANG=C.UTF-8
+   | Slice=racksail.slice
    | RestartSec=1
    --- /var/lib/racksail/bootstrap.json (0600)
    | {"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]}
 6. Set up Racksail and the admin's account
-   SetUpInstalledSystem {"binary":"/usr/local/bin/racksail","source":"/usr/local/bin/racksail","admin":{"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]},"handover":"/var/lib/racksail/bootstrap.json","enable":["systemd-networkd.service","systemd-resolved.service","systemd-timesyncd.service","ssh.service","racksail-agent.service","racksail-panel.socket","racksail-panel.service","racksail-edge.socket"]}
+   SetUpInstalledSystem {"binary":"/usr/local/bin/racksail","source":"/usr/local/bin/racksail","admin":{"username":"admin","sshKeys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOVCx0Utmhvafzmm0HYOckUK9zP6j0GTY3znySw9HGV e2e@racksail.test"]},"handovers":["/var/lib/racksail/bootstrap.json"],"enable":["systemd-networkd.service","systemd-resolved.service","systemd-timesyncd.service","ssh.service","racksail-agent.service","racksail-panel.socket","racksail-panel.service","racksail-edge.socket"]}
 7. Install the bootloader
    InstallBootloader {"arch":"amd64","esps":["/dev/vda2","/dev/vdb2"],"biosDisks":["/dev/vda","/dev/vdb"],"uefi":true}
 8. Unmount the new system

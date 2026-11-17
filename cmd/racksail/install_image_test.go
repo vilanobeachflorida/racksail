@@ -64,10 +64,12 @@ func TestInstallOnTheSimulatedImage(t *testing.T) {
 		t.Errorf("a missing disk: %v", err)
 	}
 	restore := filepath.Join(dir, "restore.yaml")
-	if err := os.WriteFile(restore, []byte(strings.Replace(data, "mode: install", "mode: restore\nrestore: {repository: \"s3:https://s3.example.test/backups\"}", 1)), 0o644); err != nil {
+	source := "mode: restore\nrestore:\n  destination: {type: rest, rest: {url: \"https://backups.example.test/web1\"}}\n" +
+		"  secrets: {rest.password: secret}\n  key: \"ABCD-EFGH-IJKL-MNOP-QRST-UVWX\"\n"
+	if err := os.WriteFile(restore, []byte(strings.Replace(data, "mode: install\n", source, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(t, "install", "--sim", "--answers", restore); err == nil || !strings.Contains(err.Error(), "Backups") {
-		t.Errorf("restore: %v", err)
+	if out, err := run(t, "install", "--sim", "--answers", restore); err != nil || !strings.Contains(out, "[8/8] Unmount the new system") || !strings.Contains(out, "restores") {
+		t.Errorf("restore = %s, %v", out, err)
 	}
 }

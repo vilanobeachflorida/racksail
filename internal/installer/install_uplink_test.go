@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -51,6 +52,29 @@ func TestPinUplink(t *testing.T) {
 	for name, body := range files {
 		if strings.Contains(string(body), "Name=e*") {
 			t.Errorf("%s still matches every port:\n%s", name, body)
+		}
+	}
+}
+
+func TestUplinkFilesAreTheInstallers(t *testing.T) {
+	files, err := Network{Mode: "static", Interface: "eno1", Address: "203.0.113.10/24", Gateway: "203.0.113.1", VLAN: 20}.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 {
+		t.Fatalf("files = %d", len(files))
+	}
+	for name, body := range files {
+		// The network module replaces every 50-racksail-* file with its
+		// own, so the installer's live beside them.
+		if !strings.HasPrefix(name, agent.UplinkPrefix) {
+			t.Errorf("%s isn't named after %s", name, agent.UplinkPrefix)
+		}
+		if !strings.HasPrefix(string(body), "# Written by the Racksail installer.") {
+			t.Errorf("%s:\n%s", name, body)
+		}
+		if err := (agent.UplinkInput{Files: map[string]string{name: string(body)}}).Validate(); err != nil {
+			t.Errorf("the console couldn't apply %s again: %v", name, err)
 		}
 	}
 }

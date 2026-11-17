@@ -221,7 +221,7 @@ var PrepareInstallTarget = Register(Def[InstallTargetInput, Result]{
 				exists := statErr == nil
 				if exists && !(in.KeepData && sv.Data) {
 					// What a reinstall doesn't keep starts empty.
-					if err := sys.Btrfs.DeleteSubvolume(ctx, p); err != nil {
+					if err := deleteSubvolumeTree(ctx, sys, p); err != nil {
 						return fmt.Errorf("removing the old %s: %w", sv.Name, err)
 					}
 					exists = false
@@ -268,6 +268,30 @@ var PrepareInstallTarget = Register(Def[InstallTargetInput, Result]{
 		return Changed(effects...), nil
 	},
 })
+
+// deleteSubvolumeTree deletes a subvolume of the filesystem mounted at the
+// target together with the subvolumes nested in it, deepest first. An old
+// root can hold some, such as /var/lib/machines or a container engine's
+// storage, and Btrfs refuses to delete a subvolume that still holds others.
+func deleteSubvolumeTree(ctx context.Context, sys *system.Backend, p string) error {
+	all, err := sys.Btrfs.Subvolumes(ctx, system.InstallTarget)
+	if err != nil {
+		return err
+	}
+	var nested []string
+	for _, sv := range all {
+		if strings.HasPrefix(sv.Path, p+"/") {
+			nested = append(nested, sv.Path)
+		}
+	}
+	slices.SortStableFunc(nested, func(a, b string) int { return strings.Count(b, "/") - strings.Count(a, "/") })
+	for _, sv := range append(nested, p) {
+		if err := sys.Btrfs.DeleteSubvolume(ctx, sv); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // ReleaseInstallTarget unmounts the system being installed.
 var ReleaseInstallTarget = Register(Def[Empty, Result]{
@@ -447,9 +471,13 @@ type TargetFile struct {
 	Mode    fs.FileMode `json:"mode" doc:"The file's permissions"`
 }
 
-// TargetFilesInput lists files to write into the system being installed.
+// TargetFilesInput lists files to write into the system being installed,
+// or into an installed system mounted at the target to repair it.
 type TargetFilesInput struct {
 	Files []TargetFile `json:"files" doc:"The files to write"`
+	// Remove lists files that go, such as the network files of a VLAN
+	// that a repaired network no longer has.
+	Remove []string `json:"remove,omitempty" doc:"Files of the installed system to remove, such as network files a repair replaces"`
 }
 
 // maxTargetFile bounds a file the installer writes, which are all small
@@ -458,8 +486,13 @@ const maxTargetFile = 4 << 20
 
 // Validate implements Input.
 func (in TargetFilesInput) Validate() error {
-	if len(in.Files) == 0 || len(in.Files) > 128 {
-		return errors.New("give between 1 and 128 files")
+	if len(in.Files) == 0 || len(in.Files) > 128 || len(in.Remove) > 32 {
+		return errors.New("give between 1 and 128 files, and at most 32 to remove")
+	}
+	for _, p := range in.Remove {
+		if err := cleanAbs(p); err != nil || p == "/" || slices.ContainsFunc(in.Files, func(f TargetFile) bool { return f.Path == p }) {
+			return fmt.Errorf("path %q to remove must be an absolute, clean path of a file that isn't also written", p)
+		}
 	}
 	for _, f := range in.Files {
 		if err := cleanAbs(f.Path); err != nil || f.Path == "/" {
@@ -488,6 +521,9 @@ var WriteTargetFiles = Register(Def[TargetFilesInput, Result]{
 		for _, f := range in.Files {
 			out = append(out, system.Effect{Type: system.EffectFile, Action: "write", Target: target(f.Path), DiskBytes: int64(len(f.Content))})
 		}
+		for _, p := range in.Remove {
+			out = append(out, system.Effect{Type: system.EffectFile, Action: "remove", Target: target(p)})
+		}
 		return out
 	},
 	Run: func(ctx context.Context, env *Env, in TargetFilesInput) (Result, error) {
@@ -507,6 +543,19 @@ var WriteTargetFiles = Register(Def[TargetFilesInput, Result]{
 			}
 			if err := files.WriteFile(ctx, p, f.Content, f.Mode, system.Owner{}); err != nil {
 				return Result{}, fmt.Errorf("writing %s: %w", p, err)
+			}
+		}
+		for _, r := range in.Remove {
+			p := target(r)
+			if _, err := files.Stat(ctx, p); errors.Is(err, system.ErrNotFound) {
+				continue
+			}
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "remove", Target: p})
+			if env.Check {
+				continue
+			}
+			if err := files.Remove(ctx, p); err != nil && !errors.Is(err, system.ErrNotFound) {
+				return Result{}, fmt.Errorf("removing %s: %w", p, err)
 			}
 		}
 		if len(effects) == 0 {
@@ -594,9 +643,10 @@ type SystemSetupInput struct {
 	Binary string      `json:"binary" doc:"Where the installed system keeps the racksail executable"`
 	Source string      `json:"source" doc:"The racksail executable on the installer image that is copied"`
 	Admin  TargetAdmin `json:"admin" doc:"The admin's login on the server"`
-	// Handover is the admin's account the panel makes its first admin
-	// from, which must belong to the panel's user.
-	Handover string `json:"handover,omitempty" doc:"The file the panel reads its first admin from"`
+	// Handovers are files the installer leaves for the panel, such as the
+	// admin's account it makes its first admin from, which must belong to
+	// the panel's user.
+	Handovers []string `json:"handovers,omitempty" doc:"Files the installer leaves for the panel, such as its first admin's account, which go to the panel's user"`
 	// Enable lists the units started at boot.
 	Enable []string `json:"enable" doc:"The units the installed system starts at boot"`
 }
@@ -614,9 +664,12 @@ func (in SystemSetupInput) Validate() error {
 			return err
 		}
 	}
-	if in.Handover != "" {
-		if err := cleanAbs(in.Handover); err != nil || !strings.HasPrefix(in.Handover, system.StateDir+"/") {
-			return fmt.Errorf("the handover %q belongs in %s", in.Handover, system.StateDir)
+	if len(in.Handovers) > 8 {
+		return errors.New("give at most 8 handovers")
+	}
+	for _, h := range in.Handovers {
+		if err := cleanAbs(h); err != nil || path.Dir(h) != system.StateDir {
+			return fmt.Errorf("the handover %q belongs in %s", h, system.StateDir)
 		}
 	}
 	a := in.Admin
@@ -668,12 +721,18 @@ func hasUser(ctx context.Context, sys *system.Backend, name string) (bool, error
 	return false, nil
 }
 
+// adminSudoers is where a key-only admin's sudo rule goes.
+const adminSudoers = "/etc/sudoers.d/racksail-admin"
+
 func systemSetupEffects(in SystemSetupInput) []system.Effect {
 	out := []system.Effect{
 		{Type: system.EffectFile, Action: "write", Target: target(in.Binary)},
 		{Type: system.EffectUser, Action: "create", Target: "racksail"},
 		{Type: system.EffectUser, Action: "create", Target: "racksail-edge"},
 		{Type: system.EffectUser, Action: "create", Target: in.Admin.Username},
+	}
+	if in.Admin.PasswordHash == "" {
+		out = append(out, system.Effect{Type: system.EffectFile, Action: "write", Target: target(adminSudoers), Detail: "sudo without a password for " + in.Admin.Username})
 	}
 	for _, u := range in.Enable {
 		out = append(out, system.Effect{Type: system.EffectService, Action: "enable", Target: u})
@@ -687,8 +746,8 @@ var SetUpInstalledSystem = Register(Def[SystemSetupInput, Result]{
 	Summary: "Set up Racksail on the new system",
 	Description: "Copies the installer's racksail executable into the system mounted at /target, creates Racksail's system users " +
 		"and directories from the sysusers.d and tmpfiles.d files written there, creates the admin's login with their password " +
-		"hash and SSH keys and a place among the sudoers, hands the admin's account to the panel and enables the units that " +
-		"start at boot.",
+		"hash and SSH keys and a place among the sudoers (without a password when they sign in with keys alone), hands the " +
+		"installer's files to the panel's user and enables the units that start at boot.",
 	Local:   true,
 	Effects: systemSetupEffects,
 	Run: func(ctx context.Context, env *Env, in SystemSetupInput) (Result, error) {
@@ -747,9 +806,22 @@ var SetUpInstalledSystem = Register(Def[SystemSetupInput, Result]{
 				return Result{}, err
 			}
 		}
-		if in.Handover != "" {
-			if _, err := files.Stat(ctx, target(in.Handover)); err == nil {
-				if err := inTarget(ctx, sys, progChown, "--", "racksail:racksail", in.Handover); err != nil {
+		if a.PasswordHash == "" {
+			// Debian's sudoers asks the sudo group for a password, which an
+			// admin who signs in with keys alone doesn't have; without this
+			// rule they could sign in but never become root.
+			if err := mkdirAll(ctx, files, target(path.Dir(adminSudoers))); err != nil {
+				return Result{}, err
+			}
+			rule := "# Written by the Racksail installer: " + a.Username + " signs in with SSH keys and has no password.\n" +
+				a.Username + " ALL=(ALL:ALL) NOPASSWD: ALL\n"
+			if err := files.WriteFile(ctx, target(adminSudoers), []byte(rule), 0o440, system.Owner{}); err != nil {
+				return Result{}, err
+			}
+		}
+		for _, h := range in.Handovers {
+			if _, err := files.Stat(ctx, target(h)); err == nil {
+				if err := inTarget(ctx, sys, progChown, "--", "racksail:racksail", h); err != nil {
 					return Result{}, err
 				}
 			}

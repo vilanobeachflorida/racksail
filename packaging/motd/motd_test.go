@@ -37,7 +37,7 @@ func TestScript(t *testing.T) {
 
 func TestConsoleDropIn(t *testing.T) {
 	got := string(ConsoleDropIn("/usr/local/bin/racksail"))
-	if !strings.Contains(got, "ExecStart=\nExecStart=-/usr/local/bin/racksail console\n") {
+	if !strings.Contains(got, "ExecStart=\nExecStart=-/usr/local/bin/racksail console\n") || !strings.Contains(got, "Slice=racksail.slice\n") {
 		t.Errorf("drop-in = %s", got)
 	}
 }

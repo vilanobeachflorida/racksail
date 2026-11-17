@@ -2,6 +2,7 @@ package installer
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,7 +25,21 @@ func TestImageVariant(t *testing.T) {
 	}
 	inv := inventory(t, m)
 	a := &Answers{Format: 1, Mode: ModeInstall, Disks: Disks{Layout: "single", Devices: []string{"/dev/vda"}, ConfirmWipe: true}, Account: Account{Username: "admin", SSHKeys: []string{testKey}}}
-	steps, err := InstallSteps(a, inv, Options{Arch: "amd64", Source: ImageSource, Firmware: true})
+	// The machine's network card and processor say which firmware it needs.
+	facts := system.MachineFacts{Arch: "amd64", CPU: system.CPUInfo{Vendor: "GenuineIntel"}, PCI: []system.PCIDeviceFact{
+		{Address: "0000:01:00.0", Class: "0200", Driver: "bnx2x"},
+		{Address: "0000:02:00.0", Class: "0200", Driver: "bnx2x"},
+		{Address: "0000:03:00.0", Class: "0108", Driver: "nvme"},
+		{Address: "0000:04:00.0", Class: "0200", Driver: "r8169"},
+	}}
+	firmware := FirmwarePackages(facts)
+	if want := []string{"firmware-bnx2x", "firmware-realtek", "intel-microcode"}; !slices.Equal(firmware, want) {
+		t.Errorf("firmware = %q, want %q", firmware, want)
+	}
+	if got := FirmwarePackages(system.MachineFacts{Arch: "arm64", CPU: system.CPUInfo{Vendor: "ARM"}}); len(got) != 0 {
+		t.Errorf("an arm64 machine with nothing that needs firmware got %q", got)
+	}
+	steps, err := InstallSteps(a, inv, Options{Arch: "amd64", Source: ImageSource, Firmware: firmware})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,10 +47,13 @@ func TestImageVariant(t *testing.T) {
 		for _, op := range s.Ops {
 			if in, ok := op.Input.(agent.BootstrapInput); ok {
 				args := strings.Join(agent.MmdebstrapArgs(in, in.Mirrors[0]), " ")
-				for _, want := range []string{"--components=main,non-free-firmware", "firmware-linux", "intel-microcode", "trixie-security main non-free-firmware"} {
+				for _, want := range []string{"--components=main,non-free-firmware", "firmware-bnx2x", "intel-microcode", "trixie-security main non-free-firmware"} {
 					if !strings.Contains(args, want) {
 						t.Errorf("mmdebstrap %s lacks %q", args, want)
 					}
+				}
+				if strings.Contains(args, "firmware-qlogic") {
+					t.Errorf("mmdebstrap %s adds firmware the machine doesn't need", args)
 				}
 			}
 		}

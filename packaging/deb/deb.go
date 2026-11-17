@@ -9,6 +9,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
 // Binary is where the package installs racksail.
@@ -30,7 +31,16 @@ type Package struct {
 	Enable, Start []string
 	// Sysusers and Tmpfiles create the users and directories.
 	Sysusers, Tmpfiles []byte
+	// Motd adds Racksail's status to the message SSH logins show, and
+	// ConsoleDropIn runs the status screen on the first console, as the
+	// convert plan installs them.
+	Motd, ConsoleDropIn []byte
 }
+
+// ConsoleDropInDir is where the package keeps the first console's drop-in,
+// in the vendor directory, where an administrator's own drop-ins in /etc
+// override it.
+const ConsoleDropInDir = "/usr/lib/systemd/system/getty@tty1.service.d/"
 
 // Render builds the package's files for a racksail binary at binary.
 func Render(binary string) (*Package, error) {
@@ -73,6 +83,8 @@ func Render(binary string) (*Package, error) {
 					return nil, fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
 				}
 				p.Enable = append(p.Enable, in.Names...)
+			case agent.ConsoleScreenInput:
+				p.Motd, p.ConsoleDropIn = motd.Script, motd.ConsoleDropIn(in.Binary)
 			case agent.UnitInput:
 				if op.Op != agent.StartUnit.Name() {
 					return nil, fmt.Errorf("the convert plan's step %q has an operation the package can't express: %s", s.Title, op.Op)
@@ -212,6 +224,8 @@ if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
 	# Then whatever is enabled and stopped starts, such as after the package
 	# was removed and is installed again; disabled units stay stopped.
 	deb-systemd-invoke start {{.Start}} >/dev/null || true
+	# The first console shows Racksail's status in place of its login prompt.
+	deb-systemd-invoke try-restart getty@tty1.service >/dev/null || true
 fi
 `,
 	"prerm": `#!/bin/sh

@@ -98,6 +98,9 @@ func waitForEnter(cmd *cobra.Command, prompt string) bool {
 func installed(cmd *cobra.Command, b *system.Backend, a *installer.Answers, simulated bool) error {
 	out := cmd.OutOrStdout()
 	fmt.Fprintln(out, "Racksail is installed. Remove the installer's USB stick or disc; after the reboot, the server's screen shows the panel's address.")
+	if a.Mode == installer.ModeRestore {
+		fmt.Fprintln(out, "Once the panel starts and its Backups module is on, it restores the old server from its backup; the setup wizard shows how far it got.")
+	}
 	switch {
 	case simulated && a.Reboot:
 		fmt.Fprintln(out, "The server would reboot now.")
@@ -140,9 +143,6 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 		}
 		return err
 	}
-	if a.Mode == installer.ModeRestore {
-		return errors.New("the restore mode restores through the panel's backups, so install with mode: install and restore from Backups once the panel is up")
-	}
 	ifaces, err := b.Network.Interfaces(ctx)
 	if err != nil {
 		return fail(err)
@@ -158,7 +158,14 @@ func imageInstall(cmd *cobra.Command, b *system.Backend, a *installer.Answers, s
 		return fail(err)
 	}
 	_, efi := b.Files.Stat(ctx, "/sys/firmware/efi")
-	opts := installer.Options{Arch: runtime.GOARCH, UEFI: efi == nil, Source: source, Firmware: installer.ImageVariant(ctx, b.Files) == "firmware"}
+	opts := installer.Options{Arch: runtime.GOARCH, UEFI: efi == nil, Source: source}
+	if installer.ImageVariant(ctx, b.Files) == "firmware" {
+		facts, err := b.Facts.Facts(ctx)
+		if err != nil {
+			return fail(err)
+		}
+		opts.Firmware = installer.FirmwarePackages(facts)
+	}
 	steps, err := installer.InstallSteps(a, disks, opts)
 	if err != nil {
 		return fail(err)

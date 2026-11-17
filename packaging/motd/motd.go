@@ -18,11 +18,13 @@ var Script []byte
 const ConsoleDropInPath = "/etc/systemd/system/getty@tty1.service.d/racksail-console.conf"
 
 // ConsoleDropIn runs the status screen of the racksail at binary on the
-// first console. The other consoles keep their login prompts, which the
-// status screen points to.
+// first console. The other consoles, serial ones included, keep their login
+// prompts, which the status screen points to. The screen runs in Racksail's
+// own slice, so its memory counts toward what Racksail takes; its menu asks
+// for an admin's password before it does anything.
 func ConsoleDropIn(binary string) []byte {
-	return []byte("# The server's own screen shows Racksail's status instead of a login\n" +
-		"# prompt; Alt+F2 switches to one.\n" +
+	return []byte("# The server's own screen shows Racksail's status and its menu instead of\n" +
+		"# a login prompt; Alt+F2 switches to one.\n" +
 		"[Service]\n" +
 		"ExecStart=\n" +
 		"ExecStart=-" + binary + " console\n" +
@@ -30,5 +32,6 @@ func ConsoleDropIn(binary string) []byte {
 		"StandardOutput=tty\n" +
 		"StandardError=journal\n" +
 		"Environment=TERM=linux LANG=C.UTF-8\n" +
+		"Slice=racksail.slice\n" +
 		"RestartSec=1\n")
 }

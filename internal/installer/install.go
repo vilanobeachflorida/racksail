@@ -41,19 +41,45 @@ type Options struct {
 	// Source is the installer's own racksail executable, copied onto the
 	// new system.
 	Source string
-	// Firmware is set on the installer's firmware image: the new system
-	// gets Debian's non-free firmware and CPU microcode too, so hardware
-	// that needed it to install keeps working after the reboot.
-	Firmware bool
+	// Firmware are the non-free firmware and microcode packages the new
+	// system gets, from FirmwarePackages on the installer's firmware
+	// image, so hardware that needed them to install keeps working after
+	// the reboot.
+	Firmware []string
 }
 
-// firmwarePackages are what the firmware image adds to the new system:
-// every firmware package of Debian's non-free-firmware area that the
-// firmware-linux package gathers, and the CPU microcode updates.
-func firmwarePackages(arch string) []string {
-	out := []string{"firmware-linux", "firmware-misc-nonfree", "firmware-realtek", "firmware-bnx2", "firmware-bnx2x"}
-	if arch == "amd64" {
-		out = append(out, "amd64-microcode", "intel-microcode")
+// firmwareByDriver names the package of Debian's non-free-firmware area
+// that each kernel driver loads its firmware from, for the drivers servers
+// have. Drivers whose devices keep their firmware in flash need none.
+var firmwareByDriver = map[string]string{
+	"bnx2": "firmware-bnx2", "bnx2x": "firmware-bnx2x",
+	"tg3": "firmware-misc-nonfree", "cxgb4": "firmware-misc-nonfree", "liquidio": "firmware-misc-nonfree", "hfi1": "firmware-misc-nonfree",
+	"ice": "firmware-intel-misc", "i915": "firmware-intel-graphics", "xe": "firmware-intel-graphics",
+	"r8169": "firmware-realtek", "r8152": "firmware-realtek", "rtw88_pci": "firmware-realtek", "rtw89_pci": "firmware-realtek",
+	"qla2xxx": "firmware-qlogic", "qed": "firmware-qlogic", "qede": "firmware-qlogic", "qlcnic": "firmware-qlogic", "qla4xxx": "firmware-qlogic",
+	"nfp": "firmware-netronome", "amdgpu": "firmware-amd-graphics", "radeon": "firmware-amd-graphics", "nouveau": "firmware-nvidia-graphics",
+	"iwlwifi": "firmware-iwlwifi", "ath10k_pci": "firmware-atheros", "ath11k_pci": "firmware-atheros", "ath12k": "firmware-atheros",
+	"mt7921e": "firmware-mediatek", "brcmfmac": "firmware-brcm80211",
+}
+
+// FirmwarePackages works out which non-free firmware the machine needs from
+// the drivers its devices use, which the firmware image loaded with its own
+// copy of the firmware, and its processor's microcode updates.
+func FirmwarePackages(facts system.MachineFacts) []string {
+	var out []string
+	for _, d := range facts.PCI {
+		if pkg, ok := firmwareByDriver[d.Driver]; ok && !slices.Contains(out, pkg) {
+			out = append(out, pkg)
+		}
+	}
+	slices.Sort(out)
+	if facts.Arch == "amd64" || facts.Arch == "" {
+		switch facts.CPU.Vendor {
+		case "GenuineIntel":
+			out = append(out, "intel-microcode")
+		case "AuthenticAMD":
+			out = append(out, "amd64-microcode")
+		}
 	}
 	return out
 }
@@ -88,7 +114,31 @@ func mirrors(a *Answers) []string {
 
 // Network renders the installed system's systemd-networkd files from the
 // network answer.
+// The files are named after agent.UplinkPrefix rather than the network
+// module's own 50-racksail-*, which ApplyNetworkConfig replaces wholesale:
+// the module takes over from them once it configures the port, the way it
+// does from any other configuration it finds.
 func (n Network) Render() (map[string][]byte, error) {
+	files, err := n.render()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]byte, len(files))
+	for name, data := range files {
+		if _, rest, ok := bytes.Cut(data, []byte("\n")); ok && bytes.HasPrefix(data, []byte("# Managed by Racksail")) {
+			data = append([]byte(uplinkHeader), rest...)
+		}
+		out[agent.UplinkPrefix+strings.TrimPrefix(name, "50-racksail-")] = data
+	}
+	return out, nil
+}
+
+// uplinkHeader heads the installer's network files, which nothing rewrites
+// on its own.
+const uplinkHeader = "# Written by the Racksail installer. The network module takes this port over once it\n" +
+	"# configures it; the Network entry of the console's menu changes it until then.\n"
+
+func (n Network) render() (map[string][]byte, error) {
 	uplink := system.NetworkFile{Name: "uplink", MatchName: "e*"}
 	switch {
 	case strings.Count(n.Interface, ":") == 5:
@@ -189,11 +239,17 @@ var enabledUnits = []string{
 	AgentUnit, PanelSocket, PanelUnit, EdgeSocket,
 }
 
-// handoverPath is where the panel finds its first admin.
-var handoverPath = path.Join(system.StateDir, BootstrapFile)
+// handoverPath is where the panel finds its first admin, and restorePath
+// where the backups module finds the backup a restore brings back.
+var (
+	handoverPath = path.Join(system.StateDir, BootstrapFile)
+	restorePath  = path.Join(system.StateDir, RestoreFile)
+)
 
 // InstallSteps plans an install or a restore onto the disks of a machine
-// whose disks are inv.
+// whose disks are inv. A restore installs the same system and leaves where
+// the backups are for the backups module, which restores the old server's
+// panel from them once the new one starts.
 func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if a.Mode != ModeInstall && a.Mode != ModeRestore {
 		return nil, fmt.Errorf("InstallSteps plans installs and restores, not %s", a.Mode)
@@ -241,9 +297,9 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 		agent.PrepareInstallTarget.Step(agent.InstallTargetInput{Devices: layout.Root.Devices, ESP: esp, Subvolumes: layout.Subvolumes, KeepData: layout.KeepData}),
 	}})
 	bootstrap := agent.BootstrapInput{Suite: Suite, Arch: opts.Arch, Mirrors: mirrors(a), SecurityMirror: SecurityMirror, Packages: packages(opts.Arch)}
-	if opts.Firmware {
+	if len(opts.Firmware) > 0 {
 		bootstrap.Components = []string{"non-free-firmware"}
-		bootstrap.Packages = append(bootstrap.Packages, firmwarePackages(opts.Arch)...)
+		bootstrap.Packages = append(bootstrap.Packages, opts.Firmware...)
 	}
 	steps = append(steps, Step{Title: "Install Debian 13", Ops: []agent.Step{agent.BootstrapDebian.Step(bootstrap)}})
 	files, err := systemFiles(a)
@@ -261,7 +317,10 @@ func InstallSteps(a *Answers, inv []system.Disk, opts Options) ([]Step, error) {
 	if _, ok, err := AdminHandover(a); err != nil {
 		return nil, err
 	} else if ok {
-		setup.Handover = handoverPath
+		setup.Handovers = append(setup.Handovers, handoverPath)
+	}
+	if a.Mode == ModeRestore {
+		setup.Handovers = append(setup.Handovers, restorePath)
 	}
 	steps = append(steps, Step{Title: "Set up Racksail and the admin's account", Ops: []agent.Step{agent.SetUpInstalledSystem.Step(setup)}})
 	steps = append(steps, Step{Title: "Install the bootloader", Ops: []agent.Step{
@@ -342,6 +401,13 @@ func systemFiles(a *Answers) ([]agent.TargetFile, error) {
 		// to the panel's user.
 		in := step.Input.(agent.WriteFileInput)
 		files = append(files, agent.TargetFile{Path: in.Path, Content: in.Content, Mode: 0o600})
+	}
+	if a.Mode == ModeRestore {
+		data, err := a.Restore.Handover()
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, agent.TargetFile{Path: restorePath, Content: data, Mode: 0o600})
 	}
 	return files, nil
 }
