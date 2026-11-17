@@ -27,5 +27,7 @@
   "cluster.hints.standbyAdd": "Keep web2 as a standby of web1",
   "cluster.hints.standbyFailover": "Fail web1 over to its standby",
   "cluster.hints.panelStandby": "Keeps a server ready to become the panel: Litestream streams the panel's database there. If the panel's server is lost, run sudo racksail agent promote on the standby.",
-  "cluster.hints.panelStandbySetUp": "Keep a standby panel on web2"
+  "cluster.hints.panelStandbySetUp": "Keep a standby panel on web2",
+  "cluster.hints.panelStandbyShip": "Sends the panel's replica and secrets to the standby panel's server now rather than within the minute, as just before taking the panel's server down, so a promote right after misses little.",
+  "cluster.hints.panelStandbyShipNow": "Ship the panel's replica to the standby now"
 }

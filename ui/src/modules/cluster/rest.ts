@@ -117,5 +117,12 @@ export default defineRest({
       description: m("cluster.hints.panelStandby"),
       examples: [m("cluster.hints.panelStandbySetUp")],
     },
+    {
+      id: "panel-standby-ship",
+      kind: "cluster.panel_standby",
+      action: "ship",
+      description: m("cluster.hints.panelStandbyShip"),
+      examples: [m("cluster.hints.panelStandbyShipNow")],
+    },
   ],
 });
