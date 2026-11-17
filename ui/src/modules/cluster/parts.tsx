@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
-import { useIntl } from "react-intl";
+import { type IntlShape, useIntl } from "react-intl";
 import { copyText } from "@/app/identity/util";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { type ChangeRequest, useChangeFlow } from "@/app/screens/changes/flow";
@@ -9,7 +9,16 @@ import { When } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Alert, Badge, Progress } from "@/design/components/ui/display";
 import { useFormat } from "@/lib/format";
-import { type JoinTicket, type ServerStatus, share } from "./api";
+import {
+  type HubProblem,
+  type JoinTicket,
+  type MoveStatus,
+  type Refusal,
+  type Role,
+  type ServerStatus,
+  type StandbyStatus,
+  share,
+} from "./api";
 import { ClusterMessages } from "./i18n";
 import { m } from "./m";
 
@@ -46,6 +55,71 @@ export function SkewBadge({ skew }: { skew: ServerStatus["skew"] }) {
     default:
       return <span className="text-muted-foreground">-</span>;
   }
+}
+
+/** Why a server can't take a new resource, in the reader's language. */
+export function refusalText(intl: IntlShape, refusal: Refusal | undefined): string {
+  if (!refusal) {
+    return "";
+  }
+  return intl.formatMessage(m(`cluster.refusal.${refusal.code}`), {
+    role: refusal.role ? intl.formatMessage(m(`cluster.role.${refusal.role as Role}`)) : "",
+    label: refusal.label ?? "",
+    count: refusal.count ?? 0,
+    percent: refusal.percent ?? 0,
+  });
+}
+
+/** What a problem the panel reports says, translated when the catalogs know its code. */
+export function problemText(intl: IntlShape, problem: HubProblem): string {
+  const id = `error.${problem.code}`;
+  if (!Object.hasOwn(intl.messages, id)) {
+    return problem.message;
+  }
+  const values: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(problem.params ?? {})) {
+    values[key] =
+      typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? value
+        : JSON.stringify(value);
+  }
+  return intl.formatMessage({ id }, values);
+}
+
+/** How far a move got. */
+export function StageBadge({ stage }: { stage: MoveStatus["stage"] }) {
+  const intl = useIntl();
+  if (!stage) {
+    return <Badge variant="neutral">{intl.formatMessage(m("cluster.stage.waiting"))}</Badge>;
+  }
+  const variant = (
+    {
+      copying: "info",
+      ready: "neutral",
+      "cutting-over": "info",
+      "cut-over": "success",
+      finished: "success",
+      failed: "danger",
+    } as const
+  )[stage];
+  return <Badge variant={variant}>{intl.formatMessage(m(`cluster.stage.${stage}`))}</Badge>;
+}
+
+/** How a standby pair stands. */
+export function StateBadge({ state }: { state: StandbyStatus["state"] }) {
+  const intl = useIntl();
+  if (!state) {
+    return <Badge variant="neutral">{intl.formatMessage(m("cluster.stage.waiting"))}</Badge>;
+  }
+  const variant = (
+    {
+      "standing-by": "success",
+      "failing-over": "warning",
+      "failed-over": "warning",
+      "failing-back": "info",
+    } as const
+  )[state];
+  return <Badge variant={variant}>{intl.formatMessage(m(`cluster.state.${state}`))}</Badge>;
 }
 
 /** How much of something is used, as a bar with the free part in words. */

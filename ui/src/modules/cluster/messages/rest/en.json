@@ -1,5 +1,5 @@
 {
-  "cluster.description": "Joins other servers with a one-time token over mutual TLS, gives them roles and labels, places new accounts by the room each has and checks their release against the panel's.",
+  "cluster.description": "Joins other servers with a one-time token over mutual TLS, gives them roles and labels, places new accounts by the room each has, moves accounts between servers while they run, keeps warm standbys and a standby panel, and checks each server's release against the panel's.",
   "cluster.commands.addServer": "Add a server to the cluster",
   "cluster.commands.servers": "Show the cluster's servers",
   "cluster.commands.placement": "See where the next account goes",
@@ -13,5 +13,19 @@
   "cluster.hints.upgradeOne": "Upgrade web2 to the panel's release",
   "cluster.hints.placement": "How new accounts are spread over the servers: balanced puts each where the most room is left, packed fills one server before the next.",
   "cluster.hints.placementPanel": "Keep accounts off the panel's own server",
-  "cluster.hints.placementRegion": "Only place accounts on servers labelled region=eu"
+  "cluster.hints.placementRegion": "Only place accounts on servers labelled region=eu",
+  "cluster.commands.moves": "Show account moves",
+  "cluster.commands.moveAccount": "Move an account to another server",
+  "cluster.commands.standby": "Show standby pairs and failover",
+  "cluster.settings.placement": "Placement",
+  "cluster.settings.placementHelp": "Where new accounts go among the cluster's servers, and the settings behind it.",
+  "cluster.tabs.server": "Server",
+  "cluster.hints.move": "Moves an account to another server while it keeps running: its files are copied as often as asked with its DNS TTLs kept short, the cutover copies them a last time and points its records at the new server, and finish removes the old copy.",
+  "cluster.hints.moveStart": "Move the account acme to web2",
+  "cluster.hints.moveCutover": "Cut the acme move over",
+  "cluster.hints.standby": "Keeps a warm copy of a server on another with Btrfs send and receive and database dumps every few minutes. Failing over runs the primary's accounts on the standby and moves their traffic by DNS or a failover address; failing back returns them.",
+  "cluster.hints.standbyAdd": "Keep web2 as a standby of web1",
+  "cluster.hints.standbyFailover": "Fail web1 over to its standby",
+  "cluster.hints.panelStandby": "Keeps a server ready to become the panel: Litestream streams the panel's database there. If the panel's server is lost, run sudo racksail agent promote on the standby.",
+  "cluster.hints.panelStandbySetUp": "Keep a standby panel on web2"
 }

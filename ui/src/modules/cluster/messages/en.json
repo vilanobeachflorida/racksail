@@ -3,5 +3,7 @@
   "cluster.nav.servers": "Servers",
   "cluster.nav.placement": "Placement",
   "cluster.route.add": "Add a server",
-  "cluster.route.server": "Server"
+  "cluster.route.server": "Server",
+  "cluster.nav.moves": "Moves",
+  "cluster.nav.standby": "Standby"
 }

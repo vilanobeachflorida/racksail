@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { type Kind, type Resource, useKinds } from "@/app/screens/resources/kinds";
 import { useResource, useResourceList } from "@/app/screens/resources/queries";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { useLiveQuery } from "@/lib/live";
 
 export type Server = Schemas["ClusterServer"];
 export type ServerSpec = Schemas["ClusterServerSpec"];
@@ -14,10 +14,23 @@ export type HubInfo = Schemas["ClusterHubInfo"];
 export type JoinTicket = Schemas["ClusterJoinTicket"];
 export type AddServerBody = Schemas["ClusterAddServerBody"];
 export type Placement = Schemas["ClusterPlacement"];
+export type Refusal = Schemas["ClusterRefusal"];
+export type HubProblem = Schemas["ClusterHubProblem"];
+export type Move = Schemas["ClusterMove"];
+export type MoveStatus = Schemas["ClusterMoveStatus"];
+export type Standby = Schemas["ClusterStandby"];
+export type StandbyStatus = Schemas["ClusterStandbyStatus"];
+export type PanelStandby = Schemas["ClusterPanelStandby"];
 
 /** The kinds of the module, as the panel describes them. */
 export const serverKind = "cluster.server";
 export const placementKind = "cluster.placement";
+export const moveKind = "cluster.move";
+export const standbyKind = "cluster.standby";
+export const panelStandbyKind = "cluster.panel_standby";
+
+/** Where the panel streams the hub and where the next account goes. */
+export const streamURL = "/api/v1/cluster/stream";
 
 /** The roles a server can have, in the order the screens show them. */
 export const roles = ["web", "database", "mail", "dns", "storage", "vms", "backups"] as const;
@@ -51,9 +64,43 @@ export function usePlacement() {
   return { kind, ...list, placement: first };
 }
 
-/** A server as the generic screens see it. */
-export function asResource(server: Server | Placement): Resource {
+/** The account moves, kept current. */
+export function useMoves() {
+  const kind = useClusterKind(moveKind);
+  const list = useResourceList(kind);
+  return { kind, ...list, moves: (list.data?.items ?? []) as unknown as Move[] };
+}
+
+/** The standby pairs, kept current. */
+export function useStandbys() {
+  const kind = useClusterKind(standbyKind);
+  const list = useResourceList(kind);
+  return { kind, ...list, pairs: (list.data?.items ?? []) as unknown as Standby[] };
+}
+
+/** The standby panel, when one is set up. */
+export function usePanelStandby() {
+  const kind = useClusterKind(panelStandbyKind);
+  const list = useResourceList(kind);
+  const [first] = (list.data?.items ?? []) as unknown as PanelStandby[];
+  return { kind, ...list, standby: first };
+}
+
+/** A resource of the module as the generic screens see it. */
+export function asResource(server: Server | Placement | Move | Standby | PanelStandby): Resource {
   return server as unknown as Resource;
+}
+
+/** A server's name by its ID, the panel's own for none. */
+export function serverName(
+  servers: readonly Server[],
+  id: string | undefined,
+  panel: string,
+): string {
+  if (!id) {
+    return panel;
+  }
+  return servers.find((s) => s.id === id)?.spec.name ?? id;
 }
 
 const keys = {
@@ -61,24 +108,30 @@ const keys = {
   hub: () => ["resources", "cluster", "hub"] as const,
 };
 
-/** Where the next account, or resource needing role, goes, and why not elsewhere. */
+/**
+ * Where the next account, or resource needing role, goes, and why not
+ * elsewhere. The stream carries the ranking for accounts; another role's is
+ * read again whenever that one changes.
+ */
 export function useRanking(role: Role = "web") {
   const api = useApi();
-  return useQuery({
+  return useLiveQuery<Ranking, Ranking>({
     queryKey: keys.ranking(role),
     queryFn: () =>
       unwrap(api.GET("/api/v1/cluster/placement/ranking", { params: { query: { role } } })),
-    refetchInterval: 30_000,
+    stream: { url: streamURL, types: ["ranking"] },
+    apply: (_current, event) => (role === "web" ? event.data : undefined),
   });
 }
 
-/** The hub the servers' agents join and connect to. */
+/** The hub the servers' agents join and connect to, kept current by the stream. */
 export function useHub() {
   const api = useApi();
-  return useQuery({
+  return useLiveQuery<HubInfo, HubInfo>({
     queryKey: keys.hub(),
     queryFn: () => unwrap(api.GET("/api/v1/cluster/hub")),
-    refetchInterval: 15_000,
+    stream: { url: streamURL, types: ["hub"] },
+    apply: (_current, event) => event.data,
   });
 }
 

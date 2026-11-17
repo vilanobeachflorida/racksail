@@ -1,10 +1,29 @@
-import { ListChecks, Plus, Server } from "lucide-react";
+import { ArchiveRestore, ListChecks, Plus, Server, Truck } from "lucide-react";
 import { defineRest } from "../types";
 import { m } from "./m";
 
 export default defineRest({
   description: m("cluster.description"),
   icon: Server,
+  settings: [
+    {
+      id: "placement",
+      title: m("cluster.settings.placement"),
+      description: m("cluster.settings.placementHelp"),
+      page: () => import("./screens/placement-settings"),
+      permission: "cluster.server.read",
+    },
+  ],
+  tabs: [
+    {
+      id: "server",
+      kinds: ["core.account"],
+      title: m("cluster.tabs.server"),
+      tab: () => import("./account-tab"),
+      order: 60,
+      permission: "cluster.server.read",
+    },
+  ],
   commands: [
     {
       id: "add-server",
@@ -29,6 +48,30 @@ export default defineRest({
       keywords: ["cluster", "placement", "capacity", "balance", "next account"],
       permission: "cluster.server.read",
       run: ({ navigate }) => navigate("/cluster/placement"),
+    },
+    {
+      id: "moves",
+      label: m("cluster.commands.moves"),
+      icon: Truck,
+      keywords: ["cluster", "move", "migrate", "cutover", "transfer"],
+      permission: "cluster.move.read",
+      run: ({ navigate }) => navigate("/cluster/moves"),
+    },
+    {
+      id: "move-account",
+      label: m("cluster.commands.moveAccount"),
+      icon: Truck,
+      keywords: ["cluster", "move", "migrate", "rebalance", "account"],
+      permission: "cluster.move.create",
+      run: ({ navigate }) => navigate("/cluster/moves"),
+    },
+    {
+      id: "standby",
+      label: m("cluster.commands.standby"),
+      icon: ArchiveRestore,
+      keywords: ["cluster", "standby", "failover", "failback", "replica", "litestream", "promote"],
+      permission: "cluster.standby.read",
+      run: ({ navigate }) => navigate("/cluster/standby"),
     },
   ],
   assistantHints: [
@@ -55,6 +98,24 @@ export default defineRest({
       kind: "cluster.placement",
       description: m("cluster.hints.placement"),
       examples: [m("cluster.hints.placementPanel"), m("cluster.hints.placementRegion")],
+    },
+    {
+      id: "move",
+      kind: "cluster.move",
+      description: m("cluster.hints.move"),
+      examples: [m("cluster.hints.moveStart"), m("cluster.hints.moveCutover")],
+    },
+    {
+      id: "standby",
+      kind: "cluster.standby",
+      description: m("cluster.hints.standby"),
+      examples: [m("cluster.hints.standbyAdd"), m("cluster.hints.standbyFailover")],
+    },
+    {
+      id: "panel-standby",
+      kind: "cluster.panel_standby",
+      description: m("cluster.hints.panelStandby"),
+      examples: [m("cluster.hints.panelStandbySetUp")],
     },
   ],
 });

@@ -20,7 +20,7 @@ import {
 import { useFormat } from "@/lib/format";
 import { asResource, sameRelease, share, useHub, useServers } from "../api";
 import { m } from "../m";
-import { ClusterScreen, OnlineBadge, SkewBadge } from "../parts";
+import { ClusterScreen, OnlineBadge, problemText, SkewBadge } from "../parts";
 
 /** The hub the servers join and connect to, and the panel's release. */
 function HubCard() {
@@ -45,9 +45,9 @@ function HubCard() {
         <CardTitle>{intl.formatMessage(m("cluster.hub.title"))}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
-        {h.error ? (
+        {h.problem ? (
           <Alert tone="danger" title={intl.formatMessage(m("cluster.hub.down"))}>
-            {h.error}
+            {problemText(intl, h.problem)}
           </Alert>
         ) : null}
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">

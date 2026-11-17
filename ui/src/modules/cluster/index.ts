@@ -1,6 +1,6 @@
 // Every icon here is part of what the shell loads before it renders, so
 // the module uses icons the shell or other modules load already.
-import { ListChecks, Server } from "lucide-react";
+import { ArchiveRestore, ListChecks, Server, Truck } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
 import type messages from "./messages/en.json";
@@ -27,6 +27,22 @@ export default defineModule({
       order: 1,
       permission: "cluster.server.read",
     },
+    {
+      id: "moves",
+      label: m("cluster.nav.moves"),
+      icon: Truck,
+      to: "/moves",
+      order: 2,
+      permission: "cluster.move.read",
+    },
+    {
+      id: "standby",
+      label: m("cluster.nav.standby"),
+      icon: ArchiveRestore,
+      to: "/standby",
+      order: 3,
+      permission: "cluster.standby.read",
+    },
   ],
   routes: [
     { path: "/", title: m("cluster.nav.servers"), screen: () => import("./screens/servers") },
@@ -45,6 +61,22 @@ export default defineModule({
       path: "/placement",
       title: m("cluster.nav.placement"),
       screen: () => import("./screens/placement"),
+    },
+    { path: "/moves", title: m("cluster.nav.moves"), screen: () => import("./screens/moves") },
+    {
+      path: "/standby",
+      title: m("cluster.nav.standby"),
+      screen: () => import("./screens/standby"),
+    },
+  ],
+  homeCards: [
+    {
+      id: "cluster",
+      title: m("cluster.name"),
+      card: () => import("./card"),
+      size: "small",
+      order: 40,
+      permission: "cluster.server.read",
     },
   ],
   rest: () => import("./rest"),

@@ -27,10 +27,10 @@ import {
 import { useFormat } from "@/lib/format";
 import { type Role, roles, usePlacement, useRanking } from "../api";
 import { m } from "../m";
-import { ClusterScreen } from "../parts";
+import { ClusterScreen, refusalText } from "../parts";
 
 /** Where the next account goes, how every server ranks for it, and the settings behind it. */
-function PlacementView() {
+export function PlacementView() {
   const intl = useIntl();
   const t = intl.formatMessage;
   const format = useFormat();
@@ -90,7 +90,12 @@ function PlacementView() {
             />
           ) : (
             <Alert tone="warning" title={t(m("cluster.placement.none"))}>
-              {ranking.data.reason}
+              {ranking.data.servers?.[0]
+                ? t(m("cluster.placement.noneWhy"), {
+                    name: ranking.data.servers[0].name,
+                    reason: refusalText(intl, ranking.data.servers[0].refusal),
+                  })
+                : t(m("cluster.placement.noServer"))}
             </Alert>
           )}
           {policy ? (
@@ -162,7 +167,9 @@ function PlacementView() {
                     )}
                   </TableCell>
                   <TableCell className="tabular-nums">{r.accounts}</TableCell>
-                  <TableCell className="text-muted-foreground text-xs">{r.reason ?? ""}</TableCell>
+                  <TableCell className="text-muted-foreground text-xs">
+                    {refusalText(intl, r.refusal)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

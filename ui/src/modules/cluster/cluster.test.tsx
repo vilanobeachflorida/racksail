@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import appScreens from "@/app/screens/messages/en.json";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
-import { changeSet } from "@/test/resources";
+import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
+import { accountKind, changeSet } from "@/test/resources";
 import { sameRelease, share } from "./api";
 import cluster from "./index";
 import messagesEntry from "./messages/en.json";
@@ -60,6 +60,28 @@ const serverKind = {
   ],
 };
 const placementKind = kind("cluster.placement", "Placement", "placement", "placement");
+const moveKind = {
+  ...kind("cluster.move", "Account move", "moves", "move"),
+  actions: [
+    { name: "sync", title: "Copy again", summary: "Copy the files again", risk: "low" },
+    { name: "cutover", title: "Cut over", summary: "Run it on the new server", risk: "high" },
+    { name: "finish", title: "Finish", summary: "Remove the old copy", risk: "high" },
+  ],
+};
+const standbyKind = {
+  ...kind("cluster.standby", "Standby pair", "standby-pairs", "standby"),
+  actions: [
+    { name: "copy", title: "Copy now", summary: "Copy it now", risk: "low" },
+    { name: "failover", title: "Fail over", summary: "Run it on the standby", risk: "high" },
+    { name: "failback", title: "Fail back", summary: "Return it to the primary", risk: "high" },
+  ],
+};
+const panelStandbyKind = kind(
+  "cluster.panel_standby",
+  "Standby panel",
+  "standby-panel",
+  "panelstandby",
+);
 
 const web2 = {
   id: "srv_01k70000000000000000000001",
@@ -117,15 +139,90 @@ const ranking = {
       accounts: 0,
       eligible: false,
       score: 0,
-      reason: "the placement settings keep accounts off the panel's own server",
+      refusal: { code: "panel" },
     },
   ],
+};
+
+const account = "acct_01k70000000000000000000001";
+
+const acme = {
+  id: account,
+  kind: "core.account",
+  scope: { level: "account", id: account },
+  revision: 1,
+  generation: 1,
+  createdAt: "2026-10-01T10:00:00Z",
+  spec: { name: "Acme", slug: "acme" },
+  status: { phase: "ready" },
+};
+
+const move = {
+  id: "move_01k70000000000000000000001",
+  kind: "cluster.move",
+  scope: { level: "server" },
+  generation: 1,
+  revision: 4,
+  createdAt: "2026-11-10T03:00:00Z",
+  updatedAt: "2026-11-10T04:00:00Z",
+  spec: { account, to: web2.id, ttl: 300, cutover: "manual" },
+  status: {
+    phase: "ready",
+    stage: "ready",
+    copies: 2,
+    bytes: 5_000_000,
+    lastCopy: "2026-11-10T04:00:00Z",
+    lowered: true,
+  },
+};
+
+const pair = {
+  id: "standby_01k70000000000000000000001",
+  kind: "cluster.standby",
+  scope: { level: "server" },
+  generation: 1,
+  revision: 7,
+  createdAt: "2026-11-10T03:00:00Z",
+  updatedAt: "2026-11-10T04:00:00Z",
+  spec: {
+    name: "web2-standby",
+    primary: web2.id,
+    standby: "",
+    every: 15,
+    keep: 3,
+    failover: { method: "dns", automatic: true, afterMinutes: 10 },
+  },
+  status: {
+    phase: "ready",
+    state: "standing-by",
+    lastCopy: "2026-11-10T04:00:00Z",
+    nextCopy: "2026-11-10T04:15:00Z",
+  },
+};
+
+const panelStandby = {
+  id: "panelstandby_01k70000000000000000000001",
+  kind: "cluster.panel_standby",
+  scope: { level: "server" },
+  generation: 1,
+  revision: 2,
+  createdAt: "2026-11-10T03:00:00Z",
+  spec: { server: web2.id },
+  status: { phase: "ready", shipped: "2026-11-10T04:00:00Z", keyCopied: true },
 };
 
 function panel(routes: Record<string, Route> = {}) {
   const sent: { method: string; path: string; body: unknown }[] = [];
   const base: Record<string, Route> = {
-    "GET /api/v1/kinds": () => json({ kinds: [serverKind, placementKind] }),
+    "GET /api/v1/kinds": () =>
+      json({
+        kinds: [serverKind, placementKind, moveKind, standbyKind, panelStandbyKind, accountKind],
+      }),
+    "GET /api/v1/kinds/core.account": () => json(accountKind),
+    "GET /api/v1/core/accounts": () => json({ items: [acme] }),
+    "GET /api/v1/cluster/moves": () => json({ items: [] }),
+    "GET /api/v1/cluster/standby-pairs": () => json({ items: [] }),
+    "GET /api/v1/cluster/standby-panel": () => json({ items: [] }),
     "GET /api/v1/cluster/servers": () => json({ items: [web2, web3] }),
     [`GET /api/v1/cluster/servers/${web2.id}`]: () => json(web2),
     [`GET /api/v1/cluster/servers/${web3.id}`]: () => json(web3),
@@ -170,16 +267,21 @@ function panel(routes: Record<string, Route> = {}) {
   return { api: fakeApi(recorded), sent };
 }
 
-function show(path: string, routes: Record<string, Route> = {}) {
+function show(path: string, routes: Record<string, Route> = {}, live = fakeLive()) {
   const p = panel(routes);
   renderShell({
     modules: [cluster],
-    messages: { ...shellMessages, ...appScreens, ...messages },
+    messages: { ...shellMessages, ...appScreens, ...messages, ...errorMessages },
     path,
     api: p.api,
+    live: live.live,
   });
-  return p;
+  return { ...p, sources: live.sources };
 }
+
+/** Whether a request went to a path, by method. */
+const posted = (sent: ReturnType<typeof panel>["sent"], path: string) =>
+  sent.filter((r) => r.method === "POST" && r.path === path);
 
 /** Every message the module's entry names, wherever the shell shows it. */
 function descriptors(): MessageDescriptor[] {
@@ -188,6 +290,10 @@ function descriptors(): MessageDescriptor[] {
   for (const r of cluster.routes ?? []) out.push(r.title);
   for (const c of clusterRest.commands ?? []) out.push(c.label);
   for (const h of clusterRest.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
+  for (const c of cluster.homeCards ?? []) out.push(c.title);
+  for (const p of clusterRest.settings ?? [])
+    out.push(p.title, ...(p.description ? [p.description] : []));
+  for (const tab of clusterRest.tabs ?? []) out.push(tab.title);
   return out;
 }
 
@@ -350,12 +456,222 @@ describe("placement", () => {
   it("says where the next account goes and why other servers can't take it", async () => {
     show("/cluster/placement");
     expect(await screen.findByText("The next one goes to web2.")).toBeInTheDocument();
-    expect(
-      screen.getByText("the placement settings keep accounts off the panel's own server"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Kept for the panel by the placement settings")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Placement settings/ })).toHaveAttribute(
       "href",
       "/cluster/placement/new",
     );
+  });
+});
+
+describe("placement when no server has room", () => {
+  it("says which server comes closest and why it can't take one", async () => {
+    show("/cluster/placement", {
+      "GET /api/v1/cluster/placement/ranking": () =>
+        json({
+          ...ranking,
+          next: undefined,
+          servers: [
+            { ...ranking.servers[0], eligible: false, refusal: { code: "drained" } },
+            {
+              server: web3.id,
+              name: "web3",
+              online: true,
+              accounts: 40,
+              eligible: false,
+              score: 0,
+              refusal: { code: "accounts", count: 40 },
+            },
+          ],
+        }),
+    });
+    expect(await screen.findByText("No server can take a new one now")).toBeInTheDocument();
+    expect(screen.getByText("web2 comes closest. Drained.")).toBeInTheDocument();
+    expect(screen.getByText("Has 40 accounts, as many as it may")).toBeInTheDocument();
+  });
+
+  it("keeps the ranking current from the cluster's stream", async () => {
+    const { sources } = show("/cluster/placement");
+    expect(await screen.findByText("The next one goes to web2.")).toBeInTheDocument();
+    const source = sources.find((s) => s.url.startsWith("/api/v1/cluster/stream"));
+    expect(source).toBeDefined();
+    source?.open();
+    source?.emit("ranking", {
+      ...ranking,
+      next: { ...ranking.next, server: web3.id, name: "web3" },
+    });
+    expect(await screen.findByText("The next one goes to web3.")).toBeInTheDocument();
+  });
+});
+
+describe("the hub", () => {
+  it("says why it isn't running in the panel's words", async () => {
+    show("/cluster/servers", {
+      "GET /api/v1/cluster/hub": () =>
+        json({
+          ...hub,
+          running: false,
+          problem: {
+            code: "cluster.hub_unavailable",
+            params: { reason: "port 8444 is taken" },
+            message:
+              "The cluster's hub isn't running, so servers can't join or connect: port 8444 is taken.",
+          },
+        }),
+    });
+    expect(
+      await screen.findByText(
+        "The cluster's hub isn't running, so servers can't join or connect: port 8444 is taken.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("account moves", () => {
+  it("shows how far each move got and cuts over through the preview", async () => {
+    const { sent } = show("/cluster/moves", {
+      "GET /api/v1/cluster/moves": () => json({ items: [move] }),
+      [`POST /api/v1/cluster/moves/${move.id}/actions/cutover`]: () =>
+        json(changeSet({ id: "chg_cutover", title: "Cut over Acme" })),
+    });
+    const name = await screen.findByText("Acme (acme)");
+    const row = name.closest("tr") as HTMLElement;
+    expect(within(row).getByText("The panel's server")).toBeInTheDocument();
+    expect(within(row).getByText("web2")).toBeInTheDocument();
+    expect(within(row).getByText("Ready to cut over")).toBeInTheDocument();
+    expect(within(row).getByText("Waiting for you to cut it over")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Finish" })).toBeNull();
+    await userEvent.click(within(row).getByRole("button", { name: "Cut over" }));
+    await waitFor(() =>
+      expect(posted(sent, `/api/v1/cluster/moves/${move.id}/actions/cutover`)).not.toEqual([]),
+    );
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("says nothing moves before one is started", async () => {
+    show("/cluster/moves");
+    expect(await screen.findByText("No account is moving")).toBeInTheDocument();
+  });
+
+  it("previews a new move before anything is copied", async () => {
+    const user = userEvent.setup();
+    const { sent } = show("/cluster/moves", {
+      "POST /api/v1/cluster/moves": () =>
+        json(changeSet({ id: "chg_move", title: "Move an account", dryRun: true })),
+    });
+    await user.click(await screen.findByRole("button", { name: /Move an account/ }));
+    await user.click(await screen.findByRole("combobox", { name: /^Account/ }));
+    await user.click(await screen.findByRole("option", { name: "Acme (acme)" }));
+    await user.click(screen.getByRole("combobox", { name: /^Move to/ }));
+    // web3 hasn't joined, so nothing can move there yet.
+    expect(screen.queryByRole("option", { name: "web3" })).toBeNull();
+    await user.click(await screen.findByRole("option", { name: "web2" }));
+    await user.click(screen.getByRole("button", { name: "Preview the move" }));
+    await waitFor(() => expect(posted(sent, "/api/v1/cluster/moves")).toHaveLength(1));
+    expect(posted(sent, "/api/v1/cluster/moves")[0]?.body).toEqual({
+      spec: { account, to: web2.id, ttl: 300, cutover: "manual" },
+    });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("shows on an account's screen where it runs and what moves it", async () => {
+    show(`/core/accounts/${account}`, {
+      [`GET /api/v1/core/accounts/${account}`]: () => json({ ...acme, server: web2.id }),
+      [`GET /api/v1/core/accounts/${account}/history`]: () => json({ versions: [] }),
+      "GET /api/v1/operations": () => json({ operations: [] }),
+      "GET /api/v1/cluster/moves": () =>
+        json({
+          items: [
+            { ...move, spec: { ...move.spec, to: "" }, status: { ...move.status, from: web2.id } },
+          ],
+        }),
+    });
+    await userEvent.click(await screen.findByRole("tab", { name: "Server" }));
+    expect(await screen.findByText("Runs on web2.")).toBeInTheDocument();
+    expect(screen.getByText("Moving to The panel's server")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the moves" })).toHaveAttribute(
+      "href",
+      "/cluster/moves",
+    );
+  });
+});
+
+describe("standby and failover", () => {
+  it("shows each pair's copies and fails over through the preview", async () => {
+    const { sent } = show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-pairs": () => json({ items: [pair] }),
+      [`POST /api/v1/cluster/standby-pairs/${pair.id}/actions/failover`]: () =>
+        json(changeSet({ id: "chg_failover", title: "Fail over web2-standby" })),
+    });
+    const title = await screen.findByText("web2-standby");
+    const card = title.closest("section") as HTMLElement;
+    expect(within(card).getByText("Standing by")).toBeInTheDocument();
+    expect(
+      within(card).getByText("Point the accounts' DNS records at the standby"),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByText("On its own after 10 minutes without an answer"),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Fail back" })).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "Fail over" }));
+    await waitFor(() =>
+      expect(posted(sent, `/api/v1/cluster/standby-pairs/${pair.id}/actions/failover`)).not.toEqual(
+        [],
+      ),
+    );
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("offers only failing back while the standby serves", async () => {
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-pairs": () =>
+        json({
+          items: [
+            {
+              ...pair,
+              status: { ...pair.status, state: "failed-over", failedOver: "2026-11-10T05:00:00Z" },
+            },
+          ],
+        }),
+    });
+    expect(await screen.findByText("The standby serves the accounts")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fail back" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fail over" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy now" })).toBeNull();
+  });
+
+  it("shows the standby panel's replica and the command that promotes it", async () => {
+    show("/cluster/standby", {
+      "GET /api/v1/cluster/standby-panel": () => json({ items: [panelStandby] }),
+    });
+    expect(await screen.findByText("sudo racksail agent promote --yes")).toBeInTheDocument();
+    expect(screen.getByText("Copied")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy the command/ })).toBeInTheDocument();
+  });
+
+  it("previews setting up a standby panel on a joined server", async () => {
+    const user = userEvent.setup();
+    const { sent } = show("/cluster/standby", {
+      "POST /api/v1/cluster/standby-panel": () =>
+        json(changeSet({ id: "chg_panel", title: "Set up a standby panel", dryRun: true })),
+    });
+    await user.click(await screen.findByRole("combobox", { name: /^Server/ }));
+    await user.click(await screen.findByRole("option", { name: "web2" }));
+    await user.click(screen.getByRole("button", { name: "Set up the standby panel" }));
+    await waitFor(() => expect(posted(sent, "/api/v1/cluster/standby-panel")).toHaveLength(1));
+    expect(posted(sent, "/api/v1/cluster/standby-panel")[0]?.body).toEqual({
+      spec: { server: web2.id },
+    });
+  });
+});
+
+describe("the home card", () => {
+  it("counts the servers that answer and what waits for someone", async () => {
+    show("/", {
+      "GET /api/v1/cluster/moves": () => json({ items: [move] }),
+    });
+    const card = await screen.findByRole("region", { name: "Cluster" });
+    expect(await within(card).findByText("1 of 1 server answer")).toBeInTheDocument();
+    expect(within(card).getByText("1 move waits for you")).toBeInTheDocument();
   });
 });
