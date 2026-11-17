@@ -30,10 +30,12 @@ With the marketplace on, the automations screen lists the workflow templates the
 
 | Template | What it does |
 |---|---|
-| Backup failure alerts | Emails you when a backup fails or only partly works, a repository check or restore test fails, or a copy to a standby doesn't arrive |
-| Weekly database optimisation | Optimises a database every week at the hour you choose, tries again after ten minutes, and emails you when it still fails |
+| Staged WordPress updates | Every week, copies production to its staging site, updates WordPress, its plugins and its themes there and checks its files, then asks you to approve pushing the files to production and updates production's database |
+| Uptime alerts | Emails you when a site is found unreachable, at most once every ten minutes |
 | Monthly restore test | On the first of each month, asks you to approve a check of a backup destination, then checks it and test-restores its newest backup |
-| Site down alerts | Emails you when a site is found unreachable, at most once every ten minutes |
+| Certificate watch | Every morning, emails you the certificates that HTTPS and TLS checks saw, or that the panel keeps for services such as mail, which expire within the days you choose |
+| Weekly database optimisation | Optimises a database every week at the hour you choose, tries again after ten minutes, and emails you when it still fails |
+| Backup failure alerts | Emails you when a backup fails or only partly works, a repository check or restore test fails, or a copy to a standby doesn't arrive |
 
 Installed templates are ordinary workflows: change them in the step editor like any other.
 

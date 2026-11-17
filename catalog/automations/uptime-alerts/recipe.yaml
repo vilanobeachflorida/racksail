@@ -1,7 +1,7 @@
 format: 1
 kind: automation
-id: site-down-alerts
-name: Site down alerts
+id: uptime-alerts
+name: Uptime alerts
 version: "1.0.0"
 summary: Emails you when a site stops answering, at most once every ten minutes.
 description: >-
@@ -21,7 +21,7 @@ resources:
   - name: workflow
     kind: automations.workflow
     spec:
-      name: Site down alerts
+      name: Uptime alerts
       description: Emails ${inputs.email} when the site stops answering.
       triggers:
         - {id: unreachable, type: event, events: [web.site.unreachable], filter: "event.subject == '${inputs.site}'"}

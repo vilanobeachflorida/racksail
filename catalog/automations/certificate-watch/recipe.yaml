@@ -1,0 +1,82 @@
+format: 1
+kind: automation
+id: certificate-watch
+name: Certificate watch
+version: "1.0.0"
+summary: Emails you each morning about certificates that expire within the days you choose.
+description: >-
+  Every morning, looks at the certificates the panel's HTTPS and TLS checks were last answered with, and
+  at the certificates the panel keeps for services such as mail, and emails you the ones that expire
+  within the days you choose. Certificates renew on their own well before they expire, so a warning
+  means a renewal is stuck: the check or the service it's for says why. Runs only read.
+license: MIT
+licenseClass: open-source
+icon: icon.svg
+categories: [security, monitoring]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [automations, monitoring]}
+inputs:
+  - name: days
+    type: select
+    label: Warn this long ahead
+    default: "14"
+    options:
+      - {value: "7", label: A week}
+      - {value: "14", label: Two weeks}
+      - {value: "21", label: Three weeks}
+  - {name: email, type: email, label: Email address, description: Who hears of certificates about to expire., required: true}
+resources:
+  - name: workflow
+    kind: automations.workflow
+    spec:
+      name: Certificate watch
+      description: Emails ${inputs.email} each morning about certificates that expire within ${inputs.days} days.
+      triggers:
+        - {id: daily, type: schedule, schedule: "0 7 * * *"}
+      variables: {days: "${inputs.days}"}
+      concurrency: {limit: 1, whenBusy: skip}
+      timeoutMinutes: 60
+      onFailure: [{email: "${inputs.email}"}]
+      steps:
+        - id: checks
+          type: read
+          name: Read the HTTPS and TLS checks
+          read: {kind: monitoring.check, limit: 500}
+          set:
+            fromChecks: >-
+              result.items.filter(c, c.status != null && 'certificate' in c.status
+              && c.status.certificate.days <= int(vars.days))
+              .map(c, c.spec.name + ': ' + c.status.certificate.subject + ', '
+              + string(int(c.status.certificate.days)) + ' days left')
+        - id: services
+          type: read
+          name: Read the certificates kept for services
+          read: {kind: core.service_certificate, limit: 500}
+          set:
+            fromServices: >-
+              result.items.filter(c, c.status != null && 'notAfter' in c.status
+              && timestamp(c.status.notAfter) < now + duration(string(int(vars.days) * 24) + 'h'))
+              .map(c, c.spec.name + ': expires ' + c.status.notAfter)
+        - id: soon
+          type: condition
+          name: Go on only if one expires soon
+          condition:
+            expression: size(vars.fromChecks) + size(vars.fromServices) > 0
+            message: No certificate expires within {{ vars.days }} days.
+          set: {found: vars.fromChecks + vars.fromServices}
+        - id: tell
+          type: notify
+          name: Email the list
+          notify:
+            to: [{email: "${inputs.email}"}]
+            severity: warning
+            title: >-
+              {{ size(vars.found) == 1 ? 'A certificate expires' : string(size(vars.found)) + ' certificates expire' }}
+              within {{ vars.days }} days
+            body: >-
+              {{ vars.found.join('\n') }}
+health:
+  - {type: resource, target: workflow}
+tests:
+  inputs: {email: ops@example.com}
+  timeoutSeconds: 60
