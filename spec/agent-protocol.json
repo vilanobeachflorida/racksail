@@ -3192,6 +3192,22 @@
         ],
         "type": "object"
       },
+      "ConsoleKeymapInput": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "description": "The layout as console-setup names it, with an optional variant after a dash, such as de or de-nodeadkeys",
+            "examples": [
+              "de"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "layout"
+        ],
+        "type": "object"
+      },
       "ConsoleScreenInput": {
         "additionalProperties": false,
         "properties": {
@@ -37297,6 +37313,119 @@
           }
         },
         "summary": "Seal a credential with systemd-creds",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/SetConsoleKeymap": {
+      "post": {
+        "description": "Compiles a console keymap from a keyboard layout and variant, as console-setup names them, with ckbcomp, and loads it with loadkeys, as the installer's keyboard screen does for the console it runs on. Nothing is written to disk: the installed system takes its layout from /etc/default/keyboard. Only the installer and the self-update code, which run in the agent's own process, can call it; the agent's socket and panels on other servers are refused.",
+        "operationId": "SetConsoleKeymap",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleKeymapInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Switch the consoles to a keyboard layout",
         "tags": [
           "core"
         ]

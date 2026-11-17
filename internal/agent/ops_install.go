@@ -974,3 +974,64 @@ var InstallBootloader = Register(Def[BootloaderInput, Result]{
 		return Changed(effects...), nil
 	},
 })
+
+// Programs that load a keyboard layout on the installer image's consoles,
+// from console-setup and kbd.
+const (
+	progCkbcomp  = "/usr/bin/ckbcomp"
+	progLoadkeys = "/usr/bin/loadkeys"
+)
+
+// keyboardLayout is a layout as console-setup names it, with an optional
+// variant after a dash, as the answers file takes it.
+var keyboardLayout = regexp.MustCompile(`^[a-z]{2}(-[a-z0-9]+)?$`)
+
+// ConsoleKeymapInput is the keyboard layout for the machine's consoles.
+type ConsoleKeymapInput struct {
+	Layout string `json:"layout" doc:"The layout as console-setup names it, with an optional variant after a dash, such as de or de-nodeadkeys" example:"de"`
+}
+
+// Validate implements Input.
+func (in ConsoleKeymapInput) Validate() error {
+	if !keyboardLayout.MatchString(in.Layout) {
+		return fmt.Errorf("keyboard layout %q isn't a layout such as us or de-nodeadkeys", in.Layout)
+	}
+	return nil
+}
+
+func consoleKeymapEffects(in ConsoleKeymapInput) []system.Effect {
+	return []system.Effect{{Type: system.EffectKernel, Action: "load-keymap", Target: "console", Detail: in.Layout}}
+}
+
+// SetConsoleKeymap switches the consoles of the installer image to a
+// keyboard layout, as its keyboard screen does, so what someone types there
+// is what their keyboard says.
+var SetConsoleKeymap = Register(Def[ConsoleKeymapInput, Result]{
+	Name:    "SetConsoleKeymap",
+	Summary: "Switch the consoles to a keyboard layout",
+	Description: "Compiles a console keymap from a keyboard layout and variant, as console-setup names them, with ckbcomp, and loads it " +
+		"with loadkeys, as the installer's keyboard screen does for the console it runs on. Nothing is written to disk: the installed " +
+		"system takes its layout from /etc/default/keyboard.",
+	Local:   true,
+	Effects: consoleKeymapEffects,
+	Run: func(ctx context.Context, env *Env, in ConsoleKeymapInput) (Result, error) {
+		if env.Check {
+			return Changed(consoleKeymapEffects(in)...), nil
+		}
+		layout, variant, _ := strings.Cut(in.Layout, "-")
+		args := []string{"-layout", layout}
+		if variant != "" {
+			args = append(args, "-variant", variant)
+		}
+		keymap, err := env.System.Exec.Run(ctx, system.Command{Path: progCkbcomp, Args: args, Timeout: 30 * time.Second})
+		if err != nil {
+			return Result{}, fmt.Errorf("compiling the %s keymap: %w", in.Layout, err)
+		}
+		// loadkeys reads the keymap from its standard input when given no
+		// file.
+		if _, err := env.System.Exec.Run(ctx, system.Command{Path: progLoadkeys, Stdin: keymap.Stdout, Timeout: 10 * time.Second}); err != nil {
+			return Result{}, fmt.Errorf("loading the %s keymap: %w", in.Layout, err)
+		}
+		return Changed(consoleKeymapEffects(in)...), nil
+	},
+})

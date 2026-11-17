@@ -239,17 +239,14 @@ func (s *Session) GitHubKeys(ctx context.Context, user string) ([]string, error)
 	return FetchGitHubKeys(ctx, s.Backend.Packages, user)
 }
 
-// keyboardProgram sets the Linux console's keyboard layout.
-const keyboardProgram = "/usr/bin/loadkeys"
-
 // SetKeyboard switches the console the installer runs on to a keyboard
-// layout, such as de or fr-latin9. A serial console's keyboard is the
-// terminal's at the other end, so it is left alone.
+// layout, such as de or fr-latin9, through the agent. A serial console's
+// keyboard is the terminal's at the other end, so it is left alone.
 func (s *Session) SetKeyboard(ctx context.Context, layout string) error {
 	if !strings.HasPrefix(s.Console, "tty") || strings.HasPrefix(s.Console, "ttyS") || strings.HasPrefix(s.Console, "ttyAMA") {
 		return nil
 	}
-	_, err := s.Backend.Exec.Run(ctx, system.Command{Path: keyboardProgram, Args: []string{layout}, Timeout: 10 * time.Second})
+	_, err := agent.SetConsoleKeymap.Call(ctx, s.Client, agent.ConsoleKeymapInput{Layout: layout}, agent.CallOptions{})
 	return err
 }
 

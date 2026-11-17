@@ -195,3 +195,40 @@ func TestConsoleOperations(t *testing.T) {
 		t.Errorf("ran %q, want %q", ran, want)
 	}
 }
+
+func TestSetConsoleKeymap(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{})
+	c := NewLocal(m.Backend(), nil)
+	var compiled [][]string
+	var loaded []string
+	m.SetProgram(progCkbcomp, func(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
+		compiled = append(compiled, cmd.Args)
+		return system.Output{Stdout: []byte("keymaps 0-127\nkeycode 16 = +q\n")}, nil
+	})
+	m.SetProgram(progLoadkeys, func(_ context.Context, _ *sim.Machine, cmd system.Command) (system.Output, error) {
+		if len(cmd.Args) != 0 {
+			t.Errorf("loadkeys %q", cmd.Args)
+		}
+		loaded = append(loaded, string(cmd.Stdin))
+		return system.Output{}, nil
+	})
+	if res, err := SetConsoleKeymap.Call(ctx, c, ConsoleKeymapInput{Layout: "de-nodeadkeys"}, CallOptions{Check: true}); err != nil || !res.Changed || len(compiled) != 0 {
+		t.Errorf("check = %+v, %v, ran %q", res, err, compiled)
+	}
+	if res, err := SetConsoleKeymap.Call(ctx, c, ConsoleKeymapInput{Layout: "de-nodeadkeys"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("de-nodeadkeys = %+v, %v", res, err)
+	}
+	if _, err := SetConsoleKeymap.Call(ctx, c, ConsoleKeymapInput{Layout: "gb"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"-layout", "de", "-variant", "nodeadkeys"}, {"-layout", "gb"}}
+	if !slices.EqualFunc(compiled, want, slices.Equal[[]string]) || len(loaded) != 2 || !strings.HasPrefix(loaded[0], "keymaps 0-127") {
+		t.Errorf("compiled %q, loaded %q", compiled, loaded)
+	}
+	for _, bad := range []string{"", "DE", "de nodeadkeys", "-x", "../us"} {
+		if _, err := SetConsoleKeymap.Call(ctx, c, ConsoleKeymapInput{Layout: bad}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
