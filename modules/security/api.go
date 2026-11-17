@@ -66,12 +66,15 @@ type findingsInput struct {
 	Cursor  string   `query:"cursor" maxLength:"200" doc:"Where to go on from: the previous page's next"`
 }
 
+// FindingStateRequest says what becomes of a finding.
+type FindingStateRequest struct {
+	State string `json:"state" enum:"open,ignored,resolved" doc:"ignored for a file that is safe, resolved once it is dealt with, open to look at it again"`
+}
+
 type findingStateInput struct {
 	api.KeyedParams
 	ID   string `path:"id" pattern:"^f[0-9a-f]{24}$" doc:"The finding"`
-	Body struct {
-		State string `json:"state" enum:"open,ignored,resolved" doc:"ignored for a file that is safe, resolved once it is dealt with, open to look at it again"`
-	}
+	Body FindingStateRequest
 }
 
 type findingQuarantineInput struct {
@@ -85,12 +88,15 @@ type quarantineListInput struct {
 	Cursor  string   `query:"cursor" maxLength:"200" doc:"Where to go on from: the previous page's next"`
 }
 
+// RestoreRequest says where a quarantined file goes back to.
+type RestoreRequest struct {
+	Path string `json:"path,omitempty" maxLength:"4096" doc:"Where the file goes within the account's files; where it was when left out"`
+}
+
 type restoreInput struct {
 	api.KeyedParams
 	ID   string `path:"id" pattern:"^q[0-9a-f]{24}$" doc:"The quarantined file"`
-	Body struct {
-		Path string `json:"path,omitempty" maxLength:"4096" doc:"Where the file goes within the account's files; where it was when left out"`
-	}
+	Body RestoreRequest
 }
 
 type purgeInput struct {
@@ -121,9 +127,15 @@ type quarantineListOutput struct{ Body QuarantineList }
 type runListOutput struct{ Body RunList }
 type integrityOutput struct{ Body IntegrityReport }
 type enginesOutput struct{ Body Engines }
+// SignatureUpdate is what asking ClamAV for new signatures did, or would
+// do for a dry run: restart its signature updater.
+type SignatureUpdate struct {
+	agent.Result
+}
+
 type signaturesOutput struct {
 	Status int
-	Body   agent.Result
+	Body   SignatureUpdate
 }
 
 // answer is a change's status: 200 for a dry run's preview, 202 once it
@@ -271,7 +283,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			case "setSecurityFindingState":
 				body = reflect.TypeFor[Finding]()
 			case "updateSecuritySignatures":
-				body = reflect.TypeFor[agent.Result]()
+				body = reflect.TypeFor[SignatureUpdate]()
 			default:
 				body = reflect.TypeFor[QuarantinedFile]()
 			}
@@ -425,12 +437,17 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			return api.Keyed(ctx, "restoreSecurityQuarantined", in.KeyedParams, func() (*quarantinedOutput, error) {
 				_, err := Release.Call(ctx, svc.Agent, ReleaseInput{ID: qf.ID, Account: slug, Path: dest, Mode: qf.Mode}, agent.CallOptions{Check: in.DryRun})
 				if taken(err) {
-					return nil, ErrRestoreTaken.New("path", dest)
+					err = ErrRestoreTaken.New("path", dest)
 				}
-				if in.DryRun || err != nil {
-					return &quarantinedOutput{Status: answer(in.DryRun), Body: qf}, err
+				if !in.DryRun {
+					m.audit(ctx, svc, "security.file.restore", qf.Scope, "Put "+qf.Path+" back at "+dest, err)
 				}
-				m.audit(ctx, svc, "security.file.restore", qf.Scope, "Put "+qf.Path+" back at "+dest, nil)
+				if err != nil {
+					return nil, err
+				}
+				if in.DryRun {
+					return &quarantinedOutput{Status: answer(true), Body: qf}, nil
+				}
 				_ = m.records().remove(ctx, recQuarantine, qf.ID)
 				actor, _ := api.Actor(ctx)
 				if row, err := m.records().get(ctx, recFinding, qf.Finding); err == nil {
@@ -563,7 +580,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				if err != nil {
 					return nil, err
 				}
-				return &signaturesOutput{Status: answer(in.DryRun), Body: res}, nil
+				return &signaturesOutput{Status: answer(in.DryRun), Body: SignatureUpdate{Result: res}}, nil
 			})
 		})
 }

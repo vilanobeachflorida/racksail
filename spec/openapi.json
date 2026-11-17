@@ -21514,24 +21514,6 @@
         ],
         "type": "object"
       },
-      "FindingStateInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "state": {
-            "description": "ignored for a file that is safe, resolved once it is dealt with, open to look at it again",
-            "enum": [
-              "open",
-              "ignored",
-              "resolved"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "state"
-        ],
-        "type": "object"
-      },
       "FirewallOpening": {
         "additionalProperties": false,
         "properties": {
@@ -51352,40 +51334,6 @@
         },
         "type": "object"
       },
-      "RestoreInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "path": {
-            "description": "Where the file goes within the account's files; where it was when left out",
-            "maxLength": 4096,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "Result": {
-        "additionalProperties": false,
-        "properties": {
-          "changed": {
-            "description": "Whether anything changed, or in check mode would change",
-            "type": "boolean"
-          },
-          "effects": {
-            "description": "What changed, or would change",
-            "items": {
-              "$ref": "#/components/schemas/Effect"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "changed"
-        ],
-        "type": "object"
-      },
       "ResyncNotice": {
         "additionalProperties": false,
         "properties": {
@@ -52337,6 +52285,10 @@
               "null"
             ]
           },
+          "digest": {
+            "description": "A digest of the changes found, which differs whenever they do",
+            "type": "string"
+          },
           "failed": {
             "description": "Whether the check couldn't finish",
             "type": "boolean"
@@ -52401,6 +52353,10 @@
             "description": "Files whose contents, permissions or owner changed",
             "format": "int64",
             "type": "integer"
+          },
+          "digest": {
+            "description": "A digest of the changes found, which differs whenever they do",
+            "type": "string"
           },
           "failed": {
             "description": "Whether the check couldn't finish",
@@ -52735,6 +52691,24 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "SecurityFindingStateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "description": "ignored for a file that is safe, resolved once it is dealt with, open to look at it again",
+            "enum": [
+              "open",
+              "ignored",
+              "resolved"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -53143,6 +53117,17 @@
           "at",
           "expires"
         ],
+        "type": "object"
+      },
+      "SecurityRestoreRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Where the file goes within the account's files; where it was when left out",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SecurityRule": {
@@ -53696,6 +53681,29 @@
         },
         "required": [
           "spec"
+        ],
+        "type": "object"
+      },
+      "SecuritySignatureUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed"
         ],
         "type": "object"
       },
@@ -144078,7 +144086,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Result"
+                  "$ref": "#/components/schemas/SecuritySignatureUpdate"
                 }
               }
             },
@@ -144088,7 +144096,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Result"
+                  "$ref": "#/components/schemas/SecuritySignatureUpdate"
                 }
               }
             },
@@ -144415,7 +144423,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FindingStateInputBody"
+                "$ref": "#/components/schemas/SecurityFindingStateRequest"
               }
             }
           },
@@ -145428,7 +145436,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RestoreInputBody"
+                "$ref": "#/components/schemas/SecurityRestoreRequest"
               }
             }
           },

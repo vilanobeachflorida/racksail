@@ -172,6 +172,9 @@ type CheckSummary struct {
 	// Rekeyed says the key files are hashed with isn't the baseline's, so
 	// contents went uncompared until a new baseline is accepted.
 	Rekeyed bool `json:"rekeyed,omitempty" doc:"Whether the key files are hashed with changed since the baseline, so their contents couldn't be compared until a new baseline is accepted"`
+	// Digest names the changes themselves, so changes that differ are told
+	// apart even when they count the same.
+	Digest string `json:"digest,omitempty" doc:"A digest of the changes found, which differs whenever they do"`
 }
 
 // IntegrityStatus is what the module last saw of the watched files.
@@ -278,7 +281,7 @@ var Integrity = store.Define[IntegritySpec, IntegrityStatus](store.KindInfo{
 		Icon: "file-check", TitleField: "schedule",
 		Fields: map[string]store.FieldHint{"exclude": {Advanced: true}},
 	},
-	Backup: store.Backup{Exclude: true, Reason: "A baseline describes the system files of one server as they were; after a restore it is recorded again from the files the restore put back."},
+	Backup: store.Backup{Exclude: true, Reason: "A baseline describes the system files of one server as they were, keyed with a key only that server's agent holds; after a restore the checks say the key changed and compare everything but contents until someone accepts a new baseline."},
 }).WithDefaults(func(ctx context.Context, obj *store.Object[IntegritySpec, IntegrityStatus]) error {
 	s := &obj.Spec
 	if len(s.Paths) == 0 {

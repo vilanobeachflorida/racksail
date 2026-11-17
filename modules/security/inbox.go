@@ -133,20 +133,23 @@ func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, e
 		if objs, _, err := Integrity.List(ctx, svc.Store, store.Query{Limit: 1}); err == nil && len(objs) > 0 && !objs[0].Deleted() {
 			in := objs[0]
 			if last := in.Status.Last; last != nil && !last.Failed && !last.Accepted && (last.Rekeyed || last.Changed+last.Added+last.Removed > 0) {
-				meta := in.Meta
+				version := last.Digest
+				if version == "" {
+					version = last.At.Format(time.RFC3339Nano)
+				}
 				item := inbox.Item{
 					ID: "security.integrity", Category: inbox.CategoryAlert, Severity: events.SeverityWarning, Code: "integrity_changed",
 					Params: map[string]string{"count": strconv.Itoa(last.Changed + last.Added + last.Removed), "changed": strconv.Itoa(last.Changed), "added": strconv.Itoa(last.Added), "removed": strconv.Itoa(last.Removed)},
 					Title:  fmt.Sprintf("%d system files differ from the baseline", last.Changed+last.Added+last.Removed),
 					Time:   last.At, Subject: in.ID, Kind: Integrity.Name(), Scope: in.Scope,
-					Version: fmt.Sprintf("%d-%d-%d", last.Changed, last.Added, last.Removed),
+					Version: version,
 					Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "See what changed", Target: string(in.ID)}},
-					Access:  inbox.Access{Resource: &meta},
+					Access:  inbox.Access{Permission: PermIntegrityRead, Scope: store.ServerScope()},
 				}
 				if last.Rekeyed {
 					// Contents went uncompared, which matters more than the
 					// count.
-					item.Code, item.Version = "integrity_rekeyed", "rekeyed-"+item.Version
+					item.Code = "integrity_rekeyed"
 					item.Title = "The key system files are hashed with changed, so their contents can't be checked until a new baseline is accepted"
 				}
 				out = append(out, item)

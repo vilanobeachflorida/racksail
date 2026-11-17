@@ -249,6 +249,44 @@ func TestQuarantinePreview(t *testing.T) {
 	if resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), "security.file_moved") {
 		t.Fatalf("the preview of a file gone since = %d %s", resp.Code, resp.Body)
 	}
+
+	// Putting a file back is recorded in the audit log whether it works or
+	// not.
+	if err := backend.Files.WriteFile(ctx, file, []byte(wso), 0o640, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	resp = api.Post("/api/v1/security/findings/"+f.ID+"/quarantine", "Idempotency-Key: quarantine-3")
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("the quarantine = %d %s", resp.Code, resp.Body)
+	}
+	held := decodeBody[QuarantinedFile](t, resp.Body.Bytes())
+	if err := backend.Files.WriteFile(ctx, file, []byte("<?php echo 1;"), 0o644, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	resp = api.Post("/api/v1/security/quarantine/"+held.ID+"/restore", "Idempotency-Key: restore-1", map[string]any{})
+	if resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), "security.restore_taken") {
+		t.Fatalf("putting it back over a file = %d %s", resp.Code, resp.Body)
+	}
+	if err := backend.Users.CreateUser(ctx, system.User{Name: slug, Home: system.AccountDir(slug), Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	resp = api.Post("/api/v1/security/quarantine/"+held.ID+"/restore", "Idempotency-Key: restore-2", map[string]any{"path": "sites/blog/shell.php.txt"})
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("putting it back elsewhere = %d %s", resp.Code, resp.Body)
+	}
+	records, _, err := e.Events.QueryAudit(ctx, events.Query{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcomes := map[events.Outcome]int{}
+	for _, r := range records {
+		if r.Action == "security.file.restore" {
+			outcomes[r.Outcome]++
+		}
+	}
+	if outcomes[events.OutcomeFailed] != 1 || outcomes[events.OutcomeSuccess] != 1 {
+		t.Errorf("the restores' audit records = %v", outcomes)
+	}
 }
 
 // A site's findings are listed by its folder, a page at a time; the rules

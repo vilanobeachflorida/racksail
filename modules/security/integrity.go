@@ -2,6 +2,8 @@ package security
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -207,7 +209,10 @@ func (m *Module) runIntegrity(ctx context.Context, job *jobs.Job, raw json.RawMe
 			st.Baseline = &summary
 		})
 	}
-	check := Check{CheckSummary: CheckSummary{At: now, Files: len(out.Files), Rekeyed: rekeyed}, ID: string(store.NewID("secchk")), Integrity: obj.ID}
+	check := Check{
+		CheckSummary: CheckSummary{At: now, Files: len(out.Files), Rekeyed: rekeyed, Digest: changesDigest(changes, rekeyed)},
+		ID:           string(store.NewID("secchk")), Integrity: obj.ID,
+	}
 	for _, c := range changes {
 		switch c.Change {
 		case "changed":
@@ -409,6 +414,24 @@ func compareFiles(before, after []FileHash) []FileChange {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
+}
+
+// changesDigest names a check's changes: each file, how it differs and what
+// it holds now, so the attention inbox shows changes again once they
+// differ, however they count.
+func changesDigest(changes []FileChange, rekeyed bool) string {
+	h := sha256.New()
+	if rekeyed {
+		h.Write([]byte("rekeyed\n"))
+	}
+	for _, c := range changes {
+		fmt.Fprintf(h, "%s\x00%s\x00%s", c.Path, c.Change, strings.Join(c.What, ","))
+		if a := c.After; a != nil {
+			fmt.Fprintf(h, "\x00%s\x00%s\x00%o\x00%d\x00%d\x00%s", a.Type, a.Digest, a.Mode, a.UID, a.GID, a.Target)
+		}
+		h.Write([]byte{'\n'})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 
 // sameChanges reports whether two checks found the same, so a check that

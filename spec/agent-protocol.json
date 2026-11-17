@@ -16846,6 +16846,30 @@
         ],
         "type": "object"
       },
+      "SecurityClamConfigInput": {
+        "additionalProperties": false,
+        "properties": {
+          "clamd": {
+            "contentEncoding": "base64",
+            "description": "The scanner's settings, written to /etc/clamav/clamd.conf",
+            "type": "string"
+          },
+          "freshclam": {
+            "contentEncoding": "base64",
+            "description": "The signature updater's settings, written to /etc/clamav/freshclam.conf",
+            "type": "string"
+          },
+          "restartScanner": {
+            "description": "Restart the scanner when its settings changed and it runs; left out while a scan may be using it, which then reads them when it next starts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "clamd",
+          "freshclam"
+        ],
+        "type": "object"
+      },
       "SecurityClamHit": {
         "additionalProperties": false,
         "properties": {
@@ -60913,7 +60937,7 @@
     },
     "/v1/ops/security.Release": {
       "post": {
-        "description": "Writes a quarantined file back into its account's files, owned by the account's user, and removes it from the quarantine. It never replaces a file that is there now.",
+        "description": "Writes a quarantined file back into the files of the account it was taken from, owned by the account's user, and removes it from the quarantine. It never replaces a file that is there now, and refuses another account's.",
         "operationId": "security.Release",
         "parameters": [
           {
@@ -61132,6 +61156,119 @@
           }
         },
         "summary": "Look for web shells in what a deploy puts live",
+        "tags": [
+          "security"
+        ]
+      }
+    },
+    "/v1/ops/security.WriteClamConfig": {
+      "post": {
+        "description": "Writes clamd.conf and freshclam.conf, then restarts the signature updater when its file changed and it runs, so it checks for signatures as often as asked, and the scanner when its file changed, it runs and it may be restarted. Nothing happens when both files are as asked.",
+        "operationId": "security.WriteClamConfig",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecurityClamConfigInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write ClamAV's configuration",
         "tags": [
           "security"
         ]

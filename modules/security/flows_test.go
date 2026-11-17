@@ -297,6 +297,21 @@ func TestQuarantineReleaseAndPurge(t *testing.T) {
 	if err := backend.Files.Remove(ctx, file); err != nil {
 		t.Fatal(err)
 	}
+	// Nor goes into another account's files, whoever asks.
+	if err := backend.Users.CreateUser(ctx, system.User{Name: "other", Home: system.AccountDir("other"), Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = backend.Files.Mkdir(ctx, system.AccountDir("other"), 0o755, rootOwner)
+	elsewhere := back
+	elsewhere.Account = "other"
+	for _, check := range []bool{true, false} {
+		if _, err := Release.Call(ctx, e.Agent, elsewhere, agent.CallOptions{Check: check}); err == nil {
+			t.Fatalf("the file went into another account's files (dry run %v)", check)
+		}
+	}
+	if _, err := backend.Files.Stat(ctx, system.AccountDir("other")+"/shell.php"); err == nil {
+		t.Fatal("the file is in another account's files")
+	}
 	if _, err := Release.Call(ctx, e.Agent, back, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -403,6 +418,38 @@ func TestIntegrityBaselineAndChanges(t *testing.T) {
 	}
 	if obj, err := Integrity.Get(ctx, e.Store, objs[0].ID); err != nil || obj.Status.Last == nil || obj.Status.Last.Changed != 1 || obj.Status.Baseline == nil {
 		t.Errorf("status = %+v, %v", obj.Status, err)
+	}
+	// The attention inbox shows the changes to those who may see them, and
+	// again once they differ, even when they count the same; a check that
+	// finds the same changes leaves a dismissal be.
+	inboxItem := func() inbox.Item {
+		t.Helper()
+		items, err := m.inboxItems(ctx, inbox.Query{All: true, Now: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.ID == "security.integrity" {
+				return it
+			}
+		}
+		t.Fatalf("inbox = %+v", items)
+		return inbox.Item{}
+	}
+	first := inboxItem()
+	if first.Access.Permission != PermIntegrityRead || first.Access.Resource != nil {
+		t.Errorf("the item's access = %+v", first.Access)
+	}
+	run(false)
+	if again := inboxItem(); again.Version != first.Version {
+		t.Errorf("the same changes are a new item: %q, then %q", first.Version, again.Version)
+	}
+	write("a.conf", "changed again")
+	if c, ok := run(false).(CheckSummary); !ok || c.Changed != 1 || c.Added != 1 || c.Removed != 1 {
+		t.Fatalf("check = %+v", c)
+	}
+	if other := inboxItem(); other.Version == first.Version {
+		t.Errorf("other changes that count the same keep the version %q", other.Version)
 	}
 
 	if b, ok := run(true).(BaselineSummary); !ok || b.Files != 2 {

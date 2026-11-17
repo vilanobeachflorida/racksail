@@ -617,6 +617,9 @@ type quarantineMeta struct {
 
 func quarantineFolder(id string) string { return QuarantineDir + "/" + id }
 
+// maxQuarantineMeta bounds what is read of a quarantined file's record.
+const maxQuarantineMeta = 64 << 10
+
 // stateFiles is the agent's own state, reached without following any
 // symbolic link below it.
 func stateFiles(env *agent.Env) system.Files {
@@ -741,8 +744,8 @@ func (in ReleaseInput) Validate() error {
 var Release = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 	Name:    "security.Release",
 	Summary: "Put a quarantined file back",
-	Description: "Writes a quarantined file back into its account's files, owned by the account's user, and removes it from the " +
-		"quarantine. It never replaces a file that is there now.",
+	Description: "Writes a quarantined file back into the files of the account it was taken from, owned by the account's user, and " +
+		"removes it from the quarantine. It never replaces a file that is there now, and refuses another account's.",
 	Effects: func(in ReleaseInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: path.Join(system.AccountDir(in.Account), in.Path), Detail: "out of quarantine"}}
 	},
@@ -761,6 +764,16 @@ var Release = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 			return agent.Result{}, fmt.Errorf("the quarantined file: %w", err)
 		} else if !info.Mode.IsRegular() {
 			return agent.Result{}, fmt.Errorf("the quarantined file isn't a regular file: %w", system.ErrInvalid)
+		}
+		// A file only goes back into the account it was taken from, however
+		// the panel asks.
+		raw, err := state.ReadFile(ctx, dir+"/meta.json", maxQuarantineMeta)
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("the quarantined file's record: %w", err)
+		}
+		var meta quarantineMeta
+		if err := json.Unmarshal(raw, &meta); err != nil || meta.Account != in.Account {
+			return agent.Result{}, fmt.Errorf("the quarantined file wasn't taken from %s: %w", in.Account, system.ErrInvalid)
 		}
 		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: dst, Detail: "out of quarantine"}
 		if env.Check {

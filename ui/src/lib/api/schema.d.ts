@@ -27090,13 +27090,6 @@ export interface components {
             /** @description The snapshots that hold the file, the latest first */
             versions: components["schemas"]["FilesVersion"][] | null;
         };
-        FindingStateInputBody: {
-            /**
-             * @description ignored for a file that is safe, resolved once it is dealt with, open to look at it again
-             * @enum {string}
-             */
-            state: "open" | "ignored" | "resolved";
-        };
         FirewallOpening: {
             /**
              * @description What the opening is for
@@ -41078,16 +41071,6 @@ export interface components {
              */
             memoryMB?: number;
         };
-        RestoreInputBody: {
-            /** @description Where the file goes within the account's files; where it was when left out */
-            path?: string;
-        };
-        Result: {
-            /** @description Whether anything changed, or in check mode would change */
-            changed: boolean;
-            /** @description What changed, or would change */
-            effects?: components["schemas"]["Effect"][] | null;
-        };
         ResyncNotice: {
             /**
              * @description Why to read the lists again: lagging, the client didn't keep up
@@ -41471,6 +41454,8 @@ export interface components {
             changed: number;
             /** @description The files that differ from the baseline, by path */
             changes: components["schemas"]["SecurityFileChange"][] | null;
+            /** @description A digest of the changes found, which differs whenever they do */
+            digest?: string;
             /** @description Whether the check couldn't finish */
             failed?: boolean;
             /**
@@ -41510,6 +41495,8 @@ export interface components {
              * @description Files whose contents, permissions or owner changed
              */
             changed: number;
+            /** @description A digest of the changes found, which differs whenever they do */
+            digest?: string;
             /** @description Whether the check couldn't finish */
             failed?: boolean;
             /**
@@ -41679,6 +41666,13 @@ export interface components {
             items: components["schemas"]["SecurityFinding"][] | null;
             /** @description The cursor of the next page; empty on the last */
             next?: string;
+        };
+        SecurityFindingStateRequest: {
+            /**
+             * @description ignored for a file that is safe, resolved once it is dealt with, open to look at it again
+             * @enum {string}
+             */
+            state: "open" | "ignored" | "resolved";
         };
         /** @description File integrity: System file integrity monitoring: a baseline of the hashes, permissions and owners of the files in system folders such as /etc and /usr/bin, which the files are checked against on a schedule. Files that changed, appeared or went since the baseline show in the attention inbox until someone accepts them into a new baseline. */
         SecurityIntegrity: {
@@ -41876,6 +41870,10 @@ export interface components {
              * @description Its size in bytes
              */
             size: number;
+        };
+        SecurityRestoreRequest: {
+            /** @description Where the file goes within the account's files; where it was when left out */
+            path?: string;
         };
         SecurityRule: {
             /**
@@ -42172,6 +42170,12 @@ export interface components {
             };
             /** @description The scan's new settings, which replace the old ones whole */
             spec: components["schemas"]["SecurityScanSpec"];
+        };
+        SecuritySignatureUpdate: {
+            /** @description Whether anything changed, or in check mode would change */
+            changed: boolean;
+            /** @description What changed, or would change */
+            effects?: components["schemas"]["Effect"][] | null;
         };
         SensorReading: {
             /**
@@ -88017,7 +88021,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Result"];
+                    "application/json": components["schemas"]["SecuritySignatureUpdate"];
                 };
             };
             /** @description What it did */
@@ -88026,7 +88030,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Result"];
+                    "application/json": components["schemas"]["SecuritySignatureUpdate"];
                 };
             };
             /** @description A problem; its code says what went wrong */
@@ -88176,7 +88180,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FindingStateInputBody"];
+                "application/json": components["schemas"]["SecurityFindingStateRequest"];
             };
         };
         responses: {
@@ -88702,7 +88706,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RestoreInputBody"];
+                "application/json": components["schemas"]["SecurityRestoreRequest"];
             };
         };
         responses: {
