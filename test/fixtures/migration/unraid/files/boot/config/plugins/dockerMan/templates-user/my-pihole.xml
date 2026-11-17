@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>pihole</Name>
+  <Repository>pihole/pihole:2024.07.0</Repository>
+  <Network>br0</Network>
+  <MyIP>192.0.2.53</MyIP>
+  <Privileged>false</Privileged>
+  <WebUI>http://[IP]/admin</WebUI>
+  <ExtraParams>--cap-add=NET_ADMIN --dns=127.0.0.1</ExtraParams>
+  <Config Name="DNS" Target="53" Default="53" Mode="udp" Type="Port">53</Config>
+  <Config Name="Settings" Target="/etc/pihole" Default="/mnt/user/appdata/pihole/etc" Mode="rw" Type="Path">/mnt/cache/appdata/pihole/etc</Config>
+  <Config Name="Admin password" Target="WEBPASSWORD" Default="" Mode="" Type="Variable" Mask="true">synthetic-admin-password</Config>
+</Container>

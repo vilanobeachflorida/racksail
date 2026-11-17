@@ -1,0 +1,4 @@
+<?xml version='1.0' standalone='yes'?>
+<PLUGIN name="unassigned.devices" author="example" version="2026.01.01">
+<CHANGES>A synthetic plugin manifest for the migration's tests.</CHANGES>
+</PLUGIN>
