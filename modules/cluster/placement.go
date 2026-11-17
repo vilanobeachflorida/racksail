@@ -40,9 +40,10 @@ type Ranked struct {
 	Eligible bool    `json:"eligible" doc:"Whether the server can take a new account now"`
 	Score    float64 `json:"score" doc:"How well the server fits, from 0 to 1; the highest takes the next account"`
 	// Refusal says why the server can't take it, as a code the screens
-	// word in the reader's language; Reason is the same in English.
+	// word in the reader's language; Reason is the same in English, for
+	// errors and logs.
 	Refusal *Refusal `json:"refusal,omitempty" doc:"Why the server can't take a new account, as a code with what fills it in"`
-	Reason  string   `json:"reason,omitempty" doc:"Why the server can't take a new account, in English"`
+	Reason  string   `json:"-"`
 }
 
 // Refusal codes: why a server can't take a new resource.

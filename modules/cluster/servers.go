@@ -206,6 +206,13 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 	}
 	if obj.Deleted() {
 		if h, _ := m.running(); h != nil {
+			// The server's firewall stops letting the others in while its
+			// agent still answers.
+			if on, _ := m.online(obj.ID); on && len(st.Peers) > 0 {
+				callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				unpeer(callCtx, m.clientOf(h, obj.ID), st.Peers)
+				cancel()
+			}
 			h.Remove(string(obj.ID))
 			m.forget(obj.ID)
 		}
@@ -272,15 +279,135 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 			if !wasOnline {
 				m.publish(ctx, EventOnline, obj, "The server "+obj.Spec.Name+" answers.", ServerData{Server: obj.ID, Name: obj.Spec.Name})
 			}
+			callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			if err := m.peer(callCtx, client, obj.ID, &st); err != nil && svc.Log != nil {
+				svc.Log.Warn("letting the cluster's servers through a server's firewall", "server", obj.Spec.Name, "error", err)
+			}
+			cancel()
 		}
 	}
 	return st, nil
 }
 
-// PlanAction implements reconcile.ActionPlanner: the server's actions work
-// in the panel, through the server's agent.
+// peerAddrs are the addresses a server's firewall lets in for the cluster:
+// those of every other joined server and of the panel's own.
+func (m *Module) peerAddrs(ctx context.Context, self store.ID) []netip.Addr {
+	svc := m.services()
+	out := m.serverAddrs(ctx, "")
+	servers, err := listServers(ctx, svc.Store)
+	if err != nil {
+		return out
+	}
+	for _, s := range servers {
+		if s.ID == self || s.Deleted() || s.Status.JoinedAt == nil {
+			continue
+		}
+		out = append(out, m.serverAddrs(ctx, s.ID)...)
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	return slices.Compact(out)
+}
+
+// peer lets the cluster's other servers through a joined server's
+// firewall: their addresses go into the allow sets of Racksail's ruleset
+// there, and those of servers that left come out again. Only addresses the
+// cluster added come out, never what the server's own allow list holds. A
+// server without Racksail's firewall has nothing to open.
+func (m *Module) peer(ctx context.Context, client agent.Client, self store.ID, st *ServerStatus) error {
+	want := m.peerAddrs(ctx, self)
+	wanted := make([]string, 0, len(want))
+	for _, a := range want {
+		wanted = append(wanted, a.String())
+	}
+	for _, v6 := range []bool{false, true} {
+		set := system.FirewallSet("allow", v6)
+		list, err := agent.ListFirewallElements.Call(ctx, client, agent.SetRefInput{Set: set}, agent.CallOptions{})
+		if errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) {
+			st.Peers = nil
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		have := map[string]bool{}
+		for _, e := range list.Elements {
+			have[e.Value] = true
+		}
+		var add, drop []system.SetElement
+		for _, a := range want {
+			if a.Is6() == v6 && !have[a.String()] {
+				add = append(add, system.SetElement{Value: a.String()})
+			}
+		}
+		for _, v := range st.Peers {
+			a, err := netip.ParseAddr(v)
+			if err == nil && a.Is6() == v6 && have[v] && !slices.Contains(wanted, v) {
+				drop = append(drop, system.SetElement{Value: v})
+			}
+		}
+		if len(add) > 0 {
+			if _, err := agent.AddFirewallElements.Call(ctx, client, agent.SetElementsInput{Set: set, Elements: add}, agent.CallOptions{}); err != nil {
+				return err
+			}
+		}
+		if len(drop) > 0 {
+			if _, err := agent.DeleteFirewallElements.Call(ctx, client, agent.SetElementsInput{Set: set, Elements: drop}, agent.CallOptions{}); err != nil {
+				return err
+			}
+		}
+	}
+	st.Peers = wanted
+	return nil
+}
+
+// unpeer takes the addresses the cluster added out of a leaving server's
+// firewall, as far as its agent still lets it.
+func unpeer(ctx context.Context, client agent.Client, peers []string) {
+	for _, v6 := range []bool{false, true} {
+		var drop []system.SetElement
+		for _, v := range peers {
+			if a, err := netip.ParseAddr(v); err == nil && a.Is6() == v6 {
+				drop = append(drop, system.SetElement{Value: v})
+			}
+		}
+		if len(drop) > 0 {
+			_, _ = agent.DeleteFirewallElements.Call(ctx, client, agent.SetElementsInput{Set: system.FirewallSet("allow", v6), Elements: drop}, agent.CallOptions{})
+		}
+	}
+}
+
+// PlanAction implements reconcile.ActionPlanner. The server's actions work
+// from the panel through the server's agent, so the plan has no steps on
+// the panel's own server; an upgrade lists what it does on the other.
 func (r *serverReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
-	return reconcile.ActionPlan{}, nil
+	if req.Action != "upgrade" {
+		return reconcile.ActionPlan{}, nil
+	}
+	obj, err := Server.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	panel := updates.Build().Version
+	want, err := updates.ParseVersion(panel)
+	if err != nil {
+		return reconcile.ActionPlan{}, ErrUpgrade.New("server", obj.Spec.Name, "reason", "the panel runs a development build, which only a release can be upgraded to")
+	}
+	if obj.Status.JoinedAt == nil {
+		return reconcile.ActionPlan{}, ErrServerOffline.New("server", obj.Spec.Name)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: upgradeEffects(obj.ID, want.String())}}, nil
+}
+
+// upgradeEffects is what upgrading a server to a release does there.
+func upgradeEffects(server store.ID, version string) []system.Effect {
+	srv := string(server)
+	return []system.Effect{
+		{Type: system.EffectDownload, Action: "download", Target: "racksail", Detail: version,
+			Source: "the release's signed binary for the server's architecture", Server: srv},
+		{Type: system.EffectStorage, Action: "snapshot", Target: snapshotLabel(version), Server: srv},
+		{Type: system.EffectFile, Action: "replace", Target: updates.Binaries[0], Detail: version, Server: srv},
+		{Type: system.EffectService, Action: "restart", Target: system.AgentUnit, Server: srv},
+	}
 }
 
 // ApplyAction implements reconcile.ActionApplier.

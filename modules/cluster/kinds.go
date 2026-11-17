@@ -76,6 +76,9 @@ type ServerStatus struct {
 	DiskFreeBytes        int64      `json:"diskFreeBytes,omitempty" doc:"Free space on that filesystem, in bytes"`
 	Accounts             int        `json:"accounts" doc:"How many accounts are placed on the server"`
 	CheckedAt            *time.Time `json:"checkedAt,omitempty" doc:"When the panel last read the server's capacity"`
+	// Peers are the addresses the cluster added to the server's firewall,
+	// which it takes out again once their servers leave.
+	Peers []string `json:"peers,omitempty" doc:"The addresses of the cluster's other servers, the panel's included, that the server's firewall lets in"`
 }
 
 // Server is the cluster.server kind.

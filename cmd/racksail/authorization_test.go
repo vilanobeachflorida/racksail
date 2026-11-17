@@ -491,6 +491,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"newClusterServerToken": {path: map[string]string{"id": string(store.NewID("srv"))}, body: map[string]any{}},
 		"rankClusterServers":    {},
 		"getClusterHub":         {},
+		"streamCluster":         {},
 
 		// The home extras module: reading a UPS, a peer's configuration or
 		// a mesh user's keys, adding a peer and making keys act on that

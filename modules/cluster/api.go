@@ -1,8 +1,11 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -12,11 +15,13 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -78,8 +83,10 @@ type ticketOutput struct {
 type PlacementRanking struct {
 	Policy PlacementSpec `json:"policy" doc:"The placement settings in force, with their defaults filled in"`
 	// Next is the server the next account goes to.
-	Next    *Ranked  `json:"next,omitempty" doc:"The server the next account goes to; left out when none can take it"`
-	Reason  string   `json:"reason,omitempty" doc:"Why no server can take a new account"`
+	Next *Ranked `json:"next,omitempty" doc:"The server the next account goes to; left out when none can take it"`
+	// Full says no server can take a new account; the first of Servers
+	// says why, unless the cluster has none.
+	Full    bool     `json:"full,omitempty" doc:"Whether no server can take a new account; the first server listed says why, unless there is none"`
 	Servers []Ranked `json:"servers" doc:"Every server, the eligible first and best first, with why the others can't take an account"`
 }
 
@@ -97,9 +104,17 @@ type HubInfo struct {
 	Address     string       `json:"address,omitempty" doc:"Where it listens"`
 	Join        string       `json:"join,omitempty" doc:"The host and port new servers join at"`
 	Fingerprint string       `json:"fingerprint,omitempty" doc:"The SHA-256 fingerprint of the panel's CA"`
-	Error       string       `json:"error,omitempty" doc:"Why the hub isn't running, when it should"`
+	Problem     *HubProblem  `json:"problem,omitempty" doc:"Why the hub isn't running, when it should"`
 	Version     string       `json:"version" doc:"The panel's Racksail release, which the servers should run too"`
 	Connected   []Connection `json:"connected" doc:"The servers whose agents are connected"`
+}
+
+// HubProblem is why the hub isn't running, as a code the screens word in
+// the reader's language, with the same in English.
+type HubProblem struct {
+	Code    i18n.Code      `json:"code" doc:"The error code that translates the message"`
+	Params  map[string]any `json:"params,omitempty" doc:"What fills in the message"`
+	Message string         `json:"message" doc:"The message in English"`
 }
 
 // Connection is a server whose agent is connected to the hub.
@@ -219,26 +234,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Server.Name(), "read"), auth.Target{Scope: store.ServerScope()}); err != nil {
 			return nil, err
 		}
-		role := in.Role
-		if role == "" {
-			role = RoleWeb
-		}
-		policy, err := placementPolicy(ctx, svc.Store)
+		ranking, err := m.ranking(ctx, svc, in.Role)
 		if err != nil {
 			return nil, err
 		}
-		out := &rankingOutput{Body: PlacementRanking{Policy: policy}}
-		next, ranked, err := m.Suggest(ctx, svc.Store, role)
-		out.Body.Servers = ranked
-		if out.Body.Servers == nil {
-			out.Body.Servers = []Ranked{}
-		}
-		if err != nil {
-			out.Body.Reason = err.Error()
-			return out, nil
-		}
-		out.Body.Next = &next
-		return out, nil
+		return &rankingOutput{Body: ranking}, nil
 	})
 
 	op = huma.Operation{
@@ -252,26 +252,149 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Server.Name(), "read"), auth.Target{Scope: store.ServerScope()}); err != nil {
 			return nil, err
 		}
-		out := &hubOutput{}
-		out.Body.Version = updates.Build().Version
-		out.Body.Connected = []Connection{}
-		h, addr := m.running()
-		if h != nil {
-			out.Body.Running, out.Body.Address = true, addr
-			out.Body.Join = m.joinAddress(ctx, addr)
-			m.hub.mu.Lock()
-			if m.hub.ca != nil {
-				out.Body.Fingerprint = m.hub.ca.Fingerprint()
-			}
-			m.hub.mu.Unlock()
-			for _, c := range h.Connected() {
-				out.Body.Connected = append(out.Body.Connected, Connection{Server: store.ID(c.Server), Idle: c.Idle, LastSeen: c.LastSeen})
-			}
-		} else if err := m.hubError(); err != nil {
-			out.Body.Error = err.Error()
-		}
-		return out, nil
+		return &hubOutput{Body: m.hubInfo(ctx)}, nil
 	})
+
+	op = huma.Operation{
+		OperationID: "streamCluster", Method: http.MethodGet, Path: api.Prefix + "/cluster/stream", Tags: tags, Security: api.Protected,
+		Summary: "Follow the cluster",
+		Description: "Streams the cluster's hub and where the next account goes as Server-Sent Events: a hub event carries what getClusterHub answers and " +
+			"a ranking event what rankClusterServers answers for accounts, each once at the start and again whenever it changes.",
+		Responses: map[string]*huma.Response{"200": {
+			Description: "A stream of Server-Sent Events: hub and ranking events, and a problem event saying why the ranking couldn't be read",
+			Content:     map[string]*huma.MediaType{"text/event-stream": {Schema: &huma.Schema{Type: huma.TypeString, Description: "Server-Sent Events, one JSON document per event"}}},
+		}},
+	}
+	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "stream", Permission: string(auth.KindPermission(Server.Name(), "read")), Risk: store.RiskRead, Stream: true})
+	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*huma.StreamResponse, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Server.Name(), "read"), auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		return &huma.StreamResponse{Body: func(hc huma.Context) {
+			m.follow(hc.Context(), hc, svc, streamEvery)
+		}}, nil
+	})
+}
+
+// ranking is how placement ranks the servers for a new resource needing a
+// role, an account's when it is empty.
+func (m *Module) ranking(ctx context.Context, svc *modules.Services, role string) (PlacementRanking, error) {
+	if role == "" {
+		role = RoleWeb
+	}
+	policy, err := placementPolicy(ctx, svc.Store)
+	if err != nil {
+		return PlacementRanking{}, err
+	}
+	out := PlacementRanking{Policy: policy}
+	next, ranked, err := m.Suggest(ctx, svc.Store, role)
+	out.Servers = ranked
+	if out.Servers == nil {
+		out.Servers = []Ranked{}
+	}
+	if ErrNoCapacity.Is(err) {
+		out.Full = true
+		return out, nil
+	}
+	if err != nil {
+		return PlacementRanking{}, err
+	}
+	out.Next = &next
+	return out, nil
+}
+
+// hubInfo is the hub as it runs now.
+func (m *Module) hubInfo(ctx context.Context) HubInfo {
+	out := HubInfo{Version: updates.Build().Version, Connected: []Connection{}}
+	h, addr := m.running()
+	if h != nil {
+		out.Running, out.Address = true, addr
+		out.Join = m.joinAddress(ctx, addr)
+		m.hub.mu.Lock()
+		if m.hub.ca != nil {
+			out.Fingerprint = m.hub.ca.Fingerprint()
+		}
+		m.hub.mu.Unlock()
+		for _, c := range h.Connected() {
+			out.Connected = append(out.Connected, Connection{Server: store.ID(c.Server), Idle: c.Idle, LastSeen: c.LastSeen})
+		}
+	} else if err := m.hubError(); err != nil {
+		coded := &i18n.Error{}
+		if !errors.As(err, &coded) {
+			coded = ErrHubUnavailable.New("reason", err.Error())
+		}
+		out.Problem = &HubProblem{Code: coded.Code, Params: coded.Params, Message: coded.Message}
+	}
+	return out
+}
+
+// streamEvery is how often the stream looks at the hub and the ranking.
+const streamEvery = 5 * time.Second
+
+// follow sends the hub and the ranking as Server-Sent Events, at the start
+// and whenever they change.
+func (m *Module) follow(ctx context.Context, hc huma.Context, svc *modules.Services, every time.Duration) {
+	ctx, stop := api.Following(ctx)
+	defer stop()
+	_, rw := humago.Unwrap(hc)
+	hc.SetHeader("Content-Type", "text/event-stream")
+	hc.SetHeader("Cache-Control", "no-store")
+	hc.SetHeader("X-Accel-Buffering", "no")
+	hc.SetStatus(http.StatusOK)
+	out, rc := hc.BodyWriter(), http.NewResponseController(rw)
+	write := func(text string) error {
+		if _, err := io.WriteString(out, text); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+	if write(": connected\n\n") != nil {
+		return
+	}
+	last := map[string][]byte{}
+	send := func(event string, data any) error {
+		raw, err := json.Marshal(data)
+		if err != nil || bytes.Equal(raw, last[event]) {
+			return err
+		}
+		last[event] = raw
+		return write("event: " + event + "\ndata: " + string(raw) + "\n\n")
+	}
+	look := func() error {
+		if err := send("hub", m.hubInfo(ctx)); err != nil {
+			return err
+		}
+		ranking, err := m.ranking(ctx, svc, RoleWeb)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			e := i18n.From(err)
+			return send("problem", map[string]any{"code": e.Code, "status": e.Status, "detail": e.Message})
+		}
+		return send("ranking", ranking)
+	}
+	if look() != nil {
+		return
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	beat := time.NewTicker(20 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-beat.C:
+			if write(": keep-alive\n\n") != nil {
+				return
+			}
+		case <-tick.C:
+			if look() != nil {
+				return
+			}
+		}
+	}
 }
 
 // lifetime is how long a token asked for with hours works.
