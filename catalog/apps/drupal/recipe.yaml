@@ -138,8 +138,12 @@ resources:
             if (file_put_contents("web/sites/default/settings.php", $php) === false) exit(1);'
       hooks:
         before:
-          # Drupal is installed into an empty database only, so a database
-          # that can't be reached or holds a site is never installed over.
+          # Drupal is installed into an empty database only: one that holds
+          # a Drupal site is used as it is, and one that can't be reached or
+          # holds other tables stops the deploy. The admin's password never
+          # goes on a command line, which the server's other accounts can
+          # read while it runs: Drush installs with a random one, and the
+          # admin's own is set from the environment inside Drush's process.
           # PostgreSQL is reached on the loopback address, as Laravel and
           # Doctrine reach it.
           - >-
@@ -147,13 +151,17 @@ resources:
             $dsn = ($pgsql ? "pgsql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")
             : (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")))
             . ";dbname=" . getenv("DB_DATABASE");
-            $tables = (new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))
-            ->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()"))->fetchColumn();
-            if ($tables > 0) exit(0);
-            $install = proc_open([PHP_BINARY, "vendor/bin/drush", "site:install", "standard", "--yes", "--site-name=" . getenv("DRUPAL_SITE_NAME"),
-            "--site-mail=" . getenv("DRUPAL_ADMIN_EMAIL"), "--account-name=" . getenv("DRUPAL_ADMIN_USER"),
-            "--account-mail=" . getenv("DRUPAL_ADMIN_EMAIL"), "--account-pass=" . getenv("DRUPAL_ADMIN_PASSWORD")], [STDIN, STDOUT, STDERR], $pipes);
-            exit($install === false ? 1 : proc_close($install));'
+            $db = new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD"), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            $count = function (string $sql, array $args = []) use ($db) { $q = $db->prepare($sql); $q->execute($args); return (int) $q->fetchColumn(); };
+            $tables = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()");
+            if ($count($tables) > 0) {
+            if ($count("$tables AND table_name = ?", ["config"]) > 0 && $count("SELECT COUNT(*) FROM config WHERE name = ?", ["system.site"]) > 0) exit(0);
+            fwrite(STDERR, "The database already holds tables, but no Drupal site to use them with.\n"); exit(1); }
+            $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
+            $run([PHP_BINARY, "vendor/bin/drush", "site:install", "standard", "--yes", "--site-name=" . getenv("DRUPAL_SITE_NAME"),
+            "--site-mail=" . getenv("DRUPAL_ADMIN_EMAIL"), "--account-name=" . getenv("DRUPAL_ADMIN_USER"), "--account-mail=" . getenv("DRUPAL_ADMIN_EMAIL")]);
+            $run([PHP_BINARY, "vendor/bin/drush", "php:eval", "\$admin = Drupal::entityTypeManager()->getStorage(\"user\")->load(1);"
+            . " \$admin->setPassword(getenv(\"DRUPAL_ADMIN_PASSWORD\")); \$admin->save();"]);'
           - php vendor/bin/drush updatedb --yes
         after:
           - php vendor/bin/drush cache:rebuild

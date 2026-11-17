@@ -127,11 +127,18 @@ resources:
         before:
           # Joomla is installed into an empty database only, then its
           # configuration.php moves out of the release, pointed at temporary
-          # and log directories that outlive releases too. PostgreSQL is
+          # and log directories that outlive releases too. The installer runs
+          # inside a PHP process that reads the passwords from the
+          # environment itself, so they never go on a command line, which
+          # the server's other accounts can read while it runs. PostgreSQL is
           # reached on the loopback address, as Laravel and Doctrine reach it.
           - >-
             php -r '$shared = dirname(getcwd(), 2) . "/shared"; $config = "$shared/configuration.php";
             $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
+            $runWith = function (array $argv, array $secrets) use ($run) { $run([PHP_BINARY, "-r", "\$argv = " . var_export($argv, true) . ";"
+            . " foreach (" . var_export($secrets, true) . " as \$option => \$name) \$argv[] = \$option . getenv(\$name);"
+            . " \$_SERVER[\"argv\"] = \$argv; \$_SERVER[\"argc\"] = \$argc = count(\$argv);"
+            . " \$_SERVER[\"SCRIPT_FILENAME\"] = \$_SERVER[\"SCRIPT_NAME\"] = \$_SERVER[\"PHP_SELF\"] = \$argv[0]; require \$argv[0];"]); };
             if (!is_file($config)) { $pgsql = getenv("DB_CONNECTION") === "pgsql"; $socket = $pgsql ? "" : getenv("DB_SOCKET");
             $dsn = ($pgsql ? "pgsql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")
             : ($socket ? "mysql:unix_socket=" . $socket : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT")))
@@ -140,11 +147,10 @@ resources:
             ->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()"))->fetchColumn();
             if ($tables > 0) { fwrite(STDERR, "The database already holds tables, but the site has no configuration.php to use them with.\n"); exit(1); }
             $host = $socket ? "localhost:" . $socket : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
-            $run([PHP_BINARY, "installation/joomla.php", "install", "--no-interaction", "--site-name=" . getenv("JOOMLA_SITE_NAME"),
-            "--admin-user=" . getenv("JOOMLA_ADMIN_USER"), "--admin-username=" . getenv("JOOMLA_ADMIN_USER"),
-            "--admin-password=" . getenv("JOOMLA_ADMIN_PASSWORD"), "--admin-email=" . getenv("JOOMLA_ADMIN_EMAIL"),
-            "--db-type=" . ($pgsql ? "pgsql" : "mysqli"), "--db-host=" . $host, "--db-user=" . getenv("DB_USERNAME"), "--db-pass=" . getenv("DB_PASSWORD"),
-            "--db-name=" . getenv("DB_DATABASE"), "--db-prefix=jos_", "--db-encryption=0"]);
+            $runWith(["installation/joomla.php", "install", "--no-interaction", "--site-name=" . getenv("JOOMLA_SITE_NAME"),
+            "--admin-user=" . getenv("JOOMLA_ADMIN_USER"), "--admin-username=" . getenv("JOOMLA_ADMIN_USER"), "--admin-email=" . getenv("JOOMLA_ADMIN_EMAIL"),
+            "--db-type=" . ($pgsql ? "pgsql" : "mysqli"), "--db-host=" . $host, "--db-user=" . getenv("DB_USERNAME"),
+            "--db-name=" . getenv("DB_DATABASE"), "--db-prefix=jos_", "--db-encryption=0"], ["--admin-password=" => "JOOMLA_ADMIN_PASSWORD", "--db-pass=" => "DB_PASSWORD"]);
             foreach (["tmp", "logs"] as $dir) { if (!is_dir("$shared/$dir") && !mkdir("$shared/$dir", 0750)) exit(1); }
             $run([PHP_BINARY, "cli/joomla.php", "config:set", "tmp_path=$shared/tmp", "log_path=$shared/logs"]);
             if (!rename("configuration.php", $config)) exit(1); }

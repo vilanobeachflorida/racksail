@@ -144,10 +144,13 @@ resources:
       hooks:
         before:
           # Nextcloud is installed into an empty database only, with its data
-          # directory beside the releases rather than in one. Its web updater,
-          # which would change the live release alone, is turned off.
-          # PostgreSQL is reached on the loopback address, as Laravel and
-          # Doctrine reach it.
+          # directory beside the releases rather than in one. Its installer
+          # runs inside a PHP process that reads the passwords from the
+          # environment itself, so they never go on a command line, which
+          # the server's other accounts can read while it runs. Its web
+          # updater, which would change the live release alone, is turned
+          # off. PostgreSQL is reached on the loopback address, as Laravel
+          # and Doctrine reach it.
           - >-
             php -r '$CONFIG = []; if (is_file("config/config.php")) include "config/config.php"; if (!empty($CONFIG["installed"])) exit(0);
             $pgsql = getenv("DB_CONNECTION") === "pgsql"; $socket = $pgsql ? "" : getenv("DB_SOCKET");
@@ -158,11 +161,15 @@ resources:
             ->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . ($pgsql ? "current_schema()" : "DATABASE()"))->fetchColumn();
             if ($tables > 0) { fwrite(STDERR, "The database already holds tables, but Nextcloud has no configuration to use them with.\n"); exit(1); }
             $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
+            $runWith = function (array $argv, array $secrets) use ($run) { $run([PHP_BINARY, "-r", "\$argv = " . var_export($argv, true) . ";"
+            . " foreach (" . var_export($secrets, true) . " as \$option => \$name) \$argv[] = \$option . getenv(\$name);"
+            . " \$_SERVER[\"argv\"] = \$argv; \$_SERVER[\"argc\"] = \$argc = count(\$argv);"
+            . " \$_SERVER[\"SCRIPT_FILENAME\"] = \$_SERVER[\"SCRIPT_NAME\"] = \$_SERVER[\"PHP_SELF\"] = \$argv[0]; require \$argv[0];"]); };
             $host = $socket ? "localhost:" . $socket : getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "");
-            $run([PHP_BINARY, "occ", "maintenance:install", "--no-interaction", "--database=" . ($pgsql ? "pgsql" : "mysql"), "--database-name=" . getenv("DB_DATABASE"),
-            "--database-user=" . getenv("DB_USERNAME"), "--database-pass=" . getenv("DB_PASSWORD"), "--database-host=" . $host,
-            "--admin-user=" . getenv("NEXTCLOUD_ADMIN_USER"), "--admin-pass=" . getenv("NEXTCLOUD_ADMIN_PASSWORD"),
-            "--admin-email=" . getenv("NEXTCLOUD_ADMIN_EMAIL"), "--data-dir=" . dirname(getcwd(), 2) . "/shared/data"]);
+            $runWith(["occ", "maintenance:install", "--no-interaction", "--database=" . ($pgsql ? "pgsql" : "mysql"), "--database-name=" . getenv("DB_DATABASE"),
+            "--database-user=" . getenv("DB_USERNAME"), "--database-host=" . $host, "--admin-user=" . getenv("NEXTCLOUD_ADMIN_USER"),
+            "--admin-email=" . getenv("NEXTCLOUD_ADMIN_EMAIL"), "--data-dir=" . dirname(getcwd(), 2) . "/shared/data"],
+            ["--database-pass=" => "DB_PASSWORD", "--admin-pass=" => "NEXTCLOUD_ADMIN_PASSWORD"]);
             $run([PHP_BINARY, "occ", "config:system:set", "trusted_domains", "0", "--value=" . getenv("NEXTCLOUD_DOMAIN")]);
             $run([PHP_BINARY, "occ", "config:system:set", "overwrite.cli.url", "--value=https://" . getenv("NEXTCLOUD_DOMAIN")]);
             $run([PHP_BINARY, "occ", "config:system:set", "upgrade.disable-web", "--value=true", "--type=boolean"]);

@@ -182,30 +182,36 @@ resources:
       hooks:
         before:
           # Magento is installed into an empty database only, then its
-          # env.php moves out of the release. Later releases start from the
+          # env.php moves out of the release. Its installer runs inside a PHP
+          # process that reads the passwords from the environment itself, so
+          # they never go on a command line, which the server's other
+          # accounts can read while it runs. Later releases start from the
           # live one's module list, which the upgrade adds new modules to.
           # The static files' addresses carry no version, since the edge
           # serves them as they are on disk.
           - >-
             php -r '$env = dirname(getcwd(), 2) . "/shared/app/etc/env.php";
             $run = function (array $cmd) { $p = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes); if ($p === false || proc_close($p) !== 0) exit(1); };
+            $runWith = function (array $argv, array $secrets) use ($run) { $run([PHP_BINARY, "-r", "\$argv = " . var_export($argv, true) . ";"
+            . " foreach (" . var_export($secrets, true) . " as \$option => \$name) \$argv[] = \$option . getenv(\$name);"
+            . " \$_SERVER[\"argv\"] = \$argv; \$_SERVER[\"argc\"] = \$argc = count(\$argv);"
+            . " \$_SERVER[\"SCRIPT_FILENAME\"] = \$_SERVER[\"SCRIPT_NAME\"] = \$_SERVER[\"PHP_SELF\"] = \$argv[0]; require \$argv[0];"]); };
             if (!is_file($env)) {
             $dsn = (getenv("DB_SOCKET") ? "mysql:unix_socket=" . getenv("DB_SOCKET") : "mysql:host=" . getenv("DB_HOST") . ";port=" . getenv("DB_PORT"))
             . ";dbname=" . getenv("DB_DATABASE");
             if (count((new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD")))->query("SHOW TABLES")->fetchAll()) > 0) {
             fwrite(STDERR, "The database already holds tables, but the site has no env.php to use them with.\n"); exit(1); }
             $base = "https://" . getenv("MAGENTO_DOMAIN") . "/";
-            $run([PHP_BINARY, "bin/magento", "setup:install", "--no-interaction", "--base-url=" . $base, "--base-url-secure=" . $base,
+            $runWith(["bin/magento", "setup:install", "--no-interaction", "--base-url=" . $base, "--base-url-secure=" . $base,
             "--use-secure=1", "--use-secure-admin=1", "--use-rewrites=1",
             "--db-host=" . (getenv("DB_SOCKET") ?: getenv("DB_HOST") . (getenv("DB_PORT") ? ":" . getenv("DB_PORT") : "")),
-            "--db-name=" . getenv("DB_DATABASE"), "--db-user=" . getenv("DB_USERNAME"), "--db-password=" . getenv("DB_PASSWORD"),
-            "--backend-frontname=" . getenv("MAGENTO_ADMIN_PATH"), "--admin-user=" . getenv("MAGENTO_ADMIN_USER"),
-            "--admin-password=" . getenv("MAGENTO_ADMIN_PASSWORD"), "--admin-email=" . getenv("MAGENTO_ADMIN_EMAIL"),
+            "--db-name=" . getenv("DB_DATABASE"), "--db-user=" . getenv("DB_USERNAME"),
+            "--backend-frontname=" . getenv("MAGENTO_ADMIN_PATH"), "--admin-user=" . getenv("MAGENTO_ADMIN_USER"), "--admin-email=" . getenv("MAGENTO_ADMIN_EMAIL"),
             "--admin-firstname=" . getenv("MAGENTO_ADMIN_FIRSTNAME"), "--admin-lastname=" . getenv("MAGENTO_ADMIN_LASTNAME"),
             "--language=" . getenv("MAGENTO_LANGUAGE"), "--currency=" . getenv("MAGENTO_CURRENCY"), "--timezone=" . getenv("MAGENTO_TIMEZONE"),
             "--session-save=db", "--search-engine=opensearch", "--opensearch-host=" . getenv("MAGENTO_SEARCH_HOST"),
             "--opensearch-port=" . getenv("MAGENTO_SEARCH_PORT"), "--opensearch-index-prefix=" . getenv("MAGENTO_SEARCH_PREFIX"),
-            "--opensearch-enable-auth=0", "--consumers-wait-for-messages=0"]);
+            "--opensearch-enable-auth=0", "--consumers-wait-for-messages=0"], ["--db-password=" => "DB_PASSWORD", "--admin-password=" => "MAGENTO_ADMIN_PASSWORD"]);
             $run([PHP_BINARY, "bin/magento", "config:set", "dev/static/sign", "0"]);
             $run([PHP_BINARY, "bin/magento", "deploy:mode:set", "production", "--skip-compilation"]);
             if (!is_dir(dirname($env)) && !mkdir(dirname($env), 0700, true)) exit(1);
