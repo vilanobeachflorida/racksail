@@ -6,19 +6,20 @@ Rules for apps, besides the catalog's:
 
 - At least one health check that shows the app answering, usually an `http` check of its address.
 - An install test with values for every required input, such as `domain: blog.example.test`.
-- Downloads of the app's own release, pinned by SHA-256 checksum and size, and verified against the upstream signature where there is one. A build or hook command that fetches an upstream file checks it against a checksum the recipe pins.
+- Downloads of the app's own release, pinned by SHA-256 checksum and size, and verified against the upstream signature where there is one, by a key the panel carries. A hook that fetches another upstream file reads its address and checksum from the site's `env`, where the recipe pins them as its downloads do, and checks the file before using it; addresses and checksums inside commands are out of reach of dependency updates and `catalog/tool pin`, which move every other copy.
 - `upgrade.strategy` says how new versions are installed, and `uninstall.keepData` whether removing the app keeps its data by default.
 - An id of its own across the catalog: `wordpress`, `woocommerce`, `laravel` and `magento` are tuning presets, so their apps are `wordpress-site`, `woocommerce-shop` and so on.
 
 Rules for apps that upgrade by replacing their resources' settings, as every PHP app does:
 
+- Every new version changes the release the site's archive names, whose address carries the version: a site deploys again only when that release changes. That is why WooCommerce's version is the WordPress release its site deploys.
 - Spell out what a new resource would be given by default: a database's `server` and `charset`, a database user's `server` and a site's `stack`. Defaults are only filled in when a resource is created, so a setting left out reads as a change to one that can't change. For the same reason, the database server is a required input.
 - Keep length rules out of password inputs' `pattern`, since an upgrade checks the passwords it keeps against their patterns without knowing them.
 - A site whose app knows its own address sets `www: "off"`, so it is never redirected to the bare or www name.
 - Passwords reach the app through the site's `secrets`, never its `env`.
 - A scheduled job's end stops whatever it started, so when an app's cron leaves processes running, as Magento's does, the recipe runs that work as jobs of their own, or has the job wait for it.
 
-The PHP apps are tested end to end in [`test/catalog/phpapps`](../../test/catalog/phpapps): each is installed with its install test's inputs, checked, upgraded to a newer release and uninstalled on the simulated server, whose default database server is `dbserver_01kbg000000000000000000mdb`, the server their install tests name. See [PHP apps](../../docs/site/src/content/docs/recipes/php-apps.md) for what each one installs.
+The PHP apps are tested end to end in [`test/catalog/phpapps`](../../test/catalog/phpapps): each is installed with its install test's inputs, checked, upgraded to its version with the last number one up and uninstalled on the simulated server, whose default database server is `dbserver_01kbg000000000000000000mdb`, the server their install tests name. An upgrade snapshots the site's files, not its database, so the recipes' upgrade notes ask for a dump of the database first. Magento's install test needs an OpenSearch server answering at `127.0.0.1:9200` on the test server, as any Magento install needs one. See [PHP apps](../../docs/site/src/content/docs/recipes/php-apps.md) for what each one installs.
 
 ```
 apps/wordpress-site/

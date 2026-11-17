@@ -12,13 +12,15 @@ The official catalog installs eight PHP apps as sites of the [web module](../../
 | WordPress | `wordpress-site` | Uploads, plugins, themes and translations | `/wp-login.php` |
 | WooCommerce | `woocommerce-shop` | As WordPress, with WooCommerce among the plugins | `/wp-login.php` and the Store API |
 | Laravel | `laravel-app` | `storage`, and the `.env` holding `APP_KEY` | `/up` |
-| Symfony | `symfony` | Logs, sessions, and the `.env.local` holding `APP_SECRET` | `/`, which answers 404 until the app has a page |
+| Symfony | `symfony` | Logs, sessions, and the `.env.local` holding `APP_SECRET` | `/up`, a route each deploy adds |
 | Drupal | `drupal` | Public files; the hash salt, private files and configuration sync directory, outside the document root | `/user/login` |
 | Joomla | `joomla` | `configuration.php`, images, temporary files and logs | `/administrator/index.php` |
 | Nextcloud | `nextcloud` | The configuration, apps from the app store and the data directory | `/status.php` |
 | Magento Open Source | `magento-open-source` | `env.php`, media, imports, exports and logs; the module list moves from one release to the next | `/health_check.php` and the store's home page |
 
-WordPress, WooCommerce, Drupal, Joomla, Nextcloud and Magento are installed with an admin account from the install's inputs, so they are ready to sign in to once the install finishes. Laravel and Symfony install the framework's skeleton: a starting point, which you replace with your own app by switching the site's source to Git.
+WordPress, WooCommerce, Drupal, Joomla, Nextcloud and Magento are installed with an admin account from the install's inputs, so they are ready to sign in to once the install finishes. The admin password stays in the site's encrypted environment, where the site's PHP can read it, since Racksail has no secrets that are used once and then dropped: change it in the app once you have signed in. Laravel and Symfony install the framework's skeleton: a starting point, which you replace with your own app by switching the site's source to Git. Laravel's site runs its queue worker all the time and its scheduler every minute.
+
+WooCommerce is WordPress with the WooCommerce plugin, and its version is the WordPress release it installs, since that is what a new version deploys. WooCommerce itself is a plugin like the others, updated from WordPress's dashboard; each new version of the recipe also moves it up to the WooCommerce release it pins, when it is older, never down. WordPress, in both recipes, can't update its own core files, which belong to the release: the dashboard doesn't offer to, and its automatic core updates are off.
 
 Some ids aren't the app's bare name because the [tuning presets](../../modules/performance/#app-presets) for WordPress, WooCommerce, Laravel and Magento already are, and an id names one item in a catalog. Install the tuning preset for a WordPress, WooCommerce, Laravel or Magento site once it is up.
 
@@ -38,12 +40,14 @@ An app's installer only ever runs against an empty database. A database that hol
 
 ## Upgrades
 
-Every PHP app upgrades with `snapshot-then-replace`: the site's files and its database are snapshotted, then the new release is deployed beside the live one. The build runs, the app's own update step brings the database up to date, and only then does the site switch to the new release, so a release that doesn't build or update never goes live.
+Every PHP app upgrades with `snapshot-then-replace`: the site's files are snapshotted, then the new release is deployed beside the live one. The build runs, the app's own update step brings the database up to date, and only then does the site switch to the new release, so a release that doesn't build or update never goes live.
+
+The snapshot holds the site's files, not its database, which lives with its database server. Before upgrading, keep a dump of the database with its **Dump** action, a restore point its **Restore** action can put back if the update step changed the database in a way you need to undo. Rolling the site back to the release before puts the old code back, not the old database.
 
 | App | What an upgrade runs |
 |---|---|
 | WordPress | `wp core update-db` |
-| WooCommerce | The same, then WooCommerce updated to the recipe's version when it is older, and `wp wc update` |
+| WooCommerce | The same, then WooCommerce moved up to the release the recipe pins when it is older, and `wp wc update` |
 | Laravel | `php artisan migrate --force`, and `php artisan optimize` once the release is live |
 | Symfony | `php bin/console cache:clear` once the release is live |
 | Drupal | `drush updatedb`, and `drush cache:rebuild` once the release is live |
@@ -57,17 +61,21 @@ Uninstalling keeps the database, its user and the site's files unless you choose
 
 ## Downloads
 
-Each recipe pins the app's release by SHA-256 checksum and size, and the site deploys that same file, which the server checks again before unpacking anything. A build or hook command that fetches another upstream file, as WooCommerce's does for the plugin, checks it against a checksum the recipe pins too. Laravel, Symfony, Drupal and Magento fetch their libraries with Composer while they build; Drupal's and Magento's lock files pin every one of them.
+Each recipe pins the app's release by SHA-256 checksum and size, and the site deploys that same file, which the server checks again before unpacking anything. Nextcloud's release is checked against Nextcloud's signature too. A hook that fetches another upstream file, as WooCommerce's does for the plugin, reads the file's address and checksum from the site's environment, where the recipe pins them as its downloads do, and checks the file before using it. Laravel, Symfony, Drupal and Magento fetch their libraries with Composer while they build; Magento's lock file pins every one of them, and the others resolve them when a release is built.
+
+When a new release comes out, a dependency update moves the version and every address that carries it, and the catalog's pin tool fills in the new checksums and sizes wherever the recipe pins the file: its downloads, the site's archive and the variables that hold its checksum.
 
 ## Writing one
 
 A PHP app's recipe of your own follows the same rules as the official ones:
 
+- Make every new version change the release the site's archive names, whose address carries the version: a site deploys again only when that release changes, so a version that moved only something else would deploy nothing.
 - Spell out what a new database, user or site would be given by default: the database's `server` and `charset`, the user's `server` and the site's `stack`. An upgrade replaces each resource's settings with the new recipe's, and defaults are only filled in when a resource is created, so a setting left out reads as a change to one that can't change. For the same reason, the database server is a required input.
 - Keep length rules out of password inputs' `pattern`: an upgrade checks the passwords it keeps against their patterns without knowing what they are.
 - Set the site's `www` to `"off"` for an app that knows its own address.
 - Pass passwords to the app through the site's `secrets`, never its `env`.
+- Name any other upstream file a hook fetches in the site's `env`, beside its checksum, both as the downloads pin them, rather than in the command, where dependency updates and the pin tool can't move them.
 - Write the app's configuration in the build, keep what the app makes once, such as its salts and keys, in the site's shared folder, and run the installer in a hook before the release goes live.
 - A scheduled job's end stops whatever it started, so when an app's cron leaves processes running, as Magento's does, run that work as jobs of their own, or have the job wait for it.
 
-Each official PHP app is installed, checked, upgraded to a newer release and uninstalled on the simulated server in CI, in `test/catalog/phpapps`, with the commands each deploy runs checked in order and its scheduled jobs set. The commands themselves only run on a real server, so [try a recipe on one](../testing/#try-it-on-a-real-server) before you publish it.
+Each official PHP app is installed, checked, upgraded to a newer release and uninstalled on the simulated server in CI, in `test/catalog/phpapps`, with the commands each deploy runs checked in order, its scheduled jobs set for when they should run and its workers running. Upstream files the new release doesn't move stay byte for byte the same, as upstream's do, so an upgrade only passes when it deploys something new. The commands themselves only run on a real server, so [try a recipe on one](../testing/#try-it-on-a-real-server) before you publish it.

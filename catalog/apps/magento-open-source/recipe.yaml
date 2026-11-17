@@ -235,6 +235,8 @@ upgrade:
 uninstall:
   keepData: true
   notes: The database with the store's orders and customers, its user and the site's files are kept unless you choose to remove them. The OpenSearch server and the store's indexes in it are yours to remove.
+# Like any Magento install, the test needs OpenSearch answering at the
+# search inputs' defaults, 127.0.0.1:9200, on the server it runs on.
 tests:
   inputs:
     domain: store.example.test
