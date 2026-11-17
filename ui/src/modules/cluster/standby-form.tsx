@@ -20,6 +20,8 @@ import { useChange } from "./parts";
 
 const namePattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const panelValue = "panel";
+/** The value the destination picker uses for none. */
+const noDestination = "none";
 
 /** The resources of another module's kind, by ID with the field that names them. */
 function useNamed(kindName: string, field: string): { id: string; name: string }[] {
@@ -59,6 +61,7 @@ export function StandbyForm({
   const change = useChange();
   const addresses = useNamed("network.address", "address");
   const providers = useNamed("network.failover_provider", "name");
+  const destinations = useNamed("backups.destination", "name");
   const [name, setName] = useState("");
   const [primary, setPrimary] = useState(panelValue);
   const [standby, setStandby] = useState("");
@@ -69,6 +72,7 @@ export function StandbyForm({
   const [provider, setProvider] = useState("");
   const [automatic, setAutomatic] = useState(false);
   const [after, setAfter] = useState("5");
+  const [destination, setDestination] = useState(noDestination);
   const joined = servers.filter((s) => !s.deletedAt && s.status?.joinedAt);
   const nameBad = name !== "" && !namePattern.test(name);
   const floatingMissing = method === "floating-ip" && (address === "" || provider === "");
@@ -86,6 +90,7 @@ export function StandbyForm({
       standby,
       ...(Number(every) > 0 ? { everyMinutes: Number(every) } : {}),
       ...(Number(keep) > 0 ? { keep: Number(keep) } : {}),
+      ...(destination !== noDestination ? { destination } : {}),
       failover: {
         method,
         ...(method === "floating-ip" ? { address, provider } : {}),
@@ -275,6 +280,31 @@ export function StandbyForm({
             </Field>
           ) : null}
         </div>
+        {destinations.length > 0 ? (
+          <Field
+            label={t(m("cluster.standby.destination"))}
+            description={t(m("cluster.standby.destinationHelp"))}
+            className="max-w-md"
+          >
+            {(control) => (
+              <Select value={destination} onValueChange={setDestination}>
+                <SelectTrigger {...control}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={noDestination}>
+                    {t(m("cluster.standby.noDestination"))}
+                  </SelectItem>
+                  {destinations.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        ) : null}
         <div>
           <Button type="submit" disabled={!ready}>
             {t(m("cluster.standby.submit"))}

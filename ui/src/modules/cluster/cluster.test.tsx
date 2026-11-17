@@ -665,6 +665,68 @@ describe("standby and failover", () => {
   });
 });
 
+describe("adding a standby pair", () => {
+  it("previews the pair the form describes, with a backups destination", async () => {
+    const user = userEvent.setup();
+    const destinationKind = {
+      ...kind("backups.destination", "Destination", "destinations", "bkdest"),
+      module: "backups",
+      path: "/api/v1/backups/destinations",
+    };
+    const { sent } = show("/cluster/standby", {
+      "GET /api/v1/kinds": () =>
+        json({
+          kinds: [
+            serverKind,
+            placementKind,
+            moveKind,
+            standbyKind,
+            panelStandbyKind,
+            destinationKind,
+          ],
+        }),
+      "GET /api/v1/backups/destinations": () =>
+        json({
+          items: [
+            {
+              id: "bkdest_01k70000000000000000000001",
+              kind: "backups.destination",
+              scope: { level: "server" },
+              revision: 1,
+              generation: 1,
+              createdAt: "2026-11-01T10:00:00Z",
+              spec: { name: "offsite", type: "sftp" },
+              status: { phase: "ready" },
+            },
+          ],
+        }),
+      "POST /api/v1/cluster/standby-pairs": () =>
+        json(
+          changeSet({ id: "chg_pair", title: "Add the standby pair web-standby", dryRun: true }),
+        ),
+    });
+    await user.click(await screen.findByRole("button", { name: /Add a standby pair/ }));
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "web-standby");
+    await user.click(screen.getByRole("combobox", { name: /^Standby/ }));
+    await user.click(await screen.findByRole("option", { name: "web2" }));
+    await user.click(await screen.findByRole("combobox", { name: /^Backups also go to/ }));
+    await user.click(await screen.findByRole("option", { name: "offsite" }));
+    await user.click(screen.getByRole("button", { name: "Preview the pair" }));
+    await waitFor(() => expect(posted(sent, "/api/v1/cluster/standby-pairs")).toHaveLength(1));
+    expect(posted(sent, "/api/v1/cluster/standby-pairs")[0]?.body).toEqual({
+      spec: {
+        name: "web-standby",
+        standby: web2.id,
+        everyMinutes: 15,
+        keep: 3,
+        destination: "bkdest_01k70000000000000000000001",
+        failover: { method: "dns" },
+      },
+    });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+});
+
 describe("the home card", () => {
   it("counts the servers that answer and what waits for someone", async () => {
     show("/", {
