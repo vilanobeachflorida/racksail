@@ -2,7 +2,9 @@ package cluster
 
 import (
 	"bytes"
+	"errors"
 	"path"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -42,9 +44,10 @@ func TestShipPanel(t *testing.T) {
 	// web2 stood by for another panel before.
 	seal(web2Agent, KeyCredential, staleKey)
 	secrets := system.StateDir + "/secrets"
-	mkdirs(t, panel, ReplicaDir+"/ltx", system.Owner{})
+	replica := panelReplica(system.StateDir)
+	mkdirs(t, panel, replica+"/ltx", system.Owner{})
 	mkdirs(t, panel, secrets+"/acct_1", system.Owner{})
-	write(t, panel, ReplicaDir+"/ltx/0001.ltx", "replica", 0o600, system.Owner{})
+	write(t, panel, replica+"/ltx/0001.ltx", "replica", 0o600, system.Owner{})
 	write(t, panel, secrets+"/key-check", "check", 0o600, system.Owner{})
 	write(t, panel, secrets+"/acct_1/password", "v1", 0o600, system.Owner{})
 	mkdirs(t, standby, secrets, system.Owner{})
@@ -108,5 +111,90 @@ func TestShipPanel(t *testing.T) {
 	}
 	if got := unseal(web2Agent, system.SecretsCredential); !bytes.Equal(got, ownKey) {
 		t.Errorf("web2's own panel's key became %x", got)
+	}
+	if litestreamRuns(m) {
+		t.Error("Litestream still runs beside the panel")
+	}
+}
+
+// litestreamRuns reports whether the module has the panel run Litestream.
+func litestreamRuns(m *Module) bool {
+	m.litestream.mu.Lock()
+	defer m.litestream.mu.Unlock()
+	return m.litestream.cancel != nil
+}
+
+// On a standby that promoting made the panel, the standby panel restored
+// with the database names this very server: once the panel starts there it
+// ships nothing more to it and says so, until it names another server.
+func TestPromotedPanel(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	panel, standby := e.Machine.Backend().Files, machine.Backend().Files
+	replica := panelReplica(system.StateDir)
+	mkdirs(t, panel, replica+"/ltx", system.Owner{})
+	write(t, panel, replica+"/ltx/0001.ltx", "replica", 0o600, system.Owner{})
+	id := store.NewID(PanelStandby.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.Create(ctx, &store.Resource{
+			Meta: store.Meta{ID: id, Kind: PanelStandby.Name(), Scope: store.ServerScope()}, Spec: modulestest.JSON(t, PanelStandbySpec{Server: web2}),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The panel's server runs Litestream for it.
+	if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if ps, err := PanelStandby.Get(ctx, e.Store, id); err != nil || ps.Status.Phase == store.PhaseFailed || ps.Status.Version != LitestreamVersion {
+		t.Fatalf("the standby panel's reconcile: %+v, %v", ps.Status, err)
+	}
+	if got := read(t, panel, litestreamConfigPath(system.StateDir)); !strings.Contains(got, `"`+replica+`"`) {
+		t.Errorf("Litestream's configuration doesn't stream into %s:\n%s", replica, got)
+	}
+	// Litestream runs as the panel's user, which writes the replica.
+	if info, err := panel.Stat(ctx, replica); err != nil || info.Owner != panelUser {
+		t.Errorf("the replica's directory: %+v, %v", info, err)
+	}
+	if !litestreamRuns(m) {
+		t.Error("the panel doesn't run Litestream")
+	}
+	// Litestream is already on web2, so shipping there wouldn't download it.
+	mkdirs(t, standby, LitestreamDir(), system.Owner{})
+	write(t, standby, LitestreamBinary(), "litestream", 0o755, system.Owner{})
+	marker := system.StateDir + "/" + PromotedFile
+	write(t, panel, marker, "2026-11-16T23:00:00Z\n", 0o600, system.Owner{})
+
+	m.promotedPanel(ctx)
+	ps, err := PanelStandby.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps.Status.PromotedServer != web2 || ps.Status.Phase != store.PhaseDegraded || !strings.Contains(ps.Status.Message, "2026-11-16T23:00:00Z") {
+		t.Fatalf("after starting on the promoted standby: %+v", ps.Status)
+	}
+	if _, err := panel.Stat(ctx, marker); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the note is still there: %v", err)
+	}
+	m.shipPanel(ctx)
+	if _, err := standby.Stat(ctx, ReplicaDir); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the replica was shipped to the server that is the panel now: %v", err)
+	}
+	if promotedHere(PanelStandbySpec{Server: "srv_other"}, ps.Status) {
+		t.Error("a standby panel naming another server would still ship nothing")
+	}
+
+	// Once it names a server that isn't the panel, it ships again.
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		st := ps.Status
+		st.PromotedServer = "srv_lost"
+		return tx.UpdateStatus(ctx, id, modulestest.JSON(t, st))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.shipPanel(ctx)
+	if got := read(t, standby, ReplicaDir+"/ltx/0001.ltx"); got != "replica" {
+		t.Errorf("the replica on web2 holds %q", got)
 	}
 }

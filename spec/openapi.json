@@ -7662,6 +7662,10 @@
             ],
             "type": "string"
           },
+          "promotedServer": {
+            "description": "The server that became the panel through promote while this standby panel named it; nothing is shipped there, since it is the panel now",
+            "type": "string"
+          },
           "shipped": {
             "description": "When the replica last reached the standby",
             "format": "date-time",

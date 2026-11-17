@@ -51,7 +51,8 @@ func newAgentPromoteCommand() *cobra.Command {
 			return promote(cmd.Context(), cmd.OutOrStdout(), promotion{
 				Database: cfg.Paths.Database(), Replica: cluster.ReplicaDir, Litestream: cluster.LitestreamBinary(),
 				Secrets: filepath.Join(cfg.Paths.State, "secrets"), KeyFile: filepath.Join(cfg.Paths.State, "secrets.key"),
-				Shipped: cluster.SecretsDir, Agent: agent.DialUnix(cfg.Agent.Socket), Run: runProgram, Now: time.Now(),
+				Shipped: cluster.SecretsDir, Promoted: filepath.Join(cfg.Paths.State, cluster.PromotedFile),
+				Agent: agent.DialUnix(cfg.Agent.Socket), Run: runProgram, Now: time.Now(),
 			})
 		},
 	}
@@ -62,7 +63,8 @@ func newAgentPromoteCommand() *cobra.Command {
 
 // promotion is what promoting works with: where the panel's database,
 // secrets and key file go, where the replica, the shipped secrets and
-// Litestream are, the agent that seals the key, and how programs run.
+// Litestream are, where the restored panel learns it was promoted, the
+// agent that seals the key, and how programs run.
 type promotion struct {
 	Database   string
 	Replica    string
@@ -70,6 +72,7 @@ type promotion struct {
 	Secrets    string
 	KeyFile    string
 	Shipped    string
+	Promoted   string
 	Agent      agent.Client
 	Run        func(ctx context.Context, name string, args ...string) error
 	Now        time.Time
@@ -182,13 +185,22 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 	if _, err := agent.SealCredential.Call(ctx, p.Agent, agent.SealCredentialInput{Name: system.SecretsCredential, Value: key.Value}, agent.CallOptions{}); err != nil {
 		return failed(fmt.Errorf("sealing the panel's key: %w", err))
 	}
+	// The standby panel the restored database lists names this server;
+	// the panel stops shipping to it once it reads this.
+	undo = append(undo, func() { _ = os.Remove(p.Promoted) })
+	if err := os.WriteFile(p.Promoted, []byte(p.Now.UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+		return failed(fmt.Errorf("noting the promotion for the panel: %w", err))
+	}
+	if err := chownLike(p.Promoted, filepath.Dir(p.Promoted)); err != nil {
+		return failed(err)
+	}
 
 	fmt.Fprintln(out, "Starting the panel.")
 	if err := p.Run(ctx, "systemctl", "start", system.PanelUnit); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "This server is the panel now. Point the panel's name at this server's address, "+
-		"then remove this server from the cluster's servers and set up a new standby panel elsewhere.")
+		"then remove the standby panel it lists, which named this server, and set up a new one on another server.")
 	return nil
 }
 

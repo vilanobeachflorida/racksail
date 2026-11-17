@@ -33,7 +33,7 @@ func standby(t *testing.T) (promotion, *[]string) {
 	p := promotion{
 		Database: filepath.Join(state, "state.db"), Replica: filepath.Join(dir, "replica"), Litestream: filepath.Join(dir, "litestream"),
 		Secrets: filepath.Join(state, "secrets"), KeyFile: filepath.Join(state, "secrets.key"), Shipped: filepath.Join(dir, "shipped"),
-		Now: time.Date(2026, 11, 16, 23, 0, 0, 0, time.UTC),
+		Promoted: filepath.Join(state, cluster.PromotedFile), Now: time.Date(2026, 11, 16, 23, 0, 0, 0, time.UTC),
 	}
 	for _, d := range []string{p.Replica, filepath.Join(p.Shipped, "acct_1"), filepath.Join(p.Secrets, "acct_9")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -103,6 +103,9 @@ func ownPanel(t *testing.T, p promotion) {
 	if got := credential(t, p.Agent, system.SecretsCredential); !bytes.Equal(got, ownKey) {
 		t.Errorf("the panel's credential holds %x, want the server's own key", got)
 	}
+	if _, err := os.Stat(p.Promoted); err == nil {
+		t.Error("the server's own panel would take itself for a promoted one")
+	}
 }
 
 // TestPromote restores the database from the replica and puts the panel's
@@ -136,6 +139,9 @@ func TestPromote(t *testing.T) {
 	}
 	if got := credential(t, p.Agent, system.SecretsCredential); !bytes.Equal(got, panelKey) {
 		t.Errorf("the panel's credential holds %x, want the lost panel's key", got)
+	}
+	if got := readFile(t, p.Promoted); got != "2026-11-16T23:00:00Z\n" {
+		t.Errorf("the note for the restored panel holds %q", got)
 	}
 
 	stamp := ".before-promote-20261116T230000Z"

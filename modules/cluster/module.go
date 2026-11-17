@@ -127,6 +127,10 @@ type Module struct {
 	// and done closes when it has stopped.
 	watch context.CancelFunc
 	done  chan struct{}
+	// litestream is the Litestream process the standby panel has the
+	// panel run, and runLitestream how it runs, when tests replace it.
+	litestream    litestreamProc
+	runLitestream litestreamRunner
 }
 
 // refreshEvery is how often each server's health and capacity are read.
@@ -535,6 +539,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.use(svc)
 	m.interruptedMoves(ctx)
 	m.interruptedStandbys(ctx)
+	m.promotedPanel(ctx)
 	servers, err := listServers(ctx, svc.Store)
 	if err != nil {
 		return err
@@ -635,6 +640,7 @@ func (m *Module) Stop(ctx context.Context) error {
 		}
 	}
 	m.stopHub()
+	m.stopLitestream()
 	return nil
 }
 

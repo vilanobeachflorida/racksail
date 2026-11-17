@@ -20719,6 +20719,8 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The server that became the panel through promote while this standby panel named it; nothing is shipped there, since it is the panel now */
+            promotedServer?: string;
             /**
              * Format: date-time
              * @description When the replica last reached the standby

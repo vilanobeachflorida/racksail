@@ -18,8 +18,9 @@ import (
 )
 
 // A standby panel keeps what a server of the cluster needs to become the
-// panel: Litestream streams the panel's database into a replica directory
-// as it changes, the module ships the replica and the panel's encrypted
+// panel: Litestream, which the panel runs beside it, streams the panel's
+// database into a replica directory in the panel's state directory as it
+// changes, the module ships the replica and the panel's encrypted
 // secrets to the standby every minute, and the key the secrets are
 // encrypted with goes there once, sealed for that server under a name of
 // its own, since the standby's own panel has a key too. On the standby,
@@ -46,12 +47,10 @@ var litestreamBuilds = map[string]litestreamBuild{
 // litestreamRelease is where Litestream's releases are published.
 const litestreamRelease = "https://github.com/benbjohnson/litestream/releases/download/v" + LitestreamVersion + "/"
 
-// Where Litestream and what it works with go.
+// Where what Litestream works with goes.
 const (
-	litestreamUnit   = "racksail-litestream.service"
-	litestreamConfig = system.GeneratedDir + "/litestream.yml"
-	// ReplicaDir holds the replica of the panel's database, on the panel
-	// and, shipped there, on the standby.
+	// ReplicaDir holds the replica of the panel's database shipped to the
+	// standby.
 	ReplicaDir = DataDir + "/panel/replica"
 	// SecretsDir holds the copy of the panel's encrypted secrets shipped
 	// to the standby.
@@ -59,12 +58,25 @@ const (
 	// KeyCredential is the credential the standby keeps the panel's key
 	// sealed in.
 	KeyCredential = "racksail-standby-secrets-key"
+	// PromotedFile, in the panel's state directory, is where promoting
+	// notes when it made the standby the panel, for the module to find
+	// when the panel starts there.
+	PromotedFile = "cluster-promoted"
 )
 
 // LitestreamDir is where Litestream is installed, and LitestreamBinary
 // the program.
 func LitestreamDir() string    { return modules.RuntimeDir("litestream", LitestreamVersion) }
 func LitestreamBinary() string { return LitestreamDir() + "/litestream" }
+
+// panelUser is the user the panel runs as, and Litestream with it.
+const panelUser = "racksail"
+
+// panelReplica is where Litestream writes the replica on the panel's
+// server: in the panel's state directory, the only one the panel's sandbox
+// lets it write, and litestreamConfigPath is its configuration.
+func panelReplica(state string) string         { return path.Join(state, "replica") }
+func litestreamConfigPath(state string) string { return path.Join(state, "litestream.yml") }
 
 // litestreamArchive is the download of Litestream for an architecture,
 // checked against the checksum pinned here.
@@ -81,30 +93,16 @@ func litestreamArchive(arch string) (*system.Archive, error) {
 
 // litestreamConfigFile renders Litestream's configuration: the panel's
 // database, streamed into the replica directory.
-func litestreamConfigFile(database string, sync time.Duration) []byte {
+func litestreamConfigFile(database, replica string, sync time.Duration) []byte {
 	var b strings.Builder
 	b.WriteString("# Written by Racksail's cluster module for the standby panel.\n")
 	b.WriteString("dbs:\n")
 	b.WriteString("  - path: " + strconv.Quote(database) + "\n")
 	b.WriteString("    replica:\n")
 	b.WriteString("      type: file\n")
-	b.WriteString("      path: " + strconv.Quote(ReplicaDir) + "\n")
+	b.WriteString("      path: " + strconv.Quote(replica) + "\n")
 	b.WriteString("      sync-interval: " + sync.String() + "\n")
 	return []byte(b.String())
-}
-
-// litestreamUnitFile runs Litestream next to the panel.
-func litestreamUnitFile() ([]byte, error) {
-	return system.ServiceSpec{
-		Description:      "Litestream, streaming the panel's database to its standby",
-		After:            []string{system.PanelUnit},
-		Type:             "exec",
-		ExecStart:        []string{LitestreamBinary(), "replicate", "-config", litestreamConfig},
-		Restart:          "always",
-		RestartDelay:     5 * time.Second,
-		SyslogIdentifier: "litestream",
-		WantedBy:         []string{"multi-user.target"},
-	}.Render()
 }
 
 // PanelStandbySpec keeps a standby panel on a server of the cluster.
@@ -123,6 +121,9 @@ type PanelStandbyStatus struct {
 	KeyCopied bool       `json:"keyCopied,omitempty" doc:"Whether the key the panel's secrets are encrypted with is on the standby"`
 	KeyServer store.ID   `json:"keyServer,omitempty" doc:"The server the key was copied to"`
 	Error     string     `json:"error,omitempty" doc:"Why the last shipment failed"`
+	// PromotedServer is the server promoting made the panel, which the
+	// standby panel restored with the database still names.
+	PromotedServer store.ID `json:"promotedServer,omitempty" doc:"The server that became the panel through promote while this standby panel named it; nothing is shipped there, since it is the panel now"`
 }
 
 // PanelStandby is the cluster.panel_standby kind, one per installation.
@@ -152,15 +153,19 @@ func (s PanelStandbySpec) sync() time.Duration {
 	return time.Duration(s.SyncSeconds) * time.Second
 }
 
-// panelStandbyReconciler runs Litestream on the panel's server.
+// panelStandbyReconciler installs Litestream on the panel's server and has
+// the panel run it.
 type panelStandbyReconciler struct{ m *Module }
 
 func (r *panelStandbyReconciler) Plan(ctx context.Context, obj *store.Object[PanelStandbySpec, PanelStandbyStatus], req reconcile.Request) (reconcile.Plan, error) {
+	state := stateDir(r.m.services())
 	if obj.Deleted() {
 		return reconcile.Plan{Steps: []agent.Step{
-			agent.RemoveUnit.Titled("Stop Litestream", agent.UnitInput{Name: litestreamUnit}),
-			agent.RemovePath.Titled("Delete Litestream's configuration", agent.RemovePathInput{Path: litestreamConfig}),
-			agent.RemovePath.Titled("Delete the replica of the panel's database", agent.RemovePathInput{Path: path.Dir(ReplicaDir), Recursive: true}),
+			agent.RemovePath.Titled("Delete Litestream's configuration", agent.RemovePathInput{Path: litestreamConfigPath(state)}),
+			agent.RemovePath.Titled("Delete the replica of the panel's database", agent.RemovePathInput{Path: panelReplica(state), Recursive: true}),
+			// What this server kept while it stood by for another panel,
+			// before promoting made it the panel.
+			agent.RemovePath.Titled("Delete what was shipped here from another panel", agent.RemovePathInput{Path: path.Dir(ReplicaDir), Recursive: true}),
 		}}, nil
 	}
 	a, err := litestreamArchive(req.Facts.Arch)
@@ -171,25 +176,25 @@ func (r *panelStandbyReconciler) Plan(ctx context.Context, obj *store.Object[Pan
 	if err != nil {
 		return reconcile.Plan{}, fmt.Errorf("installing Litestream: %w", err)
 	}
-	unit, err := litestreamUnitFile()
-	if err != nil {
-		return reconcile.Plan{}, err
-	}
-	database := system.StateDir + "/state.db"
-	if svc := r.m.services(); svc != nil && svc.Config.Paths.State != "" {
-		database = svc.Config.Paths.Database()
-	}
+	owner := system.Owner{User: panelUser, Group: panelUser}
 	steps = append(steps,
-		agent.EnsureDir.Titled("Make the replica's directory", agent.EnsureDirInput{Path: ReplicaDir, Mode: 0o700, Parents: true}),
-		agent.WriteFile.Titled("Configure Litestream", agent.WriteFileInput{Path: litestreamConfig, Content: litestreamConfigFile(database, obj.Spec.sync()), Mode: 0o600}),
-		agent.EnsureUnit.Titled("Install Litestream's service", agent.EnsureUnitInput{Name: litestreamUnit, Content: unit}),
-		agent.EnableUnits.Titled("Start Litestream at boot", agent.UnitsInput{Names: []string{litestreamUnit}, Now: true}),
+		agent.EnsureDir.Titled("Make the replica's directory", agent.EnsureDirInput{Path: panelReplica(state), Mode: 0o700, Owner: owner}),
+		agent.WriteFile.Titled("Configure Litestream", agent.WriteFileInput{
+			Path: litestreamConfigPath(state), Content: litestreamConfigFile(panelDatabase(r.m.services()), panelReplica(state), obj.Spec.sync()), Mode: 0o644,
+		}),
 	)
 	return reconcile.Plan{
 		Steps:   steps,
-		Checks:  []reconcile.HealthCheck{{Name: "Litestream runs", Type: reconcile.CheckUnit, Target: litestreamUnit}},
 		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Litestream", MemoryBytes: 40 << 20}},
 	}, nil
+}
+
+// panelDatabase is the panel's database.
+func panelDatabase(svc *modules.Services) string {
+	if svc != nil && svc.Config.Paths.State != "" {
+		return svc.Config.Paths.Database()
+	}
+	return system.StateDir + "/state.db"
 }
 
 func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[PanelStandbySpec, PanelStandbyStatus], plan reconcile.Plan, ex reconcile.Executor) (PanelStandbyStatus, error) {
@@ -199,6 +204,10 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 			st = fresh.Status
 		}
 	}
+	if obj.Deleted() {
+		// Stopped first, so nothing writes the replica while it goes.
+		r.m.stopLitestream()
+	}
 	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil {
 		return st, err
 	}
@@ -206,11 +215,76 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 		r.m.dropPanelCopies(ctx, obj.ID, obj.Spec.Server, st.KeyServer)
 		return st, nil
 	}
+	state := stateDir(r.m.services())
+	r.m.startLitestream(litestreamConfigPath(state), string(litestreamConfigFile(panelDatabase(r.m.services()), panelReplica(state), obj.Spec.sync())))
 	st.Version = LitestreamVersion
-	if st.Shipped == nil {
+	switch {
+	case promotedHere(obj.Spec, st):
+		st.Status.Phase, st.Status.Message = store.PhaseDegraded, st.Error
+	case st.Shipped == nil:
 		st.Status.Phase, st.Status.Message = store.PhasePending, "Waiting for the replica to reach the standby."
 	}
 	return st, nil
+}
+
+// promotedHere reports whether the standby panel names the server that
+// became the panel, which can't stand by for itself.
+func promotedHere(spec PanelStandbySpec, st PanelStandbyStatus) bool {
+	return st.PromotedServer != "" && st.PromotedServer == spec.Server
+}
+
+// promotedPanel runs when the panel starts. On a standby that promoting
+// just made the panel, the standby panel restored with the database names
+// this very server: it ships nothing more there, and says what to do,
+// until it is removed or names another server.
+func (m *Module) promotedPanel(ctx context.Context) {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return
+	}
+	marker := path.Join(stateDir(svc), PromotedFile)
+	f, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: marker, MaxBytes: 256}, agent.CallOptions{})
+	if err != nil {
+		return
+	}
+	when := strings.TrimSpace(string(f.Content))
+	list, _, err := PanelStandby.List(ctx, svc.Store, store.Query{Limit: 1})
+	if err != nil {
+		return
+	}
+	for _, ps := range list {
+		if ps.Deleted() {
+			continue
+		}
+		if err := svc.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
+			cur, err := PanelStandby.Get(ctx, tx, ps.ID)
+			if err != nil {
+				return err
+			}
+			st := cur.Status
+			st.PromotedServer = cur.Spec.Server
+			st.Error = "The server this standby panel names became the panel at " + when +
+				", so nothing is shipped there any more. Remove the standby panel, or have it name another server of the cluster."
+			st.Status.Phase, st.Status.Message = store.PhaseDegraded, st.Error
+			raw, err := json.Marshal(st)
+			if err != nil {
+				return err
+			}
+			return tx.UpdateStatus(ctx, ps.ID, raw)
+		}); err != nil {
+			// The note stays for the next start.
+			return
+		}
+	}
+	_, _ = agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: marker}, agent.CallOptions{})
+}
+
+// stateDir is the panel's state directory.
+func stateDir(svc *modules.Services) string {
+	if svc != nil && svc.Config.Paths.State != "" {
+		return svc.Config.Paths.State
+	}
+	return system.StateDir
 }
 
 // checkPanelStandby refuses a standby panel on a server that isn't a
@@ -236,6 +310,9 @@ func (m *Module) shipPanel(ctx context.Context) {
 		return
 	}
 	ps := list[0]
+	if promotedHere(ps.Spec, ps.Status) {
+		return
+	}
 	sent, keyed, err := m.ship(ctx, ps)
 	now := time.Now().UTC()
 	_ = svc.Store.Write(ctx, store.WriteMeta{Actor: "module:cluster"}, func(tx store.Tx) error {
@@ -252,8 +329,11 @@ func (m *Module) shipPanel(ctx context.Context) {
 			st.Error = err.Error()
 			st.Status.Phase, st.Status.Message = store.PhaseDegraded, "The replica didn't reach the standby: "+st.Error
 		} else {
-			st.Error, st.Shipped, st.Bytes = "", &now, sent
-			if st.Status.Phase == store.PhasePending || st.Status.Phase == store.PhaseDegraded {
+			st.Error, st.Shipped, st.Bytes, st.PromotedServer = "", &now, sent, ""
+			if why := m.litestreamFailed(); why != "" {
+				st.Error = "Litestream isn't running on the panel's server, so the replica doesn't follow the panel's database: " + why
+				st.Status.Phase, st.Status.Message = store.PhaseDegraded, st.Error
+			} else if st.Status.Phase == store.PhasePending || st.Status.Phase == store.PhaseDegraded {
 				st.Status.Phase, st.Status.Message = store.PhaseReady, ""
 			}
 		}
@@ -292,16 +372,13 @@ func (m *Module) ship(ctx context.Context, ps *store.Object[PanelStandbySpec, Pa
 			return 0, false, err
 		}
 	}
-	state := system.StateDir
-	if svc.Config.Paths.State != "" {
-		state = svc.Config.Paths.State
-	}
+	state := stateDir(svc)
 	staging := path.Join(DataDir, "panel", "ship")
-	sent, err = copyPaths(ctx, svc.Agent, standby, []string{ReplicaDir, path.Join(state, "secrets")}, staging, ps.ID)
+	sent, err = copyPaths(ctx, svc.Agent, standby, []string{panelReplica(state), path.Join(state, "secrets")}, staging, ps.ID)
 	if err != nil {
 		return sent, false, err
 	}
-	if err := placePaths(ctx, svc.Agent, standby, []string{ReplicaDir}, staging, ps.ID); err != nil {
+	if err := placeArchive(ctx, standby, path.Join(staging, archiveName(0)), ReplicaDir, system.Owner{}, ps.ID); err != nil {
 		return sent, false, err
 	}
 	// The secrets stay beside the replica, owned by root, until promoting

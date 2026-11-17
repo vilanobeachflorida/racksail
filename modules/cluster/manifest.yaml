@@ -38,14 +38,9 @@ cost:
     Racksail's agent, which keeps a few connections open to it. Moves and standby copies stream
     archives and Btrfs snapshots through the panel at the lowest priority, about 60 MB while one runs,
     and take the space of an account's data again on the server they go to until a move finishes or a
-    pair keeps its last few copies. A standby panel runs Litestream on the panel, up to about 40 MB of
-    memory, and installs it on the standby to restore from; the replica takes about the size of the
-    panel's database on each.
-services:
-  - unit: racksail-litestream.service
-    description: >-
-      Streams the panel's database into a replica Litestream keeps, which the panel ships to the
-      standby panel's server, while a standby panel is set up.
+    pair keeps its last few copies. A standby panel has the panel run Litestream beside it, as a
+    process of its own within the panel's limits, up to about 40 MB of memory, and installs it on the
+    standby to restore from; the replica takes about the size of the panel's database on each.
 upstream:
   - id: litestream
     name: Litestream

@@ -38,12 +38,7 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 func TestLitestreamFiles(t *testing.T) {
-	golden(t, "litestream.yml.golden", litestreamConfigFile("/var/lib/racksail/state.db", PanelStandbySpec{}.sync()))
-	unit, err := litestreamUnitFile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden(t, "litestream.service.golden", unit)
+	golden(t, "litestream.yml.golden", litestreamConfigFile("/var/lib/racksail/state.db", panelReplica("/var/lib/racksail"), PanelStandbySpec{}.sync()))
 	if got := (PanelStandbySpec{SyncSeconds: 10}).sync(); got != 10*time.Second {
 		t.Errorf("sync = %v", got)
 	}

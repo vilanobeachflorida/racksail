@@ -21,6 +21,12 @@ import (
 func testModule() *Module {
 	m := New()
 	m.listen = "127.0.0.1:0"
+	// No Litestream runs beside a test's panel.
+	m.runLitestream = func(ctx context.Context, name string, args []string, started func()) error {
+		started()
+		<-ctx.Done()
+		return nil
+	}
 	return m
 }
 

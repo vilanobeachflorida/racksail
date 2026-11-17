@@ -3,5 +3,5 @@ dbs:
   - path: "/var/lib/racksail/state.db"
     replica:
       type: file
-      path: "/srv/racksail/cluster/panel/replica"
+      path: "/var/lib/racksail/replica"
       sync-interval: 1s
