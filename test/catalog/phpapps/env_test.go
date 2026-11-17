@@ -159,6 +159,13 @@ func newEnv(t *testing.T, a app) *env {
 		Spec: modulestest.JSON(t, databases.ServerSpec{Name: "main", Engine: capabilities.EngineMariaDB, Default: true}),
 	}}})
 	te.cat = te.addCatalog(t)
+	// A change set that outlasts its wait fails the test from inside the
+	// env, so where things stood is told once the test is over.
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(te.describe())
+		}
+	})
 	return te
 }
 
@@ -171,13 +178,33 @@ func (te *env) apply(t *testing.T, req changeset.Request) *changeset.ChangeSet {
 		if e := i18n.From(err); len(e.Fields) > 0 {
 			t.Fatalf("%s: %v %+v", req.Title, err, e.Fields)
 		}
-		t.Fatalf("%s: %v", req.Title, err)
+		t.Fatalf("%s: %v\n%s", req.Title, err, te.describe())
 	}
 	if cs.State != changeset.StateApplied {
-		t.Fatalf("%s: the change set ended %s: %s", cs.Title, cs.State, cs.Error)
+		t.Fatalf("%s: the change set ended %s: %s\n%s", cs.Title, cs.State, cs.Error, te.describe())
 	}
 	te.Settle(t)
 	return cs
+}
+
+// describe says where the sites and installations stand, with the sites'
+// deploy logs, for a failure's message.
+func (te *env) describe() string {
+	ctx := context.Background()
+	var b strings.Builder
+	sites, _, _ := web.Site.List(ctx, te.Store, store.Query{})
+	for _, s := range sites {
+		fmt.Fprintf(&b, "site %s: %s %q at %q\n", s.Spec.Name, s.Status.Phase, s.Status.Message, s.Status.Release)
+		logs, _ := te.Machine.Backend().Files.ReadDir(ctx, path.Join(siteDir(s.Spec.Name), "logs"))
+		for _, l := range logs {
+			fmt.Fprintf(&b, "%s:\n%s\n", l.Path, te.read(l.Path))
+		}
+	}
+	insts, _, _ := recipes.InstallationKind.List(ctx, te.Store, store.Query{})
+	for _, i := range insts {
+		fmt.Fprintf(&b, "installation %s: %s %q health %+v\n", i.Spec.Item, i.Status.Phase, i.Status.Message, i.Status.Health)
+	}
+	return b.String()
 }
 
 // upstreamOf is the transport of the panel's checks of upstream files,
@@ -343,6 +370,14 @@ func (v visitor) answer(ctx context.Context, h edge.Handler, p string) int {
 		// The site has no live release yet.
 		return http.StatusServiceUnavailable
 	}
+	// What the app answers by itself comes first, as for a home page its
+	// front controller serves.
+	if code, ok := v.te.app.routes[p]; ok {
+		if _, err := v.te.Machine.Backend().Files.Stat(ctx, path.Join(root, h.Index)); err != nil {
+			return http.StatusNotFound
+		}
+		return code
+	}
 	files := v.te.Machine.Backend().Files
 	if info, err := files.Stat(ctx, path.Join(root, p)); err == nil {
 		if !info.IsDir() {
@@ -351,12 +386,6 @@ func (v visitor) answer(ctx context.Context, h edge.Handler, p string) int {
 		if _, err := files.Stat(ctx, path.Join(root, p, h.Index)); err == nil {
 			return http.StatusOK
 		}
-	}
-	if _, err := files.Stat(ctx, path.Join(root, h.Index)); err != nil {
-		return http.StatusNotFound
-	}
-	if code, ok := v.te.app.routes[p]; ok {
-		return code
 	}
 	return http.StatusNotFound
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -42,20 +43,83 @@ type app struct {
 	log []string
 }
 
+// wordpress are the files of a WordPress release that the checks and the
+// framework preset look for.
+var wordpress = map[string]string{
+	"index.php": "<?php require __DIR__ . '/wp-blog-header.php';", "wp-login.php": "<?php", "wp-blog-header.php": "<?php",
+	"wp-config-sample.php": "<?php", "wp-includes/version.php": "<?php $wp_version = 'stand-in';",
+	"wp-content/themes/twentytwentyfive/style.css": "/* Theme Name: Twenty Twenty-Five */",
+	"wp-content/plugins/akismet/akismet.php":       "<?php",
+}
+
 var apps = []app{
 	{
-		id: "wordpress-site", next: "7.1.5",
-		files: map[string]string{
-			"index.php": "<?php require __DIR__ . '/wp-blog-header.php';", "wp-login.php": "<?php", "wp-blog-header.php": "<?php",
-			"wp-config-sample.php": "<?php", "wp-includes/version.php": "<?php $wp_version = 'stand-in';",
-			"wp-content/themes/twentytwentyfive/style.css": "/* Theme Name: Twenty Twenty-Five */",
-			"wp-content/plugins/akismet/akismet.php":       "<?php",
-		},
+		id: "wordpress-site", next: "7.1.5", files: wordpress,
 		keep: "wp-content/uploads/2026/11/photo.jpg",
 		log: []string{
 			"$ wp config create", "$ wp config set DB_NAME", "$ wp config set DB_HOST", "$ wp config set DISALLOW_FILE_EDIT",
 			"$ wp eval --url=https://blog.example.test", "$ wp core update-db",
 		},
+	},
+	{
+		id: "woocommerce-shop", next: "11.2.3", files: wordpress,
+		routes: map[string]int{"/wp-json/wc/store/v1/products": 200},
+		keep:   "wp-content/uploads/2026/11/product.jpg",
+		log: []string{
+			"$ wp config create", "$ wp config set DB_HOST", "$ wp eval --url=https://shop.example.test", "$ wp core update-db",
+			"$ wp eval --url=https://shop.example.test", "$ wp plugin verify-checksums woocommerce", "$ wp wc update",
+		},
+	},
+	{
+		id: "laravel-app", next: "13.11.1",
+		files: map[string]string{
+			"artisan": "#!/usr/bin/env php\n<?php", "composer.json": `{"require": {"laravel/framework": "^13.0"}}`,
+			"bootstrap/app.php": "<?php", "public/index.php": "<?php", "storage/app/public/.gitignore": "*", "storage/logs/.gitignore": "*",
+		},
+		routes: map[string]int{"/up": 200},
+		keep:   "storage/app/public/avatar.png",
+		log:    []string{"$ php -r", "$ composer install", "$ php artisan storage:link", "$ php artisan migrate --force", "$ php artisan optimize"},
+	},
+	{
+		id: "symfony", next: "7.4.100",
+		// public/index.php stands for what the Flex recipes write.
+		files:  map[string]string{"composer.json": `{"require": {"symfony/flex": "^2"}}`, "public/index.php": "<?php"},
+		routes: map[string]int{"/": 404},
+		keep:   "var/log/prod.log",
+		log:    []string{"$ php -r", "$ composer require symfony/console", "$ php bin/console cache:clear"},
+	},
+	{
+		id: "drupal", next: "11.4.13",
+		files: map[string]string{
+			"composer.json": `{"require": {"drupal/core-recommended": "^11.4"}}`, "composer.lock": "{}", "web/index.php": "<?php",
+			"web/core/lib/Drupal.php": "<?php", "web/sites/default/default.settings.php": "<?php",
+		},
+		routes: map[string]int{"/user/login": 200},
+		keep:   "web/sites/default/files/styles/photo.jpg",
+		log: []string{
+			"$ composer require drush/drush", "$ php -r", "$ php -r", "$ php vendor/bin/drush updatedb --yes", "$ php vendor/bin/drush cache:rebuild",
+		},
+	},
+	{
+		id: "joomla", next: "6.2.1",
+		files: map[string]string{
+			"index.php": "<?php", "administrator/index.php": "<?php", "administrator/manifests/files/joomla.xml": "<extension/>",
+			"installation/joomla.php": "<?php", "cli/joomla.php": "<?php", "images/joomla_black.png": "png",
+		},
+		keep: "images/banners/photo.jpg",
+		log: []string{
+			"$ php -r", "$ php -r", "$ rm -rf installation", "$ php cli/joomla.php update:joomla:remove-old-files",
+			"$ php cli/joomla.php maintenance:database --fix", "$ php cli/joomla.php cache:clean",
+		},
+	},
+	{
+		id: "nextcloud", next: "35.0.3",
+		files: map[string]string{
+			"index.php": "<?php", "status.php": "<?php", "occ": "<?php", "cron.php": "<?php", "version.php": "<?php",
+			"config/config.sample.php": "<?php", "config/CAN_INSTALL": "", "apps/files/appinfo/info.xml": "<info/>",
+		},
+		keep: "custom_apps/calendar/appinfo/info.xml",
+		log:  []string{"$ php -r", "$ php -r", "$ php occ upgrade --no-interaction"},
 	},
 }
 
@@ -307,10 +371,12 @@ func (te *env) checkLog(t *testing.T, site *store.Object[web.SiteSpec, web.SiteS
 	}
 }
 
-// TestPinnedArchives holds each recipe's sites to the downloads it pins:
-// a site deploys a release the installation checked first, at the same
-// address, checksum and size.
-func TestPinnedArchives(t *testing.T) {
+// TestPinnedDownloads holds each recipe to the downloads it pins: a site
+// deploys a release the installation checked first, at the same address,
+// checksum and size, and every upstream file its commands fetch is one
+// of them, checked against its checksum before use, so a new version
+// moves them all together.
+func TestPinnedDownloads(t *testing.T) {
 	for _, a := range apps {
 		data, err := os.ReadFile(filepath.Join(appsDir, a.id, "recipe.yaml"))
 		if err != nil {
@@ -329,5 +395,36 @@ func TestPinnedArchives(t *testing.T) {
 				t.Errorf("%s: the site deploys %s, which the recipe's downloads don't pin as it does", a.id, url)
 			}
 		}
+		for _, res := range r.Resources {
+			raw, err := json.Marshal(res.Spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var spec struct {
+				Build struct {
+					Commands []string `json:"commands"`
+				} `json:"build"`
+				Hooks struct {
+					Before []string `json:"before"`
+					After  []string `json:"after"`
+				} `json:"hooks"`
+			}
+			json.Unmarshal(raw, &spec)
+			for _, cmd := range slices.Concat(spec.Build.Commands, spec.Hooks.Before, spec.Hooks.After) {
+				for _, url := range upstreamURL.FindAllString(cmd, -1) {
+					i := slices.IndexFunc(r.Downloads, func(d recipes.Download) bool { return d.URL == url })
+					switch {
+					case i < 0:
+						t.Errorf("%s: a command fetches %s, which the recipe's downloads don't pin", a.id, url)
+					case !strings.Contains(cmd, r.Downloads[i].SHA256):
+						t.Errorf("%s: a command fetches %s without checking its pinned checksum", a.id, url)
+					}
+				}
+			}
+		}
 	}
 }
+
+// upstreamURL finds the files a command fetches, which have extensions,
+// apart from the site's own address.
+var upstreamURL = regexp.MustCompile(`https://[^\s"']+\.(zip|tar\.gz|tgz|tar\.zst|phar)\b`)
