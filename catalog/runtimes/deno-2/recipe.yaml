@@ -3,13 +3,13 @@ format: 1
 kind: runtime
 id: deno-2
 name: Deno 2
-version: "2.9.7"
+version: "2"
 summary: Deno 2, the JavaScript and TypeScript runtime, from its pinned release archive.
 description: >-
-  Deno 2.9.7, the JavaScript and TypeScript runtime, from its release archive on GitHub, pinned by its
-  checksum. A newer release comes with a newer Racksail. Sites on Deno 2 run on it as on one the web module
-  installs for them. It stays installed while the item is, whether or not a site uses it, and the item
-  uninstalls once no site runs on it.
+  Deno 2, the JavaScript and TypeScript runtime, from its release archives on GitHub, pinned by checksum: the
+  newest release of the line Racksail knows, and a newer one with a newer Racksail. Sites on Deno 2 run on it
+  as on one the web module installs for them. It stays installed while the item is, whether or not a site uses
+  it, and the item can't be uninstalled while sites run on it: move them to another version first.
 license: MIT
 licenseClass: open-source
 homepage: https://deno.com/

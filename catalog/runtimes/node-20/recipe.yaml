@@ -3,15 +3,16 @@ format: 1
 kind: runtime
 id: node-20
 name: Node.js 20
-version: "20.20.2"
-summary: Node.js 20, a long-term support line, from nodejs.org's signed releases.
+version: "20"
+summary: Node.js 20, at its end of life, from nodejs.org's signed releases for the sites that still run on it.
 description: >-
-  Node.js 20.20.2 from nodejs.org's release archive, checked against the checksum list the Node.js release
-  keys sign, into an immutable versioned directory. The line's patch releases follow as nodejs.org publishes
-  them. Sites on Node.js 20 run on it as on one the web module installs for them. It stays installed while the
-  item is, whether or not a site uses it, and the item uninstalls once no site runs on it. Upstream fixes
-  Node.js 20 until 30 April 2026. Past that it stays available for the sites that can't leave it yet, which
-  run in the strictest sandbox with a warning in the panel.
+  Node.js 20 from nodejs.org's release archives, checked against the checksum list the Node.js release keys
+  sign, into an immutable versioned directory. The line's patch releases follow as nodejs.org publishes them.
+  Sites on Node.js 20 run on it as on one the web module installs for them. It stays installed while the item
+  is, whether or not a site uses it, and the item can't be uninstalled while sites run on it: move them to
+  another version first. Node.js 20 reached its end of life on 30 April 2026: upstream no longer fixes it,
+  even for security, and it stays available for the sites that can't leave it yet, which run in the strictest
+  sandbox with a warning in the panel.
 license: MIT
 licenseClass: open-source
 homepage: https://nodejs.org/

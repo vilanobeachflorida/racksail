@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -20,8 +20,13 @@ import (
 // it when no site runs on it, since the item installed it to stay, and the
 // item can't be uninstalled while sites run on it.
 
-// ErrRuntimeInUse is what removing a runtime that sites still run on hears.
-var ErrRuntimeInUse = i18n.Define("web.runtime_in_use", http.StatusConflict, "Sites still run on {runtime}, so it stays until they move to another.")
+// Errors of uninstalling a runtime item from under the sites that run on
+// its runtime. A build is named by its runtime and its recipe's hash apart,
+// so each language words them as it does.
+var (
+	ErrRuntimeInUse = i18n.Define("web.runtime_in_use", http.StatusConflict, "Sites still run on {runtime}. Move them to another version before uninstalling it.")
+	ErrBuildInUse   = i18n.Define("web.build_in_use", http.StatusConflict, "Sites still run on the {runtime} build {build}. Move them to another build before uninstalling it.")
+)
 
 // installationLabel is the label the recipe engine puts on what an
 // installation creates, naming the installation.
@@ -45,40 +50,58 @@ func heldByInstallation(ctx context.Context, rd store.Reader, rt *store.Object[R
 }
 
 // runtimeHooks keep a catalog item from taking its runtime away from the
-// sites that run on it: uninstalling the item waits until they have moved
-// to another, and upgrading it keeps the PHP extensions they asked for.
-// The module's own runtimes need no such hook, since it only removes those
-// no site needs.
-func (m *Module) runtimeHooks() []hooks.Registration {
+// sites that run on it. The check is on the item's uninstall, the
+// installation's delete, rather than on the runtime's: removing the module
+// with its data deletes the sites and their runtimes in one change set,
+// whatever order it lists them in, and leaves installations alone. The
+// module's own runtimes need no such hook, since it only removes those no
+// site needs.
+func (m *Module) runtimeHooks(svc *servicesT) []hooks.Registration {
+	kind := recipes.ServerInstallationKind.Info().Name
+	if svc.Kinds == nil {
+		return nil
+	}
+	if _, ok := svc.Kinds.Get(kind); !ok {
+		return nil
+	}
 	return []hooks.Registration{{
-		Point: hooks.KindPoint(Runtime.Name(), "delete", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
-		Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.keepItemRuntime,
-	}, {
-		Point: hooks.KindPoint(Runtime.Name(), "update", changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
-		Failure: hooks.Allow, Deadline: 5 * time.Second, Label: "Web hosting", OnModify: m.keepSiteExtensions,
+		Point: hooks.KindPoint(kind, "delete", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
+		Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.keepItemRuntimes,
 	}}
 }
 
-// keepSiteExtensions keeps the PHP extensions sites asked for on a PHP line
-// whose spec a change rewrites without them, such as upgrading the item
-// that installed it, so the sites keep what they run with.
-func (m *Module) keepSiteExtensions(ctx context.Context, c *hooks.Context) error {
-	rd, ok := store.ReaderFrom(ctx)
-	if !ok || c.ChangeSet == nil {
+// keepItemRuntimes refuses to uninstall an item whose runtime sites still
+// run on, as the change set leaves them. The runtime may be deleted ahead
+// of the installation in the same change set, as uninstalling lists it, or
+// gone already, as when the module was removed with its data.
+func (m *Module) keepItemRuntimes(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Op != changeset.OpDelete || len(ch.Before) == 0 {
 		return nil
 	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var inst recipes.InstallationSpec
+	if err := json.Unmarshal(ch.Before, &inst); err != nil {
+		return err
+	}
 	var want map[string]RuntimeSpec
-	for _, i := range c.Changes {
-		ch := c.ChangeSet.Changes[i]
-		if ch.Kind != Runtime.Name() || ch.Op != changeset.OpUpdate || len(ch.After) == 0 {
+	for _, res := range inst.Resources {
+		if res.Kind != Runtime.Name() {
 			continue
 		}
-		var spec RuntimeSpec
-		if err := json.Unmarshal(ch.After, &spec); err != nil {
+		r, err := rd.Get(ctx, res.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
-		if spec.Name != RuntimePHP {
-			continue
+		rt, err := Runtime.Decode(r)
+		if err != nil {
+			return err
 		}
 		if want == nil {
 			sites, err := sitesIn(ctx, rd)
@@ -87,71 +110,30 @@ func (m *Module) keepSiteExtensions(ctx context.Context, c *hooks.Context) error
 			}
 			want = needed(sites)
 		}
-		ref := spec.Ref
+		ref := rt.Spec.Ref
 		if ref == "" {
-			ref = runtimeRef(spec.Name, spec.Version, spec.Build)
+			ref = runtimeRef(rt.Spec.Name, rt.Spec.Version, rt.Spec.Build)
 		}
-		w, used := want[ref]
-		if !used {
-			continue
+		if _, used := want[ref]; used {
+			return runtimeInUse(rt.Spec)
 		}
-		exts := mergeStrings(spec.Extensions, w.Extensions)
-		if len(exts) == len(spec.Extensions) {
-			continue
-		}
-		slices.Sort(exts)
-		spec.Extensions = exts
-		after, err := json.Marshal(spec)
-		if err != nil {
-			return err
-		}
-		c.ChangeSet.Changes[i].After = after
 	}
 	return nil
 }
 
-// keepItemRuntime refuses to remove a runtime a catalog item installed
-// while sites still run on it.
-func (m *Module) keepItemRuntime(ctx context.Context, c *hooks.Context) error {
-	ch := c.Change
-	if ch == nil || ch.Kind != Runtime.Name() || ch.Op != changeset.OpDelete || len(ch.Before) == 0 || ch.Labels[installationLabel] == "" {
-		return nil
-	}
-	rd, ok := store.ReaderFrom(ctx)
-	if !ok {
-		return nil
-	}
-	var spec RuntimeSpec
-	if err := json.Unmarshal(ch.Before, &spec); err != nil {
-		return err
-	}
-	ref := spec.Ref
-	if ref == "" {
-		ref = runtimeRef(spec.Name, spec.Version, spec.Build)
-	}
-	sites, err := sitesIn(ctx, rd)
-	if err != nil {
-		return err
-	}
-	if _, used := needed(sites)[ref]; !used {
-		return nil
-	}
-	return ErrRuntimeInUse.New("runtime", runtimeName(spec))
-}
-
-// runtimeName names a runtime as people know it: PHP 8.4, a build of
-// PHP, or a tool Debian ships by its name alone.
-func runtimeName(spec RuntimeSpec) string {
-	info, ok := runtimeInfo(spec.Name)
+// runtimeInUse is the refusal for a runtime sites run on, which names it
+// as people know it: PHP 8.4, a build of PHP, or a tool Debian ships by
+// its name alone.
+func runtimeInUse(spec RuntimeSpec) error {
 	title := spec.Name
-	if ok {
+	if info, ok := runtimeInfo(spec.Name); ok {
 		title = info.Title
 	}
 	switch {
 	case spec.Build != "":
-		return "the " + title + " build " + spec.Build[:min(12, len(spec.Build))]
+		return ErrBuildInUse.New("runtime", title, "build", spec.Build[:min(12, len(spec.Build))])
 	case spec.Version == "" || spec.Version == "debian":
-		return title
+		return ErrRuntimeInUse.New("runtime", title)
 	}
-	return title + " " + spec.Version
+	return ErrRuntimeInUse.New("runtime", title+" "+spec.Version)
 }

@@ -3,13 +3,13 @@ format: 1
 kind: runtime
 id: bun-1
 name: Bun 1
-version: "1.4.3"
+version: "1"
 summary: Bun 1, the all-in-one JavaScript runtime, from its pinned release archive.
 description: >-
-  Bun 1.4.3, the JavaScript runtime, bundler and package manager, from its release archive on GitHub, pinned
-  by its checksum. A newer release comes with a newer Racksail. Sites on Bun 1 run on it as on one the web
-  module installs for them. It stays installed while the item is, whether or not a site uses it, and the item
-  uninstalls once no site runs on it.
+  Bun 1, the JavaScript runtime, bundler and package manager, from its release archives on GitHub, pinned by
+  checksum: the newest release of the line Racksail knows, and a newer one with a newer Racksail. Sites on Bun
+  1 run on it as on one the web module installs for them. It stays installed while the item is, whether or not
+  a site uses it, and the item can't be uninstalled while sites run on it: move them to another version first.
 license: MIT
 licenseClass: open-source
 homepage: https://bun.sh/

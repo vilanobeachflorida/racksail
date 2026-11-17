@@ -2,20 +2,23 @@ package web
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
-	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -35,15 +38,17 @@ const catalogRuntimes = "../../catalog/runtimes"
 type runtimeFacts struct {
 	License, Homepage, Source string
 	Categories                string
-	// Summary and From describe a line; %s is the line or the release.
-	Summary, From string
-	Icon          string
+	// Summary and From describe a line, Ended a line past its end of
+	// life; %s is the line.
+	Summary, Ended, From string
+	Icon                 string
 }
 
 var itemFacts = map[string]runtimeFacts{
 	RuntimePHP: {
 		License: "PHP-3.01", Homepage: "https://www.php.net/", Source: "https://github.com/php/php-src", Categories: "[php]",
 		Summary: "PHP %s from packages.sury.org, the PHP-FPM the server's sites run on.",
+		Ended:   "PHP %s, at its end of life, from packages.sury.org for the sites that still run on it.",
 		From: "PHP %s as packages.sury.org builds it for Debian, the repository that carries every PHP line side by side: " +
 			"PHP-FPM and the command line, with %s. The server's package updates bring the line's patch releases.",
 		Icon: phpItemIcon,
@@ -51,7 +56,8 @@ var itemFacts = map[string]runtimeFacts{
 	RuntimeNode: {
 		License: "MIT", Homepage: "https://nodejs.org/", Source: "https://github.com/nodejs/node", Categories: "[nodejs, javascript]",
 		Summary: "Node.js %s, a long-term support line, from nodejs.org's signed releases.",
-		From: "Node.js %s from nodejs.org's release archive, checked against the checksum list the Node.js release keys sign, " +
+		Ended:   "Node.js %s, at its end of life, from nodejs.org's signed releases for the sites that still run on it.",
+		From: "Node.js %s from nodejs.org's release archives, checked against the checksum list the Node.js release keys sign, " +
 			"into an immutable versioned directory. The line's patch releases follow as nodejs.org publishes them.",
 		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <path d="M12 1.5 21.1 6.75v10.5L12 22.5l-9.1-5.25V6.75z" fill="#5FA04E"/>
@@ -63,6 +69,7 @@ var itemFacts = map[string]runtimeFacts{
 	RuntimePython: {
 		License: "Python-2.0", Homepage: "https://www.python.org/", Source: "https://github.com/python/cpython", Categories: "[python]",
 		Summary: "Python %s, installed through uv for the sites and apps that run on it.",
+		Ended:   "Python %s, at its end of life, installed through uv for the sites and apps that still run on it.",
 		From: "Python %s as uv installs it from the python-build-standalone builds, into an immutable versioned directory, " +
 			"with the newest patch release of the line the server's uv knows.",
 		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -76,6 +83,7 @@ var itemFacts = map[string]runtimeFacts{
 	RuntimeRuby: {
 		License: "BSD-2-Clause", Homepage: "https://www.ruby-lang.org/", Source: "https://github.com/ruby/ruby", Categories: "[ruby]",
 		Summary: "Ruby %s from Debian's packages, for the sites and apps that run on it.",
+		Ended:   "Ruby %s, at its end of life, from Debian's packages for the sites and apps that still run on it.",
 		From: "Ruby %s from Debian 13's packages, with RubyGems and Bundler, under the BSD-2-Clause license Ruby is offered " +
 			"under besides its own. Debian's security updates bring its fixes.",
 		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -87,8 +95,9 @@ var itemFacts = map[string]runtimeFacts{
 	RuntimeBun: {
 		License: "MIT", Homepage: "https://bun.sh/", Source: "https://github.com/oven-sh/bun", Categories: "[javascript, typescript]",
 		Summary: "Bun %s, the all-in-one JavaScript runtime, from its pinned release archive.",
-		From: "Bun %s, the JavaScript runtime, bundler and package manager, from its release archive on GitHub, pinned by " +
-			"its checksum. A newer release comes with a newer Racksail.",
+		Ended:   "Bun %s, at its end of life, from its pinned release archive for the sites that still run on it.",
+		From: "Bun %s, the JavaScript runtime, bundler and package manager, from its release archives on GitHub, pinned by " +
+			"checksum: the newest release of the line Racksail knows, and a newer one with a newer Racksail.",
 		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <path d="M2.5 15.5C2.5 9.6 6.8 5 12 5s9.5 4.6 9.5 10.5c0 2.2-2.1 3.5-9.5 3.5s-9.5-1.3-9.5-3.5z" fill="#FBF0DF" stroke="#3B3024" stroke-width="1.2"/>
   <circle cx="9" cy="13" r="1.1" fill="#3B3024"/>
@@ -100,8 +109,9 @@ var itemFacts = map[string]runtimeFacts{
 	RuntimeDeno: {
 		License: "MIT", Homepage: "https://deno.com/", Source: "https://github.com/denoland/deno", Categories: "[javascript, typescript]",
 		Summary: "Deno %s, the JavaScript and TypeScript runtime, from its pinned release archive.",
-		From: "Deno %s, the JavaScript and TypeScript runtime, from its release archive on GitHub, pinned by its checksum. " +
-			"A newer release comes with a newer Racksail.",
+		Ended:   "Deno %s, at its end of life, from its pinned release archive for the sites that still run on it.",
+		From: "Deno %s, the JavaScript and TypeScript runtime, from its release archives on GitHub, pinned by checksum: " +
+			"the newest release of the line Racksail knows, and a newer one with a newer Racksail.",
 		Icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <circle cx="12" cy="12" r="10.5" fill="#1E1E1E"/>
   <path d="M5 17.5c1.6-4.8 4.7-7.4 8.6-7.4 2.6 0 4.5 1.3 5.4 3.4" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
@@ -143,14 +153,11 @@ func runtimeItems() []runtimeItem {
 	return out
 }
 
-// version is what the item installs: the release a pinned line installs,
-// or the line, whose patch releases come from the repository or uv.
-func (it runtimeItem) version() string {
-	if it.Line.Patch != "" {
-		return it.Line.Patch
-	}
-	return it.Line.Version
-}
+// version is the item's version: the line, whose patch releases the
+// server takes on its own, from the package repository, uv or the pins of
+// the Racksail it runs. An upgrade of the item is a new revision of its
+// recipe, which never moves the runtime to another release.
+func (it runtimeItem) version() string { return it.Line.Version }
 
 // joinWords lists words as a sentence does.
 func joinWords(words []string) string {
@@ -199,23 +206,34 @@ func renderRuntimeItem(t *testing.T, it runtimeItem) string {
 		}
 		description = fmt.Sprintf(f.From, it.Line.Version, joinWords(exts))
 	default:
-		description = fmt.Sprintf(f.From, it.version())
+		description = fmt.Sprintf(f.From, it.Line.Version)
 	}
 	description += " Sites on " + title + " run on it as on one the web module installs for them. It stays installed " +
-		"while the item is, whether or not a site uses it, and the item uninstalls once no site runs on it."
+		"while the item is, whether or not a site uses it, and the item can't be uninstalled while sites run on it: move " +
+		"them to another version first."
+	summary := fmt.Sprintf(f.Summary, it.Line.Version)
 	if it.Line.EOL != "" {
 		eol, err := time.Parse(time.DateOnly, it.Line.EOL)
 		if err != nil {
 			t.Fatal(err)
 		}
-		description += fmt.Sprintf(" Upstream fixes %s until %s. Past that it stays available for the sites that can't leave it "+
-			"yet, which run in the strictest sandbox with a warning in the panel.", title, eol.Format("2 January 2006"))
+		// A line that reaches its end of life changes its item, which says
+		// so from then on.
+		stays := "it stays available for the sites that can't leave it yet, which run in the strictest sandbox with a " +
+			"warning in the panel."
+		if it.Line.Legacy(time.Now()) {
+			summary = fmt.Sprintf(f.Ended, it.Line.Version)
+			description += fmt.Sprintf(" %s reached its end of life on %s: upstream no longer fixes it, even for security, and %s",
+				title, eol.Format("2 January 2006"), stays)
+		} else {
+			description += fmt.Sprintf(" Upstream fixes %s until %s. Past that %s", title, eol.Format("2 January 2006"), stays)
+		}
 	}
 	var b strings.Builder
 	b.WriteString("# Written from the web module's runtimes by go test ./modules/web -update; edit those instead.\n")
 	b.WriteString("format: 1\nkind: runtime\n")
 	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", it.ID, title, it.version())
-	fmt.Fprintf(&b, "summary: %s\n", fmt.Sprintf(f.Summary, it.Line.Version))
+	fmt.Fprintf(&b, "summary: %s\n", summary)
 	b.WriteString("description: >-\n" + foldText(description, "  ", 110))
 	fmt.Fprintf(&b, "license: %s\nlicenseClass: open-source\nhomepage: %s\nsource: %s\n", f.License, f.Homepage, f.Source)
 	fmt.Fprintf(&b, "icon: icon.svg\ncategories: %s\nmaintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]\n", f.Categories)
@@ -363,63 +381,78 @@ func TestCatalogRuntimesInstall(t *testing.T) {
 	}
 }
 
-// installItem installs an item as the recipe engine does, with a server
-// installation that lists what it created and labels it.
-func installItem(t *testing.T, te *testEnv, id string) (inst, rt store.ID) {
+// runtimeItemEnv is the panel with the recipe engine, which installs,
+// upgrades and uninstalls the catalog's items as the marketplace does.
+// Here the items come from the module rather than from a catalog, which
+// the engine treats alike: the module's files map can take a new revision
+// of an item.
+func runtimeItemEnv(t *testing.T, ids ...string) (*testEnv, *recipes.Engine, fstest.MapFS) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(catalogRuntimes, id, "recipe.yaml"))
-	if err != nil {
-		t.Fatal(err)
+	files := fstest.MapFS{}
+	for _, id := range ids {
+		data, err := os.ReadFile(filepath.Join(catalogRuntimes, id, "recipe.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[id+".yaml"] = &fstest.MapFile{Data: data}
 	}
-	r, err := recipes.Parse(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	values, err := r.Values(r.Tests.Inputs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := r.Request(values, store.ServerScope(), te.Kinds)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inst = store.NewID(recipes.ServerInstallationKind.Info().Prefix)
-	spec := recipes.InstallationSpec{
-		Source: recipes.SourceModule, Module: "web", Item: r.ID, ItemKind: r.Kind, Name: r.Name, Version: r.Version,
-		License: r.License, LicenseClass: r.LicenseClass, RecipeSHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Recipe: string(data),
-	}
-	for i, ch := range req.Changes {
-		ch.Labels[installationLabel] = string(inst)
-		req.Changes[i] = ch
-		spec.Resources = append(spec.Resources, recipes.InstalledResource{Name: r.Resources[i].Name, Kind: ch.Kind, ID: ch.ID})
-	}
-	req.Changes = append([]changeset.Change{{
-		Op: changeset.OpCreate, Kind: recipes.ServerInstallationKind.Info().Name, ID: inst, Scope: store.ServerScope(),
-		Spec: modulestest.JSON(t, spec), Labels: map[string]string{"racksail.com/recipe": r.ID},
-	}}, req.Changes...)
-	te.MustApply(t, req)
-	return inst, spec.Resources[0].ID
+	var engine *recipes.Engine
+	te := newTestEnvWith(t, testEnvOptions{
+		Kinds: []store.Kind{recipes.InstallationKind, recipes.ServerInstallationKind},
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			engine = recipes.NewEngine(recipes.EngineOptions{
+				Store: svc.Store, Kinds: svc.Kinds, Logger: slog.New(slog.DiscardHandler),
+				ModuleRecipes: func(id string) (fs.FS, bool) { return files, id == "web" },
+				ModuleOn:      func(id string) bool { return svc.Modules.State(id).IsOn() },
+			})
+			return engine.Reconcilers()
+		},
+	})
+	return te, engine, files
 }
 
-// uninstall asks to remove an installation and what it created, as
-// uninstalling the item does.
-func uninstall(te *testEnv, t *testing.T, inst, rt store.ID) error {
+// installRuntimeItem installs an item through the engine and returns its
+// installation and the runtime it holds.
+func installRuntimeItem(t *testing.T, te *testEnv, engine *recipes.Engine, id string) (inst, rt store.ID) {
 	t.Helper()
-	_, err := te.Submit(t, changeset.Request{Title: "Uninstall", Changes: []changeset.Change{
-		{Op: changeset.OpDelete, Kind: recipes.ServerInstallationKind.Info().Name, ID: inst},
-		{Op: changeset.OpDelete, Kind: Runtime.Name(), ID: rt},
-	}})
-	return err
+	req, err := engine.InstallRequest(context.Background(), recipes.InstallInput{Source: recipes.Source{Module: "web", Item: id}, Scope: store.ServerScope()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, req)
+	inst = req.Changes[0].ID
+	obj, err := engine.Installation(context.Background(), inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(obj.Spec.Resources) != 1 || obj.Spec.Resources[0].Kind != Runtime.Name() {
+		t.Fatalf("the installation holds %+v", obj.Spec.Resources)
+	}
+	return inst, obj.Spec.Resources[0].ID
+}
+
+// runtimesOf lists the runtimes of a runtime that aren't deleted.
+func runtimesOf(t *testing.T, te *testEnv, name string) []*store.Object[RuntimeSpec, RuntimeStatusFull] {
+	t.Helper()
+	all, _, err := Runtime.List(context.Background(), te.Store, store.Query{Kind: Runtime.Name(), Limit: store.MaxLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.DeleteFunc(all, func(rt *store.Object[RuntimeSpec, RuntimeStatusFull]) bool {
+		return rt.Deleted() || rt.Spec.Name != name
+	})
 }
 
 // A runtime an item installed stays while the item is installed, though
-// no site runs on it, serves the sites that come to run on it, and stays
-// for them when the item is uninstalled from under them.
+// no site runs on it, serves the sites that come to run on it, keeps what
+// they asked for through an upgrade of the item, and can't be uninstalled
+// from under them. Removing the module with its data takes it with them.
 func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
-	te := newTestEnvWith(t, testEnvOptions{Kinds: []store.Kind{recipes.ServerInstallationKind}})
-	inst, rtID := installItem(t, te, "php-8-4")
-	if rt := runtimeObject(t, te, rtID); rt.Status.Phase != store.PhaseReady {
-		t.Fatalf("the runtime is %s: %s", rt.Status.Phase, rt.Status.Message)
+	ctx := context.Background()
+	te, engine, files := runtimeItemEnv(t, "php-8-4")
+	inst, rtID := installRuntimeItem(t, te, engine, "php-8-4")
+	if rt := runtimeObject(t, te, rtID); rt.Status.Phase != store.PhaseReady || rt.Labels[installationLabel] != string(inst) {
+		t.Fatalf("the runtime is %s, labelled %v: %s", rt.Status.Phase, rt.Labels, rt.Status.Message)
 	}
 	static := te.create(t, SiteSpec{Name: "docs", Domains: []SiteDomain{{Name: "docs.example.com"}}, Stack: StackStatic}, nil)
 	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
@@ -433,48 +466,90 @@ func TestRuntimeItemsStayWhileInstalled(t *testing.T) {
 	if rt := runtimeObject(t, te, rtID); !slices.Contains(rt.Spec.Extensions, "redis") {
 		t.Fatalf("the site's extension isn't on the item's PHP: %v", rt.Spec.Extensions)
 	}
-	// Upgrading the item writes its recipe's spec, which has none of the
-	// sites' extensions; they stay.
-	rt := runtimeObject(t, te, rtID)
-	te.MustApply(t, changeset.Request{Title: "Upgrade PHP 8.4", Changes: []changeset.Change{{
-		Op: changeset.OpUpdate, Kind: Runtime.Name(), ID: rtID, Revision: rt.Revision,
-		Spec: modulestest.JSON(t, RuntimeSpec{Name: RuntimePHP, Version: "8.4"}), Labels: rt.Labels,
-	}}})
-	if rt := runtimeObject(t, te, rtID); !slices.Contains(rt.Spec.Extensions, "redis") || rt.Status.Phase != store.PhaseReady {
-		t.Fatalf("after the upgrade, the item's PHP is %s with %v", rt.Status.Phase, rt.Spec.Extensions)
-	}
-	all, _, err := Runtime.List(context.Background(), te.Store, store.Query{Kind: Runtime.Name(), Limit: store.MaxLimit})
+
+	// A new revision of the item rewrites the runtime from its recipe, which
+	// sets neither the sites' extensions nor the ref the runtime is found
+	// by; both stay, and the next site on the line runs on it too.
+	data := files["php-8-4.yaml"].Data
+	files["php-8-4.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(string(data), "\nversion: \"8.4\"\n", "\nversion: \"8.4\"\nrevision: 2\n", 1))}
+	req, err := engine.UpgradeRequest(ctx, inst, recipes.UpgradeInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	php := slices.DeleteFunc(all, func(rt *store.Object[RuntimeSpec, RuntimeStatusFull]) bool {
-		return rt.Deleted() || rt.Spec.Name != RuntimePHP
-	})
-	if len(php) != 1 || php[0].ID != rtID {
-		t.Fatalf("the PHP site runs on its own PHP instead of the item's: %d PHP runtimes", len(php))
+	te.MustApply(t, req)
+	rt := runtimeObject(t, te, rtID)
+	if rt.Spec.Ref != "php/8.4" || !slices.Contains(rt.Spec.Extensions, "redis") || rt.Status.Phase != store.PhaseReady || rt.Labels[installationLabel] != string(inst) {
+		t.Fatalf("after the upgrade, the item's PHP is %s with %+v, labelled %v", rt.Status.Phase, rt.Spec, rt.Labels)
+	}
+	blog := te.create(t, SiteSpec{Name: "blog", Domains: []SiteDomain{{Name: "blog.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"},
+		PHP: PHPSettings{Extensions: []string{"apcu"}}}, nil)
+	if blog.Status.Phase != store.PhaseReady {
+		t.Fatalf("the second PHP site is %s: %s", blog.Status.Phase, blog.Status.Message)
+	}
+	if php := runtimesOf(t, te, RuntimePHP); len(php) != 1 || php[0].ID != rtID || !slices.Contains(php[0].Spec.Extensions, "apcu") {
+		t.Fatalf("the PHP sites don't share the item's PHP: %d PHP runtimes", len(php))
 	}
 
-	err = uninstall(te, t, inst, rtID)
-	var ie *i18n.Error
-	if !errors.As(err, &ie) || !strings.Contains(ie.Message, "Sites still run on PHP 8.4") {
-		t.Fatalf("uninstalling the item from under a site: %v", err)
+	// Uninstalling is refused while sites run on the runtime, and removing
+	// the module with its data isn't: it deletes the sites with it.
+	req, err = engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := te.Submit(t, req); !errors.Is(err, ErrRuntimeInUse) || !strings.Contains(i18n.From(err).Message, "Sites still run on PHP 8.4") {
+		t.Fatalf("uninstalling the item from under its sites: %v", err)
 	}
 	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
 		t.Fatal("the refused uninstall removed the runtime")
 	}
+	remove, err := te.Manager.RemoveRequest(ctx, "web", "web", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove.DryRun = true
+	if _, err := te.Submit(t, remove); err != nil {
+		t.Fatalf("removing the module with its data: %v", err)
+	}
 
-	te.MustApply(t, changeset.Request{Title: "Delete the shop", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: shop.ID}}})
-	te.MustApply(t, changeset.Request{Title: "Delete the docs", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: static.ID}}})
+	for _, id := range []store.ID{shop.ID, blog.ID, static.ID} {
+		te.MustApply(t, changeset.Request{Title: "Delete a site", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: id}}})
+	}
 	if rt := runtimeObject(t, te, rtID); rt.Deleted() {
 		t.Fatal("the last PHP site going removed the PHP the item installed")
 	}
-	if err := uninstall(te, t, inst, rtID); err != nil {
-		t.Fatalf("uninstalling the item once no site needs it: %v", err)
+	req, err = engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
+	if err != nil {
+		t.Fatal(err)
 	}
+	te.MustApply(t, req)
 	// Once removed from the server, the runtime is purged.
-	if res, err := te.Store.Get(context.Background(), rtID); err == nil && !res.Deleted() {
+	if res, err := te.Store.Get(ctx, rtID); err == nil && !res.Deleted() {
 		t.Fatal("uninstalling the item kept its runtime")
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
+}
+
+// Removing the module with its data deletes the runtime an item installed
+// along with the sites on it, in whatever order the change set lists them,
+// and uninstalling the item afterwards has nothing of the module's left to
+// check.
+func TestRemovingTheModuleTakesItemRuntimes(t *testing.T) {
+	ctx := context.Background()
+	te, engine, _ := runtimeItemEnv(t, "node-24")
+	inst, rtID := installRuntimeItem(t, te, engine, "node-24")
+	te.create(t, SiteSpec{Name: "app", Domains: []SiteDomain{{Name: "app.example.com"}}, Stack: StackNode, Runtime: RuntimeRef{Version: "24"}}, nil)
+	req, err := te.Manager.RemoveRequest(ctx, "web", "web", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, req)
+	if res, err := te.Store.Get(ctx, rtID); err == nil && !res.Deleted() {
+		t.Fatal("removing the module with its data kept the item's runtime")
+	}
+	req, err = engine.UninstallRequest(ctx, inst, recipes.UninstallInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, req)
 }

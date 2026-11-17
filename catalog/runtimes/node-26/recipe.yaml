@@ -3,15 +3,15 @@ format: 1
 kind: runtime
 id: node-26
 name: Node.js 26
-version: "26.12.0"
+version: "26"
 summary: Node.js 26, a long-term support line, from nodejs.org's signed releases.
 description: >-
-  Node.js 26.12.0 from nodejs.org's release archive, checked against the checksum list the Node.js release
-  keys sign, into an immutable versioned directory. The line's patch releases follow as nodejs.org publishes
-  them. Sites on Node.js 26 run on it as on one the web module installs for them. It stays installed while the
-  item is, whether or not a site uses it, and the item uninstalls once no site runs on it. Upstream fixes
-  Node.js 26 until 30 April 2029. Past that it stays available for the sites that can't leave it yet, which
-  run in the strictest sandbox with a warning in the panel.
+  Node.js 26 from nodejs.org's release archives, checked against the checksum list the Node.js release keys
+  sign, into an immutable versioned directory. The line's patch releases follow as nodejs.org publishes them.
+  Sites on Node.js 26 run on it as on one the web module installs for them. It stays installed while the item
+  is, whether or not a site uses it, and the item can't be uninstalled while sites run on it: move them to
+  another version first. Upstream fixes Node.js 26 until 30 April 2029. Past that it stays available for the
+  sites that can't leave it yet, which run in the strictest sandbox with a warning in the panel.
 license: MIT
 licenseClass: open-source
 homepage: https://nodejs.org/

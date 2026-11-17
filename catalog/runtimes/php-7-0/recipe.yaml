@@ -4,15 +4,16 @@ kind: runtime
 id: php-7-0
 name: PHP 7.0
 version: "7.0"
-summary: PHP 7.0 from packages.sury.org, the PHP-FPM the server's sites run on.
+summary: PHP 7.0, at its end of life, from packages.sury.org for the sites that still run on it.
 description: >-
   PHP 7.0 as packages.sury.org builds it for Debian, the repository that carries every PHP line side by side:
   PHP-FPM and the command line, with mysql, pgsql, sqlite3, curl, gd, mbstring, xml, zip, intl, bcmath,
   readline, opcache and json. The server's package updates bring the line's patch releases. Sites on PHP 7.0
   run on it as on one the web module installs for them. It stays installed while the item is, whether or not a
-  site uses it, and the item uninstalls once no site runs on it. Upstream fixes PHP 7.0 until 10 January 2019.
-  Past that it stays available for the sites that can't leave it yet, which run in the strictest sandbox with
-  a warning in the panel.
+  site uses it, and the item can't be uninstalled while sites run on it: move them to another version first.
+  PHP 7.0 reached its end of life on 10 January 2019: upstream no longer fixes it, even for security, and it
+  stays available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in
+  the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/

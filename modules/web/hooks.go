@@ -55,7 +55,7 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkBuilder,
 		},
 	}
-	regs = append(regs, m.runtimeHooks()...)
+	regs = append(regs, m.runtimeHooks(svc)...)
 	// The pages visitors see instead of a site wear the host's theme, so
 	// sites showing one follow a change of it, where the panel keeps themes.
 	if svc.Kinds == nil {

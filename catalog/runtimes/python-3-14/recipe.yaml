@@ -9,9 +9,9 @@ description: >-
   Python 3.14 as uv installs it from the python-build-standalone builds, into an immutable versioned
   directory, with the newest patch release of the line the server's uv knows. Sites on Python 3.14 run on it
   as on one the web module installs for them. It stays installed while the item is, whether or not a site uses
-  it, and the item uninstalls once no site runs on it. Upstream fixes Python 3.14 until 31 October 2030. Past
-  that it stays available for the sites that can't leave it yet, which run in the strictest sandbox with a
-  warning in the panel.
+  it, and the item can't be uninstalled while sites run on it: move them to another version first. Upstream
+  fixes Python 3.14 until 31 October 2030. Past that it stays available for the sites that can't leave it yet,
+  which run in the strictest sandbox with a warning in the panel.
 license: Python-2.0
 licenseClass: open-source
 homepage: https://www.python.org/

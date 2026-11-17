@@ -10,9 +10,9 @@ description: >-
   PHP-FPM and the command line, with mysql, pgsql, sqlite3, curl, gd, mbstring, xml, zip, intl, bcmath,
   readline and opcache. The server's package updates bring the line's patch releases. Sites on PHP 8.3 run on
   it as on one the web module installs for them. It stays installed while the item is, whether or not a site
-  uses it, and the item uninstalls once no site runs on it. Upstream fixes PHP 8.3 until 31 December 2027.
-  Past that it stays available for the sites that can't leave it yet, which run in the strictest sandbox with
-  a warning in the panel.
+  uses it, and the item can't be uninstalled while sites run on it: move them to another version first.
+  Upstream fixes PHP 8.3 until 31 December 2027. Past that it stays available for the sites that can't leave
+  it yet, which run in the strictest sandbox with a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/
