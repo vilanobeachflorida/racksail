@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, json, renderApp, renderShell } from "@/test/render";
 import { type StepId, splitName, stepIds, suggestModel } from "./api";
 
 function wizard(states: Partial<Record<StepId, string>> = {}, finished = false) {
@@ -137,6 +137,49 @@ describe("the setup wizard", () => {
     expect(await screen.findByRole("heading", { name: "Assistant" })).toBeInTheDocument();
   });
 
+  it("sends a test through the alert channel before going on", async () => {
+    const user = userEvent.setup();
+    const saved: unknown[] = [];
+    const tested: string[] = [];
+    const done = Object.fromEntries(stepIds.slice(0, 5).map((id) => [id, "done"]));
+    const api = fakeApi({
+      "GET /api/v1/setup": () => json(wizard(done)),
+      "PUT /api/v1/setup": async (request) => {
+        saved.push(await request.json());
+        return json(wizard({ ...done, notifications: "done" }));
+      },
+      "GET /api/v1/core/notification-channels": () =>
+        json({
+          items: [
+            {
+              id: "nch_1",
+              kind: "core.notification_channel",
+              revision: 1,
+              generation: 1,
+              createdAt: "2026-11-16T00:00:00Z",
+              updatedAt: "2026-11-16T00:00:00Z",
+              scope: { level: "server" },
+              spec: { name: "Ops", type: "email" },
+            },
+          ],
+        }),
+      "POST /api/v1/core/notification-channels/nch_1/actions/test": () => {
+        tested.push("nch_1");
+        return json({ changes: [{ output: { notification: { state: "sent" } } }] });
+      },
+    });
+    renderShell({ modules: [], messages: shellMessages, api, path: "/welcome", states: {} });
+    expect(await screen.findByText("Alerts go to Ops.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send a test to Ops" }));
+    expect(await screen.findByText("The test reached Ops")).toBeInTheDocument();
+    expect(tested).toEqual(["nch_1"]);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() =>
+      expect(saved).toEqual([{ steps: [{ id: "notifications", state: "done" }] }]),
+    );
+    expect(await screen.findByRole("heading", { name: "Get started" })).toBeInTheDocument();
+  });
+
   it("finishes from its last step and goes home", async () => {
     const user = userEvent.setup();
     const saved: unknown[] = [];
@@ -201,6 +244,74 @@ describe("the setup wizard", () => {
     await screen.findByRole("heading", { level: 1, name: "Home" });
     expect(screen.queryByRole("heading", { name: "Finish setting up" })).not.toBeInTheDocument();
     expect(asked).toBe(false);
+  });
+});
+
+describe("signing in to a new server", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  const signingIn = (setup: () => Response) => {
+    let signedIn = false;
+    return fakeApi({
+      "GET /api/v1/health": () => json({ status: "ok", checks: [] }),
+      "GET /api/v1/version": () =>
+        json({
+          version: "1.2.3",
+          channel: "stable",
+          goVersion: "go1.27",
+          os: "linux",
+          arch: "arm64",
+        }),
+      "GET /api/v1/jobs": () => json({ jobs: [] }),
+      "GET /api/v1/events": () => json({ events: [] }),
+      "GET /api/v1/session": () =>
+        signedIn
+          ? json({
+              user: { id: "user_1", name: "Admin", username: "admin", home: { level: "server" } },
+              permissions: ["*"],
+              modules: {},
+              stepUpMethods: ["password"],
+              accounts: [],
+            })
+          : json({ type: "about:blank", status: 401, code: "core.unauthenticated" }, 401),
+      "GET /api/v1/auth/options": () =>
+        json({ setupRequired: false, passkeys: false, providers: [] }),
+      "POST /api/v1/auth/sign-in": () => {
+        signedIn = true;
+        return json({ signedIn: true });
+      },
+      "GET /api/v1/setup": setup,
+    });
+  };
+
+  const signIn = async () => {
+    await userEvent.type(await screen.findByLabelText("Username"), "admin");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  };
+
+  it("opens the setup wizard until someone starts it", async () => {
+    renderApp(
+      signingIn(() => json(wizard())),
+      "/",
+      { history: undefined },
+    );
+    await signIn();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Set up your server" }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/welcome");
+  });
+
+  it("opens the home screen once the wizard is under way", async () => {
+    renderApp(
+      signingIn(() => json(wizard({ profile: "done" }))),
+      "/",
+      { history: undefined },
+    );
+    await signIn();
+    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
   });
 });
 

@@ -8,7 +8,7 @@ import { Alert, Separator } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
-import { ApiError } from "@/lib/api/client";
+import { type ApiClient, ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import {
   beginPasskeySignIn,
@@ -692,6 +692,18 @@ function Activate({ code, onSignedIn }: { code: string; onSignedIn: () => void }
   );
 }
 
+/** Whether the setup wizard waits for someone who can run it, untouched. */
+async function setupUntouched(api: ApiClient): Promise<boolean> {
+  try {
+    const { data } = await api.GET("/api/v1/setup");
+    return (
+      data !== undefined && !data.finished && (data.steps ?? []).every((s) => s.state === "todo")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function Screens({ onSignedIn }: { onSignedIn: () => void }) {
   const intl = useIntl();
   const api = useApi();
@@ -711,15 +723,20 @@ function Screens({ onSignedIn }: { onSignedIn: () => void }) {
     staleTime: Number.POSITIVE_INFINITY,
     enabled: arrival.kind !== "activate",
   });
-  const done = () => {
+  const done = async () => {
     // The sign-in screens' own addresses aren't screens of the panel.
     if (["/sign-in", "/activate", "/setup"].includes(window.location.pathname)) {
       window.history.replaceState(null, "", "/");
     }
+    // An admin of a new server, such as the one the installer made, lands
+    // on the setup wizard until someone starts it.
+    if (window.location.pathname === "/" && (await setupUntouched(api))) {
+      window.history.replaceState(null, "", "/welcome");
+    }
     onSignedIn();
   };
   if (arrival.kind === "activate") {
-    return <Activate code={arrival.code} onSignedIn={done} />;
+    return <Activate code={arrival.code} onSignedIn={() => void done()} />;
   }
   if (options.isPending) {
     return (
@@ -750,7 +767,7 @@ function Screens({ onSignedIn }: { onSignedIn: () => void }) {
       />
     );
   }
-  return <SignIn options={options.data} arrival={arrival} onSignedIn={done} />;
+  return <SignIn options={options.data} arrival={arrival} onSignedIn={() => void done()} />;
 }
 
 export interface AuthScreensProps {
