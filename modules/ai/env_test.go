@@ -115,9 +115,16 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
+	return newTestEnvWith(t, modulestest.Options{})
+}
+
+// newTestEnvWith is newTestEnv with the panel's options, such as kinds
+// that stand in for other modules'.
+func newTestEnvWith(t *testing.T, opts modulestest.Options) *testEnv {
+	t.Helper()
 	plans := capabilitiestest.NewPlans()
 	m := New()
-	e := modulestest.New(t, modulestest.Options{}, append(standIns(plans), m)...)
+	e := modulestest.New(t, opts, append(standIns(plans), m)...)
 	e.TurnOn(t, "hosting")
 	e.TurnOn(t, "ai")
 	acct := e.Account(t).ID

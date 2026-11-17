@@ -310,9 +310,19 @@ func (m *Module) mcpCall(ctx context.Context, svc *modules.Services, actor *auth
 		_ = json.Unmarshal(raw, &dryRun)
 		delete(args, "dryRun")
 	}
-	status, body, err := m.chat.dispatch(ctx, tool, args, dryRun && tool.DryRun)
+	// A change that routes mail or reaches an address it names is only
+	// ever previewed here: the person applies its change set in the panel.
+	asks := tool.asks(args)
+	if asks && !tool.DryRun {
+		return text("This change routes mail to, or reaches, an address it names, so it needs your approval in the panel; it didn't run.", true), nil
+	}
+	status, body, err := m.chat.dispatch(ctx, tool, args, (dryRun || asks) && tool.DryRun)
 	if err != nil {
 		return text("The tool failed: "+err.Error(), true), nil
 	}
-	return text(wrapData("tool "+tool.Name+" answered "+itoa(status), truncate(string(red.JSON(body)), maxBody)), status >= 400), nil
+	out := wrapData("tool "+tool.Name+" answered "+itoa(status), truncate(string(red.JSON(body)), maxBody))
+	if asks && !dryRun && status < 400 {
+		out += "\nThis change routes mail to, or reaches, an address it names, so it was only previewed: apply its change set in the panel once you have checked it."
+	}
+	return text(out, status >= 400), nil
 }

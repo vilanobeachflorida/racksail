@@ -33,8 +33,10 @@ type Tool struct {
 	Reversible  bool       `json:"reversible,omitempty" doc:"Whether what it does can be undone"`
 	Destructive bool       `json:"destructive,omitempty" doc:"Whether it removes data"`
 	// Approval says every call needs the person's approval, in auto mode
-	// too: it routes mail to addresses its arguments name.
-	Approval bool `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too, because it routes mail to addresses its arguments name"`
+	// too, and AsksFor the fields that make a call need it: they route mail
+	// to, send data to or fetch from an address the call names.
+	Approval bool     `json:"approval,omitempty" doc:"Whether every call needs your approval, in auto mode too, because what it changes routes mail or reaches addresses its arguments name"`
+	AsksFor  []string `json:"asksFor,omitempty" doc:"The fields that make a call need your approval, in auto mode too, when it sets them: they route mail to, send data to or fetch from an address the call names"`
 	// Schema is what the tool takes: the operation's path and query
 	// parameters, and its body under body.
 	Schema json.RawMessage `json:"schema" doc:"What it takes, as a JSON schema: the operation's parameters, and its body under body"`
@@ -65,21 +67,15 @@ var deniedTools = map[string]bool{
 	"redeliverCoreWebhook": true, "createCoreWebhook": true, "updateCoreWebhook": true, "runWebSite": true, "receiveWebSiteWebhook": true,
 }
 
-// deniedKinds are the kinds that say where the panel sends its events and
-// mail: notification channels, mail relays and webhooks. A change to one
-// could send them to an address a prompt injection chose, so no tool
-// changes them.
-var deniedKinds = map[string]bool{"core.notification_channel": true, "core.smtp_relay": true, "core.webhook": true}
+// deniedKinds are the kinds that say where the panel sends its events,
+// mail and billing notices: notification channels, mail relays, webhooks
+// and billing connections. A change to one could send them to an address
+// a prompt injection chose, so no tool changes them. reachRules adds the
+// fields of other kinds that do the same, such as people's own addresses.
+var deniedKinds = map[string]bool{"core.notification_channel": true, "core.smtp_relay": true, "core.webhook": true, "hosting.billing": true}
 
 // deniedActions are actions that send a message, whatever their kind.
 var deniedActions = map[string]bool{"notify": true, "send": true, "send_test": true, "test": true, "redeliver": true}
-
-// approvalKinds are the kinds whose changes route mail to addresses, or
-// fetch it from servers, that the change names: forwarding aliases,
-// filters that redirect, autoresponders and imports from other servers.
-// The assistant may propose them, but each needs the person's approval,
-// in auto mode too.
-var approvalKinds = map[string]bool{"mail.alias": true, "mail.filter": true, "mail.autoresponder": true, "mail.import": true}
 
 var deniedPattern = regexp.MustCompile(`(?i)(terminal|console|exec|shell)`)
 
@@ -144,6 +140,12 @@ func buildTools(doc *huma.OpenAPI) []Tool {
 	if err != nil {
 		return nil
 	}
+	return toolsFrom(raw, api.Catalog(doc))
+}
+
+// toolsFrom makes the tools of the operations of an API document, given
+// as JSON.
+func toolsFrom(raw []byte, ops []api.Operation) []Tool {
 	var full struct {
 		Paths      map[string]map[string]json.RawMessage `json:"paths"`
 		Components struct {
@@ -154,7 +156,7 @@ func buildTools(doc *huma.OpenAPI) []Tool {
 		return nil
 	}
 	var tools []Tool
-	for _, op := range api.Catalog(doc) {
+	for _, op := range ops {
 		if !allowedOperation(op) {
 			continue
 		}
@@ -177,12 +179,13 @@ func buildTools(doc *huma.OpenAPI) []Tool {
 			continue
 		}
 		props := map[string]any{}
-		var required []string
+		var required, paths []string
 		var params []toolParam
 		for _, p := range detail.Parameters {
 			if p.In == "header" || p.In == "cookie" || (p.In == "query" && p.Name == "dryRun") {
 				continue
 			}
+			paths = append(paths, p.Name)
 			s := inline(p.Schema, full.Components.Schemas, 0)
 			if m, ok := s.(map[string]any); ok && p.Description != "" {
 				m["description"] = p.Description
@@ -196,9 +199,19 @@ func buildTools(doc *huma.OpenAPI) []Tool {
 		if detail.RequestBody != nil {
 			if c, ok := detail.RequestBody.Content["application/json"]; ok {
 				props["body"] = inline(c.Schema, full.Components.Schemas, 0)
+				paths = append(paths, schemaPaths(c.Schema, full.Components.Schemas, "body")...)
 				if detail.RequestBody.Required {
 					required = append(required, "body")
 				}
+			}
+		}
+		var always bool
+		var asksFor []string
+		if op.Mutating && op.Risk != store.RiskRead {
+			var denied bool
+			denied, always, asksFor = classify(op.Kind, op.ID, paths)
+			if denied {
+				continue
 			}
 		}
 		schema := map[string]any{"type": "object", "properties": props}
@@ -212,7 +225,7 @@ func buildTools(doc *huma.OpenAPI) []Tool {
 		tools = append(tools, Tool{
 			Name: op.ID, Group: groupOf(op), Summary: op.Summary, Description: op.Description,
 			Method: op.Method, Path: op.Path, Kind: op.Kind, Permission: op.Permission, Risk: op.Risk, Mutating: op.Mutating,
-			DryRun: op.DryRun, Reversible: op.Reversible, Destructive: op.Destructive, Approval: alwaysAsks(op),
+			DryRun: op.DryRun, Reversible: op.Reversible, Destructive: op.Destructive, Approval: always, AsksFor: asksFor,
 			Schema: rawSchema, params: params,
 		})
 	}
@@ -244,12 +257,6 @@ func allowedOperation(op api.Operation) bool {
 		return false
 	}
 	return true
-}
-
-// alwaysAsks reports whether every call of an operation needs the
-// person's approval, whatever the conversation's mode.
-func alwaysAsks(op api.Operation) bool {
-	return op.Mutating && approvalKinds[op.Kind]
 }
 
 // groupOf is the module an operation belongs to: the first part of its

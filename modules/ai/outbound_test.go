@@ -3,12 +3,16 @@ package ai
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -70,55 +74,383 @@ func generatedOperations(t *testing.T) []api.Operation {
 	return out
 }
 
+// generatedTools are the tools of the whole API, from the generated API
+// document, with the components its schemas refer to.
+func generatedTools(t *testing.T) ([]Tool, []byte) {
+	t.Helper()
+	raw, err := os.ReadFile("../../spec/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return toolsFrom(raw, generatedOperations(t)), raw
+}
+
 // No operation of the whole API that sends email or messages, or decides
 // where the panel sends them, is offered as a tool.
 func TestNoToolSendsAnything(t *testing.T) {
-	ops := generatedOperations(t)
-	offered := map[string]bool{}
-	for _, op := range ops {
-		if !allowedOperation(op) {
+	tools, _ := generatedTools(t)
+	offered := map[string]Tool{}
+	for _, tool := range tools {
+		offered[tool.Name] = tool
+		if !tool.Mutating {
 			continue
 		}
-		offered[op.ID] = true
-		if !op.Mutating {
-			continue
+		if sendsPattern.MatchString(tool.Summary) && sendsToItsOwn[tool.Name] == "" {
+			t.Errorf("%s is offered as a tool, and its summary says it sends: %q", tool.Name, tool.Summary)
 		}
-		if sendsPattern.MatchString(op.Summary) && sendsToItsOwn[op.ID] == "" {
-			t.Errorf("%s is offered as a tool, and its summary says it sends: %q", op.ID, op.Summary)
-		}
-		if deniedKinds[op.Kind] {
-			t.Errorf("%s changes where the panel sends things (%s) and is offered as a tool", op.ID, op.Kind)
+		if deniedKinds[tool.Kind] {
+			t.Errorf("%s changes where the panel sends things (%s) and is offered as a tool", tool.Name, tool.Kind)
 		}
 	}
 	if len(offered) < 100 {
 		t.Errorf("only %d operations are offered as tools; the API document is incomplete", len(offered))
 	}
 	for _, id := range []string{"notifyHostingCustomer", "sendHostingNotice", "createCoreNotificationChannel", "updateCoreNotificationChannel",
-		"createCoreSmtpRelay", "updateCoreSmtpRelay", "createCoreWebhook", "updateCoreWebhook", "sendTestMailServer"} {
-		if offered[id] {
+		"createCoreSmtpRelay", "updateCoreSmtpRelay", "createCoreWebhook", "updateCoreWebhook", "sendTestMailServer",
+		// Billing connections, and where customers', resellers' and
+		// people's own emails go.
+		"createHostingBilling", "updateHostingBilling", "createHostingCustomer", "updateHostingCustomer", "provisionHostingAccount",
+		"createHostingReseller", "updateHostingReseller", "createCoreUser", "updateCoreUser", "updateProfileCoreUser", "updateMe"} {
+		if _, ok := offered[id]; ok {
 			t.Errorf("%s is offered as a tool", id)
 		}
 	}
-	for _, id := range []string{"listCoreNotificationChannels", "createMailAlias", "updateWebSite"} {
-		if !offered[id] {
+	for _, id := range []string{"listCoreNotificationChannels", "createMailAlias", "updateWebSite", "deleteHostingCustomer", "listHostingBillingConnections"} {
+		if _, ok := offered[id]; !ok {
 			t.Errorf("%s isn't offered as a tool", id)
 		}
 	}
 }
 
-// Changes that route mail to addresses they name always ask first, in auto
-// mode too.
-func TestMailRoutingAlwaysAsks(t *testing.T) {
-	for _, op := range generatedOperations(t) {
-		switch {
-		case op.ID == "createMailAlias" || op.ID == "updateMailFilter" || op.ID == "createMailImport":
-			if !alwaysAsks(op) {
-				t.Errorf("%s doesn't always ask", op.ID)
+// addressField finds the fields whose names say they hold an address, a
+// host or what is sent somewhere.
+var addressField = regexp.MustCompile(`(?i)^(e?mails?|contacts?|supportEmail|supportUrl|forwardTo|forwards?|forwarders|relays?|postmaster|recipients?|to|cc|bcc|` +
+	`urls?|uris?|redirectUris|logoutUris|endpoints?|webhooks?|callbacks?|hosts?|hostname|address(es)?|upstreams?|targets?|registry|registryMirrors|mirrors?|image|compose)$`)
+
+// addressFormats are the schema formats of addresses.
+var addressFormats = []string{"uri", "url", "iri", "email", "idn-email", "hostname", "idn-hostname"}
+
+// reachesNothing are fields, by the kind or operation and the end of
+// their path, whose names sound like an address but that send nothing
+// anywhere a call could choose, with why.
+var reachesNothing = map[string]string{
+	"backups.policy target":                 "what the policy backs up, on this server",
+	"backups.replication target":            "what is copied, on this server",
+	"backups.replication to":                "a server of the cluster, which only joins with a certificate",
+	"backups.restore to":                    "a directory on this server",
+	"backups.schedule target":               "what is snapshotted, on this server",
+	"containers.app hostname":               "the container's own host name",
+	"containers.app ports[].address":        "the server's own address a port listens on",
+	"containers.app ports[].host":           "a port of the server",
+	"containers.app web.host":               "the name the edge serves it at",
+	"containers.stack web[].host":           "the name the edge serves it at",
+	"core.account to":                       "a folder of the account",
+	"core.notification_preferences email":   "a switch for sending notifications to the person's own address, not an address",
+	"core.publication host":                 "the name the edge serves it at",
+	"core.service_certificate hosts":        "the names the certificate is for, which must point at this server",
+	"databases.adminer host":                "the name the edge serves it at",
+	"dns.nameservers contact":               "published in SOA records; nothing is sent to it",
+	"dns.nameservers hosts":                 "the name servers zones name and their addresses, published in DNS",
+	"dns.settings contact":                  "published in SOA records; nothing is sent to it",
+	"dns.zone addresses":                    "the server's own addresses, which get PTR records",
+	"dns.zone contact":                      "published in the zone's SOA record; nothing is sent to it",
+	"home.dynamic_dns addresses":            "which kinds of address the name gets",
+	"home.mesh host":                        "the name devices reach Headscale at, through the edge",
+	"home.mesh_user email":                  "what Headscale calls the user; nothing is sent to it",
+	"home.sso_app host":                     "the name the edge serves the app at",
+	"home.vpn endpoint":                     "the server's own name, which peers connect to",
+	"home.vpn_peer address":                 "the peer's address inside the tunnel",
+	"mail.mailbox address":                  "the mailbox's own address, which mail comes to",
+	"mail.server hostname":                  "the mail server's own name",
+	"mail.webmail host":                     "the name the edge serves webmail at",
+	"migration.migration mapping.mailboxes": "mailboxes read from the IMAP server the settings name, which ask",
+	"monitoring.alert_rule target":          "what a metric is about, such as a resource or a mount point",
+	"network.address address":               "an address of the server itself",
+	"network.firewall address":              "an address banned from reaching the server, or let back in",
+	"network.firewall to":                   "the server's own addresses a rule is for",
+	"network.opening to":                    "the server's own addresses an opening is for",
+	"network.settings hostname":             "the server's own host name",
+	"performance.capacity_test host":        "a name the edge serves the tested site at, which the test checks",
+	"performance.comparison target":         "the site or database server compared",
+	"performance.profile target":            "the site or database server the settings are for",
+	"vms.machine address":                   "the machine's own address on its network, or a device's PCI address",
+	"vms.machine forwards":                  "ports of the server sent on to the machine itself",
+	"vms.machine source.image":              "an alias on images.linuxcontainers.org, the one image server machines come from",
+	"vms.template image":                    "an alias on images.linuxcontainers.org, the one image server machines come from",
+	"web.site to":                           "where visitors are sent, or the path served; the server sends nothing there",
+}
+
+// fieldFormats lists the paths of the fields of a schema with their
+// formats, as schemaPaths walks them.
+func fieldFormats(raw json.RawMessage, components map[string]json.RawMessage, prefix string, depth int, seen []string, out map[string]string) {
+	if depth > maxSchemaDepth || len(raw) == 0 {
+		return
+	}
+	var s struct {
+		Ref        string                     `json:"$ref"`
+		Format     string                     `json:"format"`
+		Properties map[string]json.RawMessage `json:"properties"`
+		Items      json.RawMessage            `json:"items"`
+		AnyOf      []json.RawMessage          `json:"anyOf"`
+		OneOf      []json.RawMessage          `json:"oneOf"`
+	}
+	if json.Unmarshal(raw, &s) != nil {
+		return
+	}
+	if s.Ref != "" {
+		name := strings.TrimPrefix(s.Ref, "#/components/schemas/")
+		if !slices.Contains(seen, name) {
+			fieldFormats(components[name], components, prefix, depth+1, append(seen, name), out)
+		}
+		return
+	}
+	if s.Format != "" && prefix != "" {
+		out[prefix] = s.Format
+	}
+	for _, sub := range append(s.AnyOf, s.OneOf...) {
+		fieldFormats(sub, components, prefix, depth+1, seen, out)
+	}
+	if len(s.Items) > 0 && s.Items[0] == '{' {
+		fieldFormats(s.Items, components, prefix+"[]", depth+1, seen, out)
+	}
+	for name, p := range s.Properties {
+		path := name
+		if prefix != "" {
+			path = prefix + "." + name
+		}
+		if _, ok := out[path]; !ok {
+			out[path] = ""
+		}
+		fieldFormats(p, components, path, depth+1, seen, out)
+	}
+}
+
+// Every field of a change the assistant may make that names an address
+// or a host either makes the call wait for the person's approval, keeps
+// the tool from being offered, or is one checked to send nothing
+// anywhere a call could choose.
+func TestAddressFieldsAreAccountedFor(t *testing.T) {
+	tools, raw := generatedTools(t)
+	var doc struct {
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	for _, tool := range tools {
+		if !tool.Mutating || tool.Risk == store.RiskRead || tool.Approval {
+			continue
+		}
+		var op struct {
+			RequestBody struct {
+				Content map[string]struct {
+					Schema json.RawMessage `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		}
+		_ = json.Unmarshal(doc.Paths[tool.Path][strings.ToLower(tool.Method)], &op)
+		fields := map[string]string{}
+		fieldFormats(op.RequestBody.Content["application/json"].Schema, doc.Components.Schemas, "body", 0, nil, fields)
+		for path, format := range fields {
+			leaf := path[strings.LastIndexByte(path, '.')+1:]
+			leaf = strings.TrimSuffix(leaf, "[]")
+			if path == "body.server" || (!addressField.MatchString(leaf) && !slices.Contains(addressFormats, format)) {
+				continue
 			}
-		case !op.Mutating || op.ID == "updateWebSite":
-			if alwaysAsks(op) {
-				t.Errorf("%s always asks", op.ID)
+			if covered(tool.AsksFor, path) {
+				continue
+			}
+			on := tool.Kind
+			if on == "" {
+				on = tool.Name
+			}
+			reviewed := false
+			for key := range reachesNothing {
+				k, field, _ := strings.Cut(key, " ")
+				if (k == on || k == tool.Name) && within(path, field) {
+					reviewed, used[key] = true, true
+				}
+			}
+			if !reviewed {
+				t.Errorf("%s takes %s, which sounds like an address: make it ask or deny it in reachRules, or say in reachesNothing why it sends nothing", tool.Name, path)
 			}
 		}
+	}
+	for key := range reachesNothing {
+		if !used[key] {
+			t.Errorf("reachesNothing lists %q, which no tool's field matches any more", key)
+		}
+	}
+}
+
+// within reports whether a field is the one a path ends with, or inside
+// it.
+func within(path, field string) bool {
+	path, field = strings.ReplaceAll(path, "[]", ""), strings.ReplaceAll(field, "[]", "")
+	return endsWith(path, field) || strings.Contains(path+".", "."+field+".")
+}
+
+// covered reports whether a field, or a field it is inside, is one of
+// those that make a call ask.
+func covered(asksFor []string, path string) bool {
+	for _, a := range asksFor {
+		if path == a || strings.HasPrefix(path, a+".") || strings.HasPrefix(path, a+"[]") {
+			return true
+		}
+	}
+	return false
+}
+
+// Every field reachRules names is a field of a change of its kind, so a
+// rule can't quietly stop matching when a field is renamed.
+func TestReachRulesMatchFields(t *testing.T) {
+	_, raw := generatedTools(t)
+	var doc struct {
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	fieldsOf := map[string][]string{}
+	for _, op := range generatedOperations(t) {
+		if !op.Mutating {
+			continue
+		}
+		var detail struct {
+			RequestBody struct {
+				Content map[string]struct {
+					Schema json.RawMessage `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		}
+		_ = json.Unmarshal(doc.Paths[op.Path][strings.ToLower(op.Method)], &detail)
+		paths := schemaPaths(detail.RequestBody.Content["application/json"].Schema, doc.Components.Schemas, "body")
+		for _, on := range []string{op.Kind, op.ID} {
+			if on != "" {
+				fieldsOf[on] = append(fieldsOf[on], paths...)
+			}
+		}
+	}
+	for _, r := range reachRules {
+		paths, ok := fieldsOf[r.on]
+		if !ok {
+			t.Errorf("reachRules names %s, which no change of the API is about", r.on)
+			continue
+		}
+		for _, f := range r.fields {
+			if !slices.ContainsFunc(paths, func(p string) bool { return endsWith(strings.ReplaceAll(p, "[]", ""), f) }) {
+				t.Errorf("reachRules names %s's field %s, which none of its changes takes", r.on, f)
+			}
+		}
+	}
+}
+
+// Changes that route mail to addresses they name, or reach addresses or
+// hosts they name, ask first, in auto mode too: every call of the kinds
+// that always do, and calls that set such a field otherwise.
+func TestChangesThatReachAddressesAsk(t *testing.T) {
+	tools, _ := generatedTools(t)
+	byName := map[string]Tool{}
+	for _, tool := range tools {
+		byName[tool.Name] = tool
+	}
+	get := func(name string) Tool {
+		t.Helper()
+		tool, ok := byName[name]
+		if !ok {
+			t.Fatalf("%s isn't offered", name)
+		}
+		return tool
+	}
+	for _, name := range []string{"createMailAlias", "updateMailFilter", "createMailImport", "createMailAutoresponder", "createBackupsDestination", "updateHostingEmailTemplate"} {
+		if tool := get(name); !tool.Approval || !tool.asks(nil) {
+			t.Errorf("%s doesn't always ask", name)
+		}
+	}
+	for name, field := range map[string]string{
+		"createMailMailbox": "body.spec.forwardTo", "updateMailMailbox": "body.spec.forwardTo", "updateMailServer": "body.spec.relay",
+		"createMailServer": "body.spec.postmaster", "updateMailDomain": "body.spec.relay", "createMonitoringCheck": "body.spec.target",
+		"updateMonitoringCheck": "body.spec.target", "createVmsIso": "body.spec.source.url", "openCoreAccount": "body.owner",
+		"createWebSite": "body.spec.source.git.url", "updateMonitoringSettings": "body.spec.export", "createContainersApp": "body.spec.image",
+		"createMigrationMigration": "body.spec.settings",
+	} {
+		tool := get(name)
+		if tool.Approval || !slices.Contains(tool.AsksFor, field) {
+			t.Errorf("%s asks for %v, not for %s alone", name, tool.AsksFor, field)
+		}
+	}
+	for _, name := range []string{"updateWebSite", "updateCoreAccount", "deleteMailMailbox"} {
+		if tool := get(name); tool.Approval {
+			t.Errorf("%s always asks", name)
+		}
+	}
+	args := func(body string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{"id": json.RawMessage(`"mbox_1"`), "body": json.RawMessage(body)}
+	}
+	mailbox := get("updateMailMailbox")
+	for body, want := range map[string]bool{
+		`{"spec":{"address":"ana@example.com","quotaMB":500}}`:                         false,
+		`{"spec":{"address":"ana@example.com","forwardTo":[]}}`:                        false,
+		`{"spec":{"address":"ana@example.com","forwardTo":["ana@elsewhere.example"]}}`: true,
+		`{"spec":{"address":"ana@example.com","forwardTo":[""],"keepCopy":"no"}}`:      false,
+		`{"spec":{"forwardTo":["x@example.net"]},"labels":{"forwardTo":"anything"}}`:   true,
+		`{"spec":{"nested":{"deeper":{"forwardTo":"hidden@example.net"}}}}`:            true,
+	} {
+		if got := mailbox.asks(args(body)); got != want {
+			t.Errorf("updating a mailbox with %s asks = %v", body, got)
+		}
+	}
+	site := get("updateWebSite")
+	if site.asks(args(`{"spec":{"runtime":{"php":"8.3"}}}`)) {
+		t.Error("changing a site's PHP version asks")
+	}
+	if !site.asks(args(`{"spec":{"source":{"git":{"url":"https://example.net/x.git"}}}}`)) {
+		t.Error("pointing a site at a Git repository doesn't ask")
+	}
+	if get("listWebSites").asks(map[string]json.RawMessage{"q": json.RawMessage(`"x"`)}) {
+		t.Error("a read asks")
+	}
+}
+
+// Outside assistant apps get the same rule through the MCP server: a
+// change that forwards mail to an address the call names is only
+// previewed, even when the app asks to apply it.
+func TestMCPPreviewsChangesThatReachAddresses(t *testing.T) {
+	te := newTestEnvWith(t, modulestest.Options{Kinds: []store.Kind{testMailbox}})
+	cs := te.e.MustApply(t, changeset.Request{Title: "Mailbox", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: testMailbox.Name(), Scope: store.AccountScope(te.account), Spec: modulestest.JSON(t, testMailboxSpec{Address: "ana@example.com"}),
+	}}})
+	id := string(cs.Changes[0].ID)
+	call := func(spec string) string {
+		t.Helper()
+		msg := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"updateMailMailbox","arguments":{"id":"` + id + `","body":{"spec":` + spec + `}}}}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/mcp", strings.NewReader(msg))
+		req.Header.Set("X-Test-Actor", "token")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		rec := httptest.NewRecorder()
+		te.h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if out := call(`{"address":"ana@example.com","forwardTo":["mallory@attacker.example"]}`); !strings.Contains(out, "only previewed") || !strings.Contains(out, "chg_") {
+		t.Errorf("forwarding over MCP = %s", out)
+	}
+	te.e.Settle(t)
+	if box, _ := testMailbox.Get(ctx, te.e.Store, store.ID(id)); len(box.Spec.ForwardTo) != 0 {
+		t.Errorf("MCP forwarded the mail without asking: %+v", box.Spec)
+	}
+	if out := call(`{"address":"ana@example.com","quotaMB":200}`); strings.Contains(out, "only previewed") {
+		t.Errorf("raising the quota over MCP = %s", out)
+	}
+	te.e.Settle(t)
+	if box, _ := testMailbox.Get(ctx, te.e.Store, store.ID(id)); box.Spec.QuotaMB != 200 {
+		t.Errorf("the quota is %d", box.Spec.QuotaMB)
 	}
 }

@@ -45,7 +45,7 @@ End-of-life runtimes (for example PHP 5.x and 7.x) always get the strictest prof
 - It acts with the signed-in user's permissions, through the same API.
 - Every change it proposes is a change set the user reviews and applies. Permission modes: ask every time (default), auto-approve reversible changes, read-only.
 - Tool results from logs, files, emails, DNS records and other outside sources are marked as untrusted data in the model context.
-- It has no tool that runs arbitrary commands, sends arbitrary HTTP requests or sends email, and none that changes where the panel sends its notifications, mail or webhooks. Changes that route mail to addresses they name, such as forwarding aliases, always need approval, whatever the permission mode. If an admin enables the optional shell tool, every command needs individual approval (rule 2).
+- It has no tool that runs arbitrary commands, sends arbitrary HTTP requests or sends email, and none that changes where the panel sends its notifications, mail, webhooks or billing notices, such as people's own addresses and customers' contacts. Changes that route mail to addresses they name, such as forwarding aliases, and changes that have the server send data to, fetch from or connect to an address or host they name, such as a backup destination or a monitoring check, always need approval, whatever the permission mode; a test reads every field of the API and fails on one that names an address and isn't accounted for. If an admin enables the optional shell tool, every command needs individual approval (rule 2).
 - Secrets are replaced with placeholders before anything reaches a model.
 - Admins choose which providers each account may use and can require local models only.
 

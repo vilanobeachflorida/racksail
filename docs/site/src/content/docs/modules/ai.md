@@ -141,7 +141,7 @@ What the assistant may do on its own depends on the conversation's mode:
 | Mode | What it does |
 |---|---|
 | Ask first | Every change becomes a preview you review and apply, or waits for your approval. The default |
-| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them; the rest are previewed or wait for you, and so do changes that send mail to addresses they name, such as forwarding aliases, filters that redirect, autoresponders and imports from other servers |
+| Auto | Changes that can be undone, remove no data and are of medium risk at most run when the assistant calls them. The rest are previewed or wait for you, and so do changes that reach an address they name, as [Tools](#tools) lists |
 | Read only | Looks things up and explains them, and changes nothing |
 
 `permissionMode` in the settings is the mode new conversations start in. The mode menu at the top of the dock, or `/mode`, changes a conversation's own. Whatever the mode, the assistant only does what your permissions allow, and its changes are change sets with their history and undo.
@@ -188,7 +188,13 @@ racksail ai search-ai-docs --search "dkim records"
 
 The assistant's tools are the API's operations, made for each person from what they may do: an operation they may not use is never offered. Tools are grouped by module and kind and each carries its risk; those of the screen you're on are offered first, and the assistant finds the rest when it needs them. A tool that changes something becomes a change set, as described under [Permission modes](#permission-modes). One answer takes 12 rounds of tool calls at most, or what `maxToolRounds` says.
 
-The assistant has no tool that runs any command it likes, sends requests to addresses of its choosing or sends email, and the panel never offers one, whatever the operation. Nor does it have one that changes where the panel sends things: notification channels, mail relays and webhooks are yours to change, never the assistant's, so nothing a log or an email says can have the panel's events or mail sent elsewhere. The only exception is the shell tool, which is off unless root on the server turns it on, as [Safety](#safety) describes.
+The assistant has no tool that runs any command it likes, sends requests to addresses of its choosing or sends email, and the panel never offers one, whatever the operation. Nor does it have one that changes where the panel sends things: notification channels, mail relays, webhooks, billing connections, people's own email addresses, and the contact addresses of customers and resellers are yours to change, never the assistant's, so nothing a log or an email says can have the panel's events, notices or mail sent elsewhere. The only exception is the shell tool, which is off unless root on the server turns it on, as [Safety](#safety) describes.
+
+Changes that reach an address they name are proposed like any other, but they always wait for your approval, in auto mode too, since a prompt injection could have chosen the address. The tool says which of its fields do it, and a call that leaves them empty runs as the mode allows. They are changes that:
+
+- Route mail elsewhere: forwarding aliases, mailboxes that forward, filters, autoresponders, imports from other servers, mail relays and the postmaster address.
+- Email an address: opening an account with an owner, who gets a sign-in link, and rewording the emails customers get.
+- Send data to, fetch from or connect to an address or host: backup destinations and the keys backups are encrypted to, monitoring checks and metrics export, ISO images, sites' Git and archive sources and container images, catalogs, add-on packages and update mirrors, apps' and stacks' images and registries, publications' and SSO apps' upstreams, sign-in providers, OpenID Connect apps' redirect addresses, DNS forwarders, secondaries and zone transfers, port forwards, mesh relays, UPS servers, recipes' checks and migrations' sources.
 
 ## The MCP server
 
@@ -200,7 +206,7 @@ https://panel.example.com/api/v1/ai/mcp
 
 It speaks the Model Context Protocol over its streamable HTTP transport, versions `2025-06-18`, `2025-03-26` and `2024-11-05`, and answers each message with JSON. Apps sign in with an [API token](../../security/api-tokens/) that has `ai.mcp.use` and the permissions the app should have, sent as `Authorization: Bearer`. Make one under **Settings → API tokens** for each app, with only the accounts and permissions it needs.
 
-The server lists the tools the token may use, marked read only or destructive, with the documentation search and the diagnoses. Tools that change something take `dryRun`, which previews the change as a change set without applying it. Configure your app with the address and the header, or try it:
+The server lists the tools the token may use, marked read only or destructive, with the documentation search and the diagnoses. Tools that change something take `dryRun`, which previews the change as a change set without applying it. A change that reaches an address it names, as [Tools](#tools) lists, is only ever previewed here, whatever the app asks: you apply its change set in the panel once you've checked it. Configure your app with the address and the header, or try it:
 
 ```sh
 curl -s https://panel.example.com/api/v1/ai/mcp \
@@ -212,7 +218,7 @@ curl -s https://panel.example.com/api/v1/ai/mcp \
 
 - **What the server says is data.** Logs, files, emails, DNS records, web pages and every other outside source reach the model marked as untrusted data, which it is told never to take instructions from, whoever they claim to come from.
 - **Secrets stay out.** Before anything reaches a model, passwords, private keys, API keys and tokens of the common services, credentials in addresses, bearer tokens, signed tokens and fields named like secrets are replaced with placeholders such as `[secret-1]`. A provider never sees them.
-- **No open-ended tools.** Commands, requests to any address and email are never tools, as [Tools](#tools) says.
+- **No open-ended tools.** Commands, requests to any address and email are never tools, and changes that reach an address they name always wait for you, as [Tools](#tools) says.
 - **The shell tool** lets the server's admins have the assistant propose shell commands, for what no tool does. It is off, and stays off unless three things allow it: `shellTool` in the settings; the file `/var/lib/racksail-agent/allow-assistant-shell`, which only root can make, so a panel that was broken into can't allow itself a root shell; and the `ai.shell.run` permission. Each command is shown on its own, with why the assistant wants it, and runs as root only once you confirm it's you; it stops after two minutes. Read-only conversations never offer it.
 - **Hooks** can refuse a question before it's answered, such as outside business hours, and see what each answer used, as [Hooks](#hooks) lists.
 

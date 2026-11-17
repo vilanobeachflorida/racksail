@@ -781,7 +781,7 @@ func (e *engine) call(ctx context.Context, t *turn, set settings, all, offered [
 	switch {
 	case t.conv.Mode == ModeReadOnly:
 		return result(ToolResult{Risk: tool.Risk, State: CallDenied}, "This conversation is read-only, so the tool didn't run.")
-	case t.conv.Mode == ModeAuto && tool.Reversible && !tool.Destructive && !tool.Approval && riskAtMost(tool.Risk, store.RiskMedium):
+	case t.conv.Mode == ModeAuto && tool.Reversible && !tool.Destructive && !tool.asks(args) && riskAtMost(tool.Risk, store.RiskMedium):
 		return e.dispatchResult(ctx, tool, args, false, red, result)
 	case tool.DryRun:
 		return e.dispatchResult(ctx, tool, args, true, red, result)
