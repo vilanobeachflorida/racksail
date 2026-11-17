@@ -1,0 +1,159 @@
+{
+  "services": [
+    {
+      "name": "db",
+      "image": "postgres:17-alpine",
+      "env": {
+        "POSTGRES_DB": "nextcloud",
+        "POSTGRES_PASSWORD": "hunter2"
+      },
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "db",
+          "target": "/var/lib/postgresql/data"
+        }
+      ],
+      "networks": [
+        {
+          "network": "back",
+          "aliases": [
+            "postgres"
+          ]
+        }
+      ],
+      "restart": "unless-stopped",
+      "health": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U postgres"
+        ],
+        "interval": 10000000000
+      },
+      "shmSize": 268435456
+    },
+    {
+      "name": "redis",
+      "image": "redis:7",
+      "command": [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no"
+      ],
+      "mounts": [
+        {
+          "type": "tmpfs",
+          "target": "/tmp",
+          "size": 67108864
+        }
+      ],
+      "networks": [
+        {
+          "network": "back"
+        }
+      ]
+    },
+    {
+      "name": "app",
+      "image": "nextcloud:30-apache",
+      "env": {
+        "NEXTCLOUD_TRUSTED_DOMAINS": "cloud.example.com",
+        "POSTGRES_HOST": "db",
+        "POSTGRES_PASSWORD": "hunter2",
+        "REDIS_HOST": "redis"
+      },
+      "ports": [
+        {
+          "host": 8080,
+          "container": 80,
+          "protocol": "tcp"
+        },
+        {
+          "host": 3478,
+          "container": 3478,
+          "protocol": "udp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "volume",
+          "source": "html",
+          "target": "/var/www/html"
+        },
+        {
+          "type": "bind",
+          "source": "./config",
+          "target": "/var/www/html/config"
+        },
+        {
+          "type": "bind",
+          "source": "/mnt/racksail/tank/files",
+          "target": "/data",
+          "readOnly": true
+        }
+      ],
+      "networks": [
+        {
+          "network": "front"
+        },
+        {
+          "network": "back"
+        }
+      ],
+      "dependsOn": [
+        "db",
+        "redis"
+      ],
+      "restart": "unless-stopped",
+      "health": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost/status.php"
+        ],
+        "interval": 60000000000,
+        "timeout": 10000000000,
+        "startPeriod": 120000000000,
+        "retries": 3
+      },
+      "nanoCpus": 2000000000,
+      "memory": 2147483648,
+      "memoryReservation": 536870912,
+      "labels": {
+        "com.example.role": "frontend"
+      }
+    }
+  ],
+  "networks": [
+    {
+      "name": "back",
+      "driver": "bridge",
+      "subnets": [
+        {
+          "subnet": "10.89.10.0/24"
+        }
+      ],
+      "internal": true
+    },
+    {
+      "name": "front",
+      "driver": "bridge"
+    }
+  ],
+  "volumes": [
+    "db",
+    "html"
+  ],
+  "warnings": [
+    {
+      "code": "compose.profile",
+      "params": {
+        "service": "cron"
+      },
+      "message": "cron is in a profile, so it doesn't run."
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+/usr/share/memcached/scripts/memcached-tool
+  /run/racksail-db/sessions/memcached.sock
+  stats

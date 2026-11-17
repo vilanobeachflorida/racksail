@@ -53,6 +53,9 @@ func siteFeatures(s SiteSpec) []planUse {
 	if s.Runtime.Build != "" {
 		add(capabilities.FeatureCustomRuntimes, "spec.runtime.build")
 	}
+	if s.Runtime.Builder {
+		add(capabilities.FeatureCustomRuntimes, "spec.runtime.builder")
+	}
 	if stackOf(s) == StackContainer {
 		add(capabilities.FeatureContainers, "spec.stack")
 	}

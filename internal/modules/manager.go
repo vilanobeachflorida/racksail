@@ -497,6 +497,24 @@ func (m *Manager) TurnOnRequest(ctx context.Context, id string) (changeset.Reque
 	return m.turnOnRequest(ctx, need)
 }
 
+// TurnsItselfOn reports whether a module turns itself on for what needs
+// it, in the same change set, as the builder does for a catalog item that
+// needs a custom build: its manifest says so (onDemand), and the modules it
+// needs are on, so nobody gets another module they didn't ask for.
+func (m *Manager) TurnsItselfOn(id string) bool {
+	man, err := m.manifest(id)
+	if err != nil || !man.OnDemand {
+		return false
+	}
+	for _, dep := range man.Dependencies.Requires {
+		if !m.Enabled(dep) {
+			return false
+		}
+	}
+	anyOf := man.Dependencies.RequiresAny
+	return len(anyOf) == 0 || slices.ContainsFunc(anyOf, m.Enabled)
+}
+
 func (m *Manager) turnOnRequest(ctx context.Context, ids []string) (changeset.Request, error) {
 	req := changeset.Request{}
 	var names []string

@@ -1,3 +1,10 @@
 {
-  "monitoring.name": "Monitoring and analytics"
+  "monitoring.name": "Monitoring and analytics",
+  "monitoring.nav.overview": "Monitoring",
+  "monitoring.nav.services": "Services",
+  "monitoring.nav.timeline": "Timeline",
+  "monitoring.nav.logs": "Logs",
+  "monitoring.nav.alerts": "Alerts",
+  "monitoring.nav.security": "Security",
+  "monitoring.card.title": "Server health"
 }

@@ -368,6 +368,8 @@ type OpeningSpec struct {
 	Owner     store.ID                       `json:"owner" doc:"The resource the openings are for"`
 	OwnerKind string                         `json:"ownerKind" doc:"Its kind, such as containers.app"`
 	Openings  []capabilities.FirewallOpening `json:"openings" doc:"What it asked to let in"`
+	// Routes let what arrives on its own interfaces through the server.
+	Routes []capabilities.FirewallRoute `json:"routes,omitempty" doc:"What arrives on its own interfaces, such as a VPN's, that it asked to let through the server"`
 }
 
 // OpeningStatus is what Racksail last applied.

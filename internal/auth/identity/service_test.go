@@ -121,6 +121,11 @@ func TestPasswordSignIn(t *testing.T) {
 	if actor.ID != owner.ID || actor.Type != auth.ActorUser || actor.Source != auth.SourceUI || actor.IP != client.IP || actor.Grants[0].Role != auth.RoleOwner {
 		t.Errorf("actor = %+v", actor)
 	}
+	// The session's actor says when and how bob signed in, for apps that
+	// sign people in with Racksail.
+	if !actor.SignedInAt.Equal(h.clock.now()) || actor.SignInMethod != "password" || actor.SecondFactor != "" {
+		t.Errorf("signed in at %v with %q and %q", actor.SignedInAt, actor.SignInMethod, actor.SecondFactor)
+	}
 	if !strings.HasPrefix(secret, auth.SessionPrefix) {
 		t.Errorf("secret = %s", secret)
 	}
@@ -402,6 +407,9 @@ func TestTOTPAndRecovery(t *testing.T) {
 	done, err := h.svc.SecondStep(ctx, SecondStepInput{Challenge: res.Challenge, Method: "totp", Code: code, Trust: true}, client, "")
 	if err != nil || done.Issued == nil || done.Issued.DeviceSecret == "" {
 		t.Fatalf("second step = %+v, %v", done, err)
+	}
+	if a := h.actor(done.Issued.Secret); a.SignInMethod != "password" || a.SecondFactor != "totp" {
+		t.Errorf("signed in with %q and %q", a.SignInMethod, a.SecondFactor)
 	}
 	if _, err := h.svc.SecondStep(ctx, SecondStepInput{Challenge: res.Challenge, Method: "totp", Code: code}, client, ""); !auth.ErrChallengeExpired.Is(err) {
 		t.Errorf("a challenge counts once: %v", err)

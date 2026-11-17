@@ -3,4 +3,63 @@ title: "Migration"
 description: "Importers for CWP, cPanel, DirectAdmin, HestiaCP and VestaCP, Plesk, Unraid and any SSH server, with migration plans, previews and cutover."
 ---
 
-Importers for CWP, cPanel, DirectAdmin, HestiaCP and VestaCP, Plesk, Unraid and any SSH server, with migration plans, previews and cutover.
+The Migration module brings accounts, sites, databases, mail and DNS over from another server: it reads what the old server holds, makes a plan with what won't come over as it is, copies the data, imports the accounts as one change you can undo, shows every site at an address of its own before its domain moves, and switches the domains when you say so. The old server only changes if you let the switch change its zones. Find it under **Migrations** in the panel.
+
+Racksail reads two kinds of servers so far:
+
+- **CentOS Web Panel**, read over SSH as root: see [From CentOS Web Panel](../../migration/cwp/).
+- **Any server over SSH**, whose sites, databases and mailboxes you map yourself: see [From any server over SSH](../../migration/ssh/).
+
+Add-ons can add more sources through the `provide.importer` hook point, and they show in the same list.
+
+## Turning it on
+
+Nothing is installed when the module is on. A migration installs what it needs the first time: sshpass when it signs in with a password, rsync with the first copy, and isync's `mbsync` with OpenSSL when it first copies mail from an IMAP server, whose certificate it reads before connecting. Everything that reaches the old server runs as `racksail-migration`, a system user of its own, so a server that answers something unexpected can't reach beyond the migration's own directory.
+
+## How a migration goes
+
+[Moving to Racksail](../../migration/overview/) walks through it in full. In short:
+
+1. **Start a migration** with the old server's address, the user and its password or private key, and confirm its SSH host key: Racksail shows the fingerprints the server answers with, and every connection afterwards checks the one you chose.
+2. **Scan** reads the old server and makes the plan: the accounts with the names they get here, what each has, the modules that keep it, and the warnings. Accounts whose names are taken here, or aren't valid account names, block the copy until you rename or skip them.
+3. **Copy the data** brings the files, database dumps and mail into `/srv/racksail/migration/<migration>` on this server. Copying again only brings what changed. Before it copies anything, the migration checks that the disk has room for it while keeping what the server keeps free for itself, a twentieth of the disk and at least 1 GiB.
+4. **Import the accounts** makes them here with their plans, sites, databases, mailboxes and the rest, as one change with a preview. Once it applies, a job puts the data in place. However the change is applied, from the migration or later from the **Changes** screen, the migration records the import and puts the data in place.
+5. **Previews** show each imported site at a name under this server's, such as `example-com-1a2b3c4d.server.example.net`, with its links rewritten to stay on the preview.
+6. **Prepare the switch** a day before. When the migration may change the old server's zones, it lowers their records' TTLs there; otherwise it lists the domains whose TTLs to lower where their DNS is hosted. Then **Switch to this server** copies what changed once more and points the domains here: the old server's zones when it may change them, and otherwise a list of the records to change where each domain's DNS is hosted, which includes the names the domains' mail goes to. **Catch up mail** brings what still arrived on the old server.
+7. **Finish** takes the previews down and deletes the copies, or **Roll back** removes everything the migration imported and puts the old server's zones back.
+
+Each step is a change of the migration with a preview, and the job it starts shows its progress under **Jobs**.
+
+The plan's screen chooses what comes over: tick the accounts, give them other names, untick single items that stay behind, give domains other names here, and choose the reseller the accounts go to and plans here for them to go on instead of copies of the old server's packages. An account whose owner's email the source has comes with a user for its owner, under the account's name, who has no password yet: open that user, choose **Help them back in** to make a [sign-in link](../../security/sign-in/#getting-back-in) they choose a password with, and pass it on.
+
+The **Copies** tab has a **bandwidth cap**, in KiB a second, for each copy of files and each database dump, so the old server keeps serving while it is read. Mail copied over IMAP isn't capped, since `mbsync` has no such setting.
+
+Sites' files are read on the old server as the user they belong to rather than as root: a panel account's own user, or on any other server the owner of the site's directory, unless you choose another on the mapping screen. A link someone makes on the old server while the migration runs then leads nowhere that user couldn't read already. The **Copies** tab says who each copy was read as, and how many files that user couldn't read, which stayed behind.
+
+## What comes over, and where it goes
+
+What a source holds is described in the items of the [portable account archive](../backups/), so the modules that import archives import migrations too: [Web hosting](../web/) takes sites and their cron jobs, [Databases](../databases/) databases and their users with their grants and password hashes, [Mail](../mail/) mail domains, mailboxes, aliases, forwarders and automatic replies with the mailboxes' password hashes, [DNS](../dns/) zones, and [Hosting business](../hosting/) the source's packages as plans. The plan lists the modules each account needs; turn them on before importing. Items that no module here imports yet, such as certificates, which Racksail issues itself, and FTP users, stay behind, and the plan says so.
+
+Zones come over with the records that pointed at the old server, at the address the migration reaches it at or at a zone apex's, pointing at this server's addresses instead, so the domains point here as soon as they are delegated to this server's name servers. SPF policies that named the old server's addresses name this server's, so the mail sent from here passes. Records of other servers stay as they were. When the plan gives a domain another name, the names records lead to under it, such as a CNAME's, an MX's or an SPF `include:`, are renamed with it.
+
+Sites whose `.htaccess` files only say what Racksail's native stacks do anyway, such as WordPress's or Laravel's front controller, a redirect to HTTPS, caching and compression, run on the native stack. As soon as one line says something only Apache does, such as a rewrite of its own, a password-protected directory or a header it sets, the site goes on the Apache-compatible stack, which runs PHP: a site of static files comes over as a PHP site for that. Node.js, Python and Ruby sites don't read `.htaccess` files here, and the plan says what they leave out. The plan shows every line with what becomes of it. `php_value` lines are listed as PHP settings to set in the site's settings.
+
+The password files that protected directories name come over too, into the account's `.htpasswds` directory, and their `.htaccess` lines are pointed there; that takes the [Files](../files/) module. Only those within where the source keeps the account's files come over, such as its home, through no link that leads elsewhere, read there as the account's own user when the migration signs in as root, and each copy is checked to be a password file before it is put in place. A password file outside, named by a path relative to the old server's Apache, or beyond a site's first 20 is listed for you to copy by hand.
+
+Reading a source only runs what reads: database queries that select or show, with no function that does more, such as one that ends another session, changes a setting, moves a sequence or reaches another server. A database's dump goes straight into its file in the migration's staging directory, which takes its place once the dump is whole.
+
+## Hook points and events
+
+Validate hooks at `migration.cutover.before` can stop a switch, and observe hooks at `migration.cutover.after` hear about it, with the migration's domains. Besides the events of the kind and its actions, the module publishes `migration.migration.scan_completed`, `.copy_completed`, `.import_completed`, `.cutover_completed`, `.catch_up_completed`, `.finish_completed`, `.rollback_completed` and `.job_failed` when a step's job ends.
+
+## Permissions
+
+Migrations are the server's: people need `migration.migration.create` to start one and look up a server's host keys, and `migration.migration.update` to change its settings, mapping and plan and to import. Each step has a permission of its own: `migration.migration.scan`, `.sync`, `.prepare_cutover`, `.cutover`, `.catch_up`, `.finish` and `.rollback`, and the screens offer each step only to those who may take it. An import makes accounts and what they have as the person importing, so it also needs the permissions to make those.
+
+## Metrics and health
+
+The module reports `racksail_migration_migrations` by stage, `racksail_migration_staged_bytes` and `racksail_migration_failed_copies`, and the health report's `migrations` check fails while a migration's last job failed.
+
+## Trying it in development
+
+`racksail dev` runs against a simulated server, which reaches two simulated servers to migrate from: a CWP server at `192.0.2.10`, whose root signs in with `demo-cwp-password`, and a plain Debian web server at `192.0.2.20`, whose root signs in with `demo-ssh-password` and whose IMAP server has `sam@example.org` with `demo-mail-password`. Neither exists outside development.

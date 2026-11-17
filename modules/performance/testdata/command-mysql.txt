@@ -1,0 +1,8 @@
+/opt/racksail/runtimes/mysql/8.4/bin/mysqladmin
+  env LD_LIBRARY_PATH=/opt/racksail/runtimes/mysql/lib
+  --no-defaults
+  --protocol=socket
+  --socket=/run/racksail-db/legacy/mysqld.sock
+  --user=root
+  extended-status
+  variables

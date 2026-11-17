@@ -34,16 +34,21 @@ const (
 	ItemShare         ItemType = "share"
 	ItemApp           ItemType = "app"
 	ItemVM            ItemType = "vm"
+	ItemCheck         ItemType = "check"
+	ItemAlertRule     ItemType = "alert_rule"
+	ItemSiteAnalytics ItemType = "site_analytics"
 )
 
 // ItemOrder is the order items are imported in, so that what an item
 // refers to is there first: pools before the shares, apps and VMs on them,
 // databases before the sites that use them, mail domains before their
 // mailboxes, share users before their groups and both before the shares
-// they reach.
+// they reach, checks before the alert rules that watch them, and sites
+// before their analytics.
 var ItemOrder = []ItemType{
 	ItemPool, ItemPlan, ItemDNSZone, ItemCertificate, ItemDatabase, ItemDatabaseUser, ItemMailDomain, ItemMailbox,
 	ItemMailAlias, ItemAutoresponder, ItemSite, ItemCronJob, ItemSFTPUser, ItemShareUser, ItemShareGroup, ItemShare, ItemApp, ItemVM,
+	ItemCheck, ItemAlertRule, ItemSiteAnalytics,
 }
 
 // itemLevels are the scope levels items of each type are imported at; the
@@ -96,7 +101,7 @@ func SortItems(items []ArchiveItem) {
 // the one Type names. Items say what their data is, never where it is, and
 // carry no secret values: an archive keeps those in its secrets file.
 type ArchiveItem struct {
-	Type ItemType `json:"type" enum:"pool,plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share_group,share,app,vm" doc:"What the item is"`
+	Type ItemType `json:"type" enum:"pool,plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share_group,share,app,vm,check,alert_rule,site_analytics" doc:"What the item is"`
 	// Key identifies the item within the archive or the migration, and is
 	// how items, contents, secrets and transfers refer to it, such as
 	// "site:example.com" or "database:acme_wp".
@@ -129,6 +134,9 @@ type ArchiveItem struct {
 	Share         *ShareItem         `json:"share,omitempty" doc:"A file share"`
 	App           *AppItem           `json:"app,omitempty" doc:"A container app"`
 	VM            *VMItem            `json:"vm,omitempty" doc:"A virtual machine"`
+	Check         *CheckItem         `json:"check,omitempty" doc:"A check run on a schedule"`
+	AlertRule     *AlertRuleItem     `json:"alertRule,omitempty" doc:"A rule that fires an alert"`
+	SiteAnalytics *SiteAnalyticsItem `json:"siteAnalytics,omitempty" doc:"A site's visitor analytics"`
 }
 
 // payloads maps item types to the field of ArchiveItem that holds them.
@@ -137,6 +145,7 @@ var payloads = map[ItemType]string{
 	ItemDatabaseUser: "DatabaseUser", ItemMailDomain: "MailDomain", ItemMailbox: "Mailbox", ItemMailAlias: "MailAlias",
 	ItemAutoresponder: "Autoresponder", ItemSite: "Site", ItemCronJob: "CronJob", ItemSFTPUser: "SFTPUser",
 	ItemShareUser: "ShareUser", ItemShareGroup: "ShareGroup", ItemShare: "Share", ItemApp: "App", ItemVM: "VM",
+	ItemCheck: "Check", ItemAlertRule: "AlertRule", ItemSiteAnalytics: "SiteAnalytics",
 }
 
 // maxItemData bounds the data of one item.
@@ -239,6 +248,12 @@ func (it ArchiveItem) validatePayload() error {
 		return it.App.validate(it)
 	case ItemVM:
 		return it.VM.validate(it)
+	case ItemCheck:
+		return it.Check.Validate()
+	case ItemAlertRule:
+		return it.AlertRule.Validate()
+	case ItemSiteAnalytics:
+		return it.SiteAnalytics.validate(it)
 	}
 	return nil
 }
@@ -573,3 +588,80 @@ type VMDisk struct {
 	// Bus is virtio, sata or scsi.
 	Bus string `json:"bus,omitempty" enum:"virtio,sata,scsi" doc:"How it is attached"`
 }
+
+// CheckItem is a check run on a schedule from the panel: that a page
+// answers, a port takes connections, a certificate is valid or a name
+// resolves.
+type CheckItem struct {
+	Name string `json:"name" doc:"What the check is called" example:"Shop checkout"`
+	// Type is http, tcp, tls or dns; only a server's own checks watch its
+	// systemd units.
+	Type   string `json:"type" enum:"http,tcp,tls,dns" doc:"What it checks: a page over HTTP or HTTPS, that a port answers, a TLS certificate or a DNS name"`
+	Target string `json:"target" doc:"A URL for http, host:port for tcp and tls, or a name for dns" example:"https://example.com/checkout"`
+	// Expect is what passes: a status code, an address or a certificate's
+	// name, as the type says.
+	Expect          string `json:"expect,omitempty" doc:"What passes: the status code of an http check, the address a dns name resolves to, or the name a tls certificate is valid for"`
+	Contains        string `json:"contains,omitempty" doc:"Text the page of an http check must contain"`
+	IntervalSeconds int    `json:"intervalSeconds,omitempty" doc:"How often it runs, in seconds"`
+	TimeoutSeconds  int    `json:"timeoutSeconds,omitempty" doc:"How long it waits for an answer, in seconds"`
+	Failures        int    `json:"failures,omitempty" doc:"How many failures in a row count as down"`
+	CertificateDays int    `json:"certificateDays,omitempty" doc:"For https and tls checks, fail when the certificate expires within this many days"`
+	Paused          bool   `json:"paused,omitempty" doc:"Whether it is paused"`
+	// Resource is the key of the item exported from the resource it
+	// watches, such as a site, whose screens show it.
+	Resource string `json:"resource,omitempty" doc:"The key of the item whose resource it watches, such as a site's"`
+	Note     string `json:"note,omitempty" doc:"Notes for whoever looks at it"`
+}
+
+// AlertRuleItem is a rule that fires an alert, which reaches the account's
+// people by their notification settings. What it watches of the account's
+// is a check or another resource, such as a site, by the key of its item,
+// or the account's checks and services as a whole.
+type AlertRuleItem struct {
+	Name string `json:"name" doc:"What the alert is called" example:"Checkout is slow"`
+	// Condition is metric, check, service, warning or event.
+	Condition string `json:"condition" enum:"metric,check,service,warning,event" doc:"What it fires on: a metric of a check or a resource against a threshold, a check or a service going down, an early warning, or events"`
+	// Metric, Aggregate, Operator and Threshold are a metric condition's,
+	// about the check Check names or the resource Resource does.
+	Metric    string  `json:"metric,omitempty" doc:"The metric a metric condition compares, one of a check's or a resource's" example:"check.latency"`
+	Aggregate string  `json:"aggregate,omitempty" enum:"avg,max,min,last" doc:"How a metric condition sums up its window"`
+	Operator  string  `json:"operator,omitempty" enum:"above,below" doc:"Whether the metric has to be above or below the threshold"`
+	Threshold float64 `json:"threshold,omitempty" doc:"The value the metric is compared with, in its own unit"`
+	// WindowMinutes is how long a metric or event condition looks back.
+	WindowMinutes int `json:"windowMinutes,omitempty" doc:"How many minutes a metric or event condition looks at"`
+	// Check is the key of the check item a metric or check condition
+	// watches; a check condition without one watches every check of the
+	// account's.
+	Check string `json:"check,omitempty" doc:"The key of the check item a metric or check condition watches"`
+	// Resource is the key of the item exported from the resource a metric
+	// condition reads, or whose service a service condition watches; a
+	// service condition without one watches every service of the
+	// account's.
+	Resource    string   `json:"resource,omitempty" doc:"The key of the item whose resource a metric condition reads or a service condition watches, such as a site's"`
+	Warning     string   `json:"warning,omitempty" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"The early warning a warning condition fires on; any when left out"`
+	Events      []string `json:"events,omitempty" doc:"The event types an event condition counts, as patterns such as backups.run.failed or *.failed"`
+	MinSeverity string   `json:"minSeverity,omitempty" enum:"info,notice,warning,error,critical" doc:"The least urgent events an event condition counts"`
+	Count       int      `json:"count,omitempty" doc:"How many events in the window fire the alert"`
+	ForMinutes  int      `json:"forMinutes,omitempty" doc:"How many minutes a metric's condition holds before the alert fires"`
+	Severity    string   `json:"severity,omitempty" enum:"notice,warning,error,critical" doc:"How urgent the alert is"`
+	Disabled    bool     `json:"disabled,omitempty" doc:"Whether the rule is turned off"`
+	Note        string   `json:"note,omitempty" doc:"What to do when the alert fires"`
+}
+
+// SiteAnalyticsItem is a site's visitor analytics: that its visitors are
+// counted, and whose visits aren't. Its data are what was counted, as the
+// monitoring module dumps it, and the site's access logs, as compressed
+// daily files.
+type SiteAnalyticsItem struct {
+	// Site is the key of the site's item.
+	Site string `json:"site" doc:"The key of the item of the site whose visitors are counted" example:"site:example.com"`
+	// Ignore leaves out visits from some addresses, such as an office's.
+	Ignore []string `json:"ignore,omitempty" maxItems:"50" doc:"Addresses or networks whose visits to the site aren't counted" example:"[\"198.51.100.0/24\"]"`
+}
+
+// The data of a site's analytics: what was counted of its traffic and its
+// visitors, and its access logs.
+const (
+	SiteAnalyticsFigures    = "figures"
+	SiteAnalyticsAccessLogs = "access-logs"
+)

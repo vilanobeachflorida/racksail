@@ -543,7 +543,10 @@ func TestQuietHoursWindows(t *testing.T) {
 
 func TestPreferencesWant(t *testing.T) {
 	p := NotificationPreferences{Email: true}
-	for typ, want := range map[string]bool{"web.site.failed": true, "security.login.blocked": true, "web.site.created": false} {
+	for typ, want := range map[string]bool{
+		"web.site.failed": true, "security.login.blocked": true, "web.site.created": false,
+		"monitoring.alert.fired": true, "monitoring.alert.resolved": false,
+	} {
 		if got := p.Wants(events.Event{Type: typ, Severity: events.SeverityError}); got != want {
 			t.Errorf("default %s: %v", typ, got)
 		}

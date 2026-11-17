@@ -1,0 +1,2 @@
+<?php
+// runs scheduled tasks

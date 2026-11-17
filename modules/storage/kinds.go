@@ -205,6 +205,10 @@ type PoolDisk struct {
 	// Encrypted says the disk keeps its filesystem in a LUKS container
 	// that the pool's key opens.
 	Encrypted bool `json:"encrypted,omitempty" doc:"Whether the disk keeps its filesystem in a LUKS container, which the pool's key opens"`
+	// Joined says the disk joined a Btrfs or ZFS pool after the pool was
+	// taken in, so it held nothing of the old server's: the pool formats
+	// it, encrypted with the pool's key when its disks are encrypted.
+	Joined bool `json:"joined,omitempty" doc:"Whether the disk joined a Btrfs or ZFS pool taken in after it was taken in, so the pool formats it: encrypted with the pool's key when its disks are"`
 }
 
 // PoolImport says a pool takes in disks that hold data already, rather
@@ -558,6 +562,14 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 			bad(p+".encrypted", "an mdadm array's disks aren't opened one by one")
 		case d.Encrypted && s.Type != TypeParity && s.Import == nil:
 			bad(p+".encrypted", "only a parity pool encrypts the disks it formats")
+		case d.Joined && !d.Encrypted && s.EncryptionKey != "":
+			bad(p+".encrypted", "a disk that joins a pool whose disks are encrypted is encrypted with its key")
+		}
+		switch {
+		case d.Joined && (s.Import == nil || s.Type != TypeBtrfs && s.Type != TypeZFS):
+			bad(p+".joined", "only a disk that joins a Btrfs or ZFS pool taken in is the pool's to format")
+		case d.Joined && old == nil:
+			bad(p+".joined", "a pool takes in the disks it is made with; a disk joins it later")
 		}
 		if d.FileSystem == "zfs" && (s.Type != TypeParity || s.Import == nil || d.Role != RoleData) {
 			bad(p+".fileSystem", "only a data disk of a parity pool taken in is a ZFS pool of its own")
@@ -681,7 +693,7 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 				continue
 			}
 			o := old.Spec.Disks[j]
-			if d.FileSystem != o.FileSystem || d.Partition != o.Partition || d.Encrypted != o.Encrypted || d.ZPool != o.ZPool {
+			if d.FileSystem != o.FileSystem || d.Partition != o.Partition || d.Encrypted != o.Encrypted || d.ZPool != o.ZPool || d.Joined != o.Joined {
 				bad(fmt.Sprintf("spec.disks[%d]", i), "a disk's filesystem, partition and encryption can't change")
 			}
 		}

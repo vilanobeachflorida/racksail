@@ -83,6 +83,16 @@ func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, er
 	if err != nil {
 		return out, err
 	}
+	if cmd.Stdout != nil {
+		// The writer gets the whole output, as the program's own descriptor
+		// would hand it over, whatever the program's exit status.
+		if len(out.Stdout) > 0 {
+			if _, err := cmd.Stdout.Write(out.Stdout); err != nil {
+				return system.Output{}, fmt.Errorf("writing %s's output: %w", cmd.Path, err)
+			}
+		}
+		out.Stdout = nil
+	}
 	limit := cmd.EffectiveMaxOutput()
 	if len(out.Stdout) > limit {
 		out.Stdout = out.Stdout[:limit]

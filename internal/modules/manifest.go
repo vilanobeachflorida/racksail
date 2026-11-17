@@ -33,6 +33,7 @@ type Manifest struct {
 	License      string       `yaml:"license" json:"license" doc:"The SPDX license expression of the module's code"`
 	Category     Category     `yaml:"category" json:"category" enum:"core,hosting,apps,storage,operations,home,assistant" doc:"Where the modules page groups it"`
 	Required     bool         `yaml:"required,omitempty" json:"required,omitempty" doc:"Whether the module is always on and can't be turned off"`
+	OnDemand     bool         `yaml:"onDemand,omitempty" json:"onDemand,omitempty" doc:"Whether the module turns itself on when something needs it, such as a catalog item that needs a custom build, in the same change"`
 	Dependencies Dependencies `yaml:"dependencies" json:"dependencies" doc:"The modules it needs or works with"`
 	Profiles     []Profile    `yaml:"profiles" json:"profiles" doc:"The setup profiles that turn the module on"`
 	Hardware     Hardware     `yaml:"hardware" json:"hardware" doc:"What the server must have for the module to run"`

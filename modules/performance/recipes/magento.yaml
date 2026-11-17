@@ -1,0 +1,46 @@
+format: 1
+kind: tuning-preset
+id: magento
+name: Magento
+version: "1.0.0"
+summary: PHP, OPcache and page cache settings for a Magento store, within its account's plan.
+description: >-
+  Magento asks for 2 GiB per request to compile and deploy, and its storefront needs well over 768 MiB with
+  extensions, so the limit is 2048 MiB where the account has room for it and is held back where it doesn't.
+  Requests may run ten minutes for imports and indexing started from the admin, and 10000 form fields fit
+  its configuration pages. An OPcache of 512 MiB holding 65407 scripts, as Adobe recommends for production,
+  keeps Magento's many classes compiled, without checking for changes, since production mode deploys
+  compiled code. The page cache answers visitors without a session for fifteen minutes and never caches the
+  admin, the checkout, the customer pages or the APIs.
+license: MIT
+licenseClass: open-source
+homepage: https://experienceleague.adobe.com/en/docs/commerce-operations/performance-best-practices/software
+categories: [performance, ecommerce]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [performance, web]}
+inputs:
+  - {name: site, type: resource, label: Site, kind: web.site, required: true, description: The Magento store to tune.}
+resources:
+  - name: preset
+    kind: performance.preset
+    spec:
+      site: "${inputs.site}"
+      app: magento
+      php:
+        memoryLimitMB: 2048
+        maxExecutionSeconds: 600
+        maxInputVars: 10000
+        uploadMaxMB: 64
+        opcacheMB: 512
+        opcacheMaxFiles: 65407
+        opcacheCheckFiles: false
+      pageCache:
+        enabled: true
+        ttlSeconds: 900
+        bypassCookies: [admin, X-Magento-Vary, mage-messages, PHPSESSID]
+        exclude: [/admin, /checkout, /customer, /rest, /graphql]
+health:
+  - {type: resource, target: preset}
+tests:
+  inputs: {site: site_01h455vb4pex5vsknk084sn02q}
+  timeoutSeconds: 120

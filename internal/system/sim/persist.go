@@ -306,6 +306,16 @@ type snapshot struct {
 	Activity map[string]time.Time            `json:"activity"`
 	Stats    *statsState                     `json:"stats,omitempty"`
 	Virt     *virtState                      `json:"virt,omitempty"`
+	// OfferOrigins are where offered upgrades come from, when it isn't
+	// the main archive.
+	OfferOrigins map[string]string `json:"offerOrigins,omitempty"`
+	// The container engines, the simulated registry and the accounts whose
+	// rootless Podman runs.
+	Engines  map[string]*simEngine `json:"engines,omitempty"`
+	Registry map[string]int        `json:"registry,omitempty"`
+	Rootless map[string]time.Time  `json:"rootless,omitempty"`
+	// Logins is what the server keeps of logins besides their users.
+	Logins *loginState `json:"logins,omitempty"`
 }
 
 type fileJSON struct {
@@ -342,12 +352,13 @@ func (m *Machine) snapshot() snapshot {
 	s := snapshot{
 		Version: snapshotVersion, Facts: m.facts, Files: map[string]fileJSON{}, Users: m.users, Groups: m.groups,
 		Units: map[string]unitJSON{}, Enabled: m.enabled, Builtin: m.builtin, Reloads: m.reloads,
-		Packages: m.packages, Offers: m.offers, Sources: m.sources, Archives: m.archives, Subvols: m.subvols,
+		Packages: m.packages, Offers: m.offers, OfferOrigins: m.offerOrigins, Sources: m.sources, Archives: m.archives, Subvols: m.subvols,
 		Quotas: m.quotas, NextSub: m.nextSub, BtrfsFS: map[string]btrfsJSON{}, Mounts: m.mounts, Disks: m.disks,
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
 		Journal: m.journal, NextLog: m.nextLog,
-		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(),
+		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(), Logins: m.logins,
+		Engines: m.engines, Registry: m.registry, Rootless: m.rootless,
 	}
 	for p, n := range m.files {
 		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, NoCOW: n.noCOW}
@@ -384,13 +395,13 @@ func load(data []byte, opts Options) (*Machine, error) {
 		clock: opts.Clock, realistic: opts.Realistic, facts: s.Facts,
 		files: map[string]*node{}, users: s.Users, groups: s.Groups, units: map[string]*unitRuntime{},
 		enabled: orEmpty(s.Enabled), builtin: orEmpty(s.Builtin), reloads: s.Reloads,
-		packages: s.Packages, offers: s.Offers, sources: s.Sources, archives: s.Archives,
+		packages: s.Packages, offers: s.Offers, offerOrigins: s.OfferOrigins, sources: s.Sources, archives: s.Archives,
 		subvols: s.Subvols, quotas: s.Quotas, nextSub: s.NextSub, btrfsFS: map[string]*btrfsFS{},
 		mounts: s.Mounts, disks: s.Disks, ruleset: s.Ruleset, sets: s.Sets, ifaces: s.Ifaces, routes: s.Routes,
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),
 		smart: s.Smart, arrays: s.Arrays, zpools: s.ZPools, luks: s.LUKS, crypts: s.Crypts, mok: s.MOK, journal: s.Journal, nextLog: s.NextLog,
 		activity: s.Activity, stats: s.Stats,
-		programs: map[string]Program{}, failures: map[string][]error{}, virt: s.Virt,
+		programs: map[string]Program{}, failures: map[string][]error{}, virt: s.Virt, logins: s.Logins,
 	}
 	// Machines saved before they had devices to pass through get them.
 	if len(m.facts.PCI) == 0 {
@@ -410,6 +421,10 @@ func load(data []byte, opts Options) (*Machine, error) {
 		if *mp == nil {
 			*mp = map[string]string{}
 		}
+	}
+	// Machines saved before they had Yama's ptrace scope get Debian's.
+	if _, ok := m.sysctl["kernel.yama.ptrace_scope"]; !ok {
+		m.sysctl["kernel.yama.ptrace_scope"] = "0"
 	}
 	if m.users == nil || m.groups == nil || m.packages == nil || m.procs == nil || m.subvols == nil {
 		return nil, errors.New("the saved machine is incomplete")
@@ -443,6 +458,23 @@ func load(data []byte, opts Options) (*Machine, error) {
 	}
 	if m.activity == nil {
 		m.activity = map[string]time.Time{}
+	}
+	m.engines, m.registry, m.rootless = s.Engines, s.Registry, s.Rootless
+	if m.engines == nil {
+		m.engines = map[string]*simEngine{}
+	}
+	if m.registry == nil {
+		m.registry = map[string]int{}
+	}
+	if m.rootless == nil {
+		m.rootless = map[string]time.Time{}
+	}
+	// Machines saved before accounts' Podman listened in their runtime
+	// directories get them where it runs.
+	for name := range m.rootless {
+		if u, ok := m.users[name]; ok {
+			m.makeRuntimeDir(u)
+		}
 	}
 	return m, nil
 }

@@ -188,6 +188,7 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 		}
 	}
 
+	var owned []ownedPort
 	for _, o := range c.openings {
 		// What an account's resource opens to every address is open on the
 		// addresses the account is reached at, never on another's.
@@ -204,6 +205,15 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 					to = append(to, a.String())
 				}
 			}
+			var target netip.Addr
+			if op.Forward != nil {
+				target = op.Forward.Address
+			}
+			if !familiesMeet(from, to, target) {
+				// It lets nobody in, and rendering it would fail the whole
+				// firewall.
+				continue
+			}
 			if op.Forward != nil {
 				fw := system.PortForward{
 					Protocol: op.Protocol, Ports: ports, From: from, To: to, Address: op.Forward.Address.Unmap().String(),
@@ -216,10 +226,20 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 				})
 				continue
 			}
-			add(system.PortRule{Protocol: op.Protocol, Ports: []string{ports}, From: from, To: to, Comment: comment(op.Name)},
-				OpenPort{Source: "owner", Owner: o.Spec.Owner, Description: op.Description})
+			rule := system.PortRule{Protocol: op.Protocol, Ports: []string{ports}, From: from, To: to, Comment: comment(op.Name)}
+			add(rule, OpenPort{Source: "owner", Owner: o.Spec.Owner, Description: op.Description})
+			owned = append(owned, ownedPort{rule: rule, lo: int(op.Port), hi: int(max(op.Port, op.ToPort))})
+		}
+		// What an owner routes, such as a VPN's peers, goes through the
+		// server as a NAT bridge's traffic does.
+		for _, r := range o.Spec.Routes {
+			p.Forward = append(p.Forward, system.ForwardRule{In: r.Interface})
+			for _, n := range r.Networks {
+				p.Masquerade = append(p.Masquerade, system.MasqueradeRule{Source: n.Masked().String()})
+			}
 		}
 	}
+	p.Published = published(owned)
 
 	p.AllowFrom = networks(spec.Allow)
 	p.DenyFrom = networks(spec.Deny)
@@ -297,6 +317,61 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 	p.Outbound = c.outbound(in.Accounts)
 	p.LogDrops = spec.LogDrops
 	return p, open
+}
+
+// familiesMeet reports whether an opening can let anyone in: whether some
+// of the networks it lets in, the addresses it opens on and, for a
+// forward, the address it forwards to are of one family. A side that
+// names nothing takes every family. An opening of IPv6 networks alone on
+// an account reached only at IPv4 addresses, say, lets nobody in.
+func familiesMeet(from, to []string, target netip.Addr) bool {
+	families := func(list []string) (v4, v6 bool) {
+		if len(list) == 0 {
+			return true, true
+		}
+		for _, s := range list {
+			if p, ok := parseAddrOrPrefix(s); ok {
+				v4, v6 = v4 || p.Addr().Is4(), v6 || p.Addr().Is6()
+			}
+		}
+		return v4, v6
+	}
+	from4, from6 := families(from)
+	to4, to6 := families(to)
+	if target.IsValid() {
+		target = target.Unmap()
+		to4, to6 = to4 && target.Is4(), to6 && target.Is6()
+	}
+	return (from4 && to4) || (from6 && to6)
+}
+
+// ownedPort is an owner's opening as the firewall lets it in, with the
+// ports it opens.
+type ownedPort struct {
+	rule   system.PortRule
+	lo, hi int
+}
+
+// published picks the owners' openings that decide who reaches what a
+// container engine forwards. An engine such as Docker Engine sends what
+// arrives for a port it publishes on into the container, past the input
+// chain where openings let connections in, so an opening that lets only
+// some networks reach its port holds what the engine forwards for it to
+// those networks too. The openings of the same ports that let others in
+// come with it, since a connection may come in through any of them; what
+// the engine forwards for other ports stays as the incoming chain leaves
+// it.
+func published(owned []ownedPort) []system.PortRule {
+	var out []system.PortRule
+	for _, o := range owned {
+		held := len(o.rule.From) > 0 || slices.ContainsFunc(owned, func(r ownedPort) bool {
+			return len(r.rule.From) > 0 && r.rule.Protocol == o.rule.Protocol && r.lo <= o.hi && o.lo <= r.hi
+		})
+		if held {
+			out = append(out, o.rule)
+		}
+	}
+	return out
 }
 
 // countrySet is the name of the set blocked countries' networks go in.

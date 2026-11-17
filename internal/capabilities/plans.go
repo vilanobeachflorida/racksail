@@ -88,7 +88,8 @@ type AccountPlan struct {
 func (p AccountPlan) Has(feature string) bool { return slices.Contains(p.Features, feature) }
 
 // NotInPlan is the error a module refuses something with that needs a
-// feature the plan doesn't turn on.
+// feature the plan doesn't turn on, or shell access (PlanShell) on a plan
+// without it.
 func (p AccountPlan) NotInPlan(feature string) *i18n.Error {
 	return ErrNotInPlan.New("plan", p.Name, "feature", FeatureKey(feature))
 }
@@ -155,6 +156,10 @@ var PlanFeatures = []string{
 	FeatureWAF, FeaturePageCache, FeatureObjectCache, FeatureContainers, FeatureAssistant, FeatureAnalytics,
 }
 
+// PlanShell names shell access, which a plan gives with Shell rather than
+// as a feature, where NotInPlan refuses it.
+const PlanShell = "shell"
+
 // FeatureKey is a feature's name as messages choose their words by:
 // with underscores for hyphens.
 func FeatureKey(feature string) string { return strings.ReplaceAll(feature, "-", "_") }
@@ -166,4 +171,4 @@ var ErrNotInPlan = i18n.Define("capabilities.not_in_plan", http.StatusUnprocessa
 		"staging {staging copies} cron {scheduled jobs} custom_runtimes {custom builds of runtimes} containers {container images} "+
 		"waf {the web application firewall} page_cache {the page cache} object_cache {the object cache} ssh_keys {SSH keys} "+
 		"assistant {the assistant} analytics {visitor analytics} backups {backups} hourly_backups {hourly backups} daily_backups {daily backups} "+
-		"backup_retention {keeping that many backups} other {{feature}}}. Choose a plan that does, or leave it off.")
+		"backup_retention {keeping that many backups} shell {shell access} other {{feature}}}. Choose a plan that does, or leave it off.")

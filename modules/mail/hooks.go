@@ -49,6 +49,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	}
 	return []hooks.Registration{
 		validate(kindDomain, "create"),
+		validate(kindDomain, "update"),
 		validate(kindMailbox, "create"),
 		validate(kindMailbox, "update"),
 		validate(kindAlias, "create"),
@@ -185,8 +186,9 @@ func (m *Module) ensureServer(ctx context.Context, _ *hooks.Context) {
 }
 
 // reserved keeps the server's own mail hostname from accounts, unless the
-// server's admins give it to one, and the panel's own addresses from
-// everyone: whoever had them could send as the panel.
+// server's admins give it to one, the panel's own addresses from everyone,
+// as whoever had them could send as the panel, and another account's
+// address for outgoing mail from a domain.
 func (m *Module) reserved(ctx context.Context, c *hooks.Context) error {
 	if c.Change == nil {
 		return nil
@@ -203,21 +205,51 @@ func (m *Module) reserved(ctx context.Context, c *hooks.Context) error {
 	}
 	hostname := hostnameOf(effectiveServer(spec), m.cachedFacts(ctx))
 	var doc struct {
-		Name    string `json:"name"`
-		Address string `json:"address"`
+		Name            string `json:"name"`
+		Address         string `json:"address"`
+		OutboundAddress string `json:"outboundAddress"`
 	}
 	if err := json.Unmarshal(c.Change.After, &doc); err != nil {
 		return nil
 	}
 	switch c.Change.Kind {
 	case kindDomain:
-		if strings.EqualFold(doc.Name, hostname) && !mayServer(ctx, c.Actor, "update") {
+		// What a change keeps as it was is checked when it came: the
+		// hostname a domain was given by an admin stays its own through
+		// its owners' changes, and a domain that named an address before
+		// it went to another account leaves from its own instead, refused
+		// only when a change names it.
+		var before struct {
+			Name            string `json:"name"`
+			OutboundAddress string `json:"outboundAddress"`
+		}
+		_ = json.Unmarshal(c.Change.Before, &before)
+		if !strings.EqualFold(doc.Name, before.Name) && strings.EqualFold(doc.Name, hostname) && !mayServer(ctx, c.Actor, "update") {
 			return invalid([]i18n.FieldError{field("spec.name", "the mail hostname is the server's own; use a domain of the account")})
+		}
+		if doc.OutboundAddress != before.OutboundAddress {
+			return m.outboundTaken(ctx, rd, doc.OutboundAddress, c.Change.Scope)
 		}
 	default:
 		addr := strings.ToLower(doc.Address)
 		if slices.Contains(panelAddresses(spec, hostname), addr) {
 			return invalid([]i18n.FieldError{field("spec.address", "the panel sends and receives its own mail at this address")})
+		}
+	}
+	return nil
+}
+
+// outboundTaken refuses a domain that names another account's address for
+// outgoing mail, which carries that account's mail alone.
+func (m *Module) outboundTaken(ctx context.Context, rd store.Reader, named string, scope store.Scope) error {
+	want, err := netip.ParseAddr(named)
+	if err != nil {
+		// The kind's own check says what is wrong with it.
+		return nil
+	}
+	for _, a := range m.mailAddresses(ctx, rd) {
+		if a.IP.Unmap() == want.Unmap() && !mayLeaveFrom(a, scope) {
+			return invalid([]i18n.FieldError{field("spec.outboundAddress", "the address is another account's, for its own outgoing mail")})
 		}
 	}
 	return nil
@@ -256,9 +288,7 @@ func (m *Module) domainRecords(ctx context.Context, c *hooks.Context) error {
 			if err != nil {
 				return err
 			}
-			for _, r := range render.Records(info.dns) {
-				records = append(records, capabilities.DNSRecord{Name: r.Name, Type: capabilities.DNSRecordType(r.Type), Value: r.Value})
-			}
+			records = dnsRecords(render.Records(info.dns))
 		}
 		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: capabilities.Owner{ID: d.ID, Kind: d.Kind, Scope: d.Scope}, Records: records})
 		if err != nil {
@@ -336,11 +366,7 @@ func (m *Module) serverChanged(ctx context.Context, c *hooks.Context) error {
 		if err != nil {
 			return err
 		}
-		var records []capabilities.DNSRecord
-		for _, r := range render.Records(info.dns) {
-			records = append(records, capabilities.DNSRecord{Name: r.Name, Type: capabilities.DNSRecordType(r.Type), Value: r.Value})
-		}
-		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: capabilities.Owner{ID: d.ID, Kind: d.Kind, Scope: d.Scope}, Records: records})
+		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: capabilities.Owner{ID: d.ID, Kind: d.Kind, Scope: d.Scope}, Records: dnsRecords(render.Records(info.dns))})
 		if err != nil {
 			return err
 		}
@@ -413,9 +439,9 @@ func (m *Module) serverContributions(ctx context.Context, rd store.Reader, cs *c
 
 // hostRecords are the records of the mail hostname: the one that lets
 // every domain's DMARC reports come to it (RFC 7489, 7.1), and, for a
-// hostname of its own, which the domains' MX records name, the server's
-// shared addresses as the world reaches them. The machine's own name has
-// its address records already.
+// hostname of its own, which the domains' MX records name, the addresses
+// it is reached at. The machine's own name has its address records
+// already.
 func (m *Module) hostRecords(ctx context.Context, rd store.Reader, spec ServerSpec) []capabilities.DNSRecord {
 	facts := m.cachedFacts(ctx)
 	hostname := hostnameOf(effectiveServer(spec), facts)
@@ -423,7 +449,7 @@ func (m *Module) hostRecords(ctx context.Context, rd store.Reader, spec ServerSp
 	if spec.Hostname == "" || strings.EqualFold(spec.Hostname, facts.FQDN) || strings.EqualFold(spec.Hostname, facts.Hostname) {
 		return out
 	}
-	for _, a := range m.sharedAddresses(ctx, rd) {
+	for _, a := range m.hostAddresses(ctx, rd, hostname) {
 		typ := capabilities.DNSA
 		if a.Is6() {
 			typ = capabilities.DNSAAAA
@@ -433,9 +459,13 @@ func (m *Module) hostRecords(ctx context.Context, rd store.Reader, spec ServerSp
 	return out
 }
 
-// sharedAddresses are the server's shared addresses, as the world reaches
-// them, IPv4 first.
-func (m *Module) sharedAddresses(ctx context.Context, rd store.Reader) []netip.Addr {
+// hostAddresses are the addresses the mail hostname leads to, as the world
+// reaches them, IPv4 first: the server's shared addresses, and those mail
+// leaves from greeting other servers with the hostname, whose reverse DNS
+// receivers follow back to it, the server's own for outgoing mail and the
+// accounts'. An address dedicated to an account's mail or freed again
+// joins or leaves them, as the network module says it did.
+func (m *Module) hostAddresses(ctx context.Context, rd store.Reader, hostname string) []netip.Addr {
 	svc := m.services()
 	if svc == nil {
 		return nil
@@ -444,12 +474,17 @@ func (m *Module) sharedAddresses(ctx context.Context, rd store.Reader) []netip.A
 	if err != nil {
 		return nil
 	}
-	list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: capabilities.AddressShared})
+	shared, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: capabilities.AddressShared})
 	if err != nil {
 		return nil
 	}
+	for _, a := range m.mailAddresses(ctx, rd) {
+		if strings.EqualFold(greetsAs(a, hostname), hostname) {
+			shared = append(shared, a)
+		}
+	}
 	var out []netip.Addr
-	for _, a := range list {
+	for _, a := range shared {
 		if r := a.Reached(); r.IsValid() && !slices.Contains(out, r) {
 			out = append(out, r)
 		}

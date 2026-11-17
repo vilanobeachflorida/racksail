@@ -95,7 +95,16 @@ type resolvedRuntime struct {
 	Legacy bool
 	EOL    string
 	Build  string
+	// Recipe is the builder's recipe made for the site, for a runtime the
+	// builder makes, whose link Dir is; Active is the build the link leads
+	// to, empty until the first is in place.
+	Recipe store.ID
+	Active string
 }
+
+// waiting reports whether the runtime is the builder's and its first build
+// isn't in place yet, so nothing runs from it.
+func (rt *resolvedRuntime) waiting() bool { return rt != nil && rt.Recipe != "" && rt.Active == "" }
 
 // procConfig is a process of a site.
 type procConfig struct {
@@ -163,7 +172,7 @@ func resolveSite(id store.ID, spec SiteSpec, st SiteStatus, in siteInputs) (*sit
 		c.Idle = idleDefault
 	}
 	if name := runtimeNameOf(spec); name != "" {
-		rt := in.Runtimes[runtimeRef(name, spec.Runtime.Version, spec.Runtime.Build)]
+		rt := in.Runtimes[siteRuntimeRef(spec)]
 		if rt == nil {
 			rt = stockRuntime(name, spec.Runtime.Version, spec.Runtime.Build, in.Now)
 		}
@@ -314,7 +323,8 @@ func siteTools(spec SiteSpec, preset *Preset) []toolRef {
 // minimum.
 func phpBefore725(spec SiteSpec) bool {
 	v := spec.Runtime.Version
-	return strings.HasPrefix(v, "5.") || v == "7.0" || v == "7.1"
+	return strings.HasPrefix(v, "5.") || v == "7.0" || v == "7.1" || strings.HasPrefix(v, "7.0.") || strings.HasPrefix(v, "7.1.") ||
+		strings.HasPrefix(v, "7.2.") && newerVersion("7.2.5", v)
 }
 
 // siteHosts splits a site's names by what each does and how it gets its

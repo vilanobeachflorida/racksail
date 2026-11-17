@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 	"time"
@@ -30,6 +31,17 @@ type Command struct {
 	// inputs stay out of memory, and a program running as another user
 	// needs no access to the file.
 	StdinFile string
+	// Stdout, when set, receives what the program writes on its standard
+	// output as it writes it, and Output then holds none of it: large
+	// outputs, such as a database's dump, stay out of memory, and where
+	// they go is the caller's to open, such as a file of a view that
+	// follows no link, so the program needs no access to it. A write that
+	// fails ends the program's output there.
+	Stdout io.Writer
+	// StdoutRate, with Stdout, writes the output at no more than this many
+	// bytes a second, holding the program back (see Paced); no limit when
+	// zero.
+	StdoutRate int64
 	// Env adds KEY=value entries to a minimal environment.
 	Env []string
 	Dir string
@@ -94,6 +106,9 @@ func (c Command) Validate() error {
 	}
 	if c.StdinFile != "" && (!path.IsAbs(c.StdinFile) || path.Clean(c.StdinFile) != c.StdinFile || len(c.Stdin) > 0) {
 		return fmt.Errorf("standard input file %q must be absolute and come alone: %w", c.StdinFile, ErrInvalid)
+	}
+	if c.StdoutRate < 0 || (c.StdoutRate > 0 && c.Stdout == nil) {
+		return fmt.Errorf("an output rate of %d bytes a second is for output to a writer: %w", c.StdoutRate, ErrInvalid)
 	}
 	return nil
 }

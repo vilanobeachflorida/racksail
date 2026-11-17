@@ -135,6 +135,15 @@ type Actor struct {
 	// SteppedUpAt is when the actor last confirmed their identity again for a
 	// sensitive action.
 	SteppedUpAt time.Time `json:"-"`
+	// SignedInAt is when a person's session started, and SignInMethod and
+	// SecondFactor how, as the session keeps them: password, passkey,
+	// provider:<name>, setup, invite or impersonation, then totp, passkey,
+	// recovery, device or mfa:<name> when a second step confirmed it, so
+	// apps that sign people in with Racksail learn when and how they
+	// proved who they are. Never serialized.
+	SignedInAt   time.Time `json:"-"`
+	SignInMethod string    `json:"-"`
+	SecondFactor string    `json:"-"`
 	// Pending is what a signed-in person must do before anything else, such
 	// as choosing a new password; the API refuses everything else until
 	// they do.

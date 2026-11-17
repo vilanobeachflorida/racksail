@@ -1,0 +1,10 @@
+s_client
+-connect
+[2001:db8::7]:143
+-servername
+mail.example.com
+-verify_hostname
+mail.example.com
+-verify_return_error
+-starttls
+imap

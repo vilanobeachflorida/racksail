@@ -67,6 +67,7 @@ const (
 	progMkswap      = "/usr/sbin/mkswap"
 	progSystemctl   = "/usr/bin/systemctl"
 	progIP          = "/usr/bin/ip"
+	progLoginctl    = "/usr/bin/loginctl"
 )
 
 // NewWith builds a backend from explicit dependencies.
@@ -79,12 +80,15 @@ func NewWith(opts Options) *system.Backend {
 	}
 	h := &host{root: opts.Root, run: opts.Runner, http: opts.HTTP}
 	files := &files{h}
+	unitsAdapter := &units{h: h, systemd: opts.Systemd}
+	probe := newProbe(opts.Resolver)
+	probe.h = h
 	return &system.Backend{
 		Name:      "linux",
 		Facts:     &facts{h},
 		Users:     &users{h},
 		Files:     files,
-		Units:     &units{h: h, systemd: opts.Systemd},
+		Units:     unitsAdapter,
 		Packages:  &packages{h},
 		Btrfs:     &btrfs{h},
 		Mounts:    &mounts{h},
@@ -102,7 +106,11 @@ func NewWith(opts Options) *system.Backend {
 		Metrics:   &metrics{h: h, systemd: opts.Systemd},
 		Exec:      opts.Runner,
 		Virt:      newVirt(h),
-		Probe:     newProbe(opts.Resolver),
+		Probe:     probe,
+		// The engines are reached over their own sockets.
+		Containers: newContainers(h, unitsAdapter),
+		Logins:     &logins{h: h, units: unitsAdapter},
+		Terminals:  &terminals{h: h, start: startConsole},
 	}
 }
 

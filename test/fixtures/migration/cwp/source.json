@@ -1,0 +1,36 @@
+{
+  "hostname": "cwp.example.net",
+  "hostKeySeed": "cwp.example.net synthetic host key",
+  "passwords": {
+    "root": "cwp-demo-password"
+  },
+  "php": "PHP 7.4.33 (cli) (built: Nov  8 2022 11:10:12) ( NTS )\nCopyright (c) The PHP Group\n",
+  "certificates": [
+    {
+      "cert": "/etc/pki/tls/certs/example.com.cert",
+      "key": "/etc/pki/tls/private/example.com.key",
+      "hosts": [
+        "example.com",
+        "www.example.com"
+      ]
+    }
+  ],
+  "owners": {
+    "/home/acme": "acme",
+    "/home/bluebird": "bluebird",
+    "/home/Old_User": "Old_User",
+    "/var/vmail": "vmail"
+  },
+  "modes": {
+    "/root": "550",
+    "/root/.my.cnf": "600",
+    "/home/acme": "711",
+    "/home/acme/public_html": "750",
+    "/home/acme/private": "750",
+    "/home/bluebird": "711",
+    "/home/bluebird/public_html": "750",
+    "/home/Old_User": "711",
+    "/home/Old_User/public_html": "750",
+    "/etc/pure-ftpd/pureftpd.passwd": "600"
+  }
+}

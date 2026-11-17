@@ -61,7 +61,7 @@ function SiteScreen() {
       />
     );
   }
-  const own = moduleTabs.map((t) => `${t.module}:${t.id}`);
+  const own = moduleTabs.map((t) => t.key);
   // The site's own tabs have paths of their own; other modules' tabs are
   // named in the query.
   const tab: string = (tabs as readonly string[]).includes(last)
@@ -180,7 +180,7 @@ function SiteScreen() {
             </TabsTrigger>
           ))}
           {moduleTabs.map((t) => (
-            <TabsTrigger key={`${t.module}:${t.id}`} value={`${t.module}:${t.id}`}>
+            <TabsTrigger key={t.key} value={t.key}>
               {intl.formatMessage(t.title)}
             </TabsTrigger>
           ))}
@@ -201,7 +201,7 @@ function SiteScreen() {
           <Settings site={site} kind={kind} />
         </TabsContent>
         {moduleTabs.map((t) => (
-          <TabsContent key={`${t.module}:${t.id}`} value={`${t.module}:${t.id}`} className="pt-4">
+          <TabsContent key={t.key} value={t.key} className="pt-4">
             <DetailTabContent tab={t} context={{ kind: kind.name, resource: asResource(site) }} />
           </TabsContent>
         ))}

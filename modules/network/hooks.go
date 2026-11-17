@@ -549,7 +549,7 @@ func reverseName(addr netip.Addr) string {
 func rulesetService() hooks.ConfigService {
 	return hooks.ConfigService{
 		Point:       PointRuleset,
-		Description: "Patches to the firewall before it is checked and applied: open, allowFrom, denyFrom, bans, blockSets, rateLimits, forward, masquerade, outbound, forwards, rules and services, as system.FirewallPolicy describes them.",
+		Description: "Patches to the firewall before it is checked and applied: open, allowFrom, denyFrom, bans, blockSets, rateLimits, forward, masquerade, outbound, forwards, rules, services and published, as system.FirewallPolicy describes them.",
 		Check: func(ctx context.Context, doc map[string]any) error {
 			var p system.FirewallPolicy
 			if err := decodeDoc(doc, &p); err != nil {
@@ -568,6 +568,7 @@ func rulesetService() hooks.ConfigService {
 			keepsAll("bans", "The ban sets the watchers fill"),
 			keepsAll("blockSets", "Blocked networks such as countries"),
 			keepsAll("isolated", "Interfaces that reach nothing of the server's"),
+			{Path: "published", Description: "Who reaches the ports container engines publish", Looser: publishedLooser},
 			{Path: "rules", Description: "The admin's own rules", Looser: rulesLooser},
 			{Path: "rateLimits", Description: "Limits on new connections", Looser: rateLimitsLooser},
 		},
@@ -648,6 +649,28 @@ func rulesLooser(before, after any) bool {
 			return true
 		default:
 			last = i
+		}
+	}
+	return false
+}
+
+// publishedLooser reports whether a patch lets more of what container
+// engines forward through: any rule added lets its senders in, even for a
+// port another rule holds to some networks, and taking away a rule that
+// names its senders lets everyone reach its port. Taking away one that
+// lets everyone in only holds a port to the networks the rest name.
+func publishedLooser(before, after any) bool {
+	have, want := asList(before), asList(after)
+	same := func(a, b any) bool { return reflect.DeepEqual(a, b) }
+	for _, r := range want {
+		if !slices.ContainsFunc(have, func(h any) bool { return same(h, r) }) {
+			return true
+		}
+	}
+	for _, r := range have {
+		m, _ := r.(map[string]any)
+		if from, _ := m["from"].([]any); len(from) > 0 && !slices.ContainsFunc(want, func(w any) bool { return same(w, r) }) {
+			return true
 		}
 	}
 	return false

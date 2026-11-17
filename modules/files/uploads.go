@@ -1,0 +1,344 @@
+package files
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"path"
+	"slices"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// A file is uploaded from the browser in pieces of uploadPieceBytes, each
+// written to the server as it arrives, so a dropped connection loses one
+// piece at most and the upload carries on where it was. Finishing it puts
+// the pieces together into the account's files as the account's user.
+// Pieces wait outside the account's reach, and an upload left unfinished
+// is removed after a day.
+
+// uploadPieceBytes is the size of every piece but the last.
+const uploadPieceBytes = 8 << 20
+
+// uploadMaxAge is how long an unfinished upload is kept.
+const uploadMaxAge = 24 * time.Hour
+
+// ErrUploadPiece refuses a piece of the wrong size.
+var ErrUploadPiece = i18n.Define("files.upload_piece", http.StatusUnprocessableEntity,
+	"Piece {index} of the upload has {size, number} bytes, but it takes {want, number}.")
+
+// Upload is an upload as the server has it.
+type Upload struct {
+	ID string `json:"id" doc:"The upload"`
+	// Path is where the file goes.
+	Path       string    `json:"path" doc:"Where the file goes, within the account's files"`
+	Size       int64     `json:"size" doc:"The file's size, in bytes"`
+	Replace    bool      `json:"replace,omitempty" doc:"Whether it replaces a file that is there"`
+	PieceBytes int       `json:"pieceBytes" doc:"The size of every piece but the last, in bytes"`
+	Pieces     int       `json:"pieces" doc:"How many pieces the file is sent in"`
+	Received   []int     `json:"received" doc:"The pieces the server has, by number from 0"`
+	Bytes      int64     `json:"bytes" doc:"How many of the file's bytes the server has"`
+	Complete   bool      `json:"complete" doc:"Whether every piece is there"`
+	CreatedAt  time.Time `json:"createdAt" doc:"When the upload started"`
+}
+
+// uploadManifest is what the server keeps of an upload beside its pieces.
+type uploadManifest struct {
+	ID        string    `json:"id"`
+	Account   store.ID  `json:"account"`
+	Path      string    `json:"path"`
+	Size      int64     `json:"size"`
+	Replace   bool      `json:"replace,omitempty"`
+	Actor     string    `json:"actor"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+func (u uploadManifest) pieces() int {
+	return int((u.Size + uploadPieceBytes - 1) / uploadPieceBytes)
+}
+
+func (u uploadManifest) pieceSize(i int) int64 {
+	if i == u.pieces()-1 {
+		return u.Size - int64(i)*uploadPieceBytes
+	}
+	return uploadPieceBytes
+}
+
+func uploadManifestPath(id string) string { return path.Join(UploadDir(id), "upload.json") }
+
+type uploadOutput struct{ Body *Upload }
+
+type filesStartUploadInput struct {
+	api.KeyedParams
+	AccountParam
+	Body struct {
+		Path    string `json:"path" maxLength:"4096" doc:"Where the file goes, within the account's files"`
+		Size    int64  `json:"size" minimum:"0" doc:"The file's size, in bytes"`
+		Replace bool   `json:"replace,omitempty" doc:"Replace a file that is there"`
+	}
+}
+
+// UploadParams names an upload of an account.
+type UploadParams struct {
+	AccountParam
+	Upload string `path:"upload" maxLength:"32" doc:"The upload"`
+}
+
+type uploadChangeInput struct {
+	api.KeyedParams
+	UploadParams
+}
+
+type pieceInput struct {
+	api.KeyedParams
+	UploadParams
+	Index   int    `path:"index" minimum:"0" maximum:"100000" doc:"The piece's number, from 0"`
+	RawBody []byte `contentType:"application/octet-stream"`
+}
+
+type finishOutput struct{ Body Entry }
+
+// readUploadManifest reads an upload of an account, answering any other
+// as not found.
+func (m *Module) readUploadManifest(ctx context.Context, f fileOp, id string) (uploadManifest, error) {
+	if !uploadIDPattern.MatchString(id) {
+		return uploadManifest{}, store.ErrNotFound.New("what", id)
+	}
+	raw, err := agent.ReadFile.Call(ctx, f.svc.Agent, agent.ReadFileInput{Path: uploadManifestPath(id), MaxBytes: 64 << 10}, agent.CallOptions{})
+	if err != nil {
+		return uploadManifest{}, store.ErrNotFound.New("what", id)
+	}
+	var u uploadManifest
+	if json.Unmarshal(raw.Content, &u) != nil || u.ID != id || u.Account != f.acct.ID {
+		return uploadManifest{}, store.ErrNotFound.New("what", id)
+	}
+	return u, nil
+}
+
+// uploadStatus says which of an upload's pieces the server has.
+func uploadStatus(ctx context.Context, f fileOp, u uploadManifest) (*Upload, error) {
+	out := &Upload{ID: u.ID, Path: u.Path, Size: u.Size, Replace: u.Replace, PieceBytes: uploadPieceBytes, Pieces: u.pieces(), Received: []int{}, CreatedAt: u.CreatedAt}
+	list, err := agent.ListDir.Call(ctx, f.svc.Agent, agent.PathInput{Path: UploadDir(u.ID)}, agent.CallOptions{})
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range list.Entries {
+		var i int
+		if _, err := fmt.Sscanf(path.Base(e.Path), "%06d.part", &i); err == nil && i < out.Pieces && e.Size == u.pieceSize(i) {
+			out.Received = append(out.Received, i)
+			out.Bytes += e.Size
+		}
+	}
+	slices.Sort(out.Received)
+	out.Complete = len(out.Received) == out.Pieces
+	return out, nil
+}
+
+func (m *Module) registerUploads(a huma.API) {
+	op := func(id, method, p, summary, description, operation string, risk store.Risk) huma.Operation {
+		o := huma.Operation{OperationID: id, Method: method, Path: api.Prefix + p, Tags: []string{tag}, Security: api.Protected, Summary: summary, Description: description}
+		perm := PermWrite
+		if risk == store.RiskRead {
+			perm = PermRead
+		}
+		api.Describe(&o, api.Info{Kind: account.Kind.Name(), Operation: operation, Permission: string(perm), Risk: risk})
+		return o
+	}
+
+	huma.Register(a, op("startFilesUpload", http.MethodPost, "/files/accounts/{account}/uploads", "Start uploading a file to an account",
+		"Starts an upload of a file into an account's files, sent in pieces of 8 MiB with putFilesUploadPiece and put in place with "+
+			"finishFilesUpload. An upload left unfinished is removed after a day.", "upload file", store.RiskLow),
+		func(ctx context.Context, in *filesStartUploadInput) (*uploadOutput, error) {
+			f, err := m.begin(ctx, in.Account, PermWrite)
+			if err != nil {
+				return nil, err
+			}
+			p, err := cleanPath("body.path", in.Body.Path)
+			if err != nil || p == "" || inTrash(p) {
+				return nil, i18n.Invalid(i18n.Field("body.path", ErrBadPath, "path", in.Body.Path))
+			}
+			if in.Body.Size > maxUpload {
+				return nil, i18n.Invalid(i18n.Field("body.size", ErrTooLarge, "path", p, "limit", int64(maxUpload)))
+			}
+			// Where it goes is checked now, so an upload that can't land isn't
+			// sent first.
+			if _, err := Stat.Call(ctx, f.svc.Agent, f.path(parentOf(p)), agent.CallOptions{}); err != nil {
+				return nil, err
+			}
+			if !in.Body.Replace {
+				if _, err := Stat.Call(ctx, f.svc.Agent, f.path(p), agent.CallOptions{}); err == nil {
+					return nil, ErrFileExists.New("path", p)
+				}
+			}
+			return api.Keyed(ctx, "startFilesUpload", in.KeyedParams, func() (*uploadOutput, error) {
+				u := uploadManifest{ID: randomHex(16), Account: f.acct.ID, Path: p, Size: in.Body.Size, Replace: in.Body.Replace, Actor: f.actor.String(), CreatedAt: time.Now().UTC()}
+				if in.DryRun {
+					return &uploadOutput{Body: &Upload{ID: u.ID, Path: p, Size: u.Size, Replace: u.Replace, PieceBytes: uploadPieceBytes, Pieces: u.pieces(), Received: []int{}, CreatedAt: u.CreatedAt}}, nil
+				}
+				raw, err := json.Marshal(u)
+				if err != nil {
+					return nil, err
+				}
+				steps := []agent.Step{
+					agent.EnsureDir.Step(agent.EnsureDirInput{Path: UploadDir(u.ID), Mode: 0o700, Parents: true}),
+					agent.WriteFile.Step(agent.WriteFileInput{Path: uploadManifestPath(u.ID), Content: raw, Mode: 0o600}),
+				}
+				if _, err := agent.Execute(ctx, f.svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
+					return nil, err
+				}
+				out, err := uploadStatus(ctx, f, u)
+				if err != nil {
+					return nil, err
+				}
+				return &uploadOutput{Body: out}, nil
+			})
+		})
+
+	huma.Register(a, op("getFilesUpload", http.MethodGet, "/files/accounts/{account}/uploads/{upload}", "Show an upload",
+		"Shows which pieces of an upload the server has, so an upload that was cut off carries on with the rest.", "upload progress", store.RiskRead),
+		func(ctx context.Context, in *UploadParams) (*uploadOutput, error) {
+			f, err := m.begin(ctx, in.Account, PermRead)
+			if err != nil {
+				return nil, err
+			}
+			u, err := m.readUploadManifest(ctx, f, in.Upload)
+			if err != nil {
+				return nil, err
+			}
+			out, err := uploadStatus(ctx, f, u)
+			if err != nil {
+				return nil, err
+			}
+			return &uploadOutput{Body: out}, nil
+		})
+
+	put := op("putFilesUploadPiece", http.MethodPut, "/files/accounts/{account}/uploads/{upload}/pieces/{index}", "Send a piece of an upload",
+		"Sends one piece of an upload: 8 MiB, or what is left for the last. Sending a piece again replaces it.", "upload piece", store.RiskLow)
+	put.MaxBodyBytes = uploadPieceBytes + 1<<10
+	huma.Register(a, put, func(ctx context.Context, in *pieceInput) (*uploadOutput, error) {
+		f, err := m.begin(ctx, in.Account, PermWrite)
+		if err != nil {
+			return nil, err
+		}
+		u, err := m.readUploadManifest(ctx, f, in.Upload)
+		if err != nil {
+			return nil, err
+		}
+		if in.Index >= u.pieces() {
+			return nil, ErrUploadPiece.New("index", in.Index, "size", len(in.RawBody), "want", 0)
+		}
+		if want := u.pieceSize(in.Index); int64(len(in.RawBody)) != want {
+			return nil, ErrUploadPiece.New("index", in.Index, "size", len(in.RawBody), "want", want)
+		}
+		return api.Keyed(ctx, "putFilesUploadPiece", in.KeyedParams, func() (*uploadOutput, error) {
+			if !in.DryRun {
+				streamer, ok := f.svc.Agent.(agent.Streamer)
+				if !ok {
+					return nil, errors.New("files: the agent can't take uploads")
+				}
+				if err := streamer.Upload(ctx, agent.UploadInput{Path: UploadPiece(u.ID, in.Index), Mode: 0o600}, bytes.NewReader(in.RawBody)); err != nil {
+					return nil, err
+				}
+			}
+			out, err := uploadStatus(ctx, f, u)
+			if err != nil {
+				return nil, err
+			}
+			return &uploadOutput{Body: out}, nil
+		})
+	})
+
+	huma.Register(a, op("finishFilesUpload", http.MethodPost, "/files/accounts/{account}/uploads/{upload}/finish", "Finish an upload",
+		"Puts the pieces of an upload together into the account's files as the account's user, once every piece is there, and removes them.",
+		"finish upload", store.RiskLow),
+		func(ctx context.Context, in *uploadChangeInput) (*finishOutput, error) {
+			f, err := m.begin(ctx, in.Account, PermWrite)
+			if err != nil {
+				return nil, err
+			}
+			u, err := m.readUploadManifest(ctx, f, in.Upload)
+			if err != nil {
+				return nil, err
+			}
+			return api.Keyed(ctx, "finishFilesUpload", in.KeyedParams, func() (*finishOutput, error) {
+				var e Entry
+				st, err := uploadStatus(ctx, f, u)
+				if err == nil && !st.Complete {
+					err = ErrUpload.New("reason", fmt.Sprintf("the server has %d of its %d pieces", len(st.Received), st.Pieces))
+				}
+				if err == nil {
+					e, err = FinishUpload.Call(ctx, f.svc.Agent, FinishUploadInput{
+						accountInput: f.input(), Upload: u.ID, Pieces: u.pieces(), Size: u.Size, Path: u.Path, Replace: u.Replace,
+					}, agent.CallOptions{Check: in.DryRun})
+				}
+				if !in.DryRun {
+					m.audit(ctx, f, "files.file.write", "Uploaded "+u.Path, err)
+				}
+				if err != nil {
+					return nil, err
+				}
+				if !in.DryRun {
+					m.counts.uploaded(u.Size)
+					m.publish(ctx, events.Event{Type: EventUploaded, Severity: events.SeverityInfo, Scope: store.AccountScope(f.acct.ID), Actor: f.actor,
+						Message: u.Path + " was uploaded to " + f.slug() + "."}, FileEvent{Account: f.acct.ID, Paths: []string{u.Path}, Bytes: u.Size})
+				}
+				return &finishOutput{Body: e}, nil
+			})
+		})
+
+	huma.Register(a, op("cancelFilesUpload", http.MethodDelete, "/files/accounts/{account}/uploads/{upload}", "Cancel an upload",
+		"Removes the pieces of an upload that won't be finished.", "cancel upload", store.RiskLow),
+		func(ctx context.Context, in *uploadChangeInput) (*uploadOutput, error) {
+			f, err := m.begin(ctx, in.Account, PermWrite)
+			if err != nil {
+				return nil, err
+			}
+			u, err := m.readUploadManifest(ctx, f, in.Upload)
+			if err != nil {
+				return nil, err
+			}
+			return api.Keyed(ctx, "cancelFilesUpload", in.KeyedParams, func() (*uploadOutput, error) {
+				out, err := uploadStatus(ctx, f, u)
+				if err != nil {
+					return nil, err
+				}
+				if !in.DryRun {
+					if _, err := agent.RemovePath.Call(ctx, f.svc.Agent, agent.RemovePathInput{Path: UploadDir(u.ID), Recursive: true}, agent.CallOptions{}); err != nil {
+						return nil, err
+					}
+				}
+				return &uploadOutput{Body: out}, nil
+			})
+		})
+}
+
+// forgetUploads removes uploads left unfinished for a day.
+func (m *Module) forgetUploads(ctx context.Context) {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return
+	}
+	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: UploadsDir}, agent.CallOptions{})
+	if err != nil {
+		return
+	}
+	for _, e := range list.Entries {
+		if !e.IsDir() || !uploadIDPattern.MatchString(path.Base(e.Path)) || time.Since(e.ModTime) < uploadMaxAge {
+			continue
+		}
+		if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: e.Path, Recursive: true}, agent.CallOptions{}); err != nil {
+			m.log().Warn("removing an unfinished upload", "upload", path.Base(e.Path), "error", err)
+		}
+	}
+}

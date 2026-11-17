@@ -137,6 +137,7 @@ func (s *Service) authenticateSession(ctx context.Context, secret string, client
 	actor := &auth.Actor{
 		Type: auth.ActorUser, ID: u.ID, Name: u.Username, User: u.ID, Source: auth.SourceUI, IP: client.IP,
 		Grants: u.Clone().Grants, SessionID: string(x.ID), SteppedUpAt: x.SteppedUpAt, Pending: x.Pending,
+		SignedInAt: x.CreatedAt, SignInMethod: x.Method, SecondFactor: x.SecondFactor,
 	}
 	if x.Impersonator != "" {
 		// Viewing as someone ends with the session it started from.

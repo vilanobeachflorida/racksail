@@ -99,9 +99,16 @@ func (m *Module) registerJobs(q jobs.Queue) {
 	_ = q.Handle(jobs.Type{Name: JobCollect, Timeout: 30 * time.Minute, Resume: true, Run: m.handleCollect})
 }
 
-// background runs the module's periodic work until ctx ends.
-func (m *Module) background(ctx context.Context, done chan struct{}) {
+// background runs the module's periodic work, and follows the network's
+// assignments of addresses, until ctx ends.
+func (m *Module) background(ctx context.Context, done chan struct{}, assigned *events.Subscription) {
 	defer close(done)
+	followed := make(chan struct{})
+	go func() {
+		defer close(followed)
+		m.followAddresses(ctx, assigned)
+	}()
+	defer func() { <-followed }()
 	t := time.NewTicker(15 * time.Minute)
 	defer t.Stop()
 	// A first pass soon after starting, once the panel is up.

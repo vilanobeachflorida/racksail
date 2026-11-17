@@ -170,6 +170,10 @@ func TestFirewallHooksCantOpenItWithoutOverride(t *testing.T) {
 		"frees an isolated bridge": func(p *system.FirewallPolicy) {
 			p.Isolated = nil
 		},
+		"lets everyone reach what an engine forwards": func(p *system.FirewallPolicy) { p.Published = nil },
+		"lets another network reach what an engine forwards": func(p *system.FirewallPolicy) {
+			p.Published = append(p.Published, system.PortRule{Protocol: "udp", Ports: []string{"9987"}, From: []string{"192.0.2.0/24"}})
+		},
 	}
 	for name, fn := range looser {
 		res, err := patched(t, false, fn)
@@ -210,6 +214,101 @@ func TestFirewallHooksCantOpenItWithoutOverride(t *testing.T) {
 	if !rulesLooser(before, after) || rulesLooser(before, before) {
 		t.Error("the order of rules isn't held")
 	}
+	// Taking away a published rule that lets everyone in holds its port to
+	// the networks the others name, which lets nothing more through.
+	held := map[string]any{"protocol": "tcp", "ports": []any{"8920"}, "from": []any{"192.168.1.0/24"}}
+	everyone := map[string]any{"protocol": "tcp", "ports": []any{"8920"}, "to": []any{"203.0.113.10"}}
+	if publishedLooser([]any{held, everyone}, []any{held}) || publishedLooser([]any{held}, []any{held}) {
+		t.Error("holding an engine's port to fewer senders counts as letting more in")
+	}
+	if !publishedLooser([]any{held, everyone}, []any{everyone}) {
+		t.Error("letting everyone reach a held port isn't looser")
+	}
+}
+
+// A container engine forwards what reaches a port it publishes into the
+// container, past the input chain, so an opening that lets only some
+// networks reach its port holds what the engine forwards to them too,
+// with the openings of the same port that let others in. What the engine
+// forwards for other ports goes on once the incoming chain lets it.
+func TestOpeningsHoldWhatEnginesForward(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	firewall, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleset := func() string {
+		r, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+		return string(r)
+	}
+	open := func(owner capabilities.Owner, openings ...capabilities.FirewallOpening) {
+		t.Helper()
+		changes, err := firewall.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: owner, Openings: openings})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Open " + string(owner.ID), Changes: changes})
+	}
+	lan := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	media := capabilities.Owner{ID: store.NewID("app"), Kind: "containers.app", Scope: store.ServerScope()}
+	open(media,
+		capabilities.FirewallOpening{Name: "jellyfin-8920-tcp", Protocol: "tcp", Port: 8920, From: lan, Description: "Port 8920/tcp of the app jellyfin"},
+		capabilities.FirewallOpening{Name: "jellyfin-1900-udp", Protocol: "udp", Port: 1900, Description: "Port 1900/udp of the app jellyfin"},
+	)
+	waitFor(t, "the published chain", func() bool { return strings.Contains(ruleset(), "chain published {") })
+	text := ruleset()
+	chain := text[strings.Index(text, "chain published {"):]
+	chain = chain[:strings.Index(chain, "\t}\n")]
+	for _, want := range []string{
+		`ip saddr { 192.168.1.0/24 } meta l4proto tcp ct original proto-dst 8920 accept comment "jellyfin-8920-tcp"`,
+		`meta l4proto tcp ct original proto-dst 8920 drop comment "jellyfin-8920-tcp"`,
+	} {
+		if !strings.Contains(chain, want) {
+			t.Errorf("the published chain lacks %q:\n%s", want, chain)
+		}
+	}
+	if strings.Contains(chain, "1900") {
+		t.Errorf("a port open to everyone is held all the same:\n%s", chain)
+	}
+	if !strings.Contains(text, "ct status dnat jump incoming\n\t\tct status dnat jump published\n\t\tct status dnat accept") {
+		t.Errorf("what engines forward skips the openings:\n%s", text)
+	}
+	// Ports that aren't open are published on the loopback address, which
+	// an engine may forward what another machine sends to as well; that
+	// never goes on, whoever sent it.
+	if !strings.Contains(text, "ct status dnat meta nfproto ipv4 ct original ip daddr 127.0.0.0/8 drop\n"+
+		"\t\tct status dnat meta nfproto ipv6 ct original ip6 daddr ::1 drop\n\t\tct status dnat jump incoming") {
+		t.Errorf("what engines forward from the loopback address goes on:\n%s", text)
+	}
+	// The server's own input chain holds the port to the same network, for
+	// what reaches it without a forward.
+	if !strings.Contains(text, `ip saddr { 192.168.1.0/24 } tcp dport 8920 accept comment "jellyfin-8920-tcp"`) {
+		t.Errorf("the opening isn't in the input chain:\n%s", text)
+	}
+
+	// Another owner opening the same port to everyone on one address lets
+	// everyone in there, and the held port stays held elsewhere.
+	public := capabilities.Owner{ID: store.NewID("app"), Kind: "containers.app", Scope: store.ServerScope()}
+	open(public, capabilities.FirewallOpening{
+		Name: "public-8920-tcp", Protocol: "tcp", Port: 8920, To: []netip.Addr{netip.MustParseAddr("203.0.113.10")}, Description: "Port 8920/tcp of the app public",
+	})
+	want := `meta nfproto ipv4 ct original ip daddr { 203.0.113.10 } meta l4proto tcp ct original proto-dst 8920 accept comment "public-8920-tcp"`
+	waitFor(t, "the public opening in the published chain", func() bool { return strings.Contains(ruleset(), want) })
+	text = ruleset()
+	if strings.Index(text, want) > strings.Index(text, `ct original proto-dst 8920 drop`) {
+		t.Errorf("a connection the public opening lets in is dropped first:\n%s", text)
+	}
+
+	// Once the openings that hold the port close, the chain goes.
+	for _, owner := range []capabilities.Owner{media, public} {
+		changes, err := firewall.Close(ctx, e.Store, owner.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Close " + string(owner.ID), Changes: changes})
+	}
+	waitFor(t, "the published chain to go", func() bool { return !strings.Contains(ruleset(), "chain published") })
 }
 
 func netipAddr(s string) netip.Addr { return netip.MustParseAddr(s) }
@@ -470,5 +569,101 @@ func TestTenantOpeningsStayOnTheirAddresses(t *testing.T) {
 	}
 	if !strings.Contains(string(ruleset), "10.0.0.11") || !strings.Contains(string(ruleset), "25565") {
 		t.Errorf("the ruleset leaves out the account's own address:\n%s", ruleset)
+	}
+}
+
+// An opening whose networks none of its addresses is reached from lets
+// nobody in. It is left out, rather than failing the whole firewall, as an
+// account's IPv6 networks would on an account reached at IPv4 addresses
+// alone.
+func TestOpeningsNobodyCanReachAreLeftOut(t *testing.T) {
+	acme := store.ID("acct_acme")
+	lan6 := netip.MustParsePrefix("2001:db8:1::/48")
+	opening := func(id string, owner store.ID, o capabilities.FirewallOpening) *store.Object[OpeningSpec, OpeningStatus] {
+		o.Protocol, o.Description = "tcp", string(owner)
+		return obj(Opening, id, OpeningSpec{Owner: owner, OwnerKind: "containers.app", Openings: []capabilities.FirewallOpening{o}})
+	}
+	c := &netConfig{
+		addresses: []*store.Object[AddressSpec, AddressStatus]{
+			obj(Address, "01s", AddressSpec{Address: "203.0.113.10", Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared}),
+			obj(Address, "01s6", AddressSpec{Address: "2001:db8::10", Prefix: 64, Interface: "eth0", Role: capabilities.AddressShared}),
+			obj(Address, "01d", AddressSpec{Address: "10.0.0.11", Public: "198.51.100.11", Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated, Owner: acme}),
+		},
+		openings: []*store.Object[OpeningSpec, OpeningStatus]{
+			// The account is reached at its IPv4 address alone.
+			opening("01a", "app_acme", capabilities.FirewallOpening{Name: "acme-57300-tcp", Port: 57300, From: []netip.Prefix{lan6}}),
+			opening("01b", "app_server", capabilities.FirewallOpening{Name: "web-8443-tcp", Port: 8443, From: []netip.Prefix{lan6}, To: []netip.Addr{netip.MustParseAddr("203.0.113.10")}}),
+			opening("01c", "vm_acme", capabilities.FirewallOpening{
+				Name: "vm-2222-tcp", Port: 2222, From: []netip.Prefix{lan6}, To: []netip.Addr{netip.MustParseAddr("198.51.100.11")},
+				Forward: &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5"), Port: 22},
+			}),
+			// Both families on one side meet the other's.
+			opening("01d", "app_both", capabilities.FirewallOpening{
+				Name: "both-8920-tcp", Port: 8920, From: []netip.Prefix{lan6, netip.MustParsePrefix("192.168.1.0/24")},
+				To: []netip.Addr{netip.MustParseAddr("203.0.113.10")},
+			}),
+			opening("01e", "app_server6", capabilities.FirewallOpening{Name: "web6-8444-tcp", Port: 8444, From: []netip.Prefix{lan6}}),
+		},
+		owners: map[store.ID]ownerInfo{
+			"app_acme":    {Scope: store.AccountScope(acme)},
+			"vm_acme":     {Scope: store.AccountScope(acme)},
+			"app_server":  {Scope: store.ServerScope()},
+			"app_both":    {Scope: store.ServerScope()},
+			"app_server6": {Scope: store.ServerScope()},
+		},
+	}
+	p, open := c.firewallPolicy(firewallInputs{})
+	ruleset, err := p.Render()
+	if err != nil {
+		t.Fatalf("an opening nobody can reach fails the firewall: %v", err)
+	}
+	text := string(ruleset)
+	for _, port := range []string{"57300", "8443", "2222"} {
+		if strings.Contains(text, " "+port+" ") || slices.ContainsFunc(open, func(o OpenPort) bool { return o.Ports == port }) {
+			t.Errorf("port %s, which nobody can reach, is open:\n%s", port, text)
+		}
+	}
+	for _, want := range []string{
+		`ip saddr { 192.168.1.0/24 } ip daddr { 203.0.113.10 } tcp dport 8920 accept comment "both-8920-tcp"`,
+		`ip6 saddr { 2001:db8:1::/48 } tcp dport 8444 accept comment "web6-8444-tcp"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the ruleset lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "ip6 saddr { 2001:db8:1::/48 } ip6 daddr { 203.0.113.10 }") {
+		t.Errorf("an IPv6 network is let in on an IPv4 address:\n%s", text)
+	}
+}
+
+// The networks an opening lets in can reach the addresses it names, or
+// the one it forwards to: networks of another family would let nobody in.
+func TestOpeningsNameNetworksOfTheirAddresses(t *testing.T) {
+	v4, v6 := netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("2001:db8:1::/48")
+	addr4, addr6 := netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("2001:db8::10")
+	base := capabilities.FirewallOpening{Name: "app", Protocol: "tcp", Port: 8920, Description: "App"}
+	with := func(from []netip.Prefix, to []netip.Addr, forward *capabilities.PortForward) capabilities.FirewallOpening {
+		o := base
+		o.From, o.To, o.Forward = from, to, forward
+		return o
+	}
+	for name, c := range map[string]struct {
+		op capabilities.FirewallOpening
+		ok bool
+	}{
+		"everyone, everywhere":                 {with(nil, nil, nil), true},
+		"IPv6 networks, every address":         {with([]netip.Prefix{v6}, nil, nil), true},
+		"IPv4 networks on an IPv4 address":     {with([]netip.Prefix{v4}, []netip.Addr{addr4}, nil), true},
+		"both families on an IPv4 address":     {with([]netip.Prefix{v4, v6}, []netip.Addr{addr4}, nil), true},
+		"IPv6 networks on an IPv4 address":     {with([]netip.Prefix{v6}, []netip.Addr{addr4}, nil), false},
+		"IPv4 networks on an IPv6 address":     {with([]netip.Prefix{v4}, []netip.Addr{addr6}, nil), false},
+		"IPv4 networks forwarded to IPv4":      {with([]netip.Prefix{v4}, []netip.Addr{addr4}, &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5")}), true},
+		"IPv6 networks forwarded to IPv4":      {with([]netip.Prefix{v6}, nil, &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5")}), false},
+		"everyone forwarded to a VM's address": {with(nil, []netip.Addr{addr4}, &capabilities.PortForward{Address: netip.MustParseAddr("10.64.0.5")}), true},
+	} {
+		problems := checkOpenings([]capabilities.FirewallOpening{c.op})
+		if ok := len(problems) == 0; ok != c.ok {
+			t.Errorf("%s: problems %v", name, problems)
+		}
 	}
 }

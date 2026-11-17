@@ -1,0 +1,14 @@
+{
+  "experimental": true,
+  "ip6tables": true,
+  "live-restore": true,
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-file": "5",
+    "max-size": "20m"
+  },
+  "registry-mirrors": [
+    "https://mirror.gcr.io"
+  ],
+  "userland-proxy": false
+}

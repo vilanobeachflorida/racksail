@@ -251,7 +251,7 @@ func (a *FileAudit) Close() error {
 }
 
 // targetFields are the input fields that name what an operation touches.
-var targetFields = []string{"Path", "Paths", "Dest", "Source", "Name", "Names", "Unit", "Units", "Snapshot", "Dir", "Archive", "Root", "Device", "Disk", "Target", "Set", "Patterns", "Key", "Keys", "Packages"}
+var targetFields = []string{"Path", "Paths", "Dest", "Source", "Name", "Names", "Unit", "Units", "Snapshot", "Dir", "Archive", "Root", "Device", "Disk", "Target", "Set", "Patterns", "Key", "Keys", "Packages", "Account", "Login"}
 
 // auditTargets lists the names an input touches, from its well-known
 // fields, never from contents.

@@ -9,8 +9,8 @@ description: >-
   PHP 8.4.26 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mysqli, opcache, pdo_mysql,
   pdo_pgsql, redis, soap, sodium and zip, besides the extensions every build has. The builder downloads it
   prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a Debian 12 build root.
-  Sites that run on it switch to the build of a new patch release when the item is upgraded, and back when
-  their checks fail.
+  Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build its settings
+  name until they name the new one.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/

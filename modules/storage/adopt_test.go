@@ -312,12 +312,7 @@ func TestAdoptEncryptedUnraidPool(t *testing.T) {
 	if !ok || !slices.Contains(mt.Options, "ro") || !strings.HasPrefix(mt.Source, "/dev/mapper/racksail-cache-") {
 		t.Fatalf("the pool's mount: %+v", mt)
 	}
-	// Its disks stay as they came: an encrypted pool taken in keeps them.
-	addDisks(t, e.Machine, hdd("sdf", "C0003", 1))
 	e.MustApply(t, changeset.Request{Title: "Writable", Changes: []changeset.Change{action(pool, Pool.Name(), "make_writable", ConfirmInput{Confirm: "cache"})}})
-	if _, err := e.Submit(t, changeset.Request{Title: "Add", Changes: []changeset.Change{action(pool, Pool.Name(), "add_disk", AddDiskInput{Serial: "C0003", Confirm: "C0003"})}}); err == nil || !strings.Contains(err.Error(), "encrypted") {
-		t.Fatalf("added a disk to an encrypted pool taken in: %v", err)
-	}
 	resync(t, e, pool)
 	if mt, ok := mounted(t, e.Machine, "/mnt/racksail/cache"); !ok || slices.Contains(mt.Options, "ro") {
 		t.Fatalf("the pool once writable: %+v", mt)

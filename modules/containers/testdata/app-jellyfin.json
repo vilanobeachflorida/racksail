@@ -1,0 +1,99 @@
+{
+  "name": "jellyfin",
+  "image": "docker.io/jellyfin/jellyfin:10.10",
+  "command": [
+    "--ffmpeg",
+    "/usr/lib/jellyfin-ffmpeg/ffmpeg"
+  ],
+  "env": [
+    "API_KEY=s3cret",
+    "JELLYFIN_PublishedServerUrl=https://media.example.com",
+    "TZ=Europe/Lisbon"
+  ],
+  "labels": {
+    "com.example.backup": "skip",
+    "racksail.com/owner": "app_01jq0000000000000000000001"
+  },
+  "user": "1000:1000",
+  "hostname": "media",
+  "ports": [
+    {
+      "hostPort": 1900,
+      "containerPort": 1900,
+      "protocol": "udp"
+    },
+    {
+      "hostIp": "127.0.0.1",
+      "hostPort": 8920,
+      "containerPort": 8920,
+      "protocol": "tcp"
+    },
+    {
+      "hostIp": "127.0.0.1",
+      "hostPort": 56001,
+      "containerPort": 8096,
+      "protocol": "tcp"
+    }
+  ],
+  "mounts": [
+    {
+      "type": "bind",
+      "source": "/srv/racksail/apps/jellyfin/config",
+      "target": "/config"
+    },
+    {
+      "type": "bind",
+      "source": "/srv/racksail/apps/jellyfin/cache",
+      "target": "/cache"
+    },
+    {
+      "type": "bind",
+      "source": "/mnt/racksail/tank/media",
+      "target": "/media",
+      "readOnly": true
+    },
+    {
+      "type": "tmpfs",
+      "target": "/transcode",
+      "sizeBytes": 2147483648
+    }
+  ],
+  "devices": [
+    "/dev/ttyUSB0",
+    "/dev/dri"
+  ],
+  "network": "racksail",
+  "networks": [
+    {
+      "network": "racksail",
+      "aliases": [
+        "films"
+      ]
+    }
+  ],
+  "dns": [
+    "192.168.1.1"
+  ],
+  "extraHosts": [
+    "nas:192.168.1.5"
+  ],
+  "restart": "unless-stopped",
+  "health": {
+    "test": [
+      "CMD-SHELL",
+      "curl -f http://localhost:8096/health"
+    ],
+    "interval": 60000000000,
+    "timeout": 5000000000,
+    "startPeriod": 30000000000,
+    "retries": 2
+  },
+  "nanoCpus": 2500000000,
+  "memoryBytes": 4294967296,
+  "memoryReservation": 1073741824,
+  "pidsLimit": 512,
+  "capAdd": [
+    "NET_ADMIN"
+  ],
+  "shmSizeBytes": 268435456
+}

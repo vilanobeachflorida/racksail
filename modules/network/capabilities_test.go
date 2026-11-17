@@ -136,6 +136,112 @@ func TestBridgeAllocation(t *testing.T) {
 	}
 }
 
+// An owner leaves one of its bridges and stays on the others; a bridge
+// made for its users goes with the last of them, and one an admin made
+// stays.
+func TestLeavingOneBridge(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	alloc, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaver, ok := alloc.(capabilities.BridgeLeaver)
+	if !ok {
+		t.Fatal("the network module doesn't take an owner off one bridge")
+	}
+	vm1 := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	vm2 := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	ensure := func(o capabilities.Owner, mode capabilities.BridgeMode) capabilities.NetworkBridge {
+		t.Helper()
+		plan, err := alloc.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: o, Mode: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Bridge", Changes: plan.Changes})
+		return plan.Bridge
+	}
+	nat := ensure(vm1, capabilities.BridgeNAT)
+	isolated := ensure(vm1, capabilities.BridgeIsolated)
+	ensure(vm2, capabilities.BridgeNAT)
+	// An admin's own bridge, which vm1 joins as well.
+	e.MustApply(t, changeset.Request{Title: "A bridge of the admin's", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, BridgeSpec{Name: "rsbr70", Mode: capabilities.BridgeIsolated, Subnets: []string{"10.70.0.0/24"}, Users: []store.ID{vm1.ID}}),
+	}}})
+	list, _ := alloc.Bridges(ctx, e.Store)
+	var lab capabilities.NetworkBridge
+	for _, b := range list {
+		if b.Name == "rsbr70" {
+			lab = b
+		}
+	}
+	users := func(id store.ID) []store.ID {
+		t.Helper()
+		list, err := alloc.Bridges(ctx, e.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range list {
+			if b.ID == id {
+				return b.Users
+			}
+		}
+		return nil
+	}
+	leave := func(o capabilities.Owner, bridge store.ID) []changeset.Change {
+		t.Helper()
+		changes, err := leaver.Leave(ctx, e.Store, o.ID, bridge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(changes) > 0 {
+			e.MustApply(t, changeset.Request{Title: "Leave a bridge", Changes: changes})
+		}
+		return changes
+	}
+
+	// vm1 leaves the NAT bridge it shares with vm2, which stays for vm2,
+	// and keeps its isolated one.
+	if changes := leave(vm1, nat.ID); len(changes) != 1 || changes[0].Op != changeset.OpUpdate {
+		t.Fatalf("leaving a shared bridge = %+v", changes)
+	}
+	if got := users(nat.ID); !slices.Equal(got, []store.ID{vm2.ID}) {
+		t.Errorf("the NAT bridge's users = %v", got)
+	}
+	if got := users(isolated.ID); !slices.Equal(got, []store.ID{vm1.ID}) {
+		t.Errorf("the isolated bridge's users = %v", got)
+	}
+	// Leaving again, or a bridge it isn't on, or one that isn't there,
+	// changes nothing.
+	for _, b := range []store.ID{nat.ID, store.NewID("br")} {
+		if changes := leave(vm1, b); len(changes) != 0 {
+			t.Errorf("leaving %s again = %+v", b, changes)
+		}
+	}
+	// The last of a bridge's users takes the bridge Racksail made with it,
+	// and leaves the admin's.
+	if changes := leave(vm1, isolated.ID); len(changes) != 1 || changes[0].Op != changeset.OpDelete {
+		t.Fatalf("leaving the last bridge it made = %+v", changes)
+	}
+	if changes := leave(vm1, lab.ID); len(changes) != 1 || changes[0].Op != changeset.OpUpdate {
+		t.Fatalf("leaving the admin's bridge = %+v", changes)
+	}
+	keep(t, e, m)
+	list, _ = alloc.Bridges(ctx, e.Store)
+	names := map[string][]store.ID{}
+	for _, b := range list {
+		names[b.Name] = b.Users
+	}
+	if _, ok := names[isolated.Name]; ok || len(names) != 2 || len(names["rsbr70"]) != 0 || !slices.Equal(names[nat.Name], []store.ID{vm2.ID}) {
+		t.Errorf("bridges after leaving = %v", names)
+	}
+	files, _ := e.Machine.Backend().Network.Config(ctx)
+	if _, ok := files["50-racksail-"+isolated.Name+".network"]; ok {
+		t.Errorf("the isolated bridge is still configured: %v", files)
+	}
+}
+
 // A bridge's network is never one the server is on, as a provider's
 // private network or a home LAN in 10.64.0.0/10 can be.
 func TestBridgeNetworksStayClearOfTheServers(t *testing.T) {
@@ -211,6 +317,73 @@ func TestFirewallOpenings(t *testing.T) {
 	ruleset, _ = e.Machine.Backend().Firewall.Ruleset(ctx)
 	if strings.Contains(string(ruleset), "25565") {
 		t.Error("the port is still open after the opening went")
+	}
+}
+
+// What an owner routes, such as a VPN's peers, goes through the server as
+// a NAT bridge's traffic does: forwarded from its interface, behind the
+// server's address, with forwarding on for its families.
+func TestFirewallRoutes(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vpn := capabilities.Owner{ID: store.NewID("vpn"), Kind: "home.vpn", Scope: store.ServerScope()}
+	routes := []capabilities.FirewallRoute{{
+		Interface: "wg0", Description: "WireGuard VPN wg0",
+		Networks: []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24"), netip.MustParsePrefix("fd42:8::/64")},
+	}}
+	openings := []capabilities.FirewallOpening{{Name: "wireguard", Protocol: "udp", Port: 51820, Description: "WireGuard VPN wg0"}}
+	changes, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Openings: openings, Routes: routes})
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("open = %+v, %v", changes, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Route the VPN", Changes: changes})
+	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+	for _, want := range []string{
+		"iifname \"wg0\" accept",
+		"ip saddr 10.8.0.0/24 ip daddr != 10.8.0.0/24 masquerade",
+		"ip6 saddr fd42:8::/64 ip6 daddr != fd42:8::/64 masquerade",
+		"udp dport 51820 accept",
+	} {
+		if !strings.Contains(string(ruleset), want) {
+			t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
+		}
+	}
+	for _, key := range []string{"net.ipv4.ip_forward", "net.ipv6.conf.all.forwarding"} {
+		if v, err := e.Machine.Backend().Sysctl.Get(ctx, key); err != nil || strings.TrimSpace(v) != "1" {
+			t.Errorf("%s = %q, %v", key, v, err)
+		}
+	}
+	if again, _ := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Openings: openings, Routes: routes}); len(again) != 0 {
+		t.Errorf("asking for the same routes = %+v", again)
+	}
+	// Routes alone keep the owner's resource, and asking for none closes it.
+	alone, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Routes: routes})
+	if err != nil || len(alone) != 1 || alone[0].Op != changeset.OpUpdate {
+		t.Errorf("routes without openings = %+v, %v", alone, err)
+	}
+	for name, r := range map[string]capabilities.FirewallRoute{
+		"a public network":     {Interface: "wg0", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}},
+		"past a private range": {Interface: "wg0", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/7")}},
+		"no networks":          {Interface: "wg0", Description: "VPN"},
+		"the loopback":         {Interface: "lo", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24")}},
+		"a bad interface":      {Interface: "wg0; drop", Description: "VPN", Networks: []netip.Prefix{netip.MustParsePrefix("10.8.0.0/24")}},
+	} {
+		if _, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn, Routes: []capabilities.FirewallRoute{r}}); err == nil {
+			t.Errorf("%s was routed", name)
+		}
+	}
+	closing, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: vpn})
+	if err != nil || len(closing) != 1 || closing[0].Op != changeset.OpDelete {
+		t.Fatalf("asking for nothing = %+v, %v", closing, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Stop routing the VPN", Changes: closing})
+	ruleset, _ = e.Machine.Backend().Firewall.Ruleset(ctx)
+	if strings.Contains(string(ruleset), "wg0") || strings.Contains(string(ruleset), "10.8.0.0/24") {
+		t.Errorf("the route stayed after it went:\n%s", ruleset)
 	}
 }
 

@@ -692,6 +692,29 @@ func TestTurningOnWithWhatItNeeds(t *testing.T) {
 	}
 }
 
+// A module that turns itself on for what needs it does so only while what
+// it needs is on, so it never brings another module along.
+func TestModulesThatTurnThemselvesOn(t *testing.T) {
+	builds := &netModule{modules.NewBase(manifest("builds", "onDemand: true\ndependencies: {requires: [web]}\nupstream: []\n"))}
+	e := modulestest.New(t, modulestest.Options{}, newNet(), newWeb(), newNotes(), builds)
+	if e.Manager.TurnsItselfOn("builds") {
+		t.Error("builds turns itself on while web is off")
+	}
+	e.TurnOn(t, "web")
+	if !e.Manager.TurnsItselfOn("builds") {
+		t.Error("builds doesn't turn itself on with web on")
+	}
+	req, err := e.Manager.TurnOnRequest(context.Background(), "builds")
+	if err != nil || len(req.Changes) != 1 {
+		t.Errorf("turning builds on: %+v %v", req, err)
+	}
+	for _, id := range []string{"web", "notes", "ghost"} {
+		if e.Manager.TurnsItselfOn(id) {
+			t.Errorf("%s turns itself on", id)
+		}
+	}
+}
+
 // Turning a module on looks for each piece of its software on its own, and
 // the job's log says what each step looks for, so no two lines read the
 // same.

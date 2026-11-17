@@ -50,10 +50,17 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 	"openMailWebmail":  secretOnce,
 
+	"addHomeVpnPeer":          secretOnce,
+	"rekeyHomeVpnPeer":        secretOnce,
+	"createHomeMeshUserKey":   secretOnce,
 	"beginBackupsKeyCeremony": secretOnce,
+	"openFilesTerminal":       secretOnce,
+	"openFilesRootTerminal":   secretOnce,
 
-	"testRule":            noChange,
-	"previewHostingEmail": noChange,
+	"testRule":                       noChange,
+	"parseContainersCompose":         noChange,
+	"importContainersUnraidTemplate": noChange,
+	"previewHostingEmail":            noChange,
 
 	"lintDnsZone":           noChange,
 	"previewDnsImport":      noChange,

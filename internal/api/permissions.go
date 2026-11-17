@@ -126,6 +126,18 @@ var SignedInOperations = map[string]string{
 	"installMarketplaceAddon":      "authorizes creating the installation and the add-on where they go before reading the item, and the change pipeline every change",
 	"upgradeMarketplaceAddon":      "authorizes updating the add-on and its installation before reading the catalog, and the change pipeline every change",
 
+	// Monitoring's views answer with what the caller may see of what it
+	// records, and its logs and charts authorize whose they are.
+	"getMonitoringOverview":  "shows only what the caller may see",
+	"streamMonitoring":       "says only that monitoring recorded something new, the same for everyone",
+	"listMonitoringMetrics":  "the metrics Racksail records, the same for everyone",
+	"listMonitoringSeries":   "shows only the series the caller may see",
+	"listMonitoringServices": "shows only the services the caller may see",
+	"listMonitoringWarnings": "shows only the early warnings the caller may see",
+	"queryMonitoringMetrics": "authorizes reading the resource the series are about, or monitoring.server.read for the server's own",
+	"readMonitoringLogs":     "authorizes monitoring.server.read for the server's journal, and reading the account for an account's",
+	"streamMonitoringLogs":   "authorizes monitoring.server.read for the server's journal, and reading the account for an account's",
+
 	// The kinds add-ons add come and go, so their operations authorize
 	// with the permissions of the kind each request names.
 	"listSchemaKindResources":      "authorizes the kind's own read permission",

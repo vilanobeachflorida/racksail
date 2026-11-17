@@ -1,0 +1,26 @@
+{
+  "Name": "lan",
+  "Driver": "macvlan",
+  "EnableIPv6": true,
+  "IPAM": {
+    "Driver": "default",
+    "Config": [
+      {
+        "Subnet": "192.168.1.0/24",
+        "Gateway": "192.168.1.1",
+        "IPRange": "192.168.1.192/27"
+      },
+      {
+        "Subnet": "fd00:1::/64",
+        "Gateway": "fd00:1::1"
+      }
+    ]
+  },
+  "Options": {
+    "macvlan_mode": "bridge",
+    "parent": "br0"
+  },
+  "Labels": {
+    "racksail.com/owner": "cnet_01jq0000000000000000000001"
+  }
+}

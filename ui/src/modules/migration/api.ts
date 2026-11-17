@@ -1,0 +1,161 @@
+import { useQuery } from "@tanstack/react-query";
+import type { ChangeOptions } from "@/app/screens/resources/api";
+import { type Kind, type Resource, useKinds } from "@/app/screens/resources/kinds";
+import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
+import { useApi } from "@/lib/api/context";
+import type { ChangeSet } from "@/lib/changes";
+
+/*
+ * What the migration screens read and send besides the kind's generic
+ * operations: the kinds of servers migrations import from, a server's
+ * host keys to confirm, and the import of a migration's accounts, which
+ * is a change set of its own.
+ */
+
+export type MigrationSpec = Schemas["MigrationSpec"];
+export type MigrationStatus = Schemas["MigrationStatus"];
+export type Plan = Schemas["MigrationPlan"];
+export type Warning = Schemas["MigrationWarning"];
+export type SourceInfo = Schemas["MigrationSourceInfo"];
+export type HostKey = Schemas["MigrationHostKey"];
+export type Transfer = Schemas["MigrationTransferState"];
+export type Mapping = Schemas["MigrationMapping"];
+export type Discovery = Schemas["MigrationDiscovery"];
+export type Selection = Schemas["MigrationSelection"];
+export type AccountChoice = Schemas["MigrationAccountChoice"];
+export type ImportRecord = Schemas["MigrationImportRecord"];
+export type SiteMapping = Schemas["MigrationSiteMapping"];
+export type DNSRecord = Schemas["DNSRecord"];
+
+export const migrationKind = "migration.migration";
+
+/** A migration as the panel answers with it, its spec and status typed. */
+export type Migration = Resource & { spec: MigrationSpec; status?: MigrationStatus | null };
+
+export const asMigration = (r: Resource) => r as Migration;
+
+/** A list the panel may answer with as null when it's empty, as a list. */
+export function list<T>(items: readonly T[] | null | undefined): T[] {
+  return items ? [...items] : [];
+}
+
+/** The migration kind, once the panel has described it. */
+export function useMigrationKind(): { kind: Kind | undefined; pending: boolean; error: unknown } {
+  const kinds = useKinds();
+  return {
+    kind: kinds.data?.find((k) => k.name === migrationKind),
+    pending: kinds.isPending,
+    error: kinds.error,
+  };
+}
+
+/** The kinds of servers migrations import from. */
+export function useSources() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["migration", "sources"],
+    queryFn: () => unwrap(api.GET("/api/v1/migration/sources")),
+    staleTime: 60_000,
+  });
+}
+
+/** Asks a server for its SSH host keys, for the person to confirm one. */
+export function lookUpHostKeys(api: ApiClient, host: string, port: number) {
+  return unwrap(
+    api.POST("/api/v1/migration/host-keys", { body: { host, ...(port > 0 ? { port } : {}) } }),
+  );
+}
+
+/** Imports a migration's chosen accounts that aren't imported yet, as one change set. */
+export async function importAccounts(
+  api: ApiClient,
+  id: string,
+  options: ChangeOptions = {},
+): Promise<ChangeSet> {
+  return (await unwrap(
+    api.POST("/api/v1/migration/migrations/{id}/import", {
+      params: {
+        path: { id },
+        query: options.dryRun ? { dryRun: true } : {},
+        header: options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {},
+      },
+      body: {},
+    }),
+  )) as unknown as ChangeSet;
+}
+
+/** Where a migration's screen is. */
+export function migrationPath(id: string): string {
+  return `/migration/${encodeURIComponent(id)}`;
+}
+
+export type Stage = NonNullable<MigrationStatus["stage"]>;
+
+/** What comes next for a migration, the one primary thing its screen offers. */
+export type Next = "scan" | "map" | "sync" | "import" | "prepare" | "cutover" | "finish" | null;
+
+/** Whether a migration reads a server people map by hand. */
+export function isMapped(m: Migration, sources: readonly SourceInfo[] | null | undefined): boolean {
+  return sources?.find((s) => s.name === m.spec.source)?.mapping === true;
+}
+
+/** Whether every chosen piece of data was copied and nothing failed. */
+export function allCopied(st: MigrationStatus | null | undefined): boolean {
+  const transfers = list(st?.transfers);
+  return transfers.length > 0 && transfers.every((t) => !t.error);
+}
+
+/** Whether accounts are waiting to be imported. */
+export function importable(st: MigrationStatus | null | undefined): boolean {
+  const done = new Set(
+    list(st?.imports)
+      .filter((r) => r.state !== "rolled_back" && r.state !== "failed")
+      .flatMap((r) => Object.keys(r.accounts ?? {})),
+  );
+  return list(st?.plan?.accounts).some((a) => !a.skip && !done.has(a.source));
+}
+
+/** What comes next, from where the migration is. */
+export function nextStep(m: Migration, mapped: boolean): Next {
+  const st = m.status;
+  const stage: Stage = st?.stage ?? "new";
+  if (stage === "finished") {
+    return null;
+  }
+  if (stage === "new" || !st?.inventory) {
+    return "scan";
+  }
+  if (mapped && list(st.inventory.accounts).length === 0) {
+    return "map";
+  }
+  if (stage === "scanned" || stage === "rolled_back") {
+    return st.plan?.blocked ? null : "sync";
+  }
+  if (stage === "synced") {
+    return importable(st) ? "import" : "sync";
+  }
+  if (stage === "imported") {
+    if (importable(st)) {
+      return "import";
+    }
+    return st.cutover?.preparedAt ? "cutover" : "prepare";
+  }
+  return "finish";
+}
+
+/** The permission one of a migration's actions takes. */
+export function actionPermission(action: string): string {
+  return `${migrationKind}.${action}`;
+}
+
+/** The permission an import takes, besides those of what it makes. */
+export const importPermission = `${migrationKind}.update`;
+
+/** The actions behind each next step. */
+export const nextAction: Record<Exclude<Next, null | "map" | "import">, string> = {
+  scan: "scan",
+  sync: "sync",
+  prepare: "prepare_cutover",
+  cutover: "cutover",
+  finish: "finish",
+};

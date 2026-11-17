@@ -537,3 +537,54 @@ func TestCallsAreBounded(t *testing.T) {
 		t.Errorf("the latest call = %+v", last)
 	}
 }
+
+// An upgrade offered in the security archive says so, as apt names the
+// archive, and one offered again in the main archive doesn't.
+func TestSecurityUpgradesSayWhereTheyComeFrom(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	pkgs := m.Backend().Packages
+	// sudo comes with every installed server.
+	m.OfferSecurityUpgrade("sudo", "9.9.9-1+deb13u1")
+	ups, err := pkgs.Upgradable(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(ups, func(p system.Package) bool { return p.Name == "sudo" })
+	if i < 0 || ups[i].Version != "9.9.9-1+deb13u1" || ups[i].Origin != securityOrigin {
+		t.Fatalf("upgradable = %+v", ups)
+	}
+	m.OfferUpgrade("sudo", "9.9.9-2")
+	ups, _ = pkgs.Upgradable(ctx, true)
+	if i := slices.IndexFunc(ups, func(p system.Package) bool { return p.Name == "sudo" }); i < 0 || ups[i].Origin == securityOrigin {
+		t.Errorf("an upgrade from the main archive = %+v", ups)
+	}
+}
+
+// A service systemd keeps restarting after it fails counts each restart,
+// as NRestarts does, and runs again after each.
+func TestServicesRestartAfterFailing(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	units := m.Backend().Units
+	m.RestartAfterFailure("cron.service", 3)
+	st, err := units.Status(ctx, "cron.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Restarts != 3 || st.ActiveState != "active" || st.MainPID == 0 {
+		t.Errorf("after three restarts = %+v", st)
+	}
+	log, _ := m.Backend().Journal.Read(ctx, system.JournalQuery{Units: []string{"cron.service"}, Grep: "restart counter is at 3"})
+	if len(log.Entries) != 1 {
+		t.Errorf("the journal = %+v", log.Entries)
+	}
+	// A service that doesn't run isn't restarted.
+	if err := units.Stop(ctx, "cron.service"); err != nil {
+		t.Fatal(err)
+	}
+	m.RestartAfterFailure("cron.service", 1)
+	if st, _ := units.Status(ctx, "cron.service"); st.Restarts != 3 || st.ActiveState != "inactive" {
+		t.Errorf("a stopped service = %+v", st)
+	}
+}

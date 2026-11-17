@@ -5,7 +5,12 @@ description: "The file manager and editor, SFTP users, SSH access, SSH keys and 
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: operations
-dependencies: {}
+dependencies:
+  uses: [hosting, backups]
+  note: >-
+    Hosting plans decide which accounts get shell access and SSH keys, and suspended accounts are
+    kept out of SSH and SFTP; without hosting no account is held back. Comparing a file with how it
+    was reads the snapshots Racksail and Backups take.
 profiles: [all-in-one, web-hosting, home-server, virtualization-host]
 hardware:
   arch: [amd64, arm64]
@@ -13,7 +18,13 @@ cost:
   idleMemoryMB: 5
   activeMemoryMB: 15
   diskMB: 0
-  notes: OpenSSH is already part of the server.
+  notes: >-
+    OpenSSH is already part of the server. An account's shell host starts with the first shell or SSH
+    sign-in and stops once nothing has used it for ten minutes, about 10 MB while it runs.
+services:
+  - {unit: ssh.service, description: "Debian's SSH server, which signs SFTP users and shell logins in; Racksail reloads it when their settings change."}
+  - {unit: racksail-shell-*.socket, description: "Waits for the shells of accounts with shell access, from the panel's terminal and from SSH."}
+  - {unit: racksail-shell-*.service, description: "Runs an account's shells in its sandbox while someone uses one."}
 upstream:
   - id: openssh
     name: OpenSSH
@@ -23,10 +34,52 @@ upstream:
       type: present
       packages: [openssh-server]
     install: >-
-      Part of every Racksail server; Racksail manages SFTP users, keys and shell access in its
-      configuration.
+      Part of every Racksail server. Racksail adds a file of settings for each SFTP user and shell login
+      to /etc/ssh/sshd_config.d, keeps their keys in /etc/ssh/racksail-keys and has the SSH server check
+      its settings before it reloads them; the server's own settings stay as they are.
 capabilities:
-  provides: [files.manager, files.sftp, files.terminal, files.access, accounts.archive]
+  provides: [files.manager, files.sftp, files.terminal, files.access, accounts.archive, monitoring.targets]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    terminalIdleMinutes:
+      type: integer
+      minimum: 1
+      maximum: 480
+      default: 15
+      description: How long a terminal nobody types in stays open, in minutes.
+    rootTerminal:
+      type: boolean
+      default: true
+      description: Whether admins may open the server's sign-in prompt in the panel's terminal.
+    sessionLogDays:
+      type: integer
+      minimum: 1
+      maximum: 3650
+      default: 90
+      description: How long the panel keeps the log of who opened terminals, and what root terminals showed, in days.
+    trashDays:
+      type: integer
+      minimum: 1
+      maximum: 365
+      default: 30
+      description: How long deleted files stay in an account's trash before they are deleted for good, in days.
+permissions:
+  - name: files.file.read
+    description: Browse, preview, download and search an account's files, and compare them with snapshots.
+  - name: files.file.write
+    description: Upload, edit, make folders, move, copy, rename, compress, extract, change permissions of and delete an account's files.
+  - name: files.shell.terminal
+    description: Open a shell in an account's sandbox in the panel's terminal.
+  - name: files.shell.sign_in
+    description: Sign in to an account's shell over SSH with the SSH keys of one's own profile, once its shell access lists them.
+  - name: files.terminal.root
+    description: Open the server's sign-in prompt in the panel's terminal, after confirming it's you.
+  - name: files.session.read
+    description: See who opened terminals and when, and read what root terminals showed.
 hooks:
   - point: system.sshd.config
-    description: Patches to the SSH server configuration.
+    description: >-
+      Patches to the SSH server's settings for each SFTP user and shell login before they are written:
+      how many sessions and sign-in attempts it has, when idle connections end and how much is logged.

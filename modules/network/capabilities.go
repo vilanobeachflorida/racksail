@@ -175,7 +175,10 @@ func (a *addressAllocation) Release(ctx context.Context, rd store.Reader, owner 
 // bridgeAllocation implements network.bridges.
 type bridgeAllocation struct{ m *Module }
 
-var _ capabilities.BridgeAllocation = (*bridgeAllocation)(nil)
+var (
+	_ capabilities.BridgeAllocation = (*bridgeAllocation)(nil)
+	_ capabilities.BridgeLeaver     = (*bridgeAllocation)(nil)
+)
 
 func networkBridge(b *store.Object[BridgeSpec, BridgeStatus]) capabilities.NetworkBridge {
 	out := capabilities.NetworkBridge{ID: b.ID, Name: b.Spec.Name, Mode: b.Spec.Mode, Uplink: b.Spec.Uplink, Users: slices.Clone(b.Spec.Users)}
@@ -300,19 +303,51 @@ func (a *bridgeAllocation) Release(ctx context.Context, rd store.Reader, owner s
 		if !slices.Contains(b.Spec.Users, owner) {
 			continue
 		}
-		spec := b.Spec
-		spec.Users = slices.DeleteFunc(slices.Clone(spec.Users), func(id store.ID) bool { return id == owner })
-		if len(spec.Users) == 0 && spec.Auto {
-			out = append(out, changeset.Change{Op: changeset.OpDelete, Kind: Bridge.Name(), ID: b.ID})
-			continue
-		}
-		raw, err := json.Marshal(spec)
+		change, err := leaveBridge(b, owner)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, changeset.Change{Op: changeset.OpUpdate, Kind: Bridge.Name(), ID: b.ID, Spec: raw, Revision: b.Revision})
+		out = append(out, change)
 	}
 	return out, nil
+}
+
+// Leave implements capabilities.BridgeLeaver: the owner leaves one of its
+// bridges and stays on the others, and the bridge goes with the last of
+// its users when it was made for them. A bridge the owner isn't on, or
+// that is gone, needs no change.
+func (a *bridgeAllocation) Leave(ctx context.Context, rd store.Reader, owner, bridge store.ID) ([]changeset.Change, error) {
+	b, err := Bridge.Get(ctx, rd, bridge)
+	if store.ErrNotFound.Is(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if b.Deleted() || !slices.Contains(b.Spec.Users, owner) {
+		return nil, nil
+	}
+	change, err := leaveBridge(b, owner)
+	if err != nil {
+		return nil, err
+	}
+	return []changeset.Change{change}, nil
+}
+
+// leaveBridge is the change that takes an owner off a bridge: the bridge
+// without it, or the bridge's delete when Racksail made it for its users
+// and the owner was the last of them.
+func leaveBridge(b *store.Object[BridgeSpec, BridgeStatus], owner store.ID) (changeset.Change, error) {
+	spec := b.Spec
+	spec.Users = slices.DeleteFunc(slices.Clone(spec.Users), func(id store.ID) bool { return id == owner })
+	if len(spec.Users) == 0 && spec.Auto {
+		return changeset.Change{Op: changeset.OpDelete, Kind: Bridge.Name(), ID: b.ID}, nil
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return changeset.Change{}, err
+	}
+	return changeset.Change{Op: changeset.OpUpdate, Kind: Bridge.Name(), ID: b.ID, Spec: raw, Revision: b.Revision}, nil
 }
 
 // defaultUplink is the interface the default route leaves through, when
@@ -458,14 +493,25 @@ func (f *firewallOpenings) Open(ctx context.Context, rd store.Reader, req capabi
 			}
 		}
 	}
-	if len(req.Openings) == 0 {
+	if problems := checkRoutes(req.Routes); len(problems) > 0 {
+		for i := range req.Routes {
+			if why, ok := problems[i]; ok {
+				return nil, fmt.Errorf("network: route %d of %s: %s", i, req.Owner.ID, why)
+			}
+		}
+	}
+	if len(req.Openings) == 0 && len(req.Routes) == 0 {
 		return f.Close(ctx, rd, req.Owner.ID)
 	}
 	existing, err := openingOf(ctx, rd, req.Owner.ID)
 	if err != nil {
 		return nil, err
 	}
-	spec := OpeningSpec{Owner: req.Owner.ID, OwnerKind: req.Owner.Kind, Openings: slices.Clone(req.Openings)}
+	// An owner that only routes still lists its openings, as none.
+	spec := OpeningSpec{Owner: req.Owner.ID, OwnerKind: req.Owner.Kind, Openings: append([]capabilities.FirewallOpening{}, req.Openings...)}
+	if len(req.Routes) > 0 {
+		spec.Routes = slices.Clone(req.Routes)
+	}
 	if existing != nil && reflect.DeepEqual(existing.Spec, spec) {
 		return nil, nil
 	}
