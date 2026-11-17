@@ -157,6 +157,34 @@ export function useRuns(query: { workflow?: string; state?: RunState; limit?: nu
   });
 }
 
+/** How many workflows' newest runs one request reads, which the list screen shows. */
+const latestLimit = 200;
+
+/**
+ * The newest run of each workflow the person may read, by workflow, and
+ * whether that is every workflow's: past the first page, a workflow
+ * missing from it may have run all the same.
+ */
+export function useLatestRuns() {
+  const api = useApi();
+  useRunUpdates();
+  return useQuery({
+    queryKey: [...runsKey, "latest"],
+    queryFn: async (): Promise<{ runs: Map<string, RunSummary>; complete: boolean }> => {
+      const body = await unwrap(
+        api.GET("/api/v1/automations/runs", {
+          params: { query: { latest: true, limit: latestLimit } },
+        }),
+      );
+      return {
+        runs: new Map((body.runs ?? []).map((r) => [r.workflow, r])),
+        complete: !body.next,
+      };
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 /**
  * What waits for approval and what failed in the last day, counted over
  * every run of the workflows the person may read, with the newest run.

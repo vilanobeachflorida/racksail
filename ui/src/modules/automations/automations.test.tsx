@@ -273,6 +273,39 @@ describe("the automations screens", () => {
     );
   });
 
+  it("say how each workflow last ran, or that it hasn't, once that is known", async () => {
+    const nightly = {
+      ...deploy,
+      id: "auwf_2",
+      spec: { ...(deploy.spec as object), name: "Nightly check", description: "Checks." },
+    } as unknown as Resource;
+    const asked: string[] = [];
+    const answer = (next?: string) =>
+      api({
+        "GET /api/v1/automations/workflows": () => json({ items: [deploy, nightly] }),
+        "GET /api/v1/automations/runs": (request) => {
+          asked.push(new URL(request.url).search);
+          return json({ runs: [waiting], ...(next ? { next } : {}) });
+        },
+      });
+    const first = renderShell({
+      modules: [automations],
+      messages,
+      path: "/automations",
+      api: answer(),
+    });
+    expect(await screen.findByText("Hasn't run yet")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Last run /)).toHaveLength(1);
+    expect(asked).toContain("?latest=true&limit=200");
+    first.unmount();
+
+    // Past the first page, a workflow not on it may have run all the same.
+    renderShell({ modules: [automations], messages, path: "/automations", api: answer("more") });
+    expect(await screen.findByText(/^Last run /)).toBeInTheDocument();
+    expect(screen.getByText("Nightly check")).toBeInTheDocument();
+    expect(screen.queryByText("Hasn't run yet")).not.toBeInTheDocument();
+  });
+
   it("count every run that waits for approval, past those it lists", async () => {
     renderShell({
       modules: [automations],

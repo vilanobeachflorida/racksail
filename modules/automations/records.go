@@ -160,7 +160,9 @@ type runQuery struct {
 	Reason string
 	// EndedSince keeps the runs that ended at or after it.
 	EndedSince time.Time
-	Limit      int
+	// Latest keeps each workflow's newest run, which the rest then narrow.
+	Latest bool
+	Limit  int
 	// Cursor is the queued time and ID of the last run of the page before.
 	Cursor string
 }
@@ -295,6 +297,11 @@ func (q runQuery) where() (string, []any, error) {
 	if !q.EndedSince.IsZero() {
 		where = append(where, "ended >= ?")
 		args = append(args, store.FormatTime(q.EndedSince))
+	}
+	if q.Latest {
+		// No run of the workflow is newer, in the order runs are listed.
+		where = append(where, `NOT EXISTS (SELECT 1 FROM automations_runs AS newer WHERE newer.workflow = automations_runs.workflow
+			AND (newer.queued > automations_runs.queued OR (newer.queued = automations_runs.queued AND newer.id > automations_runs.id)))`)
 	}
 	return strings.Join(where, " AND "), args, nil
 }
@@ -442,6 +449,26 @@ func (s *memoryRecords) PutRun(ctx context.Context, r *Run) error {
 	return nil
 }
 
+// selected is every run q's conditions, its page aside, may select,
+// oldest first: each workflow's newest run when it asks for those.
+func (s *memoryRecords) selected(q runQuery) ([]*Run, error) {
+	all, err := s.all()
+	if err != nil || !q.Latest {
+		return all, err
+	}
+	last := map[store.ID]int{}
+	for i, r := range all {
+		last[r.Workflow] = i
+	}
+	out := make([]*Run, 0, len(last))
+	for i, r := range all {
+		if last[r.Workflow] == i {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 // all decodes every run, oldest first.
 func (s *memoryRecords) all() ([]*Run, error) {
 	s.mu.Lock()
@@ -476,7 +503,7 @@ func (s *memoryRecords) Run(ctx context.Context, id store.ID) (*Run, error) {
 }
 
 func (s *memoryRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, error) {
-	all, err := s.all()
+	all, err := s.selected(q)
 	if err != nil {
 		return nil, "", err
 	}
@@ -496,7 +523,7 @@ func (s *memoryRecords) Runs(ctx context.Context, q runQuery) ([]*Run, string, e
 }
 
 func (s *memoryRecords) Count(ctx context.Context, q runQuery) (int, error) {
-	all, err := s.all()
+	all, err := s.selected(q)
 	if err != nil {
 		return 0, err
 	}

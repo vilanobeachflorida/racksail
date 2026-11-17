@@ -23,6 +23,7 @@ var tags = []string{"Automations"}
 type runsInput struct {
 	Workflow store.ID `query:"workflow" doc:"Only the runs of this workflow"`
 	State    string   `query:"state" enum:"queued,running,waiting,succeeded,failed,canceled,rejected,skipped" doc:"Only runs in this state"`
+	Latest   bool     `query:"latest" doc:"Only each workflow's newest run, which the state then narrows"`
 	Limit    int      `query:"limit" minimum:"0" maximum:"200" doc:"How many runs a page holds; 50 when 0"`
 	Cursor   string   `query:"cursor" maxLength:"200" doc:"The next page's cursor, from the page before"`
 }
@@ -156,7 +157,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "listAutomationsRuns", Method: http.MethodGet, Path: base + "/runs", Tags: tags, Security: api.Protected,
 		Summary: "List workflow runs",
 		Description: "Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. " +
-			"getAutomationsRun has a run's steps with their logs.",
+			"With latest, it lists each workflow's newest run, such as for how each workflow last went. getAutomationsRun has a run's steps with their logs.",
 	}
 	api.Describe(&op, api.Info{Kind: Workflow.Name(), Operation: "runs", Permission: string(read), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *runsInput) (*runsOutput, error) {
@@ -168,7 +169,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		runs, next, err := m.records().Runs(ctx, runQuery{Workflows: ids, State: in.State, Limit: in.Limit, Cursor: in.Cursor})
+		runs, next, err := m.records().Runs(ctx, runQuery{Workflows: ids, State: in.State, Latest: in.Latest, Limit: in.Limit, Cursor: in.Cursor})
 		if err != nil {
 			return nil, err
 		}

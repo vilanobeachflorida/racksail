@@ -68099,7 +68099,7 @@
     },
     "/api/v1/automations/runs": {
       "get": {
-        "description": "Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. getAutomationsRun has a run's steps with their logs.",
+        "description": "Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. With latest, it lists each workflow's newest run, such as for how each workflow last went. getAutomationsRun has a run's steps with their logs.",
         "operationId": "listAutomationsRuns",
         "parameters": [
           {
@@ -68130,6 +68130,16 @@
                 "skipped"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Only each workflow's newest run, which the state then narrows",
+            "explode": false,
+            "in": "query",
+            "name": "latest",
+            "schema": {
+              "description": "Only each workflow's newest run, which the state then narrows",
+              "type": "boolean"
             }
           },
           {

@@ -1,13 +1,20 @@
 package automations
 
 import (
+	"encoding/json"
 	"io/fs"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/danielgtaylor/huma/v2/humatest"
+
+	"github.com/vilanobeachflorida/racksail/internal/api/httpapi"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -83,6 +90,11 @@ func TestRecords(t *testing.T) {
 				{runQuery{State: RunFailed, EndedSince: base}, 1},
 				// a4 and a5 ended at 15:10 and 16:10.
 				{runQuery{EndedSince: base.Add(3 * time.Hour)}, 2},
+				// a7 is a's newest run and b2 b's.
+				{runQuery{Latest: true}, 2},
+				{runQuery{Latest: true, State: RunWaiting}, 1},
+				{runQuery{Latest: true, State: RunFailed}, 0},
+				{runQuery{Latest: true, Workflows: []store.ID{b}}, 1},
 			} {
 				if got := count(c.q); got != c.want {
 					t.Errorf("counting %+v = %d, want %d", c.q, got, c.want)
@@ -91,6 +103,14 @@ func TestRecords(t *testing.T) {
 			waiting, _, err := rec.Runs(ctx, runQuery{State: RunWaiting, Reason: "approval"})
 			if err != nil || len(waiting) != 1 || waiting[0].ID != "aurun_a6" {
 				t.Errorf("runs waiting for approval = %v, %v", waiting, err)
+			}
+			first, next, err := rec.Runs(ctx, runQuery{Latest: true, Limit: 1})
+			if err != nil || len(first) != 1 || first[0].ID != "aurun_a7" || next == "" {
+				t.Fatalf("the first page of newest runs = %v, %q, %v", first, next, err)
+			}
+			second, next, err := rec.Runs(ctx, runQuery{Latest: true, Limit: 1, Cursor: next})
+			if err != nil || len(second) != 1 || second[0].ID != "aurun_b2" || next != "" {
+				t.Errorf("the second page of newest runs = %v, %q, %v", second, next, err)
 			}
 
 			if err := rec.Prune(ctx, base.Add(-24*time.Hour), 2); err != nil {
@@ -209,5 +229,78 @@ func TestOverview(t *testing.T) {
 		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: acct}}}
 	if mine := as(owner); mine.Approvals != 1 || mine.Failed != 1 || mine.Last == nil || mine.Last.Workflow != theirs.ID {
 		t.Errorf("the account owner's overview = %+v", mine)
+	}
+}
+
+// Over HTTP, the runs list gives each workflow's newest run when asked for
+// those, and the overview counts what waits and what failed.
+func TestRunsAPI(t *testing.T) {
+	e := newEnv(t)
+	simple := func(name string) WorkflowSpec {
+		return WorkflowSpec{Name: name, Steps: []Step{{ID: "only", Type: StepCondition, Condition: &ConditionStep{Expression: "true"}}}}
+	}
+	one, two := e.create(t, store.ServerScope(), simple("One")), e.create(t, store.ServerScope(), simple("Two"))
+	now := e.clock.Now()
+	put := func(id string, wf *store.Object[WorkflowSpec, WorkflowStatus], age time.Duration, state string) {
+		r := &Run{ID: store.ID(id), Workflow: wf.ID, WorkflowName: wf.Spec.Name, Scope: wf.Scope, State: state, Queued: now.Add(-age), Spec: wf.Spec}
+		if finished(state) {
+			r.Ended = r.Queued.Add(time.Minute)
+		}
+		if state == RunWaiting {
+			r.Waiting = &Waiting{Reason: "approval", Message: "Go on?"}
+		}
+		if err := e.m.records().PutRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("aurun_1", one, 3*time.Hour, RunSucceeded)
+	put("aurun_2", one, 2*time.Hour, RunWaiting)
+	put("aurun_3", two, 5*time.Hour, RunSucceeded)
+	put("aurun_4", two, time.Hour, RunFailed)
+
+	// The panel's own configuration, which names the schemas of other
+	// modules' types apart from the module's own.
+	a := humatest.Wrap(t, humago.New(http.NewServeMux(), httpapi.Config("test", "1.0.0")))
+	a.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, auth.WithActor(ctx.Context(), e.Admin)))
+	})
+	e.m.RegisterAPI(a, e.Services)
+	get := func(path string, into any) {
+		t.Helper()
+		resp := a.Get(path)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, resp.Code, resp.Body)
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(runs []RunSummary) string {
+		out := make([]string, len(runs))
+		for i, r := range runs {
+			out[i] = string(r.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	var list struct{ Runs []RunSummary }
+	get("/api/v1/automations/runs", &list)
+	if got := ids(list.Runs); got != "aurun_4 aurun_2 aurun_1 aurun_3" {
+		t.Errorf("the runs = %s", got)
+	}
+	get("/api/v1/automations/runs?latest=true", &list)
+	if got := ids(list.Runs); got != "aurun_4 aurun_2" {
+		t.Errorf("the newest run of each workflow = %s", got)
+	}
+	get("/api/v1/automations/runs?latest=true&state=failed", &list)
+	if got := ids(list.Runs); got != "aurun_4" {
+		t.Errorf("the newest runs that failed = %s", got)
+	}
+	var over Overview
+	get("/api/v1/automations/overview", &over)
+	if over.Approvals != 1 || over.Failed != 1 || ids(over.Waiting) != "aurun_2" || over.Last == nil || over.Last.ID != "aurun_4" {
+		t.Errorf("the overview = %+v", over)
+	}
+	if over.Waiting[0].Waiting == nil || over.Waiting[0].Waiting.Message != "" {
+		t.Errorf("the overview has an approval's message: %+v", over.Waiting[0].Waiting)
 	}
 }

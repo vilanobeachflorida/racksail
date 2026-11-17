@@ -17,8 +17,8 @@ import {
   paths,
   type RunSummary,
   templatePath,
+  useLatestRuns,
   useOverview,
-  useRuns,
   useTemplates,
   useWorkflows,
   type Workflow as WorkflowResource,
@@ -33,8 +33,19 @@ import {
   withScreenMessages,
 } from "../parts";
 
-/** A workflow at a glance: what starts it, when it runs next and how its last run went. */
-function WorkflowRow({ workflow, last }: { workflow: WorkflowResource; last?: RunSummary }) {
+/**
+ * A workflow at a glance: what starts it, when it runs next and how its
+ * last run went, or that it hasn't run, once that is known.
+ */
+function WorkflowRow({
+  workflow,
+  last,
+  neverRan,
+}: {
+  workflow: WorkflowResource;
+  last?: RunSummary;
+  neverRan: boolean;
+}) {
   const intl = useIntl();
   const format = useFormat();
   const next = workflow.status?.next?.[0];
@@ -65,13 +76,15 @@ function WorkflowRow({ workflow, last }: { workflow: WorkflowResource; last?: Ru
         </span>
         <span className="hidden w-52 flex-col items-end gap-1 text-end sm:flex">
           {last ? <RunStateBadge state={last.state} dryRun={last.dryRun ?? false} /> : null}
-          <span className="text-muted-foreground text-xs">
-            {last
-              ? intl.formatMessage(m("automations.list.lastRun"), {
-                  when: format.relative(new Date(last.queued)),
-                })
-              : intl.formatMessage(m("automations.list.neverRan"))}
-          </span>
+          {last || neverRan ? (
+            <span className="text-muted-foreground text-xs">
+              {last
+                ? intl.formatMessage(m("automations.list.lastRun"), {
+                    when: format.relative(new Date(last.queued)),
+                  })
+                : intl.formatMessage(m("automations.list.neverRan"))}
+            </span>
+          ) : null}
           {next && !workflow.spec.disabled ? (
             <span className="text-muted-foreground text-xs">
               {intl.formatMessage(m("automations.list.nextRun"), {
@@ -181,17 +194,8 @@ function Workflows() {
   const intl = useIntl();
   const allowed = usePermission();
   const { workflows, isPending, error, refetch } = useWorkflows();
-  const runs = useRuns({ limit: 200 });
+  const latest = useLatestRuns();
   const [query, setQuery] = useState("");
-  const latest = useMemo(() => {
-    const found = new Map<string, RunSummary>();
-    for (const run of runs.data ?? []) {
-      if (!found.has(run.workflow)) {
-        found.set(run.workflow, run);
-      }
-    }
-    return found;
-  }, [runs.data]);
   const overview = useOverview();
   const approvals = overview.data?.waiting ?? [];
   const waiting = overview.data?.approvals ?? 0;
@@ -318,8 +322,15 @@ function Workflows() {
             ) : (
               <ul className="flex flex-col gap-2">
                 {shown.map((w) => {
-                  const last = latest.get(w.id);
-                  return <WorkflowRow key={w.id} workflow={w} {...(last ? { last } : {})} />;
+                  const last = latest.data?.runs.get(w.id);
+                  return (
+                    <WorkflowRow
+                      key={w.id}
+                      workflow={w}
+                      {...(last ? { last } : {})}
+                      neverRan={!last && latest.data?.complete === true}
+                    />
+                  );
                 })}
               </ul>
             )}

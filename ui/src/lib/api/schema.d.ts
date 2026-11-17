@@ -397,7 +397,7 @@ export interface paths {
         };
         /**
          * List workflow runs
-         * @description Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. getAutomationsRun has a run's steps with their logs.
+         * @description Lists the runs of the workflows you may read, newest first: what started each, where it is, the step it is at and why it failed. With latest, it lists each workflow's newest run, such as for how each workflow last went. getAutomationsRun has a run's steps with their logs.
          */
         get: operations["listAutomationsRuns"];
         put?: never;
@@ -48720,6 +48720,8 @@ export interface operations {
                 workflow?: string;
                 /** @description Only runs in this state */
                 state?: "queued" | "running" | "waiting" | "succeeded" | "failed" | "canceled" | "rejected" | "skipped";
+                /** @description Only each workflow's newest run, which the state then narrows */
+                latest?: boolean;
                 /** @description How many runs a page holds; 50 when 0 */
                 limit?: number;
                 /** @description The next page's cursor, from the page before */
