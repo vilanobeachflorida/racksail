@@ -95,6 +95,8 @@ The pair also says how visitors reach the standby once it takes over:
 
 **Fail back**, once the server answers again, dumps the databases on the standby, copies the accounts' files back, runs them on the server again with their databases and sends the traffic back. Copies start again from then on.
 
+A failover or failback that fails says why on the pair's card and can be tried again, as can one the panel stopped in the middle of when it restarted. Trying a failover again takes along what the first try already ran on the standby.
+
 When the backups module is on, a pair can also name a backups destination, such as a repository the standby keeps, which every new backup policy then sends to as well.
 
 ## Standby panel

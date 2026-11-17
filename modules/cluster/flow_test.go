@@ -383,3 +383,74 @@ func TestMoveCutoverAgainAfterFailing(t *testing.T) {
 		t.Errorf("the page on web2 = %q", got)
 	}
 }
+
+// A failover that failed after running the account and its page on web2
+// can be tried again, and puts the page's files from the last copy in
+// place there; a failback the panel stopped in the middle of can be tried
+// again too.
+func TestFailoverAndFailbackAgain(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	scope, page := accountWithPage(t, e, "# v1\n")
+	dir := pageDir(page)
+	e.MustApply(t, changeset.Request{Title: "Pair the panel's server with web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Standby.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, StandbySpec{Name: "panel-standby", Standby: web2, Paused: true}),
+	}}})
+	pairs, _, err := Standby.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(pairs) != 1 {
+		t.Fatalf("pairs = %v, %v", pairs, err)
+	}
+	id := pairs[0].ID
+	if err := m.copyStandby(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	action := func(title, name string) {
+		t.Helper()
+		e.MustApply(t, changeset.Request{Title: title, Changes: []changeset.Change{{
+			Op: changeset.OpAction, Kind: Standby.Name(), ID: id, Action: name,
+		}}})
+	}
+
+	// The failover ran the account and its page on web2, then failed.
+	for _, rid := range []store.ID{scope.ID, page} {
+		if err := (&servers{m: m}).Moved(ctx, rid, web2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) {
+		st.State, st.Error, st.Resources = StateFailingOver, "web2 didn't answer", []store.ID{scope.ID, page}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := Standby.Get(ctx, e.Store, id)
+	if err != nil || pair.Status.Phase != store.PhaseFailed || pair.Status.Message != "web2 didn't answer" {
+		t.Fatalf("after the failover failed: %+v, %v", pair.Status, err)
+	}
+	action("Fail over again", "failover")
+	pair, err = Standby.Get(ctx, e.Store, id)
+	if err != nil || pair.Status.State != StateFailedOver || pair.Status.Error != "" || !slices.Contains(pair.Status.Resources, page) {
+		t.Fatalf("after failing over again: %+v, %v", pair.Status, err)
+	}
+	if got := read(t, machine.Backend().Files, dir+"/home.md"); got != "# v1\n" {
+		t.Errorf("the page on web2 = %q", got)
+	}
+
+	// The panel stopped while the pair was failing back.
+	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State = StateFailingBack }); err != nil {
+		t.Fatal(err)
+	}
+	m.interrupted(ctx)
+	pair, err = Standby.Get(ctx, e.Store, id)
+	if err != nil || pair.Status.Error == "" || pair.Status.Phase != store.PhaseFailed {
+		t.Fatalf("after the panel stopped while failing back: %+v, %v", pair.Status, err)
+	}
+	action("Fail back again", "failback")
+	pair, err = Standby.Get(ctx, e.Store, id)
+	if err != nil || pair.Status.State != StateStandingBy || pair.Status.Error != "" {
+		t.Fatalf("after failing back again: %+v, %v", pair.Status, err)
+	}
+	if r, err := e.Store.Get(ctx, page); err != nil || r.Server != "" {
+		t.Errorf("the page runs on %q after failing back, %v", r.Server, err)
+	}
+}

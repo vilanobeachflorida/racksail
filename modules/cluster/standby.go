@@ -317,6 +317,8 @@ func (r *standbyReconciler) Apply(ctx context.Context, obj *store.Object[Standby
 // standbyPhase is the phase a pair's state shows as.
 func standbyPhase(spec StandbySpec, st StandbyStatus) (store.Phase, string) {
 	switch {
+	case (st.State == StateFailingOver || st.State == StateFailingBack) && st.Error != "":
+		return store.PhaseFailed, st.Error
 	case st.State == StateFailingOver || st.State == StateFailingBack:
 		return store.PhaseApplying, ""
 	case st.Error != "":
@@ -345,12 +347,12 @@ func (r *standbyReconciler) PlanAction(ctx context.Context, req reconcile.Action
 		}
 		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "receive", Target: copies, Server: string(obj.Spec.Standby)})
 	case "failover":
-		if obj.Status.State != StateStandingBy || obj.Status.Copy == "" {
+		if !canFailOver(obj.Status) {
 			return reconcile.ActionPlan{}, ErrStandbyState.New("state", obj.Status.State)
 		}
 		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "restore", Target: "the primary's accounts and databases", Server: string(obj.Spec.Standby), Destructive: true})
 	case "failback":
-		if obj.Status.State != StateFailedOver {
+		if !canFailBack(obj.Status) {
 			return reconcile.ActionPlan{}, ErrStandbyState.New("state", obj.Status.State)
 		}
 		effects = append(effects,
@@ -413,6 +415,45 @@ func (m *Module) writeStandby(ctx context.Context, id store.ID, fn func(st *Stan
 		}
 		return tx.UpdateStatus(ctx, id, raw)
 	})
+}
+
+// canFailOver reports whether a pair can fail over: standing by with a
+// copy, or after a failover that failed, to try it again.
+func canFailOver(st StandbyStatus) bool {
+	return st.Copy != "" && (st.State == StateStandingBy || st.State == StateFailingOver && st.Error != "")
+}
+
+// canFailBack reports whether a pair can fail back: failed over, or after
+// a failback the panel stopped in the middle of, to try it again.
+func canFailBack(st StandbyStatus) bool {
+	return st.State == StateFailedOver || st.State == StateFailingBack && st.Error != ""
+}
+
+// interrupted marks the failovers and failbacks the panel stopped in the
+// middle of, which nothing runs any more, so they can be tried again.
+func (m *Module) interrupted(ctx context.Context) {
+	svc := m.services()
+	pairs, _, err := Standby.List(ctx, svc.Store, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return
+	}
+	for _, p := range pairs {
+		var msg string
+		if _, running := m.moving.Load(p.ID); running {
+			continue
+		}
+		switch {
+		case p.Deleted() || p.Status.Error != "":
+			continue
+		case p.Status.State == StateFailingOver:
+			msg = "The panel stopped while the pair was failing over; fail over again."
+		case p.Status.State == StateFailingBack:
+			msg = "The panel stopped while the pair was failing back; fail back again."
+		default:
+			continue
+		}
+		_ = m.writeStandby(ctx, p.ID, func(st *StandbyStatus) { st.Error = msg })
+	}
 }
 
 // busy keeps two copies, failovers or failbacks of one pair from running
@@ -706,7 +747,7 @@ func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if err != nil {
 		return err
 	}
-	if pair.Status.State != StateStandingBy || pair.Status.Copy == "" {
+	if !canFailOver(pair.Status) {
 		return ErrStandbyState.New("state", pair.Status.State)
 	}
 	_ = m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingOver, "" })
@@ -730,6 +771,16 @@ func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if err != nil {
 		return err
 	}
+	// A failover tried again takes along what the one that failed already
+	// ran on the standby.
+	for _, rid := range pair.Status.Resources {
+		if slices.ContainsFunc(resources, func(r *store.Resource) bool { return r.ID == rid }) {
+			continue
+		}
+		if r, err := svc.Store.Get(ctx, rid); err == nil && !r.Deleted() && r.Server == pair.Spec.Standby {
+			resources = append(resources, r)
+		}
+	}
 	paths, err := m.dataPaths(ctx, resources)
 	if err != nil {
 		return err
@@ -739,7 +790,7 @@ func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) (
 		ids[i] = r.ID
 	}
 	// What moves is recorded first, so a failover that stops half way can
-	// still be failed back.
+	// be tried again and take it all.
 	if err := m.writeStandby(ctx, id, func(st *StandbyStatus) { st.Resources = ids }); err != nil {
 		return err
 	}
@@ -805,7 +856,7 @@ func (m *Module) failback(ctx context.Context, id store.ID, rep jobs.Reporter) (
 	if err != nil {
 		return err
 	}
-	if pair.Status.State != StateFailedOver {
+	if !canFailBack(pair.Status) {
 		return ErrStandbyState.New("state", pair.Status.State)
 	}
 	_ = m.writeStandby(ctx, id, func(st *StandbyStatus) { st.State, st.Error = StateFailingBack, "" })

@@ -533,6 +533,7 @@ func tokensGranted(ctx context.Context) bool {
 // servers.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.use(svc)
+	m.interrupted(ctx)
 	servers, err := listServers(ctx, svc.Store)
 	if err != nil {
 		return err

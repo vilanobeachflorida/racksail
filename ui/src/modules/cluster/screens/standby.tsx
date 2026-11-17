@@ -42,9 +42,12 @@ function pairActions(pair: Standby): ("copy" | "failover" | "failback")[] {
   switch (pair.status?.state) {
     case "failed-over":
       return ["failback"];
+    // One that failed, or that the panel stopped in the middle of, can be
+    // tried again.
     case "failing-over":
+      return pair.status?.error ? ["failover"] : [];
     case "failing-back":
-      return [];
+      return pair.status?.error ? ["failback"] : [];
     default:
       return pair.status?.lastCopy ? ["copy", "failover"] : ["copy"];
   }
