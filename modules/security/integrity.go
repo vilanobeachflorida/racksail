@@ -134,10 +134,17 @@ func (m *Module) runIntegrity(ctx context.Context, job *jobs.Job, raw json.RawMe
 		r.Log(0, fmt.Sprintf("the watched folders hold more than %d files; the rest are left out", maxHashedFiles))
 	}
 	base, ok := m.baselineOf(ctx, obj.ID)
-	if args.Baseline || !ok || !slices.Equal(base.Paths, obj.Spec.Paths) || !slices.Equal(base.Exclude, obj.Spec.Exclude) {
+	// A new key changes every digest, so it means a new baseline rather
+	// than every file reported changed.
+	rekeyed := ok && base.KeyID != out.KeyID
+	if args.Baseline || !ok || rekeyed || !slices.Equal(base.Paths, obj.Spec.Paths) || !slices.Equal(base.Exclude, obj.Spec.Exclude) {
+		note := args.Note
+		if rekeyed && !args.Baseline {
+			note = "The key the files are hashed with changed"
+		}
 		b := Baseline{
 			BaselineSummary: BaselineSummary{Taken: now, Files: len(out.Files)},
-			Integrity:       obj.ID, Paths: obj.Spec.Paths, Exclude: obj.Spec.Exclude, Files: out.Files, Note: args.Note,
+			Integrity:       obj.ID, Paths: obj.Spec.Paths, Exclude: obj.Spec.Exclude, Files: out.Files, Note: note, KeyID: out.KeyID,
 		}
 		if ok {
 			b.By = args.Actor
@@ -249,7 +256,7 @@ func compareFiles(before, after []FileHash) []FileChange {
 		if b.Type != f.Type {
 			what = append(what, "type")
 		} else {
-			if b.SHA256 != f.SHA256 {
+			if b.Digest != f.Digest {
 				what = append(what, "contents")
 			}
 			if b.Mode != f.Mode {

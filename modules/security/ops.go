@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -256,6 +258,79 @@ func parseClamVersion(s string) (version, signatures string, updated *time.Time)
 	return version, signatures, updated
 }
 
+// integrityKeyFile holds the key integrity monitoring hashes files with.
+// It stays in the agent's state, so the digests the panel keeps can't be
+// used to test guesses of what a secret file holds.
+const integrityKeyFile = StateDir + "/integrity.key"
+
+// integrityKeyBytes is the key's length.
+const integrityKeyBytes = 32
+
+// IntegrityKeyOutput names the key integrity monitoring hashes with.
+type IntegrityKeyOutput struct {
+	agent.Result
+	KeyID string `json:"keyId,omitempty" doc:"A name of the key, which changes when the key does"`
+}
+
+// EnsureIntegrityKey makes the key integrity monitoring hashes files with.
+var EnsureIntegrityKey = agent.Register(agent.Def[agent.Empty, IntegrityKeyOutput]{
+	Name:    "security.EnsureIntegrityKey",
+	Summary: "Make the key integrity monitoring hashes files with",
+	Description: "Makes a random key in the agent's own state, readable by root alone, when there is none. Integrity monitoring " +
+		"keys its digests of system files with it, so what the panel keeps can't be used to confirm guesses of what a secret file holds.",
+	Effects: func(agent.Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "create", Target: integrityKeyFile, Detail: "when missing"}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (IntegrityKeyOutput, error) {
+		if key, err := readIntegrityKey(ctx, env); err == nil {
+			return IntegrityKeyOutput{Result: agent.Unchanged(), KeyID: keyID(key)}, nil
+		} else if !errors.Is(err, system.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+			return IntegrityKeyOutput{}, err
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "create", Target: integrityKeyFile}
+		if env.Check {
+			return IntegrityKeyOutput{Result: agent.Changed(effect)}, nil
+		}
+		if err := ensureStateDirs(ctx, env, StateDir); err != nil {
+			return IntegrityKeyOutput{}, err
+		}
+		key := make([]byte, integrityKeyBytes)
+		if _, err := rand.Read(key); err != nil {
+			return IntegrityKeyOutput{}, err
+		}
+		if err := stateFiles(env).WriteFile(ctx, integrityKeyFile, key, 0o600, system.Owner{}); err != nil {
+			return IntegrityKeyOutput{}, err
+		}
+		return IntegrityKeyOutput{Result: agent.Changed(effect), KeyID: keyID(key)}, nil
+	},
+})
+
+// readIntegrityKey reads the key, refusing one that isn't root's alone.
+func readIntegrityKey(ctx context.Context, env *agent.Env) ([]byte, error) {
+	state := stateFiles(env)
+	info, err := state.Stat(ctx, integrityKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode.IsRegular() || info.UID != 0 || info.Mode.Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s isn't a file only root reads: %w", integrityKeyFile, system.ErrInvalid)
+	}
+	key, err := state.ReadFile(ctx, integrityKeyFile, integrityKeyBytes)
+	if err != nil {
+		return nil, err
+	}
+	if len(key) != integrityKeyBytes {
+		return nil, fmt.Errorf("%s holds %d bytes: %w", integrityKeyFile, len(key), system.ErrInvalid)
+	}
+	return key, nil
+}
+
+// keyID names a key without giving it away.
+func keyID(key []byte) string {
+	sum := sha256.Sum256(append([]byte("racksail integrity key\x00"), key...))
+	return hex.EncodeToString(sum[:8])
+}
+
 // HashInput names the system folders whose files are hashed.
 type HashInput struct {
 	Paths   []string `json:"paths" minItems:"1" maxItems:"30" doc:"The system folders to read"`
@@ -286,34 +361,45 @@ func (in HashInput) Validate() error {
 
 // FileHash is what a check records of one file.
 type FileHash struct {
-	Path   string `json:"path" doc:"The file's absolute path"`
-	Type   string `json:"type" enum:"file,dir,link,other" doc:"What it is"`
-	Mode   uint32 `json:"mode" doc:"Its permission bits, set-ID bits included"`
-	UID    int    `json:"uid" doc:"The user that owns it"`
-	GID    int    `json:"gid" doc:"The group that owns it"`
-	Size   int64  `json:"size,omitempty" doc:"Its size in bytes"`
-	SHA256 string `json:"sha256,omitempty" doc:"The SHA-256 of a file's contents"`
+	Path string `json:"path" doc:"The file's absolute path"`
+	Type string `json:"type" enum:"file,dir,link,other" doc:"What it is"`
+	Mode uint32 `json:"mode" doc:"Its permission bits, set-ID bits included"`
+	UID  int    `json:"uid" doc:"The user that owns it"`
+	GID  int    `json:"gid" doc:"The group that owns it"`
+	// Size is left out of files only some may read, whose size can say
+	// something of what they hold, such as a password's length.
+	Size int64 `json:"size,omitempty" doc:"Its size in bytes; left out of files not everyone may read"`
+	// Digest is keyed with a key only the agent reads, so it shows a
+	// change without letting anyone test guesses of the contents.
+	Digest string `json:"digest,omitempty" doc:"An HMAC-SHA-256 of a file's contents, keyed with a key only the agent reads"`
 	Target string `json:"target,omitempty" doc:"Where a symbolic link leads"`
 }
 
 // HashOutput lists the files, sorted by path.
 type HashOutput struct {
-	Files     []FileHash `json:"files" doc:"Every file below the folders, sorted by path"`
-	Truncated bool       `json:"truncated,omitempty" doc:"Whether there were more files than one check reads"`
+	Files []FileHash `json:"files" doc:"Every file below the folders, sorted by path"`
+	// KeyID changes when the key does, which changes every digest.
+	KeyID     string `json:"keyId" doc:"A name of the key the digests were made with"`
+	Truncated bool   `json:"truncated,omitempty" doc:"Whether there were more files than one check reads"`
 }
 
 // HashFiles hashes the files of system folders.
 var HashFiles = agent.Register(agent.Def[HashInput, HashOutput]{
 	Name:    "security.HashFiles",
 	Summary: "Hash the files of system folders",
-	Description: "Reads every file below system folders, without following symbolic links, and returns each one's SHA-256, " +
-		"permissions and owner, for integrity monitoring. It returns hashes only, never what the files hold.",
+	Description: "Reads every file below system folders, without following symbolic links, and returns each one's digest, " +
+		"permissions and owner, for integrity monitoring. The digests are keyed with a key only the agent reads, files only " +
+		"some may read go without their size, and nothing of what the files hold is returned.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *agent.Env, in HashInput) (HashOutput, error) {
-		out := HashOutput{Files: []FileHash{}}
+		key, err := readIntegrityKey(ctx, env)
+		if err != nil {
+			return HashOutput{}, fmt.Errorf("the integrity key: %w", err)
+		}
+		out := HashOutput{Files: []FileHash{}, KeyID: keyID(key)}
 		for _, root := range in.Paths {
 			files := env.System.Files.Beneath(root)
-			if err := hashTree(ctx, files, root, root, in.Exclude, &out); err != nil {
+			if err := hashTree(ctx, files, key, root, root, in.Exclude, &out); err != nil {
 				return HashOutput{}, err
 			}
 		}
@@ -336,7 +422,7 @@ func excluded(root, p string, patterns []string) bool {
 	return false
 }
 
-func hashTree(ctx context.Context, files system.Files, root, dir string, exclude []string, out *HashOutput) error {
+func hashTree(ctx context.Context, files system.Files, key []byte, root, dir string, exclude []string, out *HashOutput) error {
 	entries, err := files.ReadDir(ctx, dir)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, system.ErrNotFound) {
 		return nil
@@ -362,17 +448,20 @@ func hashTree(ctx context.Context, files system.Files, root, dir string, exclude
 		case e.IsDir():
 			h.Type = "dir"
 			out.Files = append(out.Files, h)
-			if err := hashTree(ctx, files, root, e.Path, exclude, out); err != nil {
+			if err := hashTree(ctx, files, key, root, e.Path, exclude, out); err != nil {
 				return err
 			}
 			continue
 		case e.Mode.IsRegular():
-			h.Type, h.Size = "file", e.Size
-			sum, err := hashFile(ctx, files, e.Path)
+			h.Type = "file"
+			if e.Mode.Perm()&0o004 != 0 {
+				h.Size = e.Size
+			}
+			sum, err := hashFile(ctx, files, key, e.Path)
 			if err != nil {
 				return fmt.Errorf("reading %s: %w", e.Path, err)
 			}
-			h.SHA256 = sum
+			h.Digest = sum
 		default:
 			h.Type = "other"
 		}
@@ -381,13 +470,13 @@ func hashTree(ctx context.Context, files system.Files, root, dir string, exclude
 	return nil
 }
 
-func hashFile(ctx context.Context, files system.Files, p string) (string, error) {
+func hashFile(ctx context.Context, files system.Files, key []byte, p string) (string, error) {
 	r, err := files.Open(ctx, p)
 	if err != nil {
 		return "", err
 	}
 	defer r.Close()
-	h := sha256.New()
+	h := hmac.New(sha256.New, key)
 	if _, err := io.Copy(h, r); err != nil {
 		return "", err
 	}

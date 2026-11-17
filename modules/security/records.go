@@ -114,6 +114,8 @@ type Baseline struct {
 	Exclude   []string   `json:"exclude,omitempty" doc:"What it leaves out"`
 	Files     []FileHash `json:"files" doc:"Every file it holds"`
 	Note      string     `json:"note,omitempty" doc:"Why it was recorded"`
+	// KeyID names the key its digests were made with.
+	KeyID string `json:"keyId,omitempty" doc:"A name of the key its digests were made with"`
 }
 
 // FileChange is a file that differs from the baseline.

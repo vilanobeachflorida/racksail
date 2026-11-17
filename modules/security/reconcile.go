@@ -207,7 +207,10 @@ func (r *integrityReconciler) Plan(ctx context.Context, obj *store.Object[Integr
 	if obj.Deleted() {
 		return reconcile.Plan{}, nil
 	}
-	return reconcile.Plan{Effects: []system.Effect{{Type: system.EffectService, Action: "watch", Target: "system files", Detail: joinPaths(obj.Spec.Paths)}}}, nil
+	return reconcile.Plan{
+		Steps:   []agent.Step{EnsureIntegrityKey.Titled("Make the key system files are hashed with", agent.Empty{})},
+		Effects: []system.Effect{{Type: system.EffectService, Action: "watch", Target: "system files", Detail: joinPaths(obj.Spec.Paths)}},
+	}, nil
 }
 
 func joinPaths(ps []string) string {

@@ -115,16 +115,16 @@ func TestParseClamVersion(t *testing.T) {
 
 func TestCompareFiles(t *testing.T) {
 	before := []FileHash{
-		{Path: "/etc/a", Type: "file", Mode: 0o644, SHA256: "1"},
-		{Path: "/etc/b", Type: "file", Mode: 0o644, SHA256: "2"},
+		{Path: "/etc/a", Type: "file", Mode: 0o644, Digest: "1"},
+		{Path: "/etc/b", Type: "file", Mode: 0o644, Digest: "2"},
 		{Path: "/etc/c", Type: "link", Target: "/x"},
-		{Path: "/etc/d", Type: "file", Mode: 0o600, SHA256: "4"},
+		{Path: "/etc/d", Type: "file", Mode: 0o600, Digest: "4"},
 	}
 	after := []FileHash{
-		{Path: "/etc/a", Type: "file", Mode: 0o644, SHA256: "1"},
-		{Path: "/etc/b", Type: "file", Mode: 0o4755, SHA256: "9", UID: 1000},
+		{Path: "/etc/a", Type: "file", Mode: 0o644, Digest: "1"},
+		{Path: "/etc/b", Type: "file", Mode: 0o4755, Digest: "9", UID: 1000},
 		{Path: "/etc/c", Type: "link", Target: "/y"},
-		{Path: "/etc/e", Type: "file", Mode: 0o644, SHA256: "5"},
+		{Path: "/etc/e", Type: "file", Mode: 0o644, Digest: "5"},
 	}
 	got := compareFiles(before, after)
 	want := []struct {

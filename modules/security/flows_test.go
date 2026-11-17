@@ -360,6 +360,47 @@ func TestIntegrityBaselineAndChanges(t *testing.T) {
 	if c, ok := run(false).(CheckSummary); !ok || c.Changed+c.Added+c.Removed != 0 {
 		t.Fatalf("after accepting = %+v", c)
 	}
+
+	// The digests are keyed with a key only root reads, and a file only
+	// some may read goes without its size.
+	if err := backend.Files.WriteFile(ctx, watched+"/secret.conf", []byte("hunter2"), 0o600, rootOwner); err != nil {
+		t.Fatal(err)
+	}
+	key, err := backend.Files.Stat(ctx, integrityKeyFile)
+	if err != nil || key.Mode.Perm() != 0o600 || key.UID != 0 || !strings.HasPrefix(integrityKeyFile, system.AgentStateDir+"/") {
+		t.Fatalf("the integrity key = %+v, %v", key, err)
+	}
+	out, err := HashFiles.Call(ctx, e.Agent, HashInput{Paths: []string{watched}}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := sha256.Sum256([]byte("hunter2"))
+	for _, f := range out.Files {
+		switch path.Base(f.Path) {
+		case "secret.conf":
+			if f.Size != 0 || f.Digest == "" || f.Digest == hex.EncodeToString(plain[:]) {
+				t.Errorf("the private file = %+v", f)
+			}
+		case "a.conf":
+			if f.Size == 0 {
+				t.Errorf("the public file has no size: %+v", f)
+			}
+		}
+	}
+
+	// A new key means a new baseline, not every file changed.
+	if err := backend.Files.Remove(ctx, integrityKeyFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashFiles.Call(ctx, e.Agent, HashInput{Paths: []string{watched}}, agent.CallOptions{}); err == nil {
+		t.Fatal("files were hashed without the key")
+	}
+	if _, err := EnsureIntegrityKey.Call(ctx, e.Agent, agent.Empty{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := run(false).(BaselineSummary); !ok || b.Files != 3 {
+		t.Fatalf("the check with a new key = %+v", b)
+	}
 }
 
 // While Files and terminal is off, scans wait and say so in their status
