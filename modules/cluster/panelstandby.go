@@ -223,7 +223,7 @@ func (r *panelStandbyReconciler) Apply(ctx context.Context, obj *store.Object[Pa
 	r.m.startLitestream(litestreamConfigPath(state), string(litestreamConfigFile(panelDatabase(r.m.services()), panelReplica(state), obj.Spec.sync())))
 	st.Version = LitestreamVersion
 	switch {
-	case promotedHere(obj.Spec, st):
+	case promotedHere(obj.Spec, st), st.Error != "":
 		st.Status.Phase, st.Status.Message = store.PhaseDegraded, st.Error
 	case st.Shipped == nil:
 		st.Status.Phase, st.Status.Message = store.PhasePending, "Waiting for the replica to reach the standby."

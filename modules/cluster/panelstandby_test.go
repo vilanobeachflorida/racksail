@@ -214,6 +214,10 @@ func TestPromotedPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.shipPanel(ctx)
+	if _, err := standby.Stat(ctx, ReplicaDir+"/ltx/0001.ltx"); err != nil {
+		ps, _ := PanelStandby.Get(ctx, e.Store, id)
+		t.Fatalf("the replica didn't reach web2: %v; the standby panel shows %+v", err, ps.Status)
+	}
 	if got := read(t, standby, ReplicaDir+"/ltx/0001.ltx"); got != "replica" {
 		t.Errorf("the replica on web2 holds %q", got)
 	}

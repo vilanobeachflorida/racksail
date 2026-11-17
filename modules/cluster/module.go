@@ -183,12 +183,13 @@ func (m *Module) Kinds() []store.Kind { return kinds }
 
 // Reconcilers implements modules.ReconcilerProvider.
 func (m *Module) Reconcilers() []reconcile.Reconciler {
+	mv, pair, panel := &moveReconciler{m: m}, &standbyReconciler{m: m}, &panelStandbyReconciler{m: m}
 	return []reconcile.Reconciler{
 		reconcile.Typed(Server, &serverReconciler{m: m}),
 		reconcile.Typed(Placement, &placementReconciler{m: m}),
-		reconcile.Typed(Move, &moveReconciler{m: m}),
-		reconcile.Typed(Standby, &standbyReconciler{m: m}),
-		reconcile.Typed(PanelStandby, &panelStandbyReconciler{m: m}),
+		merged(reconcile.Typed(Move, mv), mv),
+		merged(reconcile.Typed(Standby, pair), pair),
+		merged(reconcile.Typed(PanelStandby, panel), panel),
 	}
 }
 
