@@ -1,0 +1,90 @@
+format: 1
+kind: app
+id: audiobookshelf
+name: Audiobookshelf
+version: "2.37.2"
+summary: Your own audiobook and podcast server, with progress synced across its apps.
+description: >-
+  Audiobookshelf streams the audiobooks and ebooks on one of your file shares, and the podcasts it downloads,
+  to its apps and the browser, and keeps everyone's progress, bookmarks and listening stats in step. It finds
+  the books in the share you choose, at /audiobooks, and can save covers and metadata next to them when you
+  turn that on; podcasts it downloads go to /podcasts in its data, with its settings, users and metadata, while
+  its image cache and streams stay out of backups. The first visit to its address creates the root user; then
+  add a library for /audiobooks, and one for /podcasts if you follow podcasts.
+license: GPL-3.0-only
+licenseClass: open-source
+homepage: https://www.audiobookshelf.org/
+source: https://github.com/advplyr/audiobookshelf
+icon: icon.svg
+categories: [media, audiobooks, podcasts]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires: {modules: [containers, shares], memoryMB: 512, diskMB: 1024}
+inputs:
+  - name: library
+    type: resource
+    kind: shares.share
+    label: Audiobook share
+    description: The file share with your audiobooks and ebooks, at /audiobooks.
+    required: true
+  - name: domain
+    type: domain
+    label: Domain
+    description: Where Audiobookshelf is served with HTTPS, such as books.example.com. Leave it empty for a temporary name under the server's.
+  - name: access
+    type: select
+    label: Who can open it
+    description: >-
+      Audiobookshelf's phone apps sign in to Audiobookshelf itself and can't get past the panel's sign-in, so
+      keep it open to everyone unless you only listen in the browser.
+    default: public
+    options:
+      - {value: public, label: "Everyone, through Audiobookshelf's own sign-in"}
+      - {value: panel, label: Only people signed in to the panel}
+  - name: timezone
+    type: string
+    label: Time zone
+    description: The time zone podcast checks and backups are scheduled in, such as Europe/Madrid.
+    default: Etc/UTC
+    pattern: "[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}"
+resources:
+  - name: app
+    kind: containers.app
+    spec:
+      name: audiobookshelf
+      description: Audiobookshelf
+      image: ghcr.io/advplyr/audiobookshelf:2.37.2
+      env:
+        TZ: "${inputs.timezone}"
+      volumes:
+        - {name: config, path: /config}
+        - {name: metadata, path: /metadata}
+        - {name: metadata-cache, path: /metadata/cache, excludeFromBackups: true}
+        - {name: metadata-streams, path: /metadata/streams, excludeFromBackups: true}
+        - {name: podcasts, path: /podcasts}
+        - {type: share, share: "${inputs.library}", path: /audiobooks}
+      healthCheck:
+        shell: wget -q --spider http://127.0.0.1/audiobookshelf/healthcheck || exit 1
+        intervalSeconds: 30
+        timeoutSeconds: 10
+        retries: 5
+      web:
+        port: 80
+        publish: true
+        host: "${inputs.domain}"
+        access: "${inputs.access}"
+        healthPath: /audiobookshelf/healthcheck
+health:
+  - {type: resource, target: app, timeoutSeconds: 300}
+upgrade:
+  strategy: snapshot-then-replace
+  notes: >-
+    Audiobookshelf migrates its database when a new version starts, so its settings, users and metadata are
+    snapshotted first. Update its phone apps along with the server.
+uninstall:
+  keepData: true
+  notes: >-
+    The settings, users, progress, metadata and downloaded podcasts are kept unless you choose otherwise. The
+    audiobook share belongs to the Shares module and is kept either way.
+tests:
+  inputs: {library: share_05krv70k0247r5v06tyfm4p3qh, domain: books.example.test}
+  timeoutSeconds: 600
