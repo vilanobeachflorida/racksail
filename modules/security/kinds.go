@@ -239,7 +239,7 @@ var Scan = store.Define[ScanSpec, ScanStatus](store.KindInfo{
 			"name":     {CreateOnly: true},
 		},
 	},
-	Backup: store.Backup{Exclude: true, Reason: "A scan is settings that are made again in a minute, and what it found is about files as they were; quarantined files stay out of every backup on purpose, so a restore never brings malware back."},
+	Backup: store.Backup{Exclude: true, Reason: "A scan is only settings, which the panel's own backups keep, and what it found is about files as they were; quarantined files stay out of every backup on purpose, so a restore never brings malware back."},
 }).WithDefaults(func(ctx context.Context, obj *store.Object[ScanSpec, ScanStatus]) error {
 	if obj.Spec.Schedule == "" {
 		obj.Spec.Schedule = ScheduleDaily
