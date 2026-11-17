@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io/fs"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -156,8 +157,27 @@ type recordQuery struct {
 	States []string
 	Owner  string
 	Limit  int
-	// Before lists rows older than a row's time, for the next page.
-	Before time.Time
+	// Before and BeforeID list the rows after one in the order lists
+	// keep, newest first: older rows, and rows of the same time with a
+	// smaller ID.
+	Before   time.Time
+	BeforeID string
+}
+
+// cursorOf names the row a page ends with, for the next page.
+func cursorOf(t time.Time, id string) string { return store.FormatTime(t) + "|" + id }
+
+// parseCursor reads a cursor cursorOf wrote.
+func parseCursor(c string) (time.Time, string, bool) {
+	at, id, ok := strings.Cut(c, "|")
+	if !ok || at == "" || id == "" {
+		return time.Time{}, "", false
+	}
+	t, err := store.ParseTime(at)
+	if err != nil {
+		return time.Time{}, "", false
+	}
+	return t, id, true
 }
 
 // records keeps the module's rows.
@@ -166,6 +186,9 @@ type records interface {
 	get(ctx context.Context, kind, id string) (recordRow, error)
 	list(ctx context.Context, q recordQuery) ([]recordRow, error)
 	remove(ctx context.Context, kind, id string) error
+	// removeOf deletes the rows of one kind that an account or an owner
+	// has, for what goes when an account or a scan does.
+	removeOf(ctx context.Context, kind, account, owner string) error
 }
 
 var errNoRecord = errors.New("no such record")
@@ -214,7 +237,7 @@ func (q recordQuery) matches(r recordRow) bool {
 	if q.Owner != "" && r.Owner != q.Owner {
 		return false
 	}
-	return q.Before.IsZero() || r.At.Before(q.Before)
+	return q.Before.IsZero() || r.At.Before(q.Before) || (r.At.Equal(q.Before) && q.BeforeID != "" && r.ID < q.BeforeID)
 }
 
 // memoryRecords keeps rows in memory, for panels without a database.
@@ -267,6 +290,17 @@ func (m *memoryRecords) remove(_ context.Context, kind, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.rows, kind+"/"+id)
+	return nil
+}
+
+func (m *memoryRecords) removeOf(_ context.Context, kind, account, owner string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, r := range m.rows {
+		if r.Kind == kind && (account == "" || r.Account == account) && (owner == "" || r.Owner == owner) {
+			delete(m.rows, key)
+		}
+	}
 	return nil
 }
 
@@ -330,8 +364,9 @@ func (s *sqlRecords) list(ctx context.Context, q recordQuery) ([]recordRow, erro
 		args = append(args, q.Owner)
 	}
 	if !q.Before.IsZero() {
-		query += ` AND at < ?`
-		args = append(args, store.FormatTime(q.Before))
+		at := store.FormatTime(q.Before)
+		query += ` AND (at < ? OR (at = ? AND id < ?))`
+		args = append(args, at, at, q.BeforeID)
 	}
 	query += ` ORDER BY at DESC, id DESC`
 	if q.Limit > 0 {
@@ -356,6 +391,23 @@ func (s *sqlRecords) list(ctx context.Context, q recordQuery) ([]recordRow, erro
 
 func (s *sqlRecords) remove(ctx context.Context, kind, id string) error {
 	_, err := s.db.Exec(ctx, `DELETE FROM security_records WHERE kind = ? AND id = ?`, kind, id)
+	return err
+}
+
+func (s *sqlRecords) removeOf(ctx context.Context, kind, account, owner string) error {
+	if account == "" && owner == "" {
+		return errors.New("name the account or the owner whose rows go")
+	}
+	query, args := `DELETE FROM security_records WHERE kind = ?`, []any{kind}
+	if account != "" {
+		query += ` AND account = ?`
+		args = append(args, account)
+	}
+	if owner != "" {
+		query += ` AND owner = ?`
+		args = append(args, owner)
+	}
+	_, err := s.db.Exec(ctx, query, args...)
 	return err
 }
 

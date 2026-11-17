@@ -25,16 +25,19 @@ const apiTag = "Security scanning"
 // FindingList is a page of findings.
 type FindingList struct {
 	Items []Finding `json:"items" doc:"The findings, newest first"`
+	Next  string    `json:"next,omitempty" doc:"The cursor of the next page; empty on the last"`
 }
 
-// QuarantineList is the quarantine's files.
+// QuarantineList is a page of the quarantine's files.
 type QuarantineList struct {
 	Items []QuarantinedFile `json:"items" doc:"The quarantined files, newest first"`
+	Next  string            `json:"next,omitempty" doc:"The cursor of the next page; empty on the last"`
 }
 
 // RunList is a page of scans' runs.
 type RunList struct {
-	Items []Run `json:"items" doc:"The runs, newest first"`
+	Items []Run  `json:"items" doc:"The runs, newest first"`
+	Next  string `json:"next,omitempty" doc:"The cursor of the next page; empty on the last"`
 }
 
 // IntegrityReport is integrity monitoring's baseline and last check.
@@ -56,6 +59,7 @@ type findingsInput struct {
 	Account store.ID `query:"account" doc:"Only findings in this account's files"`
 	Scan    store.ID `query:"scan" doc:"Only what this scan found"`
 	Limit   int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 100 when left out"`
+	Cursor  string   `query:"cursor" maxLength:"200" doc:"Where to go on from: the previous page's next"`
 }
 
 type findingStateInput struct {
@@ -73,6 +77,8 @@ type findingQuarantineInput struct {
 
 type quarantineListInput struct {
 	Account store.ID `query:"account" doc:"Only files taken from this account"`
+	Limit   int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 100 when left out"`
+	Cursor  string   `query:"cursor" maxLength:"200" doc:"Where to go on from: the previous page's next"`
 }
 
 type restoreInput struct {
@@ -89,8 +95,9 @@ type purgeInput struct {
 }
 
 type runsInput struct {
-	Scan  store.ID `query:"scan" doc:"Only this scan's runs"`
-	Limit int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 50 when left out"`
+	Scan   store.ID `query:"scan" doc:"Only this scan's runs"`
+	Limit  int      `query:"limit" minimum:"0" maximum:"500" doc:"How many to list; 50 when left out"`
+	Cursor string   `query:"cursor" maxLength:"200" doc:"Where to go on from: the previous page's next"`
 }
 
 type signaturesInput struct {
@@ -151,6 +158,84 @@ func (r *reader) may(scope store.Scope) bool {
 	return ok
 }
 
+// narrow limits a query of everyone's rows to the accounts the reader's
+// grants cover, when the authorizer can list them, so a page fills from
+// what the reader may see rather than from the whole server's rows. Rows
+// are still checked one by one.
+func (r *reader) narrow(q *recordQuery) {
+	if !q.All {
+		return
+	}
+	sa, ok := r.svc.Authorizer.(auth.ScopeAuthorizer)
+	if !ok {
+		return
+	}
+	scopes, all, err := sa.Scopes(r.ctx, r.actor, r.perm)
+	if err != nil || all {
+		return
+	}
+	var accounts []string
+	server := false
+	for _, s := range scopes {
+		switch s.Level {
+		case store.ScopeAccount:
+			accounts = append(accounts, string(s.ID))
+		case store.ScopeServer:
+			server = true
+		default:
+			// A grant the authorizer couldn't list the accounts of.
+			return
+		}
+	}
+	q.All, q.Accounts, q.Server = false, accounts, server
+}
+
+// rowScope is who a row belongs to: its account, or the server.
+func rowScope(r recordRow) store.Scope {
+	if r.Account == "" {
+		return store.ServerScope()
+	}
+	return store.AccountScope(store.ID(r.Account))
+}
+
+// page lists the rows of a query the reader may see, newest first, from a
+// cursor. It reads on past rows the reader may not see until the page is
+// full, and returns the cursor of the next page, empty after the last.
+func (m *Module) page(ctx context.Context, rd *reader, q recordQuery, cursor string, limit int) ([]recordRow, string, error) {
+	rd.narrow(&q)
+	if cursor != "" {
+		t, id, ok := parseCursor(cursor)
+		if !ok {
+			return nil, "", i18n.ErrBadRequest.New("reason", "the cursor isn't one a page of this list gave")
+		}
+		q.Before, q.BeforeID = t, id
+	}
+	batch := max(limit+1, 200)
+	var out []recordRow
+	for {
+		q.Limit = batch
+		rows, err := m.records().list(ctx, q)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, r := range rows {
+			if !rd.may(rowScope(r)) {
+				continue
+			}
+			out = append(out, r)
+			if len(out) > limit {
+				last := out[limit-1]
+				return out[:limit], cursorOf(last.At, last.ID), nil
+			}
+		}
+		if len(rows) < batch {
+			return out, "", nil
+		}
+		last := rows[len(rows)-1]
+		q.Before, q.BeforeID = last.At, last.ID
+	}
+}
+
 // RegisterAPI implements modules.APIProvider: what scans found, the
 // quarantine, the scans' runs, integrity monitoring's report and ClamAV.
 func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
@@ -181,38 +266,29 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	}
 
 	huma.Register(a, op("listSecurityFindings", http.MethodGet, "/security/findings", "List what scans found",
-		"Lists the findings in the files the caller may see, newest first: each file a rule or ClamAV matched, how sure the match is, and whether "+
-			"someone dealt with it.", "list findings", PermFindingRead, store.RiskRead),
+		"Lists the findings in the files the caller may see, newest first, a page at a time: each file a rule or ClamAV matched, how sure the "+
+			"match is, and whether someone dealt with it.", "list findings", PermFindingRead, store.RiskRead),
 		func(ctx context.Context, in *findingsInput) (*findingListOutput, error) {
 			rd, err := newReader(ctx, svc, PermFindingRead)
 			if err != nil {
 				return nil, err
 			}
-			q := recordQuery{Kind: recFinding, All: true, Owner: string(in.Scan), Limit: 2000}
+			q := recordQuery{Kind: recFinding, All: true, Owner: string(in.Scan)}
 			if in.State != "" {
 				q.States = []string{in.State}
 			}
 			if in.Account != "" {
 				q.All, q.Accounts = false, []string{string(in.Account)}
 			}
-			rows, err := m.records().list(ctx, q)
-			if err != nil {
-				return nil, err
-			}
 			limit := in.Limit
 			if limit == 0 {
 				limit = 100
 			}
-			out := FindingList{Items: []Finding{}}
-			for _, f := range decodeRows[Finding](rows) {
-				if len(out.Items) >= limit {
-					break
-				}
-				if rd.may(f.Scope) {
-					out.Items = append(out.Items, f)
-				}
+			rows, next, err := m.page(ctx, rd, q, in.Cursor, limit)
+			if err != nil {
+				return nil, err
 			}
-			return &findingListOutput{Body: out}, nil
+			return &findingListOutput{Body: FindingList{Items: decodeRows[Finding](rows), Next: next}}, nil
 		})
 
 	huma.Register(a, op("setSecurityFindingState", http.MethodPost, "/security/findings/{id}/state", "Ignore or resolve a finding",
@@ -253,6 +329,9 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if f.State == StateQuarantined || f.State == StateResolved {
 				return nil, ErrFindingState.New("state", f.State)
 			}
+			if f.Entry != "" {
+				return nil, ErrInArchive.New("file", f.Entry, "path", f.Path)
+			}
 			return api.Keyed(ctx, "quarantineSecurityFinding", in.KeyedParams, func() (*quarantinedOutput, error) {
 				if in.DryRun {
 					return &quarantinedOutput{Status: answer(true), Body: QuarantinedFile{Account: f.Account, Scope: f.Scope, Path: f.Path, Size: f.Size, SHA256: f.SHA256, Reason: f.Title, Finding: f.ID}}, nil
@@ -269,28 +348,26 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		})
 
 	huma.Register(a, op("listSecurityQuarantine", http.MethodGet, "/security/quarantine", "List quarantined files",
-		"Lists the files the quarantine holds that the caller may see, newest first, with where each was and when it is deleted for good.",
+		"Lists the files the quarantine holds that the caller may see, newest first, a page at a time, with where each was and when it is deleted for good.",
 		"list quarantine", PermQuarantineRead, store.RiskRead),
 		func(ctx context.Context, in *quarantineListInput) (*quarantineListOutput, error) {
 			rd, err := newReader(ctx, svc, PermQuarantineRead)
 			if err != nil {
 				return nil, err
 			}
-			q := recordQuery{Kind: recQuarantine, All: true, Limit: 2000}
+			q := recordQuery{Kind: recQuarantine, All: true}
 			if in.Account != "" {
 				q.All, q.Accounts = false, []string{string(in.Account)}
 			}
-			rows, err := m.records().list(ctx, q)
+			limit := in.Limit
+			if limit == 0 {
+				limit = 100
+			}
+			rows, next, err := m.page(ctx, rd, q, in.Cursor, limit)
 			if err != nil {
 				return nil, err
 			}
-			out := QuarantineList{Items: []QuarantinedFile{}}
-			for _, f := range decodeRows[QuarantinedFile](rows) {
-				if rd.may(f.Scope) {
-					out.Items = append(out.Items, f)
-				}
-			}
-			return &quarantineListOutput{Body: out}, nil
+			return &quarantineListOutput{Body: QuarantineList{Items: decodeRows[QuarantinedFile](rows), Next: next}}, nil
 		})
 
 	huma.Register(a, op("restoreSecurityQuarantined", http.MethodPost, "/security/quarantine/{id}/restore", "Put a quarantined file back",
@@ -360,14 +437,10 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		})
 
 	huma.Register(a, op("listSecurityRuns", http.MethodGet, "/security/runs", "List scans' runs",
-		"Lists the runs of the scans the caller may see, newest first: when each ran, what started it, what it read and what it found.",
+		"Lists the runs of the scans the caller may see, newest first, a page at a time: when each ran, what started it, what it read and what it found.",
 		"list runs", PermFindingRead, store.RiskRead),
 		func(ctx context.Context, in *runsInput) (*runListOutput, error) {
 			rd, err := newReader(ctx, svc, PermFindingRead)
-			if err != nil {
-				return nil, err
-			}
-			rows, err := m.records().list(ctx, recordQuery{Kind: recRun, All: true, Owner: string(in.Scan), Limit: 2000})
 			if err != nil {
 				return nil, err
 			}
@@ -375,16 +448,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if limit == 0 {
 				limit = 50
 			}
-			out := RunList{Items: []Run{}}
-			for _, r := range decodeRows[Run](rows) {
-				if len(out.Items) >= limit {
-					break
-				}
-				if rd.may(r.Scope) {
-					out.Items = append(out.Items, r)
-				}
+			rows, next, err := m.page(ctx, rd, recordQuery{Kind: recRun, All: true, Owner: string(in.Scan)}, in.Cursor, limit)
+			if err != nil {
+				return nil, err
 			}
-			return &runListOutput{Body: out}, nil
+			return &runListOutput{Body: RunList{Items: decodeRows[Run](rows), Next: next}}, nil
 		})
 
 	huma.Register(a, op("getSecurityIntegrityReport", http.MethodGet, "/security/integrity/report", "Show the system files that changed",

@@ -34,6 +34,7 @@ const (
 	jobScan      = "security.scan"
 	jobIntegrity = "security.integrity"
 	jobRelease   = "security.release"
+	jobForget    = "security.forget"
 )
 
 // scanArgs is what a scan's job is given.
@@ -59,6 +60,7 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		{Name: jobScan, Timeout: 12 * time.Hour, Resume: true, Run: m.runScan},
 		{Name: jobIntegrity, Timeout: 2 * time.Hour, Resume: true, Run: m.runIntegrity},
 		{Name: jobRelease, Timeout: 30 * time.Minute, Resume: true, Run: m.runReleaseCheck},
+		{Name: jobForget, Timeout: time.Hour, Resume: true, Run: m.runForget},
 	} {
 		if err := svc.Jobs.Handle(t); err != nil {
 			return err
@@ -292,6 +294,10 @@ func (sr *scanRun) roots() []string {
 
 func (sr *scanRun) scanAccount(ctx context.Context, acct store.ID) error {
 	slug, err := slugOf(ctx, sr.svc.Store, acct)
+	if store.ErrNotFound.Is(err) {
+		// The account went since the scan named it.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -575,6 +581,83 @@ func accountOf(s store.Scope) string {
 		return string(s.ID)
 	}
 	return ""
+}
+
+// forgetScan drops a deleted scan's runs and findings. A finding whose
+// file the quarantine holds stays, without its scan, so the file can still
+// be put back or deleted.
+func (m *Module) forgetScan(ctx context.Context, id store.ID) error {
+	rec := m.records()
+	if err := rec.removeOf(ctx, recRun, "", string(id)); err != nil {
+		return err
+	}
+	rows, err := rec.list(ctx, recordQuery{Kind: recFinding, All: true, Owner: string(id)})
+	if err != nil {
+		return err
+	}
+	for _, f := range decodeRows[Finding](rows) {
+		if f.State == StateQuarantined {
+			f.Scan = ""
+			if err := m.putFinding(ctx, f); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := rec.remove(ctx, recFinding, f.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forgetArgs names the deleted account whose records go.
+type forgetArgs struct {
+	Account store.ID `json:"account"`
+}
+
+// runForget is the job that forgets a deleted account.
+func (m *Module) runForget(ctx context.Context, _ *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
+	var args forgetArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	if args.Account == "" {
+		return nil, nil
+	}
+	r.Progress(0, 1, "Forgetting the account's findings and quarantined files")
+	if err := m.forgetAccount(ctx, args.Account); err != nil {
+		return nil, err
+	}
+	r.Progress(1, 1, "Done")
+	return nil, nil
+}
+
+// forgetAccount drops what the module kept of a deleted account: its
+// findings and runs, and its files in quarantine, which are deleted for
+// good.
+func (m *Module) forgetAccount(ctx context.Context, acct store.ID) error {
+	rec := m.records()
+	rows, err := rec.list(ctx, recordQuery{Kind: recQuarantine, Accounts: []string{string(acct)}})
+	if err != nil {
+		return err
+	}
+	svc := m.services()
+	for _, q := range decodeRows[QuarantinedFile](rows) {
+		if svc != nil && svc.Agent != nil {
+			if _, err := Purge.Call(ctx, svc.Agent, PurgeInput{ID: q.ID}, agent.CallOptions{}); err != nil {
+				return err
+			}
+		}
+		if err := rec.remove(ctx, recQuarantine, q.ID); err != nil {
+			return err
+		}
+	}
+	for _, kind := range []string{recFinding, recRun} {
+		if err := rec.removeOf(ctx, kind, string(acct), ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // putFinding keeps a finding.

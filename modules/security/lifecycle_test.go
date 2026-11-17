@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -140,5 +141,74 @@ func TestScanQuarantines(t *testing.T) {
 	}
 	if got, _ := Scan.Get(ctx, e.Store, scans[0].ID); got.Status.Last == nil || got.Status.Last.Found != 1 || got.Status.Open != 0 {
 		t.Errorf("status = %+v", got.Status)
+	}
+}
+
+// Deleting a scan drops its runs and findings, keeping a finding whose
+// file the quarantine holds; deleting an account drops what was kept of it
+// and deletes its quarantined files for good.
+func TestDeletionsCascade(t *testing.T) {
+	files := capabilitiestest.NewFiles()
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(files), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	scope := e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug := acct.Spec.Slug
+	put(t, e, files, scope.ID, slug, "sites/blog/a.php", wso)
+	put(t, e, files, scope.ID, slug, "sites/blog/b.php", "<?php @eval($_POST['x']);")
+
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Scan.Name(), Scope: store.ServerScope(), Spec: mustJSON(ScanSpec{Name: "all", WebShells: true, Schedule: ScheduleOff}),
+	}}})
+	scans, _, err := Scan.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(scans) != 1 {
+		t.Fatal(scans, err)
+	}
+	if _, err := m.runScan(ctx, &jobs.Job{ID: store.NewID("job")}, mustJSON(scanArgs{Scan: scans[0].ID, Trigger: "manual"}), quietReporter{}); err != nil {
+		t.Fatal(err)
+	}
+	count := func(kind string) int {
+		t.Helper()
+		rows, err := m.records().list(ctx, recordQuery{Kind: kind, All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	if count(recFinding) != 2 || count(recRun) != 1 {
+		t.Fatalf("%d findings and %d runs", count(recFinding), count(recRun))
+	}
+	rows, _ := m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+	held := decodeRows[Finding](rows)[0]
+	qf, err := m.quarantine(ctx, &held, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e.MustApply(t, changeset.Request{Title: "No scan", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Scan.Name(), ID: scans[0].ID}}})
+	if count(recRun) != 0 {
+		t.Errorf("the deleted scan's runs stayed")
+	}
+	rows, _ = m.records().list(ctx, recordQuery{Kind: recFinding, All: true})
+	left := decodeRows[Finding](rows)
+	if len(left) != 1 || left[0].ID != held.ID || left[0].Scan != "" || left[0].State != StateQuarantined {
+		t.Fatalf("findings after deleting the scan = %+v", left)
+	}
+
+	e.MustApply(t, changeset.Request{Title: "Close", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: account.Kind.Name(), ID: scope.ID}}})
+	deadline := time.Now().Add(10 * time.Second)
+	for count(recQuarantine)+count(recFinding) > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if count(recQuarantine)+count(recFinding) != 0 {
+		t.Fatalf("%d quarantined files and %d findings of the deleted account stayed", count(recQuarantine), count(recFinding))
+	}
+	if _, err := e.Machine.Backend().Files.Stat(ctx, quarantineFolder(qf.ID)); err == nil {
+		t.Error("the deleted account's quarantined file is still there")
 	}
 }

@@ -9,9 +9,12 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -86,15 +89,18 @@ type extractStep struct {
 // each new live release too and roll it back when it holds a shell.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
+	regs := []hooks.Registration{{
+		Point: hooks.KindPoint(account.Kind.Name(), "delete", changeset.StageApplied), Kind: hooks.Observe, Owner: "module:security",
+		Label: "Forget a deleted account's findings and quarantined files", OnObserve: m.accountDeleted,
+	}}
 	// Web hosting is used, not needed: without its sites there is nothing
 	// to check.
 	if svc == nil || svc.Kinds == nil {
-		return nil
+		return regs
 	}
 	if _, ok := svc.Kinds.Get("web.site"); !ok {
-		return nil
+		return regs
 	}
-	var regs []hooks.Registration
 	for _, action := range []string{actionDeploy, actionPush, actionRefresh} {
 		regs = append(regs,
 			hooks.Registration{
@@ -109,6 +115,31 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		)
 	}
 	return regs
+}
+
+// accountDeleted is the observe hook once an account is deleted: what the
+// module kept of it goes too. The work runs as a job, since deleting
+// quarantined files can take longer than a hook may.
+func (m *Module) accountDeleted(ctx context.Context, c *hooks.Context) {
+	svc := m.services()
+	if svc == nil || svc.Jobs == nil || c.ChangeSet == nil {
+		return
+	}
+	if err := m.handleJobs(svc); err != nil {
+		m.log().Warn("forgetting a deleted account", "error", err)
+		return
+	}
+	for _, i := range c.Changes {
+		if i < 0 || i >= len(c.ChangeSet.Changes) {
+			continue
+		}
+		ch := c.ChangeSet.Changes[i]
+		if _, err := svc.Jobs.Enqueue(ctx, jobForget, forgetArgs{Account: ch.ID}, jobs.Options{
+			Title: "Forget a deleted account's findings and quarantined files", Actor: auth.System("security"), Scope: store.ServerScope(),
+		}); err != nil {
+			m.log().Warn("forgetting a deleted account", "account", ch.ID, "error", err)
+		}
+	}
 }
 
 // releaseTarget is what one step of a plan brings into a release.

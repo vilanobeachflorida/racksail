@@ -143,8 +143,11 @@ func clamInstalled(ctx context.Context, rd store.Reader) (bool, error) {
 func (r *scanReconciler) Apply(ctx context.Context, obj *store.Object[ScanSpec, ScanStatus], plan reconcile.Plan, ex reconcile.Executor) (ScanStatus, error) {
 	st := obj.Status
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
-	if err != nil || obj.Deleted() {
+	if err != nil {
 		return st, err
+	}
+	if obj.Deleted() {
+		return st, r.m.forgetScan(ctx, obj.ID)
 	}
 	st.Next = nil
 	var last time.Time

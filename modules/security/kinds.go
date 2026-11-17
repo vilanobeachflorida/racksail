@@ -23,6 +23,7 @@ var (
 	ErrAccountsOnly  = i18n.Define("security.accounts_only", http.StatusUnprocessableEntity, "An account's scan covers its own files. Leave the accounts out.")
 	ErrWebShell      = i18n.Define("security.web_shell", http.StatusUnprocessableEntity, "The deploy holds a known web shell: {file} matches \"{rule}\". Remove it and deploy again, or mark its finding as safe if you know it is.")
 	ErrNotFound      = i18n.Define("security.not_found", http.StatusNotFound, "{what} isn't there any more.")
+	ErrInArchive     = i18n.Define("security.in_archive", http.StatusConflict, "{file} is inside the upload {path}, which can't be quarantined file by file. Delete the upload instead.")
 	ErrFindingState  = i18n.Define("security.finding_state", http.StatusConflict, "The finding is {state} already.")
 	ErrRestoreTaken  = i18n.Define("security.restore_taken", http.StatusConflict, "There is a file at {path} now. Move it away first, or put the quarantined file back under another name.")
 	ErrClamAVOff     = i18n.Define("security.clamav_off", http.StatusConflict, "ClamAV isn't in use. Turn on malware scanning in a scan first.")

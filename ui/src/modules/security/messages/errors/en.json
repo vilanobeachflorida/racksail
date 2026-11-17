@@ -7,6 +7,7 @@
   "error.security.clamav_off": "ClamAV isn't in use. Turn on malware scanning in a scan first.",
   "error.security.clamav_updater": "ClamAV's signature updater is {state}, so its signatures go out of date.",
   "error.security.finding_state": "The finding is {state} already.",
+  "error.security.in_archive": "{file} is inside the upload {path}, which can't be quarantined file by file. Delete the upload instead.",
   "error.security.no_engine": "A scan looks for web shells, malware or both. Choose at least one.",
   "error.security.no_files": "Scans read accounts' files through Files and terminal, which is off. Turn it on to scan.",
   "error.security.not_found": "{what} isn't there any more.",
