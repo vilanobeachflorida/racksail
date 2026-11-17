@@ -423,6 +423,8 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listMigrationSources":    {},
 		"lookUpMigrationHostKeys": {body: map[string]any{"host": "old.example.com"}},
 		"importMigrationAccounts": {path: map[string]string{"id": string(store.NewID("mig"))}, body: map[string]any{}},
+		"getMigrationUpload":      {path: map[string]string{"id": string(store.NewID("mig"))}},
+		"putMigrationUploadChunk": {path: map[string]string{"id": string(store.NewID("mig")), "index": "0"}, body: "a piece"},
 		// The network module: the server's network is its admins'.
 		"getNetworkInventory":     {},
 		"getNetworkPendingChange": {},

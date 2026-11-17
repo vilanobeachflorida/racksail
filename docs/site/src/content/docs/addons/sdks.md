@@ -363,11 +363,13 @@ An importer describes what a source holds in the items of the portable account a
 | `rsync` | `ssh` and the absolute `path` on the source |
 | `dump` | `ssh` and the `command` to run there, as an argument vector starting with an absolute path |
 | `imap` | `imap`: `{"host", "port", "username", "password"}` |
-| `download` | `http`: `{"url", "certSha256", "header", "prefix", "secret"}`, an https URL; with an `id` instead of `item` and `data`, the file is an archive that `archive` transfers take data out of |
+| `download` | `http`: `{"url", "certSha256", "sha256", "header", "prefix", "secret"}`, an https URL, with the file's SHA-256 checked when `sha256` is given; with an `id` instead of `item` and `data`, the file is an archive that `archive` transfers take data out of |
 | `archive` | The `path` inside the archive someone uploaded, or inside the download whose `id` is in `archive` |
 | `mounted`, `adopt` | The `path` in the source's pools, starting with a pool's name, such as `array/media`, or the slot of an array's data disk, such as `disk1/media`: copied from the disks, or taken where it is when they become the server's own |
 
 `ssh` is `{"host", "port", "user", "hostKey", "key", "password"}`, with the source's host key fingerprint as `ssh-keygen -l` prints it, `SHA256:` and 43 characters, which every connection checks. A transfer never carries a secret's value: `key`, `password` and `secret` name one of the add-on's secret settings by its path in the settings, such as `"password"`, and the panel signs in with what the person saved there. The panel refuses an answer whose transfers fill data the items don't have, name a setting that isn't one of the secrets saved for the migration, or name a host that is this server, written as a loopback or link-local address, an address in shorthand such as `127.1`, or `localhost`. Names are resolved when the panel connects, which refuses an address of this server's own then.
+
+The panel copies every method itself, and an add-on installs nothing for it. A transfer the panel can't copy for the migration, such as a `mounted` one whose pool the inventory doesn't have, is warned of in the plan when the source is scanned and stays behind; [Importers](../importers/) says how each method is copied and when one can't be.
 
 What a transfer says reaches ssh, rsync and the IMAP server as it is, so the panel holds every field to its shape and treats the answer as no more trusted than the source it reads. An ssh `user` is a plain name of letters, digits, `_`, `.` and `-` that starts with a letter or `_`, so it can never be an option such as `-oProxyCommand=…`; ports are between 1 and 65535, or left out for the method's own; an IMAP `username` is one line that doesn't start with `-` or a space; and no path, pattern, command argument, header prefix or item's field holds a line break or any other control character. An `imap` transfer fills mail data only, and a `dump` a database's dump.
 

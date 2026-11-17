@@ -330,6 +330,9 @@ func TestImportTransferValidate(t *testing.T) {
 		{Item: "share:media", Data: "files", Method: TransferMounted, Path: "disk1/media", Exclude: []string{".Trash-*"}},
 		{Item: "share:media", Data: "files", Method: TransferAdopt, Path: "user/media"},
 		{Item: "site:c", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/c.user/public_html", As: "c.user"},
+		{ID: "web-a", Method: TransferArchive, Path: "web/a.example/domain_data.tar.zst"},
+		{ID: "web-b", Method: TransferArchive, Archive: "acme-backup", Path: "web/b.example/domain_data.tar.gz"},
+		{Item: "site:a", Data: "files", Method: TransferArchive, Archive: "web-a", Path: "public_html"},
 	}
 	for _, tr := range good {
 		if err := tr.Validate(); err != nil {
@@ -402,6 +405,23 @@ func TestImportTransferValidate(t *testing.T) {
 	if err := ValidateTransfers([]ImportTransfer{good[6], good[8]}); err != nil {
 		t.Errorf("an archive transfer out of a download: %v", err)
 	}
+	// Archives kept out of others, as a panel's backup holds the archives
+	// of its sites, and out of a download.
+	if err := ValidateTransfers([]ImportTransfer{good[6], good[12], good[13], good[14]}); err != nil {
+		t.Errorf("archive transfers out of archives kept: %v", err)
+	}
+	for name, ts := range map[string][]ImportTransfer{
+		"an archive out of one no transfer keeps": {good[13]},
+		"two archives of one name":                {good[6], {ID: "acme-backup", Method: TransferArchive, Path: "x.tar"}},
+		"archives out of each other": {
+			{ID: "one", Method: TransferArchive, Archive: "two", Path: "one.tar"},
+			{ID: "two", Method: TransferArchive, Archive: "one", Path: "two.tar"},
+		},
+	} {
+		if err := ValidateTransfers(ts); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
 	bad := map[string]ImportTransfer{
 		"no item":                  {Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a"},
 		"a relative rsync path":    {Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "home/a"},
@@ -426,6 +446,9 @@ func TestImportTransferValidate(t *testing.T) {
 		"a bad certificate pin":    {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com/x", CertSHA256: "abc"}},
 		"a download both ways":     {ID: "backup", Item: "site:a", Data: "files", Method: TransferDownload, HTTP: whm},
 		"an ID elsewhere":          {ID: "backup", Item: "site:a", Data: "files", Method: TransferArchive, Path: "x"},
+		"an ID on a mounted copy":  {ID: "backup", Method: TransferMounted, Path: "disk1/a"},
+		"an archive kept of none":  {ID: "backup", Method: TransferArchive},
+		"an archive out of itself": {ID: "backup", Method: TransferArchive, Archive: "backup", Path: "x.tar"},
 		"rsync without SSH":        {Item: "site:a", Data: "files", Method: TransferRsync, Path: "/home/a"},
 		"SSH for an archive":       {Item: "site:a", Data: "files", Method: TransferArchive, SSH: ssh, Path: "x"},
 		"an archive of a mount":    {Item: "share:a", Data: "files", Method: TransferMounted, Archive: "backup", Path: "disk1/a"},

@@ -40416,6 +40416,47 @@
         ],
         "type": "object"
       },
+      "MigrationAPISettings": {
+        "additionalProperties": false,
+        "properties": {
+          "certSha256": {
+            "description": "The SHA-256 of the server's certificate in hex, for one no authority signed",
+            "type": "string"
+          },
+          "header": {
+            "description": "The header that signs requests in; Authorization when left out",
+            "examples": [
+              "Authorization"
+            ],
+            "maxLength": 64,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "What the header holds before the token; Bearer and a space when left out",
+            "examples": [
+              "whm root:"
+            ],
+            "maxLength": 256,
+            "type": "string"
+          },
+          "token": {
+            "description": "The API token that signs requests in",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where the API is, over HTTPS",
+            "examples": [
+              "https://old.example.com:2087/json-api/"
+            ],
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "MigrationAccountChoice": {
         "additionalProperties": false,
         "properties": {
@@ -40487,6 +40528,24 @@
         "required": [
           "source",
           "items"
+        ],
+        "type": "object"
+      },
+      "MigrationAdoptedPool": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The pool's name on the source",
+            "type": "string"
+          },
+          "pool": {
+            "description": "The pool it became here",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pool"
         ],
         "type": "object"
       },
@@ -40669,6 +40728,127 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "MigrationDownloadSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "certSha256": {
+            "description": "The SHA-256 of the server's certificate in hex, for one no authority signed",
+            "type": "string"
+          },
+          "header": {
+            "description": "The header that signs the request in; Authorization when left out",
+            "examples": [
+              "Authorization"
+            ],
+            "maxLength": 64,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "What the header holds before the token; Bearer and a space when left out",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The archive's SHA-256 in hex, checked once it is fetched",
+            "type": "string"
+          },
+          "token": {
+            "description": "The token that signs the request in",
+            "type": "string"
+          },
+          "url": {
+            "description": "Where the archive is, over HTTPS",
+            "examples": [
+              "https://old.example.com/backups/full.tar.gz"
+            ],
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "MigrationFetchedState": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When it was fetched whole",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Its SHA-256 in hex",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "Its size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sizeBytes",
+          "sha256",
+          "at"
+        ],
+        "type": "object"
+      },
+      "MigrationField": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "description": "The values it takes, when they are few",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "What it is for",
+            "type": "string"
+          },
+          "multiline": {
+            "description": "Whether it takes several lines",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The setting's name in the options",
+            "type": "string"
+          },
+          "reaches": {
+            "description": "The reaches it applies to; all of the source's when left out",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "required": {
+            "description": "Whether it has to be given",
+            "type": "boolean"
+          },
+          "secret": {
+            "description": "Whether the value is a secret, kept apart and never shown again",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "What it is called",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title"
+        ],
         "type": "object"
       },
       "MigrationFoundDatabase": {
@@ -41106,7 +41286,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.api.token, settings.download.token, settings.mail.passwords, settings.options.key, settings.options.passphrase, settings.options.password, settings.options.secret, settings.options.token, settings.ssh.key, settings.ssh.password",
             "type": "object"
           },
           "server": {
@@ -41164,7 +41344,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.api.token, settings.download.token, settings.mail.passwords, settings.options.key, settings.options.passphrase, settings.options.password, settings.options.secret, settings.options.token, settings.ssh.key, settings.ssh.password",
             "type": "object"
           },
           "spec": {
@@ -41227,6 +41407,23 @@
           "id",
           "on",
           "types"
+        ],
+        "type": "object"
+      },
+      "MigrationMountedSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The directory the source's files are in on this server, under /mnt or /media",
+            "examples": [
+              "/mnt/old-server"
+            ],
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
         ],
         "type": "object"
       },
@@ -41475,13 +41672,47 @@
       "MigrationSettings": {
         "additionalProperties": false,
         "properties": {
+          "api": {
+            "$ref": "#/components/schemas/MigrationAPISettings",
+            "description": "The source's HTTPS API, for a source asked through one"
+          },
+          "download": {
+            "$ref": "#/components/schemas/MigrationDownloadSettings",
+            "description": "The archive the migration fetches over HTTPS, for a source read from one"
+          },
           "mail": {
             "$ref": "#/components/schemas/MigrationMailSettings",
             "description": "The IMAP server mail is copied from, for sources whose mail only it serves"
           },
+          "mounted": {
+            "$ref": "#/components/schemas/MigrationMountedSettings",
+            "description": "The directory on this server the source's files are in, for a disk or share mounted here"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The source's own settings, as its fields describe them",
+            "type": "object"
+          },
+          "reach": {
+            "description": "How the source is reached, among the ways it can be; its first when left out",
+            "enum": [
+              "ssh",
+              "upload",
+              "download",
+              "api",
+              "mounted"
+            ],
+            "type": "string"
+          },
           "ssh": {
             "$ref": "#/components/schemas/MigrationSSHSettings",
             "description": "How the source is reached over SSH"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/MigrationUploadSettings",
+            "description": "The archive uploaded to the migration, for a source read from one"
           }
         },
         "type": "object"
@@ -41587,6 +41818,16 @@
             "description": "What it brings over",
             "type": "string"
           },
+          "fields": {
+            "description": "Its own settings, kept in the settings' options; secret ones go to the migration's secrets",
+            "items": {
+              "$ref": "#/components/schemas/MigrationField"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "mapping": {
             "description": "Whether people map what comes over by hand",
             "type": "boolean"
@@ -41603,12 +41844,26 @@
             "type": "string"
           },
           "reach": {
-            "description": "How the source is reached: over SSH, or as its add-on says",
+            "description": "How the source is reached when the settings don't choose: the first of its reaches",
             "enum": [
               "ssh",
+              "upload",
+              "download",
+              "api",
+              "mounted",
               "addon"
             ],
             "type": "string"
+          },
+          "reaches": {
+            "description": "The ways the source can be reached, its default first: over SSH, from an uploaded archive, from an archive fetched over HTTPS, through its HTTPS API, from a directory mounted on this server, or as its add-on says",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "title": {
             "description": "What it is called",
@@ -41619,7 +41874,8 @@
           "name",
           "title",
           "description",
-          "reach"
+          "reach",
+          "reaches"
         ],
         "type": "object"
       },
@@ -41678,6 +41934,16 @@
       "MigrationStatus": {
         "additionalProperties": false,
         "properties": {
+          "adopted": {
+            "description": "The source's pools taken in where they are, read-only until the migration finishes",
+            "items": {
+              "$ref": "#/components/schemas/MigrationAdoptedPool"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "code": {
             "description": "The error code that translates the message, when it has one",
             "type": "string"
@@ -41708,6 +41974,10 @@
           "failed": {
             "description": "Why the last job failed",
             "type": "string"
+          },
+          "fetched": {
+            "$ref": "#/components/schemas/MigrationFetchedState",
+            "description": "The archive fetched over HTTPS for the source"
           },
           "finishedAt": {
             "description": "When the migration finished or was rolled back",
@@ -41758,6 +42028,13 @@
             "description": "English summary of the current state",
             "type": "string"
           },
+          "mounts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Where the places of the source's pools are mounted here, by the names transfers' paths start with",
+            "type": "object"
+          },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",
             "format": "int64",
@@ -41804,6 +42081,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "software": {
+            "description": "The software the source's copies need on this server, as the last scan found them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "stage": {
             "description": "Where the migration is",
             "enum": [
@@ -41831,6 +42118,20 @@
               "array",
               "null"
             ]
+          },
+          "unsupported": {
+            "description": "The copies the source asks for that can't be made here, which stay behind",
+            "items": {
+              "$ref": "#/components/schemas/MigrationUnsupportedTransfer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "upload": {
+            "$ref": "#/components/schemas/MigrationUploadState",
+            "description": "How the archive uploaded to the migration is coming along"
           },
           "work": {
             "description": "What the job working on the migration does",
@@ -41864,6 +42165,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "inPlace": {
+            "description": "Where the data is read from where it is, on one of the source's pools taken in, rather than copied",
+            "type": "string"
+          },
           "item": {
             "description": "The key of the item whose data it is",
             "type": "string"
@@ -41896,6 +42201,136 @@
           "item",
           "data",
           "method"
+        ],
+        "type": "object"
+      },
+      "MigrationUnsupportedTransfer": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "The name of the item's data",
+            "type": "string"
+          },
+          "item": {
+            "description": "The key of the item whose data it is",
+            "type": "string"
+          },
+          "method": {
+            "description": "How the source copies it",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What the reason names",
+            "type": "object"
+          },
+          "reason": {
+            "description": "Why it can't be copied here, in English",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it can't be copied here, as a code the screens translate",
+            "enum": [
+              "download_directory",
+              "no_download",
+              "no_archive",
+              "no_place",
+              "storage_off",
+              "mounted_by_hand",
+              "method"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "data",
+          "method",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MigrationUploadSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The archive's file name, ending in .tar, .tar.gz, .tgz, .tar.zst or .zip",
+            "examples": [
+              "backup-acme.tar.gz"
+            ],
+            "maxLength": 255,
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Its SHA-256 in hex, checked once it is all uploaded",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "Its size, in bytes",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "sizeBytes"
+        ],
+        "type": "object"
+      },
+      "MigrationUploadState": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "description": "Which archive the pieces are of: a digest of the name, size and SHA-256 the settings gave it",
+            "type": "string"
+          },
+          "bytes": {
+            "description": "How many of the archive's bytes are there",
+            "format": "int64",
+            "type": "integer"
+          },
+          "chunkBytes": {
+            "description": "The size of every piece but the last, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "complete": {
+            "description": "Whether every piece is there",
+            "type": "boolean"
+          },
+          "parts": {
+            "description": "The pieces there are, by number from 0",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sha256": {
+            "description": "The archive's SHA-256, once it was checked whole since the last piece arrived",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The archive's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "description": "When a piece last arrived",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "sizeBytes",
+          "chunkBytes"
         ],
         "type": "object"
       },
@@ -138804,9 +139239,166 @@
         "x-racksail-risk": "medium"
       }
     },
+    "/api/v1/migration/migrations/{id}/upload": {
+      "get": {
+        "description": "Shows which pieces of the archive uploaded to a migration are there, so an upload that was cut off carries on with the rest.",
+        "operationId": "getMigrationUpload",
+        "parameters": [
+          {
+            "description": "The migration's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The migration's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationUploadState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show the upload of a migration's archive",
+        "tags": [
+          "Migration"
+        ],
+        "x-racksail-kind": "migration.migration",
+        "x-racksail-operation": "upload progress",
+        "x-racksail-permission": "migration.migration.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/migration/migrations/{id}/upload/chunks/{index}": {
+      "put": {
+        "description": "Sends one piece of the archive a migration's source is read from: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again, and the archive is checked whole again before it is read. Pieces of an archive the settings no longer describe are removed with the first piece of the new one. Once every piece is there, scan the migration.",
+        "operationId": "putMigrationUploadChunk",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The migration's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The migration's ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The piece's number, from 0",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "description": "The piece's number, from 0",
+              "format": "int64",
+              "maximum": 131072,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationUploadState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Send a piece of a migration's archive",
+        "tags": [
+          "Migration"
+        ],
+        "x-racksail-kind": "migration.migration",
+        "x-racksail-operation": "upload",
+        "x-racksail-permission": "migration.migration.update",
+        "x-racksail-risk": "low"
+      }
+    },
     "/api/v1/migration/sources": {
       "get": {
-        "description": "Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide.",
+        "description": "Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide, with the ways each is reached and its own settings, from which a migration's settings are made.",
         "operationId": "listMigrationSources",
         "responses": {
           "200": {

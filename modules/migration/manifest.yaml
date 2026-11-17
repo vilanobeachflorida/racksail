@@ -10,11 +10,14 @@ category: operations
 dependencies:
   uses: [web, hosting, databases, dns, mail, files, storage, shares, containers, vms, network]
   note: >-
-    Turns on the modules for whatever it imports: an import needs the modules that keep what comes over
-    on, and leaves out what no module here takes yet. Each imports its part through its accounts.archive
-    importer. When they are on, the switch checks the DNS module's zones through dns.records and points
-    domains at the network module's shared addresses through network.addresses, and the password files of
-    protected directories go into the account's files through files.access.
+    Imports into the modules that keep what comes over, which have to be on: the plan warns about each
+    that is off, and an import that needs one stops with migration.modules_off, saying which to turn on,
+    rather than turning it on. What no module here takes yet is left out. Each imports its part through
+    its accounts.archive importer. When they are on, the switch checks the DNS module's zones through
+    dns.records and points domains at the network module's shared addresses through network.addresses,
+    and the password files of protected directories go into the account's files through files.access.
+    The disks of a source's pools moved into this server are taken in, read-only, through the storage
+    module's storage.pools: without it the plan warns that what is on them stays behind.
 profiles: []
 hardware:
   arch: [amd64, arm64]
@@ -69,6 +72,19 @@ upstream:
       type: debian
       packages: [openssl]
       verification: Debian's archive signatures, checked by apt.
-    install: With isync, to read the certificate an IMAP server shows for its name before mail is copied from it.
+    install: >-
+      With isync, to read the certificate an IMAP server shows for its name before mail is copied from it,
+      and with curl, to read the key of a source's HTTPS server whose certificate the migration pins.
+  - id: curl
+    name: curl
+    license: curl
+    homepage: https://curl.se/
+    source:
+      type: debian
+      packages: [curl]
+      verification: Debian's archive signatures, checked by apt.
+    install: >-
+      When a migration's source is an archive fetched over HTTPS or an HTTPS API, or an add-on's importer,
+      to download what the source serves into the staging directory, carrying on where a cut-off download stopped.
 capabilities:
   provides: [monitoring.targets]

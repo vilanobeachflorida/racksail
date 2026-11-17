@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"sort"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -47,6 +48,8 @@ func (f simFiles) OpenTree(ctx context.Context, dir string) (system.Tree, error)
 	}
 	return &simTree{m: m, dir: dir}, nil
 }
+
+var _ system.TreeTimes = (*simTree)(nil)
 
 type simTree struct {
 	m   *Machine
@@ -254,6 +257,27 @@ func (t *simTree) Symlink(target, name string, owner system.Owner) error {
 		return err
 	}
 	m.files[full] = &node{mode: fs.ModeSymlink | 0o777, uid: uid, gid: gid, target: target, modTime: m.now()}
+	return nil
+}
+
+// SetModTime implements system.TreeTimes.
+func (t *simTree) SetModTime(name string, mtime time.Time) error {
+	full, err := t.full(name)
+	if err != nil {
+		return err
+	}
+	m := t.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := t.through(full); err != nil {
+		return err
+	}
+	n, ok := m.files[full]
+	if !ok {
+		return notFound(full)
+	}
+	n.modTime = mtime.UTC()
+	m.changed()
 	return nil
 }
 

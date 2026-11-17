@@ -12192,6 +12192,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/migration/migrations/{id}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the upload of a migration's archive
+         * @description Shows which pieces of the archive uploaded to a migration are there, so an upload that was cut off carries on with the rest.
+         */
+        get: operations["getMigrationUpload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/migration/migrations/{id}/upload/chunks/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send a piece of a migration's archive
+         * @description Sends one piece of the archive a migration's source is read from: 8 MiB, or what is left for the last. Sending a piece again replaces it, so a piece that was cut off is sent again, and the archive is checked whole again before it is read. Pieces of an archive the settings no longer describe are removed with the first piece of the new one. Once every piece is there, scan the migration.
+         */
+        put: operations["putMigrationUploadChunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/migration/sources": {
         parameters: {
             query?: never;
@@ -12201,7 +12241,7 @@ export interface paths {
         };
         /**
          * List the kinds of servers migrations import from
-         * @description Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide.
+         * @description Lists the sources the migration module comes with, such as CentOS Web Panel and any server over SSH, and the importers add-ons provide, with the ways each is reached and its own settings, from which a migration's settings are made.
          */
         get: operations["listMigrationSources"];
         put?: never;
@@ -36846,6 +36886,27 @@ export interface components {
             /** @description The second step to start, from the methods the first step listed, without its mfa: prefix */
             method: string;
         };
+        MigrationAPISettings: {
+            /** @description The SHA-256 of the server's certificate in hex, for one no authority signed */
+            certSha256?: string;
+            /**
+             * @description The header that signs requests in; Authorization when left out
+             * @example Authorization
+             */
+            header?: string;
+            /**
+             * @description What the header holds before the token; Bearer and a space when left out
+             * @example whm root:
+             */
+            prefix?: string;
+            /** @description The API token that signs requests in */
+            token?: string;
+            /**
+             * @description Where the API is, over HTTPS
+             * @example https://old.example.com:2087/json-api/
+             */
+            url: string;
+        };
         MigrationAccountChoice: {
             /** @description Whether the account stays behind */
             skip?: boolean;
@@ -36883,6 +36944,12 @@ export interface components {
             slug?: string;
             /** @description The account's name on the source */
             source: string;
+        };
+        MigrationAdoptedPool: {
+            /** @description The pool's name on the source */
+            name: string;
+            /** @description The pool it became here */
+            pool: string;
         };
         MigrationCutoverInput: {
             /** @description Whether everything is copied and put in place again first, so what changed on the old server since comes over */
@@ -36963,6 +37030,58 @@ export interface components {
             databases?: components["schemas"]["MigrationFoundDatabase"][] | null;
             /** @description Directories that look like sites */
             directories?: components["schemas"]["MigrationFoundDirectory"][] | null;
+        };
+        MigrationDownloadSettings: {
+            /** @description The SHA-256 of the server's certificate in hex, for one no authority signed */
+            certSha256?: string;
+            /**
+             * @description The header that signs the request in; Authorization when left out
+             * @example Authorization
+             */
+            header?: string;
+            /** @description What the header holds before the token; Bearer and a space when left out */
+            prefix?: string;
+            /** @description The archive's SHA-256 in hex, checked once it is fetched */
+            sha256?: string;
+            /** @description The token that signs the request in */
+            token?: string;
+            /**
+             * @description Where the archive is, over HTTPS
+             * @example https://old.example.com/backups/full.tar.gz
+             */
+            url: string;
+        };
+        MigrationFetchedState: {
+            /**
+             * Format: date-time
+             * @description When it was fetched whole
+             */
+            at: string;
+            /** @description Its SHA-256 in hex */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes: number;
+        };
+        MigrationField: {
+            /** @description The values it takes, when they are few */
+            choices?: string[] | null;
+            /** @description What it is for */
+            description?: string;
+            /** @description Whether it takes several lines */
+            multiline?: boolean;
+            /** @description The setting's name in the options */
+            name: string;
+            /** @description The reaches it applies to; all of the source's when left out */
+            reaches?: string[] | null;
+            /** @description Whether it has to be given */
+            required?: boolean;
+            /** @description Whether the value is a secret, kept apart and never shown again */
+            secret?: boolean;
+            /** @description What it is called */
+            title: string;
         };
         MigrationFoundDatabase: {
             /** @description Its engine */
@@ -37158,7 +37277,7 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.api.token, settings.download.token, settings.mail.passwords, settings.options.key, settings.options.passphrase, settings.options.password, settings.options.secret, settings.options.token, settings.ssh.key, settings.ssh.password */
             secrets?: {
                 [key: string]: string;
             };
@@ -37185,7 +37304,7 @@ export interface components {
              * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
              */
             revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.mail.passwords, settings.ssh.key, settings.ssh.password */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: settings.api.token, settings.download.token, settings.mail.passwords, settings.options.key, settings.options.passphrase, settings.options.password, settings.options.secret, settings.options.token, settings.ssh.key, settings.ssh.password */
             secrets?: {
                 [key: string]: string;
             };
@@ -37205,6 +37324,13 @@ export interface components {
             on: boolean;
             /** @description The types of items it takes */
             types: string[] | null;
+        };
+        MigrationMountedSettings: {
+            /**
+             * @description The directory the source's files are in on this server, under /mnt or /media
+             * @example /mnt/old-server
+             */
+            path: string;
         };
         MigrationPlan: {
             /** @description What becomes of each account */
@@ -37294,10 +37420,27 @@ export interface components {
             skip?: string[] | null;
         };
         MigrationSettings: {
+            /** @description The source's HTTPS API, for a source asked through one */
+            api?: components["schemas"]["MigrationAPISettings"];
+            /** @description The archive the migration fetches over HTTPS, for a source read from one */
+            download?: components["schemas"]["MigrationDownloadSettings"];
             /** @description The IMAP server mail is copied from, for sources whose mail only it serves */
             mail?: components["schemas"]["MigrationMailSettings"];
+            /** @description The directory on this server the source's files are in, for a disk or share mounted here */
+            mounted?: components["schemas"]["MigrationMountedSettings"];
+            /** @description The source's own settings, as its fields describe them */
+            options?: {
+                [key: string]: string;
+            };
+            /**
+             * @description How the source is reached, among the ways it can be; its first when left out
+             * @enum {string}
+             */
+            reach?: "ssh" | "upload" | "download" | "api" | "mounted";
             /** @description How the source is reached over SSH */
             ssh?: components["schemas"]["MigrationSSHSettings"];
+            /** @description The archive uploaded to the migration, for a source read from one */
+            upload?: components["schemas"]["MigrationUploadSettings"];
         };
         MigrationSiteMapping: {
             /** @description Other names it answers on */
@@ -37340,6 +37483,8 @@ export interface components {
         MigrationSourceInfo: {
             /** @description What it brings over */
             description: string;
+            /** @description Its own settings, kept in the settings' options; secret ones go to the migration's secrets */
+            fields?: components["schemas"]["MigrationField"][] | null;
             /** @description Whether people map what comes over by hand */
             mapping?: boolean;
             /**
@@ -37350,10 +37495,12 @@ export interface components {
             /** @description The add-on that provides it, for an add-on's importer */
             owner?: string;
             /**
-             * @description How the source is reached: over SSH, or as its add-on says
+             * @description How the source is reached when the settings don't choose: the first of its reaches
              * @enum {string}
              */
-            reach: "ssh" | "addon";
+            reach: "ssh" | "upload" | "download" | "api" | "mounted" | "addon";
+            /** @description The ways the source can be reached, its default first: over SSH, from an uploaded archive, from an archive fetched over HTTPS, through its HTTPS API, from a directory mounted on this server, or as its add-on says */
+            reaches: string[] | null;
             /** @description What it is called */
             title: string;
         };
@@ -37384,6 +37531,8 @@ export interface components {
             source: string;
         };
         MigrationStatus: {
+            /** @description The source's pools taken in where they are, read-only until the migration finishes */
+            adopted?: components["schemas"]["MigrationAdoptedPool"][] | null;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
@@ -37399,6 +37548,8 @@ export interface components {
             discovery?: components["schemas"]["MigrationDiscovery"];
             /** @description Why the last job failed */
             failed?: string;
+            /** @description The archive fetched over HTTPS for the source */
+            fetched?: components["schemas"]["MigrationFetchedState"];
             /**
              * Format: date-time
              * @description When the migration finished or was rolled back
@@ -37423,6 +37574,10 @@ export interface components {
             mailPasswords?: string[] | null;
             /** @description English summary of the current state */
             message?: string;
+            /** @description Where the places of the source's pools are mounted here, by the names transfers' paths start with */
+            mounts?: {
+                [key: string]: string;
+            };
             /**
              * Format: int64
              * @description The generation the reconciler last acted on
@@ -37444,6 +37599,8 @@ export interface components {
              * @description When the source was last read
              */
             scannedAt?: string;
+            /** @description The software the source's copies need on this server, as the last scan found them */
+            software?: string[] | null;
             /**
              * @description Where the migration is
              * @enum {string}
@@ -37456,6 +37613,10 @@ export interface components {
             syncedAt?: string;
             /** @description The copies of what comes over */
             transfers?: components["schemas"]["MigrationTransferState"][] | null;
+            /** @description The copies the source asks for that can't be made here, which stay behind */
+            unsupported?: components["schemas"]["MigrationUnsupportedTransfer"][] | null;
+            /** @description How the archive uploaded to the migration is coming along */
+            upload?: components["schemas"]["MigrationUploadState"];
             /** @description What the job working on the migration does */
             work?: string;
         };
@@ -37476,6 +37637,8 @@ export interface components {
              * @description How many files it has
              */
             files?: number;
+            /** @description Where the data is read from where it is, on one of the source's pools taken in, rather than copied */
+            inPlace?: string;
             /** @description The key of the item whose data it is */
             item: string;
             /** @description How it is copied */
@@ -37497,6 +37660,69 @@ export interface components {
              * @description How many files that user couldn't read, which stayed behind
              */
             unreadable?: number;
+        };
+        MigrationUnsupportedTransfer: {
+            /** @description The name of the item's data */
+            data: string;
+            /** @description The key of the item whose data it is */
+            item: string;
+            /** @description How the source copies it */
+            method: string;
+            /** @description What the reason names */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description Why it can't be copied here, in English */
+            reason: string;
+            /**
+             * @description Why it can't be copied here, as a code the screens translate
+             * @enum {string}
+             */
+            why?: "download_directory" | "no_download" | "no_archive" | "no_place" | "storage_off" | "mounted_by_hand" | "method";
+        };
+        MigrationUploadSettings: {
+            /**
+             * @description The archive's file name, ending in .tar, .tar.gz, .tgz, .tar.zst or .zip
+             * @example backup-acme.tar.gz
+             */
+            name: string;
+            /** @description Its SHA-256 in hex, checked once it is all uploaded */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes: number;
+        };
+        MigrationUploadState: {
+            /** @description Which archive the pieces are of: a digest of the name, size and SHA-256 the settings gave it */
+            archive?: string;
+            /**
+             * Format: int64
+             * @description How many of the archive's bytes are there
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description The size of every piece but the last, in bytes
+             */
+            chunkBytes: number;
+            /** @description Whether every piece is there */
+            complete?: boolean;
+            /** @description The pieces there are, by number from 0 */
+            parts?: number[] | null;
+            /** @description The archive's SHA-256, once it was checked whole since the last piece arrived */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The archive's size, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * Format: date-time
+             * @description When a piece last arrived
+             */
+            updatedAt?: string;
         };
         MigrationWarning: {
             /** @description The source's account it is about */
@@ -86048,6 +86274,82 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMigrationUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The migration's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationUploadState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putMigrationUploadChunk: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The migration's ID */
+                id: string;
+                /** @description The piece's number, from 0 */
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationUploadState"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

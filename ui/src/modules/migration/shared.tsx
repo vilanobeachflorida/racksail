@@ -105,6 +105,18 @@ const warningWords = {
   htaccess_password_unbound: m("migration.warning.htaccess_password_unbound"),
   htaccess_password_limit: m("migration.warning.htaccess_password_limit"),
   nothing_selected: m("migration.warning.nothing_selected"),
+  transfer_unsupported: m("migration.warning.transfer_unsupported"),
+} as const;
+
+/** Why a transfer can't be copied here, by the code the server gives. */
+const unsupportedWords = {
+  download_directory: m("migration.unsupported.download_directory"),
+  no_download: m("migration.unsupported.no_download"),
+  no_archive: m("migration.unsupported.no_archive"),
+  no_place: m("migration.unsupported.no_place"),
+  storage_off: m("migration.unsupported.storage_off"),
+  mounted_by_hand: m("migration.unsupported.mounted_by_hand"),
+  method: m("migration.unsupported.method"),
 } as const;
 
 /** The runtimes a site runs on, in the person's words. */
@@ -187,18 +199,32 @@ const methodWords = {
   rsync: m("migration.method.rsync"),
   dump: m("migration.method.dump"),
   imap: m("migration.method.imap"),
+  download: m("migration.method.download"),
+  archive: m("migration.method.archive"),
+  mounted: m("migration.method.mounted"),
+  adopt: m("migration.method.adopt"),
 } as const;
+
+/** The name of a piece of an item's data, in the person's words. */
+function dataName(intl: ReturnType<typeof useIntl>, data: string): string {
+  const name = data.startsWith("htpasswd-") ? "password" : data;
+  const d = dataWords[name as keyof typeof dataWords];
+  return d ? intl.formatMessage(d) : data;
+}
+
+/** How a piece of data is copied, in the person's words, or the method's name. */
+function methodName(intl: ReturnType<typeof useIntl>, method: string): string {
+  const how = methodWords[method as keyof typeof methodWords];
+  return how ? intl.formatMessage(how) : method;
+}
 
 /** A piece of an item's data and how it is copied, in the person's words. */
 export function useDataWords(): (data: string, method?: string) => string {
   const intl = useIntl();
   return (data, method) => {
-    const name = data.startsWith("htpasswd-") ? "password" : data;
-    const d = dataWords[name as keyof typeof dataWords];
-    const what = d ? intl.formatMessage(d) : data;
-    const how = method ? methodWords[method as keyof typeof methodWords] : undefined;
-    return how
-      ? intl.formatMessage(m("migration.data.copiedBy"), { what, how: intl.formatMessage(how) })
+    const what = dataName(intl, data);
+    return method
+      ? intl.formatMessage(m("migration.data.copiedBy"), { what, how: methodName(intl, method) })
       : what;
   };
 }
@@ -238,6 +264,14 @@ export function useWarningText(): (w: Warning) => string {
       : undefined;
     if (runtime) {
       params.runtime = intl.formatMessage(runtime);
+    }
+    if (w.code === "transfer_unsupported") {
+      // The reason in words from its code, with what it names; the
+      // server's English when the code is one these screens don't know.
+      const why = unsupportedWords[params.why as keyof typeof unsupportedWords];
+      params.reason = why ? intl.formatMessage(why, params) : (params.reason ?? "");
+      params.data = dataName(intl, params.data ?? "");
+      params.method = methodName(intl, params.method ?? "");
     }
     return intl.formatMessage(words, params);
   };

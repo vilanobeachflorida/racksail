@@ -11,6 +11,7 @@ import english from "./messages/en.json";
 import errors from "./messages/errors/en.json";
 import rest from "./messages/rest/en.json";
 import screens from "./screens/messages/en.json";
+import { keepArchive, keptArchive } from "./upload";
 
 const messages = { ...shellMessages, ...english, ...rest };
 
@@ -75,6 +76,28 @@ const scanned: Migration = {
           item: "site:app.example.com",
           params: { site: "app.example.com", runtime: "node" },
           message: "app.example.com's .htaccess files say things only Apache does",
+        },
+        {
+          code: "transfer_unsupported",
+          severity: "warning",
+          item: "site:far.example.org",
+          params: {
+            item: "far.example.org",
+            data: "files",
+            method: "mounted",
+            why: "no_place",
+            place: "disk3",
+            reason: "disk3 is no place of a pool the source has, nor a directory mounted here",
+          },
+          message:
+            "The files of far.example.org can't be copied here by mounted, so it stays behind",
+        },
+        {
+          code: "transfer_unsupported",
+          severity: "warning",
+          item: "database:shop",
+          params: { item: "shop", data: "dump", method: "teleport", reason: "it is far away" },
+          message: "The dump of shop can't be copied here by teleport, so it stays behind",
         },
       ],
       modules: [
@@ -248,11 +271,20 @@ function panel() {
             name: "plesk",
             title: "Plesk",
             description: "Sites and mail from a Plesk server.",
-            reach: "ssh",
+            reach: "addon",
+            reaches: ["addon"],
             owner: "plesk-import",
           },
         ],
       }),
+    "POST /api/v1/migration/migrations": async (request) => {
+      sent.push({
+        method: "POST",
+        path: new URL(request.url).pathname,
+        body: await request.json(),
+      });
+      return json({}, 422);
+    },
     "POST /api/v1/migration/host-keys": async (request) => {
       sent.push({
         method: "POST",
@@ -265,6 +297,102 @@ function panel() {
       });
     },
     "GET /api/v1/changesets": () => json({ changeSets: [] }),
+  });
+  return { api, sent };
+}
+
+const MiB = 1 << 20;
+
+const fromArchive: Migration = {
+  ...scanned,
+  id: "mig_01k00000000000000000000005",
+  spec: {
+    name: "Old panel's backup",
+    source: "examplepanel",
+    settings: {
+      reach: "upload",
+      upload: { name: "backup-acme.tar.gz", sizeBytes: 9 * MiB },
+      options: { account: "acme" },
+    },
+  },
+  status: { phase: "ready", stage: "new" },
+} as unknown as Migration;
+
+/**
+ * A panel with a source read from an archive, uploaded or fetched, which
+ * takes settings of its own, and a migration of it whose archive is partly
+ * uploaded.
+ */
+function archivePanel(parts: number[] = [0]) {
+  const sent: { method: string; path: string; body: unknown }[] = [];
+  const have = new Set(parts);
+  const upload = () => {
+    const bytes = [...have].reduce((sum, i) => sum + (i === 0 ? 8 * MiB : MiB), 0);
+    return json({
+      sizeBytes: 9 * MiB,
+      chunkBytes: 8 * MiB,
+      parts: [...have].sort(),
+      bytes,
+      complete: have.size === 2,
+    });
+  };
+  const piece = (index: number) => async (request: Request) => {
+    sent.push({
+      method: "PUT",
+      path: new URL(request.url).pathname,
+      body: (await request.arrayBuffer()).byteLength,
+    });
+    have.add(index);
+    return upload();
+  };
+  const at = `/api/v1/migration/migrations/${fromArchive.id}`;
+  const api = fakeApi({
+    "GET /api/v1/kinds": () => json({ kinds: [migrationKind] }),
+    "GET /api/v1/kinds/migration.migration": () => json(migrationKind),
+    "GET /api/v1/changesets": () => json({ changeSets: [] }),
+    "GET /api/v1/migration/sources": () =>
+      json({
+        sources: [
+          {
+            name: "cwp",
+            title: "CentOS Web Panel",
+            description: "Read over SSH as root.",
+            reach: "ssh",
+            reaches: ["ssh"],
+          },
+          {
+            name: "examplepanel",
+            title: "Example Panel",
+            description: "Accounts from Example Panel's backups.",
+            reach: "upload",
+            reaches: ["upload", "download"],
+            fields: [
+              { name: "account", title: "Account", required: true },
+              { name: "passphrase", title: "Backup passphrase", secret: true },
+              { name: "region", title: "Region", reaches: ["download"] },
+            ],
+          },
+          {
+            name: "diskpanel",
+            title: "Disk Panel",
+            description: "Accounts from a Disk Panel server's disk, or its API.",
+            reach: "mounted",
+            reaches: ["mounted", "api"],
+          },
+        ],
+      }),
+    "POST /api/v1/migration/migrations": async (request) => {
+      sent.push({
+        method: "POST",
+        path: new URL(request.url).pathname + new URL(request.url).search,
+        body: await request.json(),
+      });
+      return json({}, 422);
+    },
+    [`GET ${at}`]: () => json(fromArchive),
+    [`GET ${at}/upload`]: upload,
+    [`PUT ${at}/upload/chunks/0`]: piece(0),
+    [`PUT ${at}/upload/chunks/1`]: piece(1),
   });
   return { api, sent };
 }
@@ -390,6 +518,18 @@ describe("the migrations", () => {
         "app.example.com's .htaccess files say things only Apache does, which a Node.js site here doesn't read.",
       ),
     ).toBeInTheDocument();
+    // What can't be copied, and why, in the person's words; a reason the
+    // screens don't know is the server's.
+    expect(
+      screen.getByText(
+        "far.example.org (Files) stays behind, since it can't be copied from the mounted directory here: disk3 is neither a place on one of the source's pools nor a directory mounted here.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "shop (Database dump) stays behind, since it can't be teleport here: it is far away.",
+      ),
+    ).toBeInTheDocument();
     const rows = screen.getAllByRole("row");
     expect(within(rows[1] as HTMLElement).getByText("acme")).toBeInTheDocument();
     expect(screen.getByText("AuthType Basic")).toBeInTheDocument();
@@ -426,6 +566,227 @@ describe("the migrations", () => {
       screen.getByRole("checkbox", { name: "The fingerprint matches what the server shows" }),
     );
     expect(create).toBeEnabled();
+  });
+
+  it("start an add-on's importer with its own settings, over SSH or not", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await user.click(await screen.findByText("Plesk"));
+    const overSSH = screen.getByRole("checkbox", {
+      name: /The importer reads the server over SSH/,
+    });
+    expect(overSSH).toBeChecked();
+    expect(screen.getByRole("textbox", { name: /Server/ })).toBeInTheDocument();
+    await user.click(overSSH);
+    expect(screen.queryByRole("textbox", { name: /Server/ })).not.toBeInTheDocument();
+    const create = screen.getByRole("button", { name: "Create the migration" });
+    await user.click(screen.getByRole("button", { name: "Add a setting" }));
+    await user.type(screen.getByRole("textbox", { name: "Name of setting 1" }), "Account Name");
+    expect(
+      screen.getByText("Use a small letter, then letters and digits, 32 at most."),
+    ).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    await user.clear(screen.getByRole("textbox", { name: "Name of setting 1" }));
+    await user.type(screen.getByRole("textbox", { name: "Name of setting 1" }), "account");
+    await user.type(screen.getByRole("textbox", { name: "Value of setting 1" }), "acme");
+    await user.click(screen.getByRole("button", { name: "Add a setting" }));
+    await user.type(screen.getByRole("textbox", { name: "Name of setting 2" }), "token");
+    // A setting named as a secret is typed as one.
+    const token = screen.getByLabelText(/Value of setting 2/);
+    expect(token).toHaveAttribute("type", "password");
+    await user.type(token, "panel-t0ken");
+    expect(create).toBeEnabled();
+    await user.click(create);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      spec: { name: "From plesk", source: "plesk", settings: { options: { account: "acme" } } },
+      scope: { level: "server" },
+      secrets: { "settings.options.token": "panel-t0ken" },
+    });
+  });
+
+  it("start from an uploaded archive, with the source's own settings and secrets", async () => {
+    // A file the picker would leave out, for what the form says of it.
+    const user = userEvent.setup({ applyAccept: false });
+    const { api, sent } = archivePanel();
+    const { container } = renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Start a migration" });
+    await user.click(await screen.findByText("Example Panel"));
+    // The source is reached in two ways, its first chosen.
+    const reach = screen.getByRole("radiogroup", { name: "How this server reaches it" });
+    expect(within(reach).getByRole("radio", { name: /From an archive you upload/ })).toBeChecked();
+    expect(screen.queryByRole("button", { name: /Look up its host key/ })).not.toBeInTheDocument();
+    // A field for the other reach isn't asked for.
+    expect(screen.queryByRole("textbox", { name: /Region/ })).not.toBeInTheDocument();
+    const create = screen.getByRole("button", { name: "Create the migration" });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File(["not much"], "notes.txt"));
+    expect(
+      screen.getByText("Choose a .tar, .tar.gz, .tgz, .tar.zst or .zip file of up to 1 TiB."),
+    ).toBeInTheDocument();
+    await user.upload(input, new File(["a backup"], "backup acme.tar.gz"));
+    expect(create).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: /Account/ }), "acme");
+    await user.type(screen.getByLabelText(/Backup passphrase/), "open sesame");
+    expect(create).toBeEnabled();
+    await user.click(create);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.path).toContain("dryRun=true");
+    // The passphrase goes as a secret, never in the settings.
+    expect(sent[0]?.body).toEqual({
+      spec: {
+        name: "From backup acme.tar.gz",
+        source: "examplepanel",
+        settings: {
+          reach: "upload",
+          upload: { name: "backup acme.tar.gz", sizeBytes: 8 },
+          options: { account: "acme" },
+        },
+      },
+      scope: { level: "server" },
+      secrets: { "settings.options.passphrase": "open sesame" },
+    });
+  });
+
+  it("start from an archive fetched over HTTPS, its token kept as a secret", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = archivePanel();
+    renderShell({
+      modules: [migration],
+      // A field of a source Racksail comes with is in the person's words
+      // when the catalog has them.
+      messages: { ...messages, "migration.source.examplepanel.field.region.title": "Data centre" },
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await user.click(await screen.findByText("Example Panel"));
+    await user.click(screen.getByRole("radio", { name: /From an archive over HTTPS/ }));
+    const url = screen.getByRole("textbox", { name: /Address/ });
+    await user.type(url, "http://old.example.com/full.tar.gz");
+    expect(
+      screen.getByText("Use an https address without a user, a password or a fragment in it."),
+    ).toBeInTheDocument();
+    await user.clear(url);
+    await user.type(url, "https://old.example.com/full.tar.gz");
+    await user.type(screen.getByLabelText(/Token/), "s3cret-token");
+    await user.type(screen.getByRole("textbox", { name: /Account/ }), "acme");
+    expect(screen.queryByRole("textbox", { name: /Region/ })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /Data centre/ }), "eu");
+    await user.click(screen.getByRole("button", { name: "Create the migration" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      spec: {
+        name: "From old.example.com",
+        source: "examplepanel",
+        settings: {
+          reach: "download",
+          download: { url: "https://old.example.com/full.tar.gz" },
+          options: { account: "acme", region: "eu" },
+        },
+      },
+      scope: { level: "server" },
+      secrets: { "settings.download.token": "s3cret-token" },
+    });
+  });
+
+  it("start from a mounted directory, or an API with its token", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = archivePanel();
+    renderShell({
+      modules: [migration],
+      messages,
+      path: "/migration/new",
+      api,
+      states: { migration: "on" },
+    });
+    await user.click(await screen.findByText("Disk Panel"));
+    const create = screen.getByRole("button", { name: "Create the migration" });
+    await user.click(screen.getByRole("radio", { name: /Through its HTTPS API/ }));
+    await user.type(screen.getByRole("textbox", { name: /Address/ }), "https://o.example/");
+    // An API isn't asked without its token.
+    expect(create).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: /From a mounted directory/ }));
+    const dir = screen.getByRole("textbox", { name: /Directory/ });
+    await user.type(dir, "/srv/old");
+    expect(screen.getByText("Use a directory below /mnt or /media.")).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    await user.clear(dir);
+    await user.type(dir, "/mnt/old");
+    await user.click(create);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      spec: {
+        name: "From /mnt/old",
+        source: "diskpanel",
+        settings: { reach: "mounted", mounted: { path: "/mnt/old" } },
+      },
+      scope: { level: "server" },
+    });
+  });
+
+  it("carry an archive's upload on with the pieces the server doesn't have", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = archivePanel();
+    const { container } = renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${fromArchive.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Old panel's backup" });
+    expect(screen.getByText("From backup-acme.tar.gz")).toBeInTheDocument();
+    expect(await screen.findByText("8 MiB of 9 MiB")).toBeInTheDocument();
+    // The scan waits for the whole archive.
+    expect(screen.getByRole("button", { name: "Scan the source" })).toBeDisabled();
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(3)], "other.tar.gz"));
+    expect(
+      screen.getByText(/This file has 3 B, and the archive this migration reads has 9 MiB/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Carry on" })).toBeDisabled();
+    await user.upload(input, new File([new Uint8Array(9 * MiB)], "backup-acme.tar.gz"));
+    await user.click(screen.getByRole("button", { name: "Carry on" }));
+    expect(await screen.findByText("Every piece is here.")).toBeInTheDocument();
+    // The scan goes by the upload as the server has it, not by the status
+    // the migration loaded with.
+    expect(screen.getByRole("button", { name: "Scan the source" })).toBeEnabled();
+    expect(sent).toEqual([
+      {
+        method: "PUT",
+        path: `/api/v1/migration/migrations/${fromArchive.id}/upload/chunks/1`,
+        body: MiB,
+      },
+    ]);
+  });
+
+  it("send the archive chosen when the migration was made, once its screen shows", async () => {
+    const { api, sent } = archivePanel([]);
+    keepArchive(fromArchive.id, new File([new Uint8Array(9 * MiB)], "backup-acme.tar.gz"));
+    renderShell({
+      modules: [migration],
+      messages,
+      path: `/migration/${fromArchive.id}`,
+      api,
+      states: { migration: "on" },
+    });
+    expect(await screen.findByText("Every piece is here.")).toBeInTheDocument();
+    expect(sent.map((s) => s.body).sort()).toEqual([MiB, 8 * MiB]);
+    expect(keptArchive(fromArchive.id)).toBeUndefined();
   });
 
   it("map any directory of a server that is no panel, with its names, databases and passwords", async () => {

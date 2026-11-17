@@ -137,6 +137,8 @@ var outsidePipeline = map[string]string{
 	"impersonateUser":           "starts a session viewing the panel as someone, which the audit log records with both people",
 
 	"beginBackupsKeyCeremony": "shows a new backup key once and keeps nothing; typing it back keeps it through the change pipeline",
+
+	"putMigrationUploadChunk": "keeps one piece of the archive a migration reads from in its staging directory; nothing is read from it until the migration's scan action, through the pipeline",
 }
 
 // Every operation of every kind has its hook points, at every stage, and
