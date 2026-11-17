@@ -178,7 +178,9 @@ function Servers() {
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="text-xs">{(s.spec.roles ?? []).join(", ")}</TableCell>
+                  <TableCell className="text-xs">
+                    {(s.spec.roles ?? []).map((r) => t(m(`cluster.role.${r}`))).join(", ")}
+                  </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       <OnlineBadge status={s.status} />
